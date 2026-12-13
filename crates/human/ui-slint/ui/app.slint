@@ -8692,8 +8692,9 @@ export component AppWindow inherits Window {
                     // The card editor's overflow button's place, drawn only
                     // while the overflow holds an item or a change runs on
                     // the page (identities F28, F31; tests/cards.rs
-                    // `the_editors_overflow_offers_add_another_identity_with_one_held_alone`),
-                    // at the bar's end. The button itself is placed over it
+                    // `the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order`,
+                    // whose page with two held gives the title the bar's
+                    // end), at the bar's end. The button itself is placed over it
                     // from after the page (below), so Tab reaches it after
                     // the alias's Copy (identities section 11).
                     if root.cards-page == CardsPage.own-card && root.own-overflow-shown: Rectangle {

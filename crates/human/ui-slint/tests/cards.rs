@@ -2166,10 +2166,12 @@ fn one(view: &View, label: &str) -> ElementHandle {
 /// it is the pane after the list and its 1 px divider, which are not
 /// mirrored, so the bar's ends are the pane's. A contact's page and an
 /// identity's, whose overflow is placed over its slot from after the
-/// page. Mutations: the back arrow's column not mirrored; the contact
+/// page; and pages without an overflow, whose title reaches the bar's
+/// end. Mutations: the back arrow's column not mirrored; the contact
 /// overflow's; the identity overflow's place not mirrored; either menu
 /// at the window's left edge right to left; the back arrow declared
-/// after the title.
+/// after the title; the identity overflow's slot drawn without
+/// `own-overflow-shown`.
 #[test]
 fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
     const NEAR: f32 = 0.5;
@@ -2286,6 +2288,48 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
                 &button,
                 "identity",
             );
+
+            // Pages without an overflow -- the Contacts list, and an
+            // identity's page with two held (identities F28) -- give the
+            // title the bar's end: no empty column and no 48 px slot stands
+            // in it, whichever the direction.
+            let no_overflow = |view: &View, title: &str, what: &str| {
+                let back = common::Edges::of(&one(view, &view.window().get_cards_back()));
+                let title = common::Edges::of(&one(view, &spoken(title)));
+                assert!(
+                    (edge(&back, start_at) - start_at).abs() < NEAR,
+                    "{how} {what}: the back arrow at the start, {start_at}: {}..{}",
+                    back.left,
+                    back.right
+                );
+                assert!(
+                    (edge(&title, end_at) - end_at).abs() < NEAR,
+                    "{how} {what}: the title to the bar's end, {end_at}: {}..{}",
+                    title.left,
+                    title.right
+                );
+            };
+            let mut view = second_view();
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 720.0));
+            view.window().set_rtl(rtl);
+            let mut model = UiModel::new();
+            open_contacts(&mut view, &mut model);
+            no_overflow(&view, text(UiText::ContactsTitle), "contacts");
+
+            let (view, _model, _behind) = behind_page();
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 720.0));
+            view.window().set_rtl(rtl);
+            settle();
+            assert!(
+                !shows(&view, text(UiText::IdentityOptions)),
+                "{how}: no overflow"
+            );
+            let title = view.window().get_own_card_title().to_string();
+            no_overflow(&view, &title, "identity with two held");
         }
     }
 }
