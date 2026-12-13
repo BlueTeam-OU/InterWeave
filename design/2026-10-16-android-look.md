@@ -180,14 +180,16 @@ From the top:
   focus order). The rule holds whichever control in the conversation
   had focus. The rule also holds when no control had focus, as after a
   touch on the back arrow or a Back gesture: the row takes focus all
-  the same. Its ring follows §7: it is drawn for keyboard focus,
-  never after a touch (Android review F5), so a person who came back
-  by a touch sees no ring, and a person who had moved by Tab sees the
-  row's ring at once. If the
+  the same. Its ring follows §7: the ring is drawn for keyboard
+  focus and never after a touch (Android review F5), so a person who
+  came back by a touch on the back arrow or by a Back gesture sees no
+  ring, and a person who had moved focus with Tab sees the row's ring
+  at once. If the
   conversation has no row on Chats when the person comes back, focus
-  goes to the "Conversations" title (§9). Whether it has a row is
-  `design/2026-10-27-start-window.md` §3's rule for what Chats lists,
-  with its §6.1 exception. The conversation has no row,
+  goes to the "Conversations" title (§9). Whether the conversation has
+  a row is decided by `design/2026-10-27-start-window.md` §3's rule
+  for what Chats lists, with that rule's one exception (start-window
+  §6.1). The conversation has no row,
   for example, when a channel that is left (in this process or an
   earlier one) or not joined holds nothing unread or kept any more,
   whether the person left it while it was open, or it was listed only
@@ -209,11 +211,12 @@ From the top:
   back (`design/2026-11-04-identities.md`). With the list and the
   conversation side by side, Back leaves the app and no conversation
   is closed (§8). Opening a notification of the identity in front
-  closes nothing there either: that identity's Chats is already on
-  screen (identities §9), the conversation stays shown beside it, as
-  start-window §6.1 and channel join/leave F17 already say, and focus
-  stays on the control that had it, since nothing the person was on
-  has gone. So this rule never applies there.
+  closes nothing in that layout either. That identity's Chats is
+  already on screen (identities §9), and the conversation stays shown
+  beside it (start-window §6.1, channel join/leave F17). Focus stays
+  on the control that had it, because the conversation and that
+  control are still on screen. The Back to Chats rule therefore never
+  applies with the list and the conversation side by side.
 - **The list.** Each conversation is a Material list item, at least
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
@@ -712,16 +715,18 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     under the app bar.
 24. **Back to Chats** (§5), in a narrow window: a phone-wide portrait
     window on the Pixel 9a, and a desktop window narrower than the
-    two-pane width; the rows for the list and the conversation side
-    by side are run in a window wide enough for both panes. Chats
-    lists at least three conversations, so that
-    the row of the conversation the person leaves is neither the first
+    two-pane width. The two rows of the table below that begin "the
+    list and the conversation side by side" are not about a narrow
+    window: they are about a window wide enough for both panes. Chats
+    lists at least three conversations, so that the row of the
+    conversation the person leaves is neither the first
     nor the last. "Keyboard" on the phone means a hardware keyboard,
     and the check there is the row's ring seen in a screenshot: the
     Android build has no accessibility tree (§7), so no tool reads
-    focus there. A keyboard run reaches the control it starts from by
-    Tab, so the ring is drawn (§5). "Tests" means a ui-slint view test that asserts the
-    focused item after the person leaves the conversation. On main
+    focus there. A keyboard run reaches the control it starts from
+    with Tab, so focus is keyboard focus and its ring is drawn (§5).
+    "Tests" means a ui-slint view test that asserts the focused item
+    after the person leaves the conversation. On main
     2f318a135, no code places focus after Back in a narrow window
     (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
     had focus: in that case focus already goes to the conversation's
