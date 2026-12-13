@@ -497,6 +497,15 @@ impl UiModel {
     /// store.
     #[must_use]
     pub fn conversation_hide_offered(&self, key: &ConversationKey) -> bool {
+        // §6: a channel the identity joined or the configuration names is
+        // listed whether or not it holds a post, so a hide would do nothing.
+        if let ConversationKey::Channel(channel) = key
+            && self
+                .channel_standing(channel)
+                .is_some_and(|s| !s.listed_while_held())
+        {
+            return false;
+        }
         // The windowed mode's summary counts the store's rows, held or not:
         // a conversation the store holds an unread or kept row of is not
         // one this hides, and the mark would hide those rows too.

@@ -1975,3 +1975,112 @@ fn a_messages_hide_takes_its_windowed_conversation_only_when_nothing_else_is_lef
     stored.hide(held);
     assert_eq!(listed(&stored), [key(&q)], "the store holds an unread row");
 }
+
+// --- Hide on a channel's row (human-client-ui.md §6) ------------------------
+
+/// Whether the model lists conversations from the store's summaries.
+#[derive(Clone, Copy, Debug)]
+enum Mode {
+    Windowed,
+    Whole,
+}
+
+/// A model in `mode` holding `channel`'s one post as a read, unkept row.
+fn channel_read(mode: Mode, channel: &ChannelId) -> UiModel {
+    let mut model = UiModel::new();
+    if matches!(mode, Mode::Windowed) {
+        model.started(
+            Vec::new(),
+            vec![StoredSummary {
+                conversation: ConversationKey::Channel(channel.clone()),
+                unread: 1,
+                kept: 0,
+                newest: Some(NewestRow::message(Table::Unread, row(1), 1, "hello")),
+            }],
+            None,
+        );
+    }
+    model.unread_listed(vec![ListedInbound {
+        row: row(1),
+        origin: Origin::Channel {
+            channel: channel.clone(),
+            publisher: peer(),
+        },
+        envelope: envelope(1, "hello"),
+        received_at: 1,
+    }]);
+    model.read(row(1));
+    model
+}
+
+fn channel(name: &str) -> (ChannelId, ConversationKey) {
+    let id = ChannelId::parse(name).expect("channel");
+    (id.clone(), ConversationKey::Channel(id))
+}
+
+fn no_hide(model: &UiModel, key: &ConversationKey) {
+    assert!(!model.conversation_hide_offered(key));
+    assert_eq!(model.hide_conversation_intent(key), None);
+    assert!(listed(model).contains(key), "and it stays listed");
+}
+
+/// Mutation: no channel guard in `conversation_hide_offered`.
+#[test]
+fn a_joined_channel_with_a_read_unkept_post_offers_no_hide() {
+    for mode in [Mode::Windowed, Mode::Whole] {
+        let (id, key) = channel("general");
+        let mut model = channel_read(mode, &id);
+        model.channels_listed(vec![(id.clone(), 5)], Vec::new());
+        no_hide(&model, &key);
+        // A stored join the session does not hold is listed as well.
+        model.channels_refused(vec![id]);
+        no_hide(&model, &key);
+    }
+}
+
+/// Mutation: the guard ignoring the configuration's channels.
+#[test]
+fn a_configured_channel_with_a_read_unkept_post_offers_no_hide() {
+    for mode in [Mode::Windowed, Mode::Whole] {
+        let (id, key) = channel("room");
+        let mut model = channel_read(mode, &id);
+        model.channels_listed(Vec::new(), vec![id]);
+        no_hide(&model, &key);
+    }
+}
+
+/// Mutation: the guard also refusing a left channel.
+#[test]
+fn a_left_channel_with_a_read_unkept_post_offers_hide_and_it_leaves_the_list() {
+    for mode in [Mode::Windowed, Mode::Whole] {
+        let (id, key) = channel("gone");
+        let mut model = channel_read(mode, &id);
+        model.channels_listed(Vec::new(), Vec::new());
+        model.carry_channels_left(vec![id]);
+        // A left channel holding only read posts is not in Chats already
+        // (it is listed while it holds something unread, kept or open), so
+        // the hide's offer, not its effect on the list, is what this pins.
+        assert!(model.conversation_hide_offered(&key), "{mode:?}");
+        assert_eq!(
+            model.hide_conversation_intent(&key),
+            Some(Intent::HideConversation(key.clone()))
+        );
+        model.hide_conversation(&key);
+        assert!(!listed(&model).contains(&key), "{mode:?}");
+        model.snackbar_closed(snack_id(&model));
+        assert!(!listed(&model).contains(&key), "{mode:?}");
+    }
+}
+
+/// A channel nothing joined, which only a post brought: as any row.
+#[test]
+fn a_never_joined_channel_with_a_read_unkept_post_offers_hide() {
+    for mode in [Mode::Windowed, Mode::Whole] {
+        let (id, key) = channel("stranger");
+        let mut model = channel_read(mode, &id);
+        model.channels_listed(vec![(channel("other").0, 5)], Vec::new());
+        assert!(model.conversation_hide_offered(&key), "{mode:?}");
+        model.hide_conversation(&key);
+        assert!(!listed(&model).contains(&key), "{mode:?}");
+    }
+}
