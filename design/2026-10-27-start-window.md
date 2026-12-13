@@ -573,13 +573,14 @@ the app learns of each at a different moment:
     a release under §5.1, or after closing and reopening the
     conversation) changes no count.
   - **A card that arrives while the app runs** is not in the badge
-    at first: the store commits it unread, the app tells it only as
-    `UnreadNotListed` (`facade.rs`), and the model is not told of the
-    arrival. It enters its conversation's badge at the next relist of
-    the conversation summaries (on the client's `UnreadInStore`
-    event, which counts by kind) or at the next start, and from then
-    this section holds for it (rust-ui-dev-02, REPLY 01a26de7-55c5,
-    read in the code, not run).
+    at first: the store commits it unread, the app reports it only
+    as the problem `UnreadNotListed` (`facade.rs`), and the model is
+    not told of the arrival. The card enters its conversation's
+    badge the next time the app lists the conversation summaries
+    (the client's `UnreadInStore` event starts that listing, which
+    counts rows by kind), or at the next start. From then on, this
+    section holds for it (rust-ui-dev-02, REPLY 01a26de7-55c5, found
+    by reading the code, not by running it).
   - **Its conversation stays on Chats for the session**, even when
     the card is its only row: the start listed it, and it is listed
     again at every start, so taking the conversation off Chats after
@@ -1301,12 +1302,14 @@ line. Two of five failing is enough to reopen §6.
   `CardPreviewReceived` for the session, though the conversation shows
   no card. Accepted for the same reason: correcting it means reading
   the summary again per session for a row only damage makes.
-- **A badge count at the arrival of a card that cannot be judged**
-  (§6.1): from the arrival to the next relist of the conversation
-  summaries or the next start, such a card is in no badge, and only
-  `UnreadNotListed` tells it. Accepted: telling the model of the
-  arrival would add a path for a card only store damage makes, and
-  from the relist on §6.1 holds.
+- **A badge count at the arrival of a card whose contact rows the
+  store refuses as corrupt** (§6.1): from the arrival until the next
+  time the app lists the conversation summaries, or until the next
+  start, such a card is in no badge, and the problem
+  `UnreadNotListed` is the only report of it. Accepted: telling the
+  model of the arrival would add a code path for a card that only
+  damage to the store makes, and §6.1 holds for the card from that
+  listing onward.
 
 ## 13. Questions
 
