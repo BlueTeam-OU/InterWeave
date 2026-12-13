@@ -235,6 +235,23 @@ pub(crate) struct Announcements {
 }
 
 impl Announcements {
+    /// What `message` tells a screen reader to say, when it is this
+    /// client's and says something. The app speaks through two live
+    /// regions and empties the one it is not using each time it speaks
+    /// (`announce_in` in ui-slint), and that empty text is raised as an
+    /// announcement too, which a listener can hear without the text beside
+    /// it (#898's CI heard `[""]` alone, its listener started just after
+    /// the app's start). A screen reader says nothing for it, so neither
+    /// does this.
+    fn said(&self, message: &zbus::Message) -> Option<String> {
+        let header = message.header();
+        if header.sender().map(zbus::names::UniqueName::as_str) != Some(self.from.as_str()) {
+            return None;
+        }
+        let (_, _, _, said, _) = message.body().deserialize::<Event>().ok()?;
+        String::try_from(said).ok().filter(|said| !said.is_empty())
+    }
+
     /// Wait until `text` is announced, and return everything heard so far.
     pub(crate) async fn until(&mut self, text: &str, log: impl Fn() -> String) -> Vec<String> {
         use futures_util::StreamExt as _;
@@ -248,13 +265,7 @@ impl Announcements {
                     log()
                 );
             };
-            let header = message.header();
-            if header.sender().map(zbus::names::UniqueName::as_str) != Some(self.from.as_str()) {
-                continue;
-            }
-            if let Ok((_, _, _, said, _)) = message.body().deserialize::<Event>()
-                && let Ok(said) = String::try_from(said)
-            {
+            if let Some(said) = self.said(&message) {
                 self.heard.push(said);
             }
         }
@@ -270,13 +281,7 @@ impl Announcements {
         while let Ok(Some(Ok(message))) =
             tokio::time::timeout_at(deadline, self.stream.next()).await
         {
-            let header = message.header();
-            if header.sender().map(zbus::names::UniqueName::as_str) != Some(self.from.as_str()) {
-                continue;
-            }
-            if let Ok((_, _, _, said, _)) = message.body().deserialize::<Event>()
-                && let Ok(said) = String::try_from(said)
-            {
+            if let Some(said) = self.said(&message) {
                 self.heard.push(said);
             }
         }
