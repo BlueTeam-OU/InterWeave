@@ -25,7 +25,7 @@ Support first-party desktop and Android human clients while preserving Model B e
        Human client UI       Claude bridge
 ```
 
-`human` and `claude`, here and in every example below, are the endpoints' local aliases. Since ADR-0067 an EndpointId is the derived name of the endpoint's own key, and that id, not the alias, is what `source_endpoint`, `destination_endpoint`, and the directory carry; a client's `--endpoint` and `default_direct_endpoint` take either (`contracts/ENDPOINTS.md`).
+`human` and `claude`, here and below, are the local aliases under which a profile names its own endpoints; where another peer's UI shows them, in the directory and trust examples, they are that UI's own labels for the ids it was given. Since ADR-0067 an EndpointId is the derived name of the endpoint's own key, and that id, not the alias, is what `source_endpoint`, `destination_endpoint`, and the directory carry; a client's `--endpoint` and `default_direct_endpoint` take either (`contracts/ENDPOINTS.md`).
 
 On desktop the daemon owns the key/runtime. On Android the foreground-service-owned embedded `TransportRuntime` owns them. In both cases the human UI/domain layer does not own libp2p policy directly.
 
@@ -104,7 +104,7 @@ Alice Human UI
 
 Alice's Claude bridge does not receive that message.
 
-If Bob instead targets `claude`, only Alice's active `claude` endpoint receives it.
+If Bob instead targets the EndpointId of Alice's `claude` endpoint, only that endpoint, while active, receives it.
 
 ## Peer-only direct flow
 
@@ -150,8 +150,8 @@ The human UI can ask the daemon for a trusted peer's currently advertised endpoi
 ```text
 Peer Alice
   available routes:
-    human
-    claude
+    <EndpointId>   (shown under this UI's label "human")
+    <EndpointId>   (shown under this UI's label "claude")
 ```
 
 The transport returns only EndpointIds. The UI may map them to locally configured labels/icons, but those labels are application-owned.
@@ -167,7 +167,7 @@ A human UI may show:
 ```text
 PeerId: 12D3...
 Trusted: yes
-Routes currently advertised: human, claude
+Routes currently advertised: 2 (this UI's labels: human, claude)
 ```
 
 It must not render `claude` as cryptographic evidence that the remote process is Claude, nor `human` as proof that a particular person is present.
@@ -204,7 +204,7 @@ That application protocol must remain above this project. In particular, this tr
 3. daemon validates configured/enabled endpoint and grants exclusive lease;
 4. `human` becomes locally routable and, if configured, remotely advertised;
 5. UI disconnect/restart removes lease immediately; EndpointId leases require negotiated IPC keepalive by default, so a half-open/wedged first-party client is closed and its lease released after bounded missed probes;
-6. remote directory stops listing `human` after fresh query/cache expiry;
+6. remote directory stops listing its EndpointId after fresh query/cache expiry;
 7. direct requests during downtime receive `no_route`;
 8. reconnect obtains a new lease and routing resumes without changing PeerId.
 
