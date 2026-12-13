@@ -2324,7 +2324,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    text). In each of the three places, two long presses at different points
    of the card open the menu at the same place.
 8. Delete contact Carol, then accept a card on one of Carol's routes
-   (case N): Delete's Undo is gone. Move a route, then accept a card on
+   (case N): Delete's Undo is gone. An Undo of Delete contact that the
+   store refuses (the store degraded before Undo) leaves the contact
+   deleted, closes the snackbar and shows the storage notice, and a
+   desktop screen reader announces the refusal (§6.3; TalkBack blocked,
+   §8). Move a route, then accept a card on
    it: the Move's Undo is gone. No action and no Undo leaves a contact
    holding two routes of one PeerId (the Move picker omits a contact
    that holds a route of that PeerId when the picker opens, and a Move
