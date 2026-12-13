@@ -467,6 +467,69 @@ mod tests {
         harness.stop().await;
     }
 
+    /// `admin.status`'s `kademlia` block (3.1) over a real connection: a
+    /// 3.1 connection is served the runtime's block as it gave it, and
+    /// none when the runtime gives none (Kademlia off); a 3.0 connection
+    /// is served none even while the runtime gives one, the 3.1
+    /// connection beside it on the same server the positive control.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_status_carries_the_kademlia_block_at_three_one_only() {
+        use interweave_kademlia_control_api::{
+            ActiveQueries, KademliaMode, KademliaStatus, NetworkHash,
+        };
+        let block = KademliaStatus {
+            mode: KademliaMode::Client,
+            protocol_hash: NetworkHash::parse("ygneka5pm3tlc4zypofzfj4vsq").expect("hash"),
+            routing_peer_count: 7,
+            nonempty_bucket_count: 2,
+            active_queries_by_class: ActiveQueries {
+                bootstrap: 1,
+                targeted: 3,
+                exploration: 0,
+            },
+            pending_behaviour_dials: 4,
+            last_query_progress_at: Some(1_700_000_000_042),
+        };
+        let fake = Fake::default();
+        let harness = Harness::start(&fake, config());
+        let status = |minor: u64| {
+            let path = harness.paths.admin.clone();
+            async move {
+                let mut client = Client::connect(&path).await;
+                client
+                    .hello(&ADMIN.replace(r#""minor":0"#, &format!(r#""minor":{minor}"#)))
+                    .await;
+                client
+                    .send(r#"{"type":"request","id":"k","method":"admin.status"}"#)
+                    .await;
+                let response = client.response().await;
+                let body: serde_json::Value = serde_json::from_str(&response.body).expect("json");
+                assert_eq!(body["ok"], true, "3.{minor}: {}", response.body);
+                body["result"].get("kademlia").cloned()
+            }
+        };
+
+        fake.script().kademlia = Some(block);
+        assert_eq!(
+            status(1).await,
+            Some(serde_json::json!({
+                "mode": "client",
+                "protocol_hash": "ygneka5pm3tlc4zypofzfj4vsq",
+                "routing_peer_count": 7,
+                "nonempty_bucket_count": 2,
+                "active_queries_by_class": {"bootstrap": 1, "targeted": 3, "exploration": 0},
+                "pending_behaviour_dials": 4,
+                "last_query_progress_at": 1_700_000_000_042_u64
+            })),
+            "3.1 is served the runtime's block"
+        );
+        assert_eq!(status(0).await, None, "3.0 is served none");
+
+        fake.script().kademlia = None;
+        assert_eq!(status(1).await, None, "Kademlia off: none at 3.1");
+        harness.stop().await;
+    }
+
     /// An admin method on the data socket is refused before dispatch and
     /// COUNTED; the admin socket reports the count.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

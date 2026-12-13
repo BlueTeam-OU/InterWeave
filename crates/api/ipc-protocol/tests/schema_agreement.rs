@@ -1008,6 +1008,26 @@ fn relay_server_view() -> interweave_local_client_api::RelayServerView {
     }
 }
 
+/// `admin-status`'s `kademlia` block (3.1), with a query progressed.
+fn kademlia_status() -> interweave_kademlia_control_api::KademliaStatus {
+    use interweave_kademlia_control_api::{
+        ActiveQueries, KademliaMode, KademliaStatus, NetworkHash,
+    };
+    KademliaStatus {
+        mode: KademliaMode::Server,
+        protocol_hash: NetworkHash::parse("ssbtblqj7mexczivog5qfbfjvi").expect("hash"),
+        routing_peer_count: 11,
+        nonempty_bucket_count: 3,
+        active_queries_by_class: ActiveQueries {
+            bootstrap: 1,
+            targeted: 0,
+            exploration: 2,
+        },
+        pending_behaviour_dials: 4,
+        last_query_progress_at: Some(1_700_000_000_000),
+    }
+}
+
 /// Every result type, with the schema the method table names for it.
 fn every_result() -> Vec<(&'static str, Value)> {
     let admin = AdminStatusResult::new(
@@ -1027,11 +1047,14 @@ fn every_result() -> Vec<(&'static str, Value)> {
             events_dropped: Some(4),
             events_refused: Some(5),
             relay_server: Some(relay_server_view()),
+            kademlia: Some(kademlia_status()),
         },
         ServerCounters {
             events_dropped_at_close: Some(6),
             ..ServerCounters::default()
         },
+        // 3.1, so the result carries the `kademlia` block it widened by.
+        IpcVersion { major: 3, minor: 1 },
     );
     let list = EndpointList::from_views(vec![
         EndpointAdminView {

@@ -379,10 +379,6 @@ async fn greet(
 /// server's violation rather than a version to adopt. The major is not compared here: the
 /// `hello_response` parser refuses any but [`IPC_MAJOR`](interweave_ipc_protocol::IPC_MAJOR),
 /// which is the only one offered.
-#[allow(
-    clippy::absurd_extreme_comparisons,
-    reason = "IPC_MAX_MINOR is 0 at 3.0, so the bound reads as == today; it is the rule for every later minor"
-)]
 fn selectable(offered: IpcVersion, selected: IpcVersion) -> bool {
     selected.minor <= offered.minor && selected.minor <= IPC_MAX_MINOR
 }

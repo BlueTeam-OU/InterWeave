@@ -50,6 +50,8 @@ pub(crate) struct Script {
     pub(crate) health: Option<Health>,
     /// The session-queue drop count the port reports; `None` keeps none.
     pub(crate) events_dropped: Option<u64>,
+    /// The Kademlia block the port reports; `None` is Kademlia off.
+    pub(crate) kademlia: Option<interweave_kademlia_control_api::KademliaStatus>,
     /// Lease epochs minted.
     pub(crate) epochs: u32,
     /// When set, `join` panics: a binding bug the server must survive.
@@ -319,12 +321,13 @@ impl AdminPort for FakeAdmin {
 
     async fn status(&self) -> Result<AdminStatus, TransportError> {
         // One lock: a second guard in the struct literal below deadlocks.
-        let (health, leased, events_dropped) = {
+        let (health, leased, events_dropped, kademlia) = {
             let script = self.fake.script();
             (
                 script.health.unwrap_or(Health::Healthy),
                 script.leased.len(),
                 script.events_dropped,
+                script.kademlia.clone(),
             )
         };
         Ok(AdminStatus {
@@ -337,6 +340,7 @@ impl AdminPort for FakeAdmin {
             events_dropped,
             events_refused: Some(9),
             relay_server: None,
+            kademlia,
         })
     }
 
