@@ -87,7 +87,7 @@ Alice runs one PeerId with `human` and `claude` endpoints. Bob's human UI target
 ```text
 Bob Human UI
   |
-  | send(peer=Alice, endpoint=human, payload)
+  | send(peer=Alice, endpoint=<EndpointId of Alice's human endpoint>, payload)
   v
 Bob daemon
   |
@@ -137,8 +137,8 @@ destination_endpoint = <EndpointId of Alice's human endpoint>
 The local reply route becomes:
 
 ```text
-source = Alice/human
-destination = Bob/human
+source = Alice / <EndpointId of Alice's human endpoint>
+destination = Bob / <EndpointId of Bob's human endpoint>
 ```
 
 If Alice's `human` IPC lease disappears, a stale local reply route fails; it never switches to `claude` or the profile default.
