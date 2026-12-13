@@ -2067,8 +2067,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// ([`UiModel::card_set_aside`]); the row is counted among the rows not
     /// shown through [`Self::hidden_rows`] either way.
     fn reapply_set_aside(&mut self) {
-        for (conversation, _) in &self.set_aside {
-            self.model.card_set_aside(conversation);
+        for (conversation, row) in &self.set_aside {
+            self.model.card_set_aside(conversation, *row);
         }
     }
 
@@ -2148,7 +2148,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             Update::CardSetAside { conversation, row } => {
                 let held = self.set_aside.iter().any(|(_, r)| *r == row);
                 if !held && self.set_aside.len() < crate::facade::TOLD_SET_ASIDE_CAP {
-                    self.model.card_set_aside(&conversation);
+                    self.model.card_set_aside(&conversation, row);
                     self.set_aside.push((conversation, row));
                 }
             }
@@ -3474,13 +3474,15 @@ mod tests {
     /// A card set aside is moved once and the move survives a relist, which
     /// counts it as a card again: the conversation's count is the store's
     /// less the moved rows, the rows not shown the store's and the moved
-    /// ones. The move announces nothing, and past the cap a new row is not
-    /// moved. Mutations: the re-apply after a relist removed -- the count
-    /// returns; the held-row check removed -- a row is moved twice; the cap
+    /// ones. The move announces nothing, a card above the mark the counts
+    /// were read at takes nothing off them, and past the cap a new row is
+    /// not moved. Mutations: the re-apply after a relist removed -- the
+    /// count returns; the held-row check removed -- a row is moved twice;
+    /// the mark ignored -- the card above it lowers the count; the cap
     /// check removed -- the rows grow past it.
     #[test]
     fn a_set_aside_card_is_moved_once_and_a_relist_keeps_the_move() {
-        let listing = |unread| Update::SummariesListed {
+        let listing = |unread, mark| Update::SummariesListed {
             summaries: vec![interweave_human_ui_model::StoredSummary {
                 conversation: general(),
                 unread,
@@ -3492,7 +3494,7 @@ mod tests {
                     "hello",
                 )),
             }],
-            counted_through: None,
+            counted_through: Some(RowId::from_stored(mark)),
             undecodable: 0,
             kept: 0,
         };
@@ -3509,15 +3511,23 @@ mod tests {
         };
         let mut side = ModelSide::new(Nothing, Nothing);
         side.apply(started(0, 0));
-        side.apply(listing(3));
+        side.apply(listing(3, 9));
         side.apply(moves(1));
         side.apply(moves(1));
         assert_eq!(count(&side), Some(2), "moved once");
         assert_eq!(side.hidden_rows(), 1);
         assert!(side.take_problems().is_empty(), "announces nothing");
-        side.apply(listing(3));
+        side.apply(listing(3, 9));
         assert_eq!(count(&side), Some(2), "the relist kept the move");
         assert_eq!(side.hidden_rows(), 1);
+        // A damaged card committed after the counts were read was never in
+        // them: it is a row not shown, and the count stands.
+        side.apply(moves(50));
+        assert_eq!(count(&side), Some(2), "above the mark: nothing to move");
+        assert_eq!(side.hidden_rows(), 2);
+        // A relist read after it counts it, as a card: moved off again.
+        side.apply(listing(4, 50));
+        assert_eq!(count(&side), Some(2), "the relist that counts it moves it");
 
         let cap = i64::try_from(crate::facade::TOLD_SET_ASIDE_CAP).unwrap();
         for row in 2..=cap + 5 {

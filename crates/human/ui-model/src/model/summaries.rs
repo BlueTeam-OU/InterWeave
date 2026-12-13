@@ -292,13 +292,18 @@ impl UiModel {
         }
     }
 
-    /// An unread card of `conversation` that the store's page set aside as
-    /// corrupt leaves the conversation's unread count for this session: the
-    /// row stays unread in the store, which counts it again at the next
-    /// start. Nothing under zero; a conversation not listed has no count to
-    /// lower.
-    pub fn card_set_aside(&mut self, conversation: &ConversationKey) {
-        if let Some(windowed) = self.windowed.as_mut() {
+    /// An unread card of `conversation` at `row` that the store's page set
+    /// aside as corrupt leaves the conversation's unread count for this
+    /// session: the row stays unread in the store, which counts it again at
+    /// the next start. Only a row the counts hold is taken off them -- one
+    /// at or below the mark of the start or relist they were read at; a
+    /// damaged card committed after that was never counted, since the drain
+    /// hands over no card it cannot read. Nothing under zero; a conversation
+    /// not listed has no count to lower.
+    pub fn card_set_aside(&mut self, conversation: &ConversationKey, row: RowId) {
+        if let Some(windowed) = self.windowed.as_mut()
+            && !windowed.above_mark(row)
+        {
             windowed.left_unread(conversation);
         }
     }
@@ -452,22 +457,26 @@ mod tests {
     }
 
     /// A card set aside leaves its conversation's count, never below zero,
-    /// and a conversation not listed is left alone. Mutation: the
-    /// `left_unread` call removed -- the count stands.
+    /// and a conversation not listed is left alone; a card above the mark
+    /// the counts were read at was never in them and takes nothing off.
+    /// Mutations: the `left_unread` call removed -- the count stands; the
+    /// mark ignored -- the card above it lowers the count.
     #[test]
     fn a_card_set_aside_leaves_its_conversations_count() {
         let mut model = UiModel::new();
         model.started(
             Vec::new(),
             vec![summary(P, 2, Table::Unread, 1, 10, "older")],
-            None,
+            Some(RowId::from_stored(20)),
         );
-        model.card_set_aside(&direct(P));
+        model.card_set_aside(&direct(P), RowId::from_stored(21));
+        assert_eq!(listed(&model, P).unread, 2, "above the mark: never counted");
+        model.card_set_aside(&direct(P), RowId::from_stored(5));
         assert_eq!(listed(&model, P).unread, 1);
-        model.card_set_aside(&direct(P));
-        model.card_set_aside(&direct(P));
+        model.card_set_aside(&direct(P), RowId::from_stored(6));
+        model.card_set_aside(&direct(P), RowId::from_stored(7));
         assert_eq!(listed(&model, P).unread, 0, "never below zero");
-        model.card_set_aside(&direct(Q));
+        model.card_set_aside(&direct(Q), RowId::from_stored(8));
         assert!(
             model.conversations().iter().all(|s| s.key != direct(Q)),
             "an unlisted conversation is not made"
