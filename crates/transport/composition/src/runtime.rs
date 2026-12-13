@@ -1470,12 +1470,12 @@ impl Driver {
         // lost) moves the provider at once, and the provider takes each
         // summary whole
         // (`a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`).
-        // It is not the only feed: the substrate DROPS an informational
-        // edge (a relay event) when its outbox has no base room, and only
-        // `ConnectivityChanged` bypasses that, so `publish_state`'s
-        // per-round status read feeds the provider too and corrects a
-        // lost edge within one round
-        // (`a_lost_reservation_edge_degrades_server_mode_kademlia_within_a_round`).
+        // `publish_state`'s per-round status read feeds the provider too:
+        // the libp2p runtime queues its relay events under the
+        // base-capacity rule (`buffer_informational`), so one can be
+        // dropped when its outbox has no base room, and the round read is
+        // what corrects the provider then
+        // (`a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`).
         self.discovery.set_connectivity(&summary);
         let unchanged = self.last_summary.as_ref().is_some_and(|last| {
             ConnectivitySummary {
@@ -1514,10 +1514,14 @@ impl Driver {
     /// an admin port reads and the summary, normalized.
     async fn publish_state(&mut self) {
         let status = self.swarm.status(None).await.ok();
-        // THE BACKSTOP FOR A DROPPED EDGE, before the health is read: the
-        // substrate's word every round, so Kademlia's server-mode health
-        // never rests on an edge event that the substrate's outbox dropped
-        // (`a_lost_reservation_edge_degrades_server_mode_kademlia_within_a_round`).
+        // THE BACKSTOP FOR A DROPPED EDGE: the substrate's word every
+        // round, so Kademlia's server-mode evidence does not wait on an
+        // edge event the substrate's outbox dropped
+        // (`a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`).
+        // It moves the PROVIDER this round; the health read just below
+        // is the manager's, which learns the provider's change at the
+        // next round's drain, so the published aggregate follows a round
+        // later.
         if let Some(status) = status.as_ref() {
             self.discovery.set_connectivity(&status.connectivity);
         }

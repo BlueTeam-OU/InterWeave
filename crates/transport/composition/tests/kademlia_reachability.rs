@@ -225,17 +225,20 @@ async fn a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_d
 }
 
 /// THE PER-ROUND BACKSTOP. The relay client's `RelayReservationChanged`
-/// is informational: the substrate drops it when its outbox has no base
-/// room, and only `ConnectivityChanged` bypasses that. Here no event runs
-/// the driver's announce once the reservation is held, so the provider
-/// can learn the loss only from the status the driver reads each round.
+/// is queued under the libp2p runtime's base-capacity rule, so the
+/// substrate can drop it when its outbox has no base room. Here no event
+/// runs the driver's announce once the reservation is held, so the
+/// provider can learn the loss only from the status the driver reads each
+/// round. It holds that the round read moves health at all, not how many
+/// rounds it takes: the published aggregate follows the manager's next
+/// drain, and the wait below is generous.
 ///
 /// The hook withholds MORE than the substrate can drop: the relay
 /// connection's `Disconnected` runs the announce too, and no host-local
 /// case loses a reservation while its connection holds, so the edge
 /// alone cannot be withheld here; the whole announce is.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_lost_reservation_edge_degrades_server_mode_kademlia_within_a_round() {
+async fn a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read() {
     let ip = interweave_test_support::net::require_private_interface_v4();
     let (b_id, b) = id();
     let (a_id, a) = id();
