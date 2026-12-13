@@ -620,6 +620,37 @@ fn tab_reaches_the_switch_and_every_stop_of_the_switcher() {
     assert!(!view.window().get_id_switcher().open);
 }
 
+/// A notification of no one identity opens the switcher over a narrow
+/// conversation and asks the root's Chats (`show_chats`): the switcher's
+/// title keeps focus, nothing is sent to the Chats row behind its scrim
+/// (#909 F1; look section 5, "Other ways of leaving keep their own
+/// targets"). Mutation: `show_chats` placing Back to Chats' focus -- the
+/// row takes focus from the title.
+#[test]
+fn show_chats_places_nothing_and_the_switcher_keeps_its_title() {
+    let (mut model, conversation) = model_with(&["a", "b"]);
+    let mut view = view(390.0);
+    turn(&mut view, &mut model);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_list_shown(), "control: the pane shows");
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenSwitcher, false);
+    // The title has taken focus before the Chats is taken: on a phone the
+    // wake, take and render after the switcher's draw outlast its 1 ms.
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "identity-switcher-title", "control");
+    view.show_chats();
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    for _ in 0..12 {
+        elapse(35);
+    }
+    assert!(view.window().get_list_shown(), "Chats under the switcher");
+    assert_eq!(focus_id(&view), "identity-switcher-title");
+}
+
 #[test]
 fn back_closes_the_switcher_with_nothing_changed() {
     let (mut model, _) = model_with(&["a", "b"]);

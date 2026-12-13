@@ -95,9 +95,9 @@ pub trait Surface {
     }
     /// Show Chats of the identity in front with nothing open over it: no
     /// conversation, reader or page, whatever the person was on, in
-    /// every layout. A store discard's restart and the switcher ask it;
-    /// a notification of the identity in front asks
-    /// [`Self::show_front_chats`]. Nothing by default: a surface that draws no pages has nothing to close.
+    /// every layout. A notification that opens the switcher asks it; one
+    /// of the identity in front asks [`Self::show_front_chats`]. Nothing
+    /// by default: a surface that draws no pages has nothing to close.
     fn show_chats(&mut self) {}
     /// Show Chats for a notification of the identity already in front
     /// ([`ModelSide::open_notification`]; identities §9): a surface with
@@ -4377,8 +4377,9 @@ mod tests {
     /// asks the surface for Chats, which closes the page the person was
     /// on; one that begins a transition does not, its Chats being what
     /// the transition ends in. Mutations: the `ShowChats` arm dropping
-    /// `show_chats` -- the first two asserts fail; the `Opening` arm
-    /// calling it -- the last fails.
+    /// `show_front_chats`, or calling `show_chats` in its place -- the
+    /// first two asserts fail; the `Opening` arm calling it -- the last
+    /// fails.
     #[test]
     fn a_notification_that_switches_nothing_shows_chats() {
         let log: Log = std::rc::Rc::default();

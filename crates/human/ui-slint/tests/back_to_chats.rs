@@ -31,8 +31,8 @@ use interweave_human_ui_slint::{View, ViewEvent};
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
-use slint::platform::{Key, WindowEvent};
-use slint::{ComponentHandle as _, Model as _};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{ComponentHandle as _, LogicalPosition, Model as _};
 
 fn text(t: UiText) -> &'static str {
     placeholder_en::text(t)
@@ -272,6 +272,26 @@ fn touch_back_arrow(view: &View) {
     slint::platform::update_timers_and_animations();
 }
 
+/// The back arrow tapped by a finger: a pointer down and up at its centre.
+fn tap_back_arrow(view: &View) {
+    let arrow = labelled(view, text(UiText::BackToConversations))
+        .into_iter()
+        .next()
+        .expect("the back arrow");
+    let (at, size) = (arrow.absolute_position(), arrow.size());
+    let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let window = view.window().window();
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+    slint::platform::update_timers_and_animations();
+}
+
 /// `n` direct conversations, read, the one of peer `n - 1` newest and so
 /// first on the list.
 fn chats(n: usize) -> (UiModel, Vec<TransportIdentity>) {
@@ -448,6 +468,32 @@ fn back_with_no_control_focused_focuses_the_conversations_row() {
     }
 }
 
+/// Design F5: a person who used Tab inside the conversation, then tapped
+/// the back arrow, gets the row focused with no ring -- the touch ended
+/// keyboard mode. Mutation: the placement drawing its ring whatever the
+/// mode -- the ring shows. Control: the Tab drew a ring in the pane.
+#[test]
+fn a_tap_on_the_back_arrow_after_tabbing_focuses_the_row_without_its_ring() {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    let left = direct(&peers[2]);
+    view.render(&model);
+    open(&mut view, &mut model, &left);
+    tab_to(&view, "item:");
+    assert!(
+        common::shown_ring(view.window()).is_some(),
+        "control: the Tab drew a ring"
+    );
+    tap_back_arrow(&view);
+    let _ = turn(&mut view, &mut model);
+    assert_list_shown(&view);
+    assert_on_row(&view, &model, &left);
+    assert!(
+        common::shown_ring(view.window()).is_none(),
+        "a touch ended keyboard mode: no ring"
+    );
+}
+
 // --- item 24, case 4 ---------------------------------------------------
 
 /// Item 24 row 4: a message arrives in another conversation while this one
@@ -600,30 +646,15 @@ fn an_empty_conversation_opened_from_a_contacts_route_goes_back_to_the_heading()
     assert_on_heading(&view);
 }
 
-// --- item 24, notification (show_chats) --------------------------------
+// --- item 24, notification with the row gone ---------------------------
 
-/// Item 24 row 10: `show_chats` while a conversation is open in a narrow
-/// window, focus on a bubble: the conversation's row; and with the row
-/// gone, the heading. A wide window places nothing: Chats closes the
-/// conversation there and focus is not sent to a row or the heading.
-/// Mutations: the narrow case read after `shown` was cleared -- nothing is
-/// placed; the wide case placed too -- the control fails.
+/// Item 24 row 10, the row gone: a notification of the identity in front
+/// (`show_front_chats`) while a narrow conversation whose every message
+/// was dismissed is open, focus on its header: the heading. The row
+/// standing is `a_front_notification_in_a_narrow_window_focuses_the_conversations_row`.
+/// Mutation: no fallback -- focus stays on the header that went.
 #[test]
-fn show_chats_in_a_narrow_window_focuses_the_row_else_the_heading_and_a_wide_one_places_nothing() {
-    // The row stands.
-    let mut view = narrow();
-    let (mut model, peers) = chats(5);
-    let left = direct(&peers[2]);
-    view.render(&model);
-    open(&mut view, &mut model, &left);
-    tab_to(&view, "item:");
-    view.show_chats();
-    let _ = turn(&mut view, &mut model);
-    assert_list_shown(&view);
-    assert_on_row(&view, &model, &left);
-    assert_ring_on_row(&view, &model, &left);
-
-    // The row is gone: every message dismissed, focus on the header.
+fn a_front_notification_with_the_row_gone_goes_to_the_heading() {
     let mut view = narrow();
     let (mut model, peers) = chats(5);
     let left = direct(&peers[2]);
@@ -632,25 +663,10 @@ fn show_chats_in_a_narrow_window_focuses_the_row_else_the_heading_and_a_wide_one
     dismiss_first(&mut view, &mut model);
     assert!(model.conversations().iter().all(|c| c.key != left));
     tab_to(&view, "header-title");
-    view.show_chats();
+    view.show_front_chats();
     let _ = turn(&mut view, &mut model);
     assert_list_shown(&view);
     assert_on_heading(&view);
-
-    // Wide: nothing is placed.
-    let mut view = view_of(RuntimeHost::Daemon, 1000.0);
-    let (mut model, peers) = chats(5);
-    let left = direct(&peers[2]);
-    view.render(&model);
-    open(&mut view, &mut model, &left);
-    let held = tab_to(&view, "item:");
-    view.show_chats();
-    let _ = turn(&mut view, &mut model);
-    let after = focus_id(&view);
-    assert!(
-        !after.starts_with("conversation:") && after != "conversations-heading",
-        "a wide window places nothing: {after} (was {held})"
-    );
 }
 
 // --- item 24, Undo and Try again ----------------------------------------
@@ -1058,6 +1074,31 @@ fn a_front_notification_in_a_narrow_window_focuses_the_conversations_row() {
     assert_list_shown(&view);
     assert_on_row(&view, &model, &key);
     assert_ring_on_row(&view, &model, &key);
+}
+
+/// A conversation's snackbar leaves the screen the moment a notification
+/// of the identity in front is queued in a narrow window, which closes
+/// the conversation, so its Undo cannot be pressed after the close; in a
+/// wide window, where the conversation stays, it stays up. Mutation: the
+/// notification not judged as closing the snackbar -- the narrow one
+/// stays drawn; judged so in every width -- the wide one goes.
+#[test]
+fn a_front_notification_hides_the_snackbar_only_where_it_closes_the_conversation() {
+    for (width, closes) in [(390.0_f32, true), (1000.0, false)] {
+        let mut view = view_of(RuntimeHost::Daemon, width);
+        let (mut model, peers) = chats(5);
+        let left = direct(&peers[2]);
+        view.render(&model);
+        open(&mut view, &mut model, &left);
+        dismiss_first(&mut view, &mut model);
+        assert!(view.window().get_snack_shown(), "{width}: control: drawn");
+        view.show_front_chats();
+        assert_eq!(
+            view.window().get_snack_shown(),
+            !closes,
+            "{width}: before any take"
+        );
+    }
 }
 
 // --- item 24: a listed conversation whose page shows no item ------------
