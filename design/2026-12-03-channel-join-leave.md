@@ -706,9 +706,9 @@ last bullet's.
   when the snackbar closed, focus goes to the conversation's overflow
   button (F15), except where the snackbar closed because the
   conversation was closed (by Back or Escape in the narrow layout):
-  focus then goes to the conversation's row on the Chats list, as the
-  "Back to Chats" bullet of look spec §5 says of leaving the
-  conversation (F16). A press that
+  focus then goes to the conversation's row on the Chats list, else
+  the "Conversations" heading, as the "Back to Chats" bullet of look
+  spec §5 says of leaving the conversation (F16). A press that
   opens another page over the conversation, or in its place (for
   example, one of the conversation's own controls, or, in the wide
   layout, the Chats menu or another row on the Chats list), takes

@@ -594,9 +594,8 @@ cannot be shown, and each is found at a different moment:
     the card is its only row: the start listed it, and it is listed
     again at every start, so taking the conversation off Chats after
     it was opened would make the same conversation come and go
-    between sessions, and would need a focus target for when the
-    person comes back to Chats from it, and an answer for the wide
-    layout, where the conversation is never closed. Its badge reads 0
+    between sessions, and would need an answer for the wide layout,
+    where the conversation is never closed. Its badge reads 0
     once the page that sets the card aside is fetched; its preview
     and time stay those of the summary the start read (§12). Because
     the conversation stays listed, returning from it to Chats is the

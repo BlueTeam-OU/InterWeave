@@ -168,7 +168,9 @@ From the top:
 - **Back to Chats** (a narrow window, which shows Chats and a
   conversation one at a time). When the person leaves a conversation
   for Chats with the conversation's back arrow, Android's Back or, on
-  the desktop, Escape, focus goes to that conversation's row on the
+  the desktop, Escape, or when opening a notification of the identity
+  in front shows its Chats over the open conversation (Android;
+  `design/2026-11-04-identities.md` §9), focus goes to that conversation's row on the
   Chats list, scrolled into view. Focus goes to the row where the list
   shows it when the person comes back: while the conversation was
   open, a message that arrived in another conversation may have moved
@@ -180,11 +182,14 @@ From the top:
   or a Back gesture: the row takes focus all the same, and draws its
   ring as §7 says of keyboard focus. If the conversation has no row
   on Chats when the person comes back, focus goes to the
-  "Conversations" title (§9). The conversation has no row in two
-  cases: it was listed only because of read rows, and the session
-  bound dropped those rows while the conversation was open
-  (`design/2026-10-27-start-window.md` §7.1); or the conversation was
-  opened with no item, and so was never listed. §11 item 24 gives
+  "Conversations" title (§9). The conversation has no row, for
+  example, when the person left a channel while it was open and it
+  holds nothing unread or kept (`design/2026-12-03-channel-join-leave.md`
+  §7.3); when every row it held was dismissed or cancelled while it
+  was open (swipe spec §5, §8); or when a direct conversation opened
+  with no item from a contact's Open conversation
+  (`design/2026-10-21-contact-cards.md` §6.3) still holds none. §11
+  item 24 gives
   every case and its check. Other ways of leaving keep their own
   targets: "Hide conversation" in the conversation's header (swipe
   spec §10), and an identity's Switch back
@@ -697,8 +702,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     focus there. "Tests" means a ui-slint view test that asserts the
     focused item after the person leaves the conversation. On main
     2f318a135, no code places focus after Back in a narrow window
-    (rust-ui-dev-01, REPLY 01a26e31), so every row below is owed by the
-    build.
+    (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
+    had focus: that case reaches the row
+    (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`),
+    and its fallback to the title is owed. Every other row below is
+    owed by the build.
 
     | Case | Focus goes to | Check |
     |---|---|---|
@@ -706,7 +714,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
     | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row | tests |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
-    | the conversation no longer has a row on Chats (its only rows were read rows, and the session bound dropped them; the builder's hook brings the bound within reach), or never had one (it was opened with no item); focus was on any control, or on none | the "Conversations" title | tests |
+    | a channel left while open ("Done", channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
+    | every row of the conversation dismissed, or its only pending row cancelled, then Back | the "Conversations" title | keyboard; tests |
+    | a direct conversation opened with no item from a contact's Open conversation, nothing sent, then Back | the "Conversations" title | keyboard; tests |
+    | on Android, a notification of the identity in front opened while the conversation is open, focus on a bubble | that conversation's row, else the "Conversations" title | keyboard, on the phone, raising the notification as channel join/leave F17's check does; the desktop has no system notification (identities §9) |
     | the snackbar's Undo had focus | that conversation's row, else the "Conversations" title, as swipe spec §11 item 21 says for leaving the conversation | the check given there |
     | a channel's "Leave failed" Try again had focus | that conversation's row, else the "Conversations" title, as `design/2026-12-03-channel-join-leave.md` F16 says | the check given there |
     | Escape on the desktop | that conversation's row | blocked, not failed, while Escape does not close a conversation in a narrow window (channel join/leave F16) |
