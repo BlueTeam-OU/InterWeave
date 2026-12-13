@@ -88,6 +88,13 @@ HELLO="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["x-cont
 # order: the file's major plus ten (2.0.0 -> 12.0.0), so a text compare
 # would let it pass.
 HELLO_ABOVE="$(( ${HELLO%%.*} + 10 )).0.0"
+SEND="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["x-contract"]["version"])' "$REPO/$SCHEMAS/send-params.schema.json")"
+SEND_ABOVE="$(( ${SEND%%.*} + 10 )).0.0"
+# Below every version a schema has had: a stale claim of the current one.
+STALE=0.0.1
+# Rule 4's and rule 6's cases write their stamp into this heading, so
+# they do not depend on which stamps the prose holds today.
+HEAD="## Version negotiation and phases"
 
 printf 'test_check_ipc_prose_versions\n'
 
@@ -96,10 +103,10 @@ R="$(copy control)"
 code="$(run_code "$R")"
 if [ "$code" = 0 ]; then ok "unmutated copy exits 0"; else bad "control: want exit 0, got $code: $(run "$R")"; fi
 
-echo "--help names the five rules and the three inputs"
+echo "--help names the six rules and the three inputs"
 help="$(python3 "$CHECK" --help 2>&1)"
 for word in "IPC_MAJOR" "IPC_MAX_MINOR" "x-contract.version" "frozen" "1. highest-minor" "2. version history" \
-            "3. method parenthetical" "4. no schema version above" "5. no minor above"; do
+            "3. method parenthetical" "4. no schema version above" "5. no minor above" "6. current stamp"; do
     case "$help" in *"$word"*) ok "help says '$word'" ;; *) bad "help lacks '$word'" ;; esac
 done
 
@@ -206,6 +213,10 @@ expect_fail "$R" 4 "$(line_of "$F" "\`ipc/hello\` $HELLO_ABOVE")" "ipc/hello nam
 R="$(copy r4-name)"; F="$R/$CONTRACT"
 edit "$F" "\`ipc/hello\` 1.2.0" "\`ipc/no-such\` 1.0.0" || exit 1
 expect_fail "$R" 4 "$(line_of "$F" "\`ipc/no-such\` 1.0.0")" "a name with no schema file"
+R="$(copy r4-bare)"; F="$R/$CONTRACT"
+# The bare spelling of a schema's name is read as the ipc/ one is.
+edit "$F" "$HEAD" "$HEAD, \`send-params\` $SEND_ABOVE" || exit 1
+expect_fail "$R" 4 "$(line_of "$F" "$HEAD")" "a bare schema name above its file"
 
 R="$(copy r4-noversion)"; F="$R/$CONTRACT"
 # A schema whose version cannot be read fails the rule that needed it.
@@ -241,6 +252,22 @@ R="$(copy r5-dotted)"; F="$R/$CONTRACT"
 edit "$F" "## Version negotiation and phases" "## Version negotiation and phases 2.99.1 12.99" || exit 1
 code="$(run_code "$R")"
 if [ "$code" = 0 ]; then ok "a dotted version and a longer number are not minors"; else bad "lookarounds: $(run "$R")"; fi
+
+echo "rule 6: a parenthetical stamp names the current version"
+R="$(copy r6-bare)"; F="$R/$CONTRACT"
+# #900's miss as it was made: the bare spelling, a version behind.
+edit "$F" "$HEAD" "$HEAD (\`send-params\` $STALE)" || exit 1
+expect_fail "$R" 6 "$(line_of "$F" "$HEAD")" "a bare stamp below its file"
+R="$(copy r6-prefixed)"; F="$R/$CONTRACT"
+edit "$F" "$HEAD" "$HEAD (\`ipc/send-params\` $STALE)" || exit 1
+expect_fail "$R" 6 "$(line_of "$F" "$HEAD")" "an ipc/ stamp below its file"
+for pass_case in "current:(\`send-params\` $SEND)" "history:(\`ipc/send-params\` $STALE) brought 2.6" \
+                 "no-schema:(\`no-such\` $STALE)" "dated:(\`send-params\` $STALE, A 2026-01-01)"; do
+    R="$(copy "r6-${pass_case%%:*}")"; F="$R/$CONTRACT"
+    edit "$F" "$HEAD" "$HEAD ${pass_case#*:}" || exit 1
+    code="$(run_code "$R")"
+    if [ "$code" = 0 ]; then ok "\"${pass_case#*:}\" passes"; else bad "${pass_case%%:*}: $(run "$R")"; fi
+done
 
 echo "the constants are inputs"
 R="$(copy const-up)"

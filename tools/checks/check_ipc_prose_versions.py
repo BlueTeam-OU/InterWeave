@@ -24,7 +24,7 @@
 # whatever MAX is. A minor of the major the code speaks is written
 # MAJOR.N and is what MAX bounds. A major the code moves past joins
 # FROZEN below, with its last minor, in the change that moves it.
-# Five rules, each a regular expression over the whole file:
+# Six rules, each a regular expression over the whole file:
 #   1. highest-minor sentence:
 #      /the server's highest minor on major (\d+), (\d+) since /
 #      matches exactly once, naming MAJOR and MAX; the /(\d+) since /
@@ -47,7 +47,10 @@
 #      /`ipc\/([a-z-]+)` (\d+\.\d+\.\d+)/ names a schema file that
 #      exists, at a version <= V(name) in semver order. History names
 #      older versions; none may name a newer one. Status ("approved") is
-#      not part of the rule.
+#      not part of the rule. The bare spelling /`([a-z-]+)` (\d+\.\d+\.\d+)/
+#      is read the same way when <name>.schema.json exists; without the
+#      ipc/ prefix and without a file it is not a schema stamp and is
+#      not read.
 #   5. no minor above its major's end: no 2.N exceeds 13 and no
 #      MAJOR.N exceeds MAX, each read by /(?<![\d.])M\.(\d{1,2})(?!\d|\.\d)/.
 #      A full stop after the minor ends a sentence and is read ("2.13."
@@ -55,11 +58,20 @@
 #      followed by " or later" is a rule about minors to come ("a
 #      capability introduced at 3.1 or later"), not a claim one exists,
 #      and is not read.
+#   6. current stamp: a parenthetical holding a schema name and a
+#      version and nothing else, /\(`(?:ipc\/)?([a-z-]+)` (\d+\.\d+\.\d+)\)/,
+#      not followed by " brought", claims the schema's current version,
+#      so the version == V(name): a stale lower version fails here,
+#      where rule 4 lets it pass as history. History is written outside
+#      this grammar: a date, a "since" or an amendment inside the
+#      parenthetical, or the version history's "(...) brought M.N".
+#      A name with no schema file is left to rule 4 (#900:
+#      `send-params` 2.0.0 stood against a 3.0.0 file, unread).
 # A failure names the rule and the line. An input that cannot be read
 # (no constant, no schema, no version) is a failure, never a skip.
 # Limit: these are the prose's current shapes; a sentence reworded out
 # of a rule's grammar is no longer checked by it (rules 1 and 2 fail on
-# a vanished sentence, rules 3 and 4 match nothing and pass).
+# a vanished sentence, rules 3, 4 and 6 match nothing and pass).
 #
 # Exit codes: 0 every rule holds; 1 a problem, each on its own line;
 # 2 usage.
@@ -83,7 +95,12 @@ CHAIN = re.compile(r"(\d+) since ")
 CHAIN_END = "never a literal"
 BROUGHT = re.compile(r"brought (\d+)\.(\d+)")
 PAREN = re.compile(r"`([a-z-]+)` \((\d+\.\d+\.\d+) since [^()]*?which (\d+)\.(\d+) brings")
-NAMED = re.compile(r"`ipc/([a-z-]+)` (\d+\.\d+\.\d+)")
+# Group 1 is the ipc/ prefix, so a bare name can be told from a
+# prefixed one: only the prefixed spelling must name a file that exists.
+NAMED = re.compile(r"`(ipc/)?([a-z-]+)` (\d+\.\d+\.\d+)")
+# " brought" after one is the version history's entry ("(`ipc/peer-list`
+# 1.1.0) brought 2.6"): the version that minor brought, not today's.
+CURRENT = re.compile(r"\(`(ipc/)?([a-z-]+)` (\d+\.\d+\.\d+)\)(?! brought)")
 # A major's bare minors, the major filled in; " or later" after one is a
 # rule about minors to come, not a claim that one exists.
 MINOR_OF = r"(?<![\d.]){major}\.(\d{{1,2}})(?!\d|\.\d)(?! or later)"
@@ -246,15 +263,29 @@ def check(root: str) -> list[str]:
 
     # Rule 4.
     for m in NAMED.finditer(text):
-        name, claimed = m.group(1), m.group(2)
+        prefix, name, claimed = m.group(1) or "", m.group(2), m.group(3)
+        shown = f"`{prefix}{name}`"
         if not os.path.isfile(os.path.join(root, SCHEMAS, f"{name}.schema.json")):
-            at(m.start(), 4, f"`ipc/{name}` names no schema file {SCHEMAS}/{name}.schema.json")
+            # A bare name with no schema file is not a schema stamp.
+            if prefix:
+                at(m.start(), 4, f"{shown} names no schema file {SCHEMAS}/{name}.schema.json")
             continue
         actual, why = schema_version(name)
         if actual is None:
-            at(m.start(), 4, f"`ipc/{name}`: {why}")
+            at(m.start(), 4, f"{shown}: {why}")
         elif semver(claimed) > semver(actual):
-            at(m.start(2), 4, f"`ipc/{name}` {claimed} is above {name}.schema.json's {actual}")
+            at(m.start(3), 4, f"{shown} {claimed} is above {name}.schema.json's {actual}")
+
+    # Rule 6. An unreadable or missing schema is already a rule-4 failure
+    # at the same site, so it is not reported twice.
+    for m in CURRENT.finditer(text):
+        name, claimed = m.group(2), m.group(3)
+        if not os.path.isfile(os.path.join(root, SCHEMAS, f"{name}.schema.json")):
+            continue
+        actual, _ = schema_version(name)
+        if actual is not None and claimed != actual:
+            at(m.start(3), 6, f"`{m.group(1) or ''}{name}` ({claimed}) claims the current version, "
+                              f"{name}.schema.json is {actual}")
 
     # Rule 5.
     for of, last in sorted(bound.items()):
