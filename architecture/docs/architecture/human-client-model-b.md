@@ -25,6 +25,8 @@ Support first-party desktop and Android human clients while preserving Model B e
        Human client UI       Claude bridge
 ```
 
+`human` and `claude`, here and in every example below, are the endpoints' local aliases. Since ADR-0067 an EndpointId is the derived name of the endpoint's own key, and that id, not the alias, is what `source_endpoint`, `destination_endpoint`, and the directory carry; a client's `--endpoint` and `default_direct_endpoint` take either (`contracts/ENDPOINTS.md`).
+
 On desktop the daemon owns the key/runtime. On Android the foreground-service-owned embedded `TransportRuntime` owns them. In both cases the human UI/domain layer does not own libp2p policy directly.
 
 ## Human-client process boundary
@@ -80,7 +82,7 @@ The human client persists message content only under ADR-0044: pending outbound,
 
 ## Direct conversation flow
 
-Alice runs one PeerId with `human` and `claude` endpoints. Bob's human UI targets Alice's `human` endpoint (superseded in one respect by ADR-0061 decision 5, A 2026-10-21: a human identity's endpoint is not advertised, so Bob learns the label from Alice, not from the directory, and the directory examples and the suggested profile below predate that rule):
+Alice runs one PeerId with `human` and `claude` endpoints. Bob's human UI targets Alice's `human` endpoint (superseded in one respect by ADR-0061 decision 5, A 2026-10-21: a human identity's endpoint is not advertised, so Bob learns the EndpointId from Alice, not from the directory, and the directory examples and the suggested profile below predate that rule):
 
 ```text
 Bob Human UI

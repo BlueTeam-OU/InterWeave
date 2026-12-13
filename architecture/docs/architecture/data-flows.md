@@ -84,7 +84,7 @@ Directory data never grants trust and never carries app/human identity assertion
 
 ## Direct reply route
 
-Inbound at local endpoint `claude` from `RemotePeer/human` yields:
+Inbound at local endpoint `claude` from `RemotePeer/human` yields (`human` and `claude`, here and in the diagrams above, are the endpoints' local aliases; the route holds the derived EndpointIds, ADR-0067):
 
 ```text
 reply route:
