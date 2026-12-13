@@ -7225,6 +7225,20 @@ does the same.
   SPIKE-004's four deferred limits under the server-mode evidence. No
   run of Kademlia between two hosts is on record in this plan.
 
+**The owner's word of 2026-12-13, in session: a run between real
+hosts first, then the gate.** Of three courses put (pass now with the
+limits carried; one run between real hosts and then pass; keep the
+refusal with no date) the owner took the second. The gate is not
+passed by that word and the refusal stays until the run's record is
+read. The run is p2p-network-dev's: a server-mode node on a host with
+a public address and two client-mode nodes on other hosts, each entry
+stating `enabled: true`, read through `admin.status`'s `kademlia`
+block. What it is asked to show is that a client comes to hold the
+other client as a routing peer through the seed alone, what health the
+seed reports and from which class, and that an entry with
+`enabled: false` on the same hosts shows no block. It discharges none
+of the limits above by itself: its record says which it touched.
+
 ## 23. Parallel workstreams
 
 After Stages 1-3 are stable, implementation can proceed in parallel without violating dependency direction.
