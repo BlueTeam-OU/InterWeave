@@ -76,7 +76,8 @@ pub(super) struct Summaries {
     /// a new row in it ([`Self::arrived`]), an Undo ([`Self::unhide`]), or
     /// a re-base that no longer lists it, lists a newer newest row, or
     /// counts an unread or kept row of it ([`Self::keep_hidden_of`]); so it
-    /// is no larger than the summaries, which the store's listing bounds.
+    /// is no larger than the summaries, which the store's listing bounds
+    /// (`hidden_marks_are_bounded_by_the_listed_conversations`, below).
     hidden: BTreeMap<ConversationKey, NewestRow>,
 }
 
@@ -114,7 +115,9 @@ impl Summaries {
     /// Carry `old`'s hidden conversations over a re-base: only those these
     /// summaries still list with the very newest row they were hidden at
     /// and holding no unread or kept row -- a conversation the store shows
-    /// anew is listed again.
+    /// anew is listed again (`a_rebase_keeps_the_mark_only_for_the_same_newest_row`
+    /// and `a_rebase_counting_unread_or_kept_rows_lists_a_hidden_conversation`,
+    /// `tests/swipe.rs`).
     fn keep_hidden_of(&mut self, old: BTreeMap<ConversationKey, NewestRow>) {
         self.hidden = old
             .into_iter()

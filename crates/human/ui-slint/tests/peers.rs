@@ -3696,6 +3696,71 @@ fn a_rows_handle_survives_an_identity_that_has_not_read_peers() {
     assert_eq!(row_handle(&view, &at(&p)), handle, "after a fresh model");
 }
 
+/// The address rows are the profile's, but each identity's model holds its
+/// own read of them: an add reaches the model in front only, so the model
+/// behind holds an older list, without the row. Drawing that list after a
+/// switch is no sign the row went, and the row, drawn again under the
+/// identity that added it, has the handle it had and acts under it.
+/// Mutation: `AddressHandles::drawn` keeping only its own rows on the first
+/// render under a front (the `None` arm retaining to `keys`) -- b's older
+/// list drops the row's handle and a gets a new one.
+#[test]
+fn a_rows_handle_survives_an_identity_holding_an_older_read() {
+    let mut view = view();
+    let (p, other) = (peer(), peer());
+    let mut a = own("a");
+    let mut b = own("b");
+    read_rows(&mut b, &[added(&other)]);
+    read_rows(&mut a, &[added(&other), added(&p)]);
+    view.render(&a);
+    let handle = row_handle(&view, &at(&p));
+
+    let _ = view.front_changed(&a);
+    view.render(&b);
+    assert_eq!(
+        view.window().get_peer_rows().row_count(),
+        1,
+        "b's older read"
+    );
+    let _ = view.front_changed(&b);
+    view.render(&a);
+    assert_eq!(row_handle(&view, &at(&p)), handle, "after the switch back");
+    view.window().invoke_row_remove(handle);
+    assert!(
+        removes(&view.take_events(&a), &at(&p)),
+        "the kept handle presses the row"
+    );
+}
+
+/// Under one front a read that drops a row drops its handle, and the
+/// rows the drawn list still carries keep theirs, across the switch too.
+/// Mutation: `AddressHandles::drawn` never retaining -- the row comes
+/// back under the handle it had.
+#[test]
+fn a_read_under_one_front_after_a_switch_still_drops_a_handle() {
+    let mut view = view();
+    let (p, q) = (peer(), peer());
+    let mut a = own("a");
+    let mut b = own("b");
+    read_rows(&mut b, &[added(&p), added(&q)]);
+    read_rows(&mut a, &[added(&p), added(&q)]);
+    view.render(&a);
+    let (hp, hq) = (row_handle(&view, &at(&p)), row_handle(&view, &at(&q)));
+    let _ = view.front_changed(&a);
+    view.render(&b);
+    read_rows(&mut b, &[added(&q)]);
+    view.render(&b);
+    let _ = view.front_changed(&b);
+    read_rows(&mut b, &[added(&p), added(&q)]);
+    view.render(&b);
+    assert_ne!(
+        row_handle(&view, &at(&p)),
+        hp,
+        "p's handle went with its row"
+    );
+    assert_eq!(row_handle(&view, &at(&q)), hq, "q kept its own");
+}
+
 /// A row a read no longer carries loses its handle, and the handle is not
 /// given to another row: what a read keeps is what it carries. Mutation:
 /// `render_peer_list` not retaining -- the dropped row comes back under
