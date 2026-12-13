@@ -2910,8 +2910,9 @@ fn load_endpoint_overlay(
     }
     // The added entries' keys read as `ProfileConfig::load` reads the
     // authored entries', so the key-missing line covers both (ADR-0067 A
-    // 2026-12-13). A header that derives another id loads key-missing,
-    // cause `mismatch`, and refuses nothing (`read_added_keys`).
+    // 2026-12-13). A header that derives another id, or names one its own
+    // key does not derive, loads key-missing, cause `mismatch`, and
+    // refuses nothing (`read_added_keys`).
     if let Some(paths) = &options.profile_paths {
         overlay.read_added_keys(paths);
     }

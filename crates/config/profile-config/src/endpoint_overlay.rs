@@ -734,7 +734,8 @@ pub enum AddRefusal {
     /// in the key-missing state; the add creates no endpoint without its
     /// key.
     KeyMissing,
-    /// The key file's header derives another id than the name's stem.
+    /// The key file's header derives another id than the name's stem, or
+    /// names an id its own key does not derive.
     KeyMismatch,
     /// The id is an authored entry's, or an added one's with another
     /// alias or other kinds.
@@ -1397,8 +1398,9 @@ impl EndpointOverlay {
     /// Read each added entry's key header as the loader reads an authored
     /// entry's ([`ProfileConfig::read_endpoint_keys`](crate::ProfileConfig::read_endpoint_keys)),
     /// which [`Self::apply`] then carries into the composed entries.
-    /// Refuses nothing: an entry whose header derives another id loads
-    /// key-missing, [`KeyMissing::Mismatch`](crate::KeyMissing::Mismatch),
+    /// Refuses nothing: an entry whose header derives another id, or names
+    /// an id its own key does not derive, loads key-missing,
+    /// [`KeyMissing::Mismatch`](crate::KeyMissing::Mismatch),
     /// where an authored entry's is refused at load.
     pub fn read_added_keys(&mut self, paths: &ProfilePaths) {
         for entry in self.added.values_mut() {
@@ -1605,7 +1607,7 @@ impl EndpointOverlay {
                 // read_entry_key answers a mismatch as a refusal, never as
                 // this state, so the add refuses it `key_mismatch` below.
                 crate::KeyMissing::Mismatch => {
-                    "the key file's header derives another id".to_owned()
+                    "the key file's header disagrees with its name or its key".to_owned()
                 }
             };
             return refused(AddRefusal::KeyMissing, detail);

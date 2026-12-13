@@ -1891,8 +1891,9 @@ pub enum KeyMissing {
     /// large, an I/O failure, or a record this build does not read.
     Unreadable(endpoint_key::KeyFileError),
     /// An entry the overlay added whose key file's header derives another
-    /// id than its name's stem: the file was replaced after the add, which
-    /// judged the derivation. Loaded key-missing, not refused, since no
+    /// id than its name's stem, or names an id its own key does not derive
+    /// (`RecordError::HeaderNotDerived`): the file was replaced after the
+    /// add, which judged the derivation. Loaded key-missing, not refused, since no
     /// person wrote the overlay and none can correct it by editing a file
     /// (architect-cto's ruling of 2026-12-13 on ADR-0067 A 2026-12-13);
     /// `config.yaml`'s case is the header-mismatch refusal instead
