@@ -11842,9 +11842,13 @@ say what is owed before and after the tag.
 **2026-12-13, `v0.5.0` is released: the record after the tag.** The
 fifth release is the owner's tag on bdb6095d0, `main` after #895's
 merge, made by hand under ADR-0066 on 2026-12-13 at 03:18Z. The
-version commit is p2p-network-dev-01's 6a92de024 (#896); between it
-and the tag `main` took #897 and #895, and no file under
-`architecture/contracts/` or `fixtures/` changed. #895 carries the
+version commit is p2p-network-dev-01's 6a92de024, which reached
+`main` with #896's merge (7b0b851ae) together with the note of
+2026-12-12 above and
+`packaging/linux/evidence/2026-12-12-v0.4.0-and-main-broadcast.md`;
+after that merge `main` took #897 and #895. From the version commit
+to the tag no file under `architecture/contracts/` or `fixtures/`
+changed. #895 carries the
 circuit dial's wait for the relay's Identify, built and timed over
 real sockets and read in no run of the daemons (`DCUTR.md` §2), and
 the tag waited for it on the owner's word of 2026-12-12.
@@ -11864,8 +11868,14 @@ a reading of the page alone:*
   `.minisig`, and the Android notices file with its `.sha256`;
 - the three `.sha256` files check their files; both `.minisig` verify
   under `packaging/release-keys.toml`'s archive key on `main`; the
-  archive's provenance attestation verifies; and the APK verifies
-  under `apksigner`, its certificate the one `v0.4.0`'s APK carries.
+  provenance attestation verifies for the archive and for the APK,
+  one attestation naming both files, the tag's commit and the run;
+  and the APK verifies under `apksigner`, its certificate the one
+  `v0.4.0`'s APK carries;
+- the values the page prints: the SHA-256 of the APK, of the archive
+  and of the Android notices file are the `.sha256` files' values,
+  the certificate's SHA-256 is the one `apksigner` prints for the
+  APK, and the minisign key is the pin's.
 
 *Not read:* no program of the archive was started and the APK was
 installed on no phone by this record; the notes' text was not read
@@ -11896,4 +11906,10 @@ case B3 of
 (rust-services-dev-01, asked 2026-12-13); the move of the agents'
 own deployment from `v0.4.0` to `v0.5.0`, which is that deployment's
 plan and not this repository's, and which the release does not wait
-for; and every item the close record above carries, unchanged.
+for; p2p-network-dev's build after the cut, which §22's note of
+2026-12-11 (ii) owes and which was not built at the tag: the
+Kademlia block of the status read, the seven fields of the withdrawn
+`Snapshot`, and a server-mode provider's health read from Stage 11's
+evidence (`kademlia-integration.md` §14), both before ADR-0034 rule
+7's gate is put as passable; and every item the close record above
+carries, unchanged.
