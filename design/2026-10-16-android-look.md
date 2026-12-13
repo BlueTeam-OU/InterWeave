@@ -180,27 +180,31 @@ From the top:
   focus order). This placement holds whichever control in the
   conversation had focus. It also holds when no control had focus, as after a
   touch on the back arrow or a Back gesture: the row takes focus all
-  the same. Its ring follows §7: the ring is drawn for keyboard
-  focus and never after a touch (Android review F5), so a person who
-  came back by a touch on the back arrow or by a Back gesture sees no
-  ring, and a person who had moved focus with Tab sees the row's ring
-  at once. If the
+  the same. Its ring follows §7, which ties the ring to keyboard
+  focus: the target draws its ring when a control held keyboard focus
+  as the person left, however they left (the back arrow by Enter,
+  Android's Back by key or gesture, or a notification opened), and
+  draws none when no control held keyboard focus, as after a touch in
+  the app (Android review F5). If the
   conversation has no row on Chats when the person comes back, focus
-  goes to the "Conversations" title (§9). Whether the conversation has
-  a row is decided by `design/2026-10-27-start-window.md` §3's rule
-  for what Chats lists, with that rule's one exception (start-window
-  §6.1). The conversation has no row,
+  goes to the "Conversations" title (§9). Whether a direct
+  conversation has a row is decided by
+  `design/2026-10-27-start-window.md` §3's rule for what Chats lists,
+  with its exception in §6.1; whether a channel has one, by channel
+  join/leave §5.3 (a joined channel is always listed) and §7.3 (a
+  channel left or not joined is listed only while it holds an unread
+  or kept post). The conversation has no row,
   for example, when a channel that is left (in this process or an
   earlier one) or not joined holds nothing unread or kept any more,
   whether the person left it while it was open, or it was listed only
   because it held an unread or kept post and then the person read its
   last unread post or unkept its last kept post
   (`design/2026-12-03-channel-join-leave.md` §6.4, §7.3); when every
-  message row of a direct conversation was dismissed while the
-  conversation was open, and the conversation holds no other row that
-  keeps it listed under start-window §3 and §6.1, such as a card the
-  person sent into it or a card set aside as damaged (swipe spec §8);
-  or when a direct conversation that the
+  message row of a direct conversation was dismissed (swipe spec §8)
+  while the conversation was open, and the conversation holds no other
+  row that keeps it listed under start-window §3 and §6.1, such as a
+  card the person sent into it or a card set aside as damaged; or
+  when a direct conversation that the
   person opened with "Open conversation" on a contact's route row
   (`design/2026-10-21-contact-cards.md` §6.3) held no item when the
   person opened it and still holds none when they come back. A joined channel always keeps its row, even when
@@ -721,12 +725,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     lists at least three conversations, so that the row of the
     conversation the person leaves is neither the first
     nor the last. "Keyboard" on the phone means a hardware keyboard,
-    and the check there is the row's ring seen in a screenshot: the
-    Android build has no accessibility tree (§7), so no tool reads
-    focus there. A keyboard run reaches the control it starts from
-    with Tab, so focus is keyboard focus and its ring is drawn (§5).
-    "Tests" means a ui-slint view test that asserts the focused item
-    after the person leaves the conversation. On main
+    and the check there is the ring of the row's target seen in a
+    screenshot: the Android build has no accessibility tree (§7), so
+    no tool reads focus there. A keyboard run reaches the control it
+    starts from with Tab, so focus is keyboard focus and the target
+    draws its ring (§5), however the run then gives Android's Back
+    (key or gesture) or opens the notification. "Tests" means a
+    ui-slint view test that asserts the focused item after the step
+    the row names. On main
     2f318a135, no code places focus after Back in a narrow window
     (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
     had focus: in that case focus already goes to the conversation's
