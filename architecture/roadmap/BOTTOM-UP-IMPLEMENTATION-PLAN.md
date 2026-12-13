@@ -11482,8 +11482,18 @@ its next branch carries them, and each is marked so below.
   #903, 35a820b1e: the case makes its conversations from a plain text
   and acts on no Contacts row, so that refusal is gone; it reads each
   identity's Chats, Contacts and Trust before and after and fails if
-  they differ. It has run on no phone since that change, by the lane's
-  OBSERVATION 01a26f22-72d2.)
+  they differ. As this note was written it had run on no phone since
+  that change, by the lane's OBSERVATION 01a26f22-72d2. Restated
+  2026-12-13, read by architect-cto from
+  `apps/human-android/device-runs/2026-12-10-stage-22-phones.md` on
+  `main` at f73b83aa3, read and not run: the case passed on the Pixel
+  9a at 1d1198688, #903's head, as that file's run 17, each identity's
+  Chats, Contacts and Trust reading as before. Its reads do not show
+  that the host cannot deliver the plain text twice, and the added
+  identity's Chats were not read again after its own read, so a later
+  delivery under it would not have been seen. The case has run on no
+  A40: the phone could not be reached after run 17 and carries the
+  case by name.)
 - **Unchanged from the census:** the lock screen's draw, on no phone;
   the replacement stopped by the service's end, the refused
   replacement and "after a Save of a name, Replace shows", host cases;
