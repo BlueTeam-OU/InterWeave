@@ -282,17 +282,23 @@ channel shows only once something of it is held. The person needs to
 see that the Join took effect, and an empty channel would otherwise
 look like a Join that did nothing.
 
-**Such a row offers no Hide conversation**, from its overflow or by the
-swipe (rust-ui-dev-02's U5). Hide is offered only where every item the
-conversation shows is read and not kept, and that rule, read alone,
-is true of an empty conversation, since it shows no item. This note
-adds the condition: the conversation shows at least one item. A
-joined channel is listed from its stored join, and its row is the one
-place where the person finds the channel again, to read it or to Leave
-it. If an empty row were hidden, the joined channel would not be on
-the list until a post arrives, and a post may never arrive. The way to
-take a joined channel off the list is Leave. Once a post has come and
-been read, Hide works as on any row.
+**A joined channel's row offers no Hide conversation**, from its
+overflow or by the swipe (rust-ui-dev-02's U5), whether or not a post
+has come. This holds while the identity in front has joined the
+channel, or the configuration names it. Elsewhere Hide is offered
+where every item the conversation shows is read and not kept, and that
+rule, read alone, is true of an empty conversation, since it shows no
+item, and of a channel whose posts have all been read. A joined
+channel is listed from its stored join, and a configured one from the
+configuration, so a Hide there would say the row was hidden while the
+row stays. And the row is the one place where the person finds the
+channel again, to read it or to Leave it: if it were hidden, the
+channel would not be on the list until a post arrives, and a post may
+never arrive. The way to take a joined channel off the list is Leave
+(§7). A configured channel cannot be left here (`ChannelFromSettings`,
+§9), and its row stays while the configuration names it. Once a
+channel is left (§7.3), or for a channel never joined, Hide works as
+on any row.
 
 ## 6. When a Join is refused
 
@@ -904,9 +910,10 @@ observable on the running build, on the desktop and on Android.
    After a restart the order is the same. A post arriving in `j.one`
    moves it to the top. The empty rows of `j.two`, `cfg.a` and `cfg.b`
    offer no Hide conversation in their overflow, and no swipe hides
-   them. Then: B leaves `k.one`, which holds an unread post older than
-   every other row, and joins it again: `k.one` stands at the top. A
-   joins `cfg.c`, then the configuration is made to name `cfg.c` and
+   them. Once `j.one`'s post is read and not kept, its row still
+   offers no Hide conversation in its overflow or by the swipe. Then:
+   B leaves `k.one`, which holds an unread post older than every other
+   row, and joins it again: `k.one` stands at the top. A joins `cfg.c`, then the configuration is made to name `cfg.c` and
    the client is restarted: `cfg.c`, with no post, stands at the time
    of A's Join, among the timed rows, not after them. In 11's state,
    the refused channel stands at the time of its Join.
