@@ -1506,8 +1506,11 @@ impl Driver {
         // KADEMLIA'S REACHABILITY EVIDENCE IS FED HERE, from this status
         // read, and the provider takes each summary whole
         // (`a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`).
-        // This runs at the end of every connectivity announce and at the
-        // end of every discovery round; the round is what moves the
+        // This runs at the end of every connectivity announce and after
+        // every round the driver's tick runs (a round asked for through
+        // the test hook `ComposedRuntime::discovery_round` publishes nothing, and
+        // `first_round` feeds from its own read before its round, as no
+        // announce has run yet); the tick's round is what moves the
         // provider when the libp2p runtime dropped a relay event under its
         // base-capacity rule (`buffer_informational`) and no announce ran
         // (`a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`).
