@@ -1322,8 +1322,7 @@ from the missing bubble and the warning:
 
 §9's focus table holds each of these.
 
-**Two differences from message-swipe §6 and §7 for Accept, on
-purpose.** Accept's result is not announced through the live region,
+**A difference from message-swipe §7 for Accept, on purpose.** Accept's result is not announced through the live region,
 as §7's Announcement would have it, because focus moves to the
 confirmation row and reads the result there (§8 Announcements); and the
 row's description points to the Undo (§5.4.2), so the person can

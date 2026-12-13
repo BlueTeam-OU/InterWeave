@@ -182,15 +182,15 @@ happened.
     focus as the snackbar appears, through the snackbar and its action.
     If that control leaves the screen while the snackbar shows, the
     span starts at the control focus goes to then. Where nothing holds
-    focus as it appears (Android after a touch, whose touch mode clears
-    focus), the span is the snackbar alone;
-  - while focus is in the span, the time does not run. It starts, in
-    full, when focus leaves the span (to a control before its start,
-    one after the snackbar, or off the page), and stops again if focus
-    comes back into it. An action shown disabled that still takes focus
-    (identities' "while a change runs") is in the span;
-  - while the pointer is on the snackbar, the time does not run either,
-    and it starts in full when the pointer leaves;
+    focus as it appears, the span is the snackbar alone. A touch that
+    swiped a row leaves focus where it was (§7), so a touch swipe's
+    span starts wherever focus then is (the composer, for example);
+  - the time runs only while focus is outside the span (on a control
+    before its start, one after the snackbar, or off the page) and the
+    pointer is off the snackbar; each time both become true it starts
+    again, in full, and it stops as soon as either is no longer true.
+    An action shown disabled that still takes focus (contact-cards
+    §5.2, "While a change runs") is in the span;
   - the desktop window losing the system's focus changes nothing: the
     focus inside the window is what counts;
   - whatever focus and the pointer do, it closes 2 minutes after it
@@ -952,28 +952,29 @@ passed.
     the ui-slint view tests, in a conversation of at least ten rows,
     with Dismiss chosen from the third row's menu by keyboard:
     - with focus left where the Dismiss put it, the snackbar is still
-      shown 10 s later, and 2 minutes after it appeared it closes, with
-      focus as the table above gives for its 2 minutes;
+      shown 10 s later, and 2 minutes after it appeared it closes, and
+      focus stays on that row;
     - Tab from there to the Undo, taking longer than 6 s, then Enter:
       the message is back, as Undo always restores it;
     - Shift+Tab above the row focus landed on: the snackbar closes 6 s
       later; and Tab back into the span before those 6 s end keeps it
       shown, the 6 s starting again in full when focus next leaves;
-    - with the Undo shown disabled and focused (an identity change
-      running, identities' "while a change runs"), the snackbar stays as
-      it does with focus on an enabled Undo;
     - with the pointer resting on the snackbar and focus outside the
       span, it stays shown past 6 s and closes 6 s after the pointer
       leaves; with the pointer still on it, it closes at 2 minutes;
     - another window raised over the app, focus still in the span
       inside it, does not start the 6 s;
+    - on an identity's page, Make default, then, while its snackbar
+      shows, Turn off held running (contact-cards §5.2, "While a change
+      runs"), and Tab to the Undo, shown disabled: the snackbar is still
+      shown 10 s later, as with focus on an enabled Undo;
     - the same on a contact's page (Remove photo), a channel's "Leave
       failed" snackbar (focus on Try again), and Peers (Remove): each
       waits while focus is between where its action left focus and its
       action;
-    - on Android, a touch swipe with no keyboard attached still closes
-      its snackbar at 6 s (or the accessibility timeout): touch mode
-      leaves no focus, so the span is the snackbar alone. Where the
+    - on Android, with a hardware keyboard, Tab to the composer, then
+      swipe Keep on a row above it by touch: focus stays in the
+      composer, and the snackbar is still shown 10 s later. Where the
       check needs the screen reader's focus, it is blocked until the
       app has an accessibility tree on Android (the release gate), not
       passed.
