@@ -1194,8 +1194,10 @@ while the Accept's snackbar is open:
   snackbar does not time out while the person moves focus from the row
   to the Undo that the hint names (within the cap below); it starts, in full (message-swipe §6's
   6 s, or the platform's longer recommendation), when focus leaves that
-  span: to something before the row, or out of the conversation's
-  content; and it stops again if focus comes back into the span. A
+  span (to something before the row, or out of the conversation's
+  content) while the pointer is off the snackbar, as message-swipe §6
+  has it; and it stops again if focus comes back into the span or the
+  pointer onto the snackbar. A
   line or row the conversation's window places after the confirmation
   row (`EarlierUnread`, `ReadNotShown`, a gap's line, a gap's failure,
   progress or limit row: start-window §5, §5.1, §6 and §7.1) is in the span like

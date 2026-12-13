@@ -183,8 +183,9 @@ happened.
     If that control leaves the screen while the snackbar shows, the
     span starts at the control focus goes to then. Where nothing holds
     focus as it appears, the span is the snackbar alone. A touch that
-    swiped a row leaves focus where it was (§7), so a touch swipe's
-    span starts wherever focus then is (the composer, for example);
+    swiped a row moves focus only when focus was in that row (§7), so
+    a touch swipe's span starts wherever focus is after it (the
+    composer, for example);
   - the time runs only while focus is outside the span (on a control
     before its start, one after the snackbar, or off the page) and the
     pointer is off the snackbar; each time both become true it starts
@@ -964,15 +965,17 @@ passed.
       leaves; with the pointer still on it, it closes at 2 minutes;
     - another window raised over the app, focus still in the span
       inside it, does not start the 6 s;
-    - on an identity's page, Make default, then, while its snackbar
-      shows, Turn off held running (contact-cards §5.2, "While a change
-      runs"), and Tab to the Undo, shown disabled: the snackbar is still
-      shown 10 s later, as with focus on an enabled Undo;
+    - with two identities held, both on, the added one the default: on
+      the first identity's page, Turn off; while `ConfirmIdentityOff`
+      shows, Turn on with its answer held (contact-cards §5.2, "While a
+      change runs"), and Tab to the Undo, shown disabled: the snackbar
+      is still shown 10 s later, as with focus on an enabled Undo;
     - the same on a contact's page (Remove photo), a channel's "Leave
       failed" snackbar (focus on Try again), and Peers (Remove): each
       waits while focus is between where its action left focus and its
       action;
-    - on Android, with a hardware keyboard, Tab to the composer, then
+    - on Android, with the accessibility timeout at its default and a
+      hardware keyboard, Tab to the composer, then
       swipe Keep on a row above it by touch: focus stays in the
       composer, and the snackbar is still shown 10 s later. Where the
       check needs the screen reader's focus, it is blocked until the
