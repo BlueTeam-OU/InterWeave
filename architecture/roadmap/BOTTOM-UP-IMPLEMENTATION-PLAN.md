@@ -11476,9 +11476,14 @@ its next branch carries them, and each is marked so below.
   Accept under an added identity is proved on the desktop (the note
   of 2026-12-11) and run on no phone.
 - **The switch on a phone** stays as the note of 2026-12-11 (ii) has
-  it. From #885 the case also refuses to start under an identity that
-  already holds a contact, before it makes anything, so on a phone
-  whose first identity holds contacts it does not run.
+  it. From #885 the case also refused to start under an identity that
+  already held a contact, before it made anything, so on a phone
+  whose first identity held contacts it did not run. (Changed with
+  #903, 35a820b1e: the case makes its conversations from a plain text
+  and acts on no Contacts row, so that refusal is gone; it reads each
+  identity's Chats, Contacts and Trust before and after and fails if
+  they differ. It has run on no phone since that change, by the lane's
+  OBSERVATION 01a26f22-72d2.)
 - **Unchanged from the census:** the lock screen's draw, on no phone;
   the replacement stopped by the service's end, the refused
   replacement and "after a Save of a name, Replace shows", host cases;
