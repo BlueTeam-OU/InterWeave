@@ -226,6 +226,28 @@ fn the_add_refusals_are_checked_in_order() {
         refused_endpoint(&add(&base, &key_of("forged"), "taken")),
         Some(id("forged"))
     );
+    // key_mismatch's other shape (LOCAL-IPC.md, the add's refused list):
+    // a private file under a well-formed name whose header names an id
+    // its own key does not derive -- the label `human`, as a release
+    // before Stage 22's wrote. The forged file above is its control: the
+    // same refusal, reached through the other arm of the header check.
+    let label =
+        endpoint_key::header_bytes(endpoint_key::Custody::FilesystemOnly, b"human", &[7; 32])
+            .expect("a header");
+    interweave_profile_config::create_private_exclusive_within(
+        &keys.join(key_of("labelled")),
+        endpoint_key::encode_record(&label, &[1; 32]).as_bytes(),
+        p.paths.boundary(),
+    )
+    .expect("written");
+    assert_eq!(
+        refusal(&add(&base, &key_of("labelled"), "taken")),
+        Some(AddRefusal::KeyMismatch)
+    );
+    assert_eq!(
+        refused_endpoint(&add(&base, &key_of("labelled"), "taken")),
+        Some(id("labelled"))
+    );
     // exists beats alias_taken: the authored id, given a key file.
     let authored = profile_with_authored_key(&p);
     assert_eq!(
