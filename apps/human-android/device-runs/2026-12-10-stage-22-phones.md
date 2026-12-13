@@ -371,12 +371,13 @@ is carried.
   host peer trusted under the first identity and one conversation under
   it, for the case's length. It failed in run 10 and, rebuilt on a plain
   text with no card and no contact, again in run 15; it is held on both
-  phones until the two causes under run 15 are settled. Since PR #885's review round 3 it also
-  refuses to run under an identity that already holds a contact
-  (Contacts' handles are positions, so it could not tell the host's
-  contact from the owner's): on a phone whose first identity holds
-  contacts it stops at the launch, before it makes anything under either
-  identity.
+  phones until the two causes under run 15 are settled. From PR #885's
+  review round 3 to `35a820b1e` it refused to run under an identity that
+  already held a contact (Contacts' handles are positions, so it could
+  not tell the host's contact from the owner's). Since `35a820b1e` it
+  makes no contact and acts on no Contacts row, so it no longer refuses:
+  it reads each identity's Contacts before and after and fails if they
+  differ.
 - **The lock screen.** Its drawn entry and the two settings variants
   need the owner's word to change a phone's settings. That word was
   not given.
