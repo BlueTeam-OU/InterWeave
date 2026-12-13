@@ -202,3 +202,15 @@ Ruled the same day: the new identity becomes the default where the first identit
 This is an amendment and not a superseding record: in the case the old sentence was written of, the first identity being the default, a reader of it does what they did before.
 
 Propagation: the body's decision 5 and its table row; the digest's Rules line. `STATE.md` holds nothing of the default, which is the overlay's. `human-client-ui.md` §13 and plan §30 say the new identity keeps the default after a Turn on, which holds of whatever default it has. Owed by ux-designer: `design/2026-10-24-identity-key.md` §5.3 step 4 ("and always when the old one is the first identity").
+
+### Amendment 2026-12-13 — A key-missing entry is logged at load, with why
+
+Decision 3 said an entry whose key file is missing or unreadable "loads in the key-missing state of decision 5 (its lease and routes stay, it signs nothing)", and named the only refusals of the key and the id at load. It said nothing of what the load reports. As this gap was found, the loader set the entry's state with its cause and no production code read it: a daemon started on an endpoint key at mode 0644 exactly as on one it read, with nothing in its log at any level, and `endpoints list` printed the same row. Found by p2p-network-dev-01 in a recorded run of the deployment guide's endpoint-key steps (`packaging/linux/evidence/2026-12-13-endpoint-key-steps.md`, REQUEST 01a27030-7c45).
+
+Ruled the same day, in two parts. The start stands: a file refused for its mode is "unreadable" in decision 3's sense, the transport reads the public part alone and signs with no endpoint key, and stopping the node for a key it does not use would take every other endpoint down with it. The silence does not stand. The state has causes an operator must tell apart: a key that is absent is what a restore leaves and what the recovery flow announced, while a key file open to another account, at filesystem custody where the mode is all that guards the secret, is an exposure nothing else on the node reports. So the load writes one line at `warn` for each key-missing entry, with the EndpointId, the alias and a cause of a closed set, `absent`, `not_private`, `unreadable` or `record`, carrying nothing read from the file and no path.
+
+Not ruled: whether the key state belongs in `admin.endpoints.list`, which is a change of the IPC's shape nobody has asked for, and what a deployment does with a key that was exposed, which ADR-0063 decides for a person's identities alone.
+
+This is an amendment and not a superseding record: a reader of the old text built a load that starts on such an entry, which it still does.
+
+Propagation: the body's decision 3 and its table row; `ENDPOINTS.md` §Configured endpoint set (the line, its members and its cause set); `observability.md` §Diagnostic inventory; the digest's Rules line. Owed by p2p-network-dev with the line's code: the test that fails when the line is not written, and `packaging/linux/DEPLOYING.md`'s sentence "Nothing is logged at `info`", which the line makes false.
