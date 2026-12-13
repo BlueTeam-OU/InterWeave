@@ -52,6 +52,19 @@ previous-build axis up to the build that adds it. The rule for a person:
 a build whose profile format is older than the profile's refuses to
 start and says so; an older build with the same format number starts as
 before; roll forward, never back past the build that wrote the profile.
+"Silently ignore" is judged on the effect, on a profile the newer build
+has served (Amendment 2026-12-13): an artefact owes a raise when an
+older build would start on that profile and lose what the artefact
+does. A file the older build reaches only through a member it refuses
+owes none, because the refusal of the member is the refusal of the
+start. Stage 22 is the case: the endpoint keys under
+`<state>/endpoint-keys/`, the `key:` entry and the overlay's members
+keyed by derived EndpointIds landed with N left at 3, and the build
+before them (`v0.4.0`) refuses each one by its own strict formats,
+starting only where no Stage 22 artefact has an effect. That refusal
+names the member it does not know and not that a newer build wrote the
+profile, which is the marker's sentence and the cost of leaving N
+unraised.
 Three facts of the implementing change bind the shape (p2p-network-dev,
 2026-10-20): the load-time check judges the marker FILE alone — a state
 directory others can read, or one this uid cannot search, is the
@@ -110,3 +123,4 @@ Full notes: [`history/0028-amendments.md`](./history/0028-amendments.md).
 | 2026-10-28 | The effective allowlist is the operator's list, and the admission set is derived from it and every endpoint's overlay set | With ADR-0067 decision 6: the endpoint overlay gains per-endpoint `inbound` and `outbound` members, an identity's set lives there and is never inherited (the first identity's seeded once at the client's first run), an endpoint that is no identity reads the operator's list unless it carries an authored subset, the transport derives the admission set as the union of the operator's list and every endpoint's overlay set at load and on every overlay write, and `MAX_ALLOWED_PEERS` bounds that union as one set. |
 | 2026-11-22 | The endpoint overlay's trust sets are two top-level maps an endpoint is in both of or neither, an added entry carries no trust field, and the sets' rows are bounded together | Ruled for the trust batch's builder (ADR-0067 decision 6): `inbound` and `outbound` are top-level members of `endpoint-overlay.json`, each `{EndpointId: [PeerId, …]}` written sorted with no repeat, `[]` an own empty set and an absent id no own set; an id in one member alone fails the load; an `added` entry carries no `inbound` or `outbound` field, its trust being its overlay set alone; all endpoint sets together, both members counted, hold at most 4 × `MAX_ALLOWED_PEERS` rows (16384), FATAL at start past it and a crossing write refused with nothing written; an `added` entry with a trust field, a list naming a PeerId twice, and an `added` alias another entry holds each fail the load by name, and an unsorted list without a repeat is read as written. |
 | 2026-11-24 | An added entry whose id stands in neither trust member fails the load | Ruled on a review finding of the trust batch (ADR-0067 decision 6): an `added` entry of `endpoint-overlay.json` whose id is in neither `inbound` nor `outbound` fails the load, the refusal naming the id; nothing is rewritten, and the operator's fix is `[]` in both members. "An absent id is no own set" is an authored endpoint's case alone: an added endpoint's trust is its overlay set and never the operator's list. |
+| 2026-12-13 | Stage 22's artefacts owed no raise of the profile format: the build before them refuses each by its own strict formats | Decision: "silently ignore" is judged on the effect, on a profile the newer build served; a file an older build reaches only through a member it refuses owes no raise. Stage 22 left N at 3 and that stands: the published `v0.4.0` daemon, run on profiles the published `v0.5.0` daemon served, refused the `key:` entry, an overlay naming a derived EndpointId and an overlay carrying `inbound`/`outbound`, and started only on a `config.yaml` rewritten by hand to the `id:` form with no such overlay, where the unreferenced key file changes nothing it does. The refusal names the unknown member, not a newer build. |
