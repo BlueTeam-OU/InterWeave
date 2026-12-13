@@ -1555,7 +1555,9 @@ impl UiModel {
                     let last = newest.last();
                     let at = last.local_at;
                     let mut summary = row(&stored.conversation, Some(last), at);
-                    summary.unread = usize::try_from(stored.unread).unwrap_or(usize::MAX);
+                    summary.unread =
+                        usize::try_from(windowed.shown_unread_of(&stored.conversation))
+                            .unwrap_or(usize::MAX);
                     by.insert(&stored.conversation, summary);
                 }
             }

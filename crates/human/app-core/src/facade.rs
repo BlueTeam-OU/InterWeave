@@ -3126,9 +3126,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// A 2026-11-28;
     /// `what_the_close_hands_back_is_committed_nowhere_and_told_to_no_view`).
     /// The side does nothing more until dropped. Its settings acts held
-    /// are dropped as [`Self::close`] drops them.
+    /// are dropped as [`Self::close`] drops them, and the cards it told set
+    /// aside with them: their rows are deleted, and a stopped Remove leaves
+    /// the side held, so a later start would otherwise count rows gone
+    /// among those not shown
+    /// (`a_start_after_a_remove_carries_no_set_aside_rows`).
     pub async fn close_for_remove(&mut self) {
         self.settings_acts.clear();
+        self.told_set_aside = ToldRows::default();
         Box::pin(self.client.close_for_remove()).await;
     }
 

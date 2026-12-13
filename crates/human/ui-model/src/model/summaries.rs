@@ -79,6 +79,16 @@ pub(super) struct Summaries {
     /// is no larger than the summaries, which the store's listing bounds
     /// (`hidden_marks_are_bounded_by_the_listed_conversations`, below).
     hidden: BTreeMap<ConversationKey, NewestRow>,
+    /// Per listed conversation, the unread cards a page set aside as
+    /// corrupt ([`UiModel::card_set_aside`]): kept apart from the store's
+    /// count, which still holds their rows, so only what the person is
+    /// shown -- the badge and the earlier-unread line -- leaves them out,
+    /// while Hide and the hidden marks go on seeing a row the store holds
+    /// (`a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide`,
+    /// `tests/swipe.rs`). A key enters only for a conversation these
+    /// summaries list, so it is no larger than they are; a re-base starts
+    /// it empty, and the caller applies its set-aside rows again.
+    set_aside: BTreeMap<ConversationKey, u64>,
 }
 
 impl Summaries {
@@ -92,6 +102,7 @@ impl Summaries {
             handed_through: None,
             paged_first: BTreeSet::new(),
             hidden: BTreeMap::new(),
+            set_aside: BTreeMap::new(),
         }
     }
 
@@ -187,6 +198,13 @@ impl Summaries {
     /// The store's count of `conversation`'s unread rows, as kept current.
     pub(super) fn unread_of(&self, conversation: &ConversationKey) -> u64 {
         self.by.get(conversation).map_or(0, |s| s.unread)
+    }
+
+    /// The count of `conversation`'s unread rows shown to the person: the
+    /// store's, less the cards a page set aside.
+    pub(super) fn shown_unread_of(&self, conversation: &ConversationKey) -> u64 {
+        self.unread_of(conversation)
+            .saturating_sub(self.set_aside.get(conversation).copied().unwrap_or(0))
     }
 
     /// The store's count of `conversation`'s kept rows, as kept current.
@@ -343,18 +361,20 @@ impl UiModel {
     }
 
     /// An unread card of `conversation` at `row` that the store's page set
-    /// aside as corrupt leaves the conversation's unread count for this
-    /// session: the row stays unread in the store, which counts it again at
-    /// the next start. Only a row the counts hold is taken off them -- one
-    /// at or below the mark of the start or relist they were read at; a
-    /// damaged card committed after that was never counted, since the drain
-    /// hands over no card it cannot read. Nothing under zero; a conversation
-    /// not listed has no count to lower.
+    /// aside as corrupt leaves the conversation's shown unread count for
+    /// this session: the row stays unread in the store, which counts it
+    /// again at the next start, and the store's count, which Hide reads,
+    /// keeps it. Only a row the counts hold is taken off them -- one at or
+    /// below the mark of the start or relist they were read at; a damaged
+    /// card committed after that was never counted, since the drain hands
+    /// over no card it cannot read. Nothing under zero; a conversation not
+    /// listed has no count to lower.
     pub fn card_set_aside(&mut self, conversation: &ConversationKey, row: RowId) {
         if let Some(windowed) = self.windowed.as_mut()
             && !windowed.above_mark(row)
+            && windowed.by.contains_key(conversation)
         {
-            windowed.left_unread(conversation);
+            *windowed.set_aside.entry(conversation.clone()).or_default() += 1;
         }
     }
 
@@ -509,8 +529,8 @@ mod tests {
     /// A card set aside leaves its conversation's count, never below zero,
     /// and a conversation not listed is left alone; a card above the mark
     /// the counts were read at was never in them and takes nothing off.
-    /// Mutations: the `left_unread` call removed -- the count stands; the
-    /// mark ignored -- the card above it lowers the count.
+    /// Mutations: the set-aside count not taken off the badge -- the count
+    /// stands; the mark ignored -- the card above it lowers the count.
     #[test]
     fn a_card_set_aside_leaves_its_conversations_count() {
         let mut model = UiModel::new();

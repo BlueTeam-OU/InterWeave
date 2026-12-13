@@ -1978,8 +1978,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.problems_dropped
     }
 
-    /// How many stored rows the last listings could not decode for
-    /// display: held in the store, never shown. The root says so.
+    /// How many stored rows are held in the store and never shown: those
+    /// the last listings could not decode for display, and the unread cards
+    /// a page set aside as corrupt this process
+    /// (`a_card_set_aside_moves_once_out_of_the_count_and_into_the_hidden_rows`,
+    /// `tests/window.rs`). The root says so.
     #[must_use]
     pub const fn hidden_rows(&self) -> usize {
         self.hidden_unread + self.hidden_other + self.set_aside.len()

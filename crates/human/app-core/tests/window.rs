@@ -1320,6 +1320,32 @@ async fn a_card_set_aside_moves_once_out_of_the_count_and_into_the_hidden_rows()
     assert_eq!(root.model.hidden_rows(), 0);
 }
 
+/// A Remove's close forgets the cards the side told set aside: their rows
+/// went with the identity's, and a Remove that stops leaves the side held,
+/// whose next start must not count them among the rows not shown (review
+/// of #898 round 1, F2). Mutation: `close_for_remove` keeping
+/// `told_set_aside` -- the start carries both rows.
+#[tokio::test]
+async fn a_start_after_a_remove_carries_no_set_aside_rows() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let from = peer();
+    plant_damaged_cards(&path, &from, &[2, 3], true);
+    let conversation = direct(&from);
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    root.model.window(WindowInput::Opened(conversation));
+    root.turn().await;
+    assert_eq!(root.model.hidden_rows(), 2, "the control: both told");
+    root.side.close_for_remove().await;
+    let mut again = ModelSide::new(Blind::default(), NoOpener);
+    again.apply(Update::Started(Box::new(
+        root.side.start().expect("started"),
+    )));
+    assert_eq!(again.hidden_rows(), 0);
+}
+
 /// A conversation holding only the card set aside stays listed, its count
 /// at 0 (architect-cto DECISION 01a26de7). Mutation: the summary removed
 /// when its count reaches 0 -- it is not listed.
