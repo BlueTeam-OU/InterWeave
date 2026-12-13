@@ -1778,11 +1778,12 @@ another contact of that name when such a contact exists; never a mark
 for holding several routes), the identity in front as the subtitle
 while two or more are held, and an overflow button (⋮, accessible name
 `ContactOptions`) whose menu holds **Delete contact** (`DeleteContact`).
-The button has the page's own name, never `AppOptions` (the Chats ⋮) or
+The button has a name of its own, never `AppOptions` (the Chats ⋮) or
 `MoreOptions` (a conversation's ⋮): on a wide layout the Chats ⋮ is on
-screen beside it (§4), and on the page each route row has its own menu
+screen beside it (§4), and on this page each route row has its own menu
 button, `RouteMenu` (the identities note's §10), so a screen-reader user
-can tell the three apart (WCAG 2.4.6, the reason §4 gives).
+can tell this button, the Chats ⋮ and a route row's menu button apart
+(WCAG 2.4.6, the reason §4 gives).
 
 - the 96 dp avatar, and **Remove photo** when there is one;
 - **Name** (`ContactName`), an editable field with **Save** beside it on
@@ -2184,7 +2185,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | snackbar appears (except after Accept, above) | stays where it was; the snackbar is reachable last in order | keyboard |
    | Open your contact {name} on a row showing `CardSameName`, or a shares-a-device link | the contact page title; Back returns to the control that opened it | keyboard |
    | contact deleted | the Contacts list's first row, else its empty text | keyboard |
-   | Undo of Delete contact | the restored contact's row on the Contacts list; when the list is not the page shown (the snackbar lives on a contact page too, §6.2), the title of the page shown, and the page shown does not change; when the Undo is withdrawn while focused or refused when pressed, the title of the page shown, as the identities note's §11, F16, gives for Remove's and Move's | keyboard: delete a contact, then Undo on the Contacts list: focus on the restored row, at its place in the sort; delete a contact, open another contact's page from the list, then Undo there: that page stays, focus on its title; on the Contacts list, Undo pressed with the store degraded: focus on the list's title. A withdrawal while Undo is focused is not checked: its events (an Accept, or Details' Add as a contact) are made in a conversation, and leaving these pages closes the snackbar first |
+   | Undo of Delete contact | the restored contact's row on the Contacts list; when the list is not the page shown (the snackbar stays on screen when the person opens a contact page, §6.2), the title of the page shown, and the page shown does not change; when the Undo is withdrawn while it has focus, or refused when pressed, the title of the page shown, as the identities note's §11, F16, gives for the Undo of Remove and the Undo of Move | keyboard: delete a contact, then Undo on the Contacts list: focus on the restored row, at its place in the sort; delete a contact, open another contact's page from the list, then Undo there: that page stays, focus on its title; on the Contacts list, Undo pressed with the store degraded: focus on the list's title. A withdrawal while Undo has focus is not checked: the events that withdraw it (an Accept, or Details' Add as a contact) happen in a conversation, and leaving the Contacts list and the contact pages closes the snackbar first |
    | Move: the picker opens | the first eligible contact | keyboard |
    | Move: the picker or the confirmation cancelled, or Move refused (`MoveRouteNotMoved`) | the identities note's §11, F33 | as F33 says |
    | Move route dialog | Cancel; after Move, the moved-to contact's page title, and after a refused Move, as F33 says; its Undo withdrawn or refused, the identities note's §11, F16 | keyboard |
@@ -2696,7 +2697,7 @@ and are for them to write.
 | `ConfirmRouteMoved` | Conversation moved to {other} | snackbar after Move, with Undo |
 | `Move` | Move | dialog primary |
 | `DeleteContact` | Delete contact | contact overflow |
-| `ContactOptions` | Contact options | the contact page's overflow button's accessible name (§6.3); never visible text; new text, proposal, as identities §13's `IdentityOptions`; the options of this contact, told apart from `AppOptions` (the Chats ⋮), `MoreOptions` (a conversation's ⋮) and a route row's `RouteMenu` |
+| `ContactOptions` | Contact options | the contact page, its overflow button's accessible name (§6.3); never visible text; new text, proposal, like identities §13's `IdentityOptions`; the options of this contact, told apart from `AppOptions` (the Chats ⋮), `MoreOptions` (a conversation's ⋮) and a route row's `RouteMenu` |
 | `ConfirmContactDeleted` / `ConfirmPhotoRemoved` | Contact deleted / Photo removed | snackbars, with Undo; `ConfirmPhotoRemoved` on the contact page only, never in the card editor (§5.2) |
 | `IdentitiesTitle` | Your identities | menu item, page title, the switcher's link |
 | `OwnCardTitle` | Your card | menu item with one identity |
