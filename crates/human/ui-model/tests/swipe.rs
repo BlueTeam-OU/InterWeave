@@ -2084,3 +2084,129 @@ fn a_never_joined_channel_with_a_read_unkept_post_offers_hide() {
         assert!(!listed(&model).contains(&key), "{mode:?}");
     }
 }
+
+// --- what keeps a direct conversation listed (Back to Chats, item 24) ------
+
+/// The card a peer proposes as proposal row `n`, received at `at`.
+fn proposal_from(from: &TransportIdentity, n: i64, at: u64) -> interweave_human_ui_model::Proposal {
+    use interweave_human_chat_protocol::Card;
+    use interweave_human_ui_model::{KeyView, Proposal, ProposalContext, ValueChanges};
+    Proposal {
+        row: row(n),
+        peer: from.clone(),
+        endpoint: endpoint("human"),
+        card: Card {
+            app_message_id: "0".repeat(32),
+            name: "Ada".to_owned(),
+            surname: None,
+            photo: None,
+            identity_key: [1; 32],
+            sent_at_ms: None,
+            from_endpoint: None,
+        },
+        received_at: at,
+        context: ProposalContext {
+            updates: None,
+            shares_node: Vec::new(),
+            same_name: Vec::new(),
+            key_matches: Vec::new(),
+            key: KeyView::New,
+            fingerprint: "0123456789abcdef".to_owned(),
+            changes_nothing: false,
+            values: ValueChanges::default(),
+        },
+    }
+}
+
+/// Q3a: a direct conversation that holds the identity's own sent card
+/// stays in `conversations()` after every message row that can be hidden
+/// is. Only a received, read, unkept message offers Dismiss (`hide`
+/// refuses an outbound row), so the own card row is what the list shows
+/// the conversation by, in both modes. Mutation: `hide` honouring an
+/// outbound row -- the conversation leaves the list.
+#[test]
+fn a_conversation_holding_an_own_sent_card_stays_listed_after_every_message_is_hidden() {
+    use interweave_human_ui_model::SentCard;
+    for mode in [Mode::Whole, Mode::Windowed] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = UiModel::new();
+        if matches!(mode, Mode::Windowed) {
+            model.started(Vec::new(), Vec::new(), None);
+        }
+        let message = read(&mut model, &p, 1, 1);
+        model.card_queued(
+            row(2),
+            k.clone(),
+            format!("{:032x}", 1002),
+            SentCard {
+                name: "Ada".to_owned(),
+                photo: None,
+            },
+            5,
+        );
+        assert!(listed(&model).contains(&k), "{mode:?}: control: listed");
+        let card = shown(&model, &k)
+            .into_iter()
+            .find(|i| *i != message)
+            .expect("the own card's row");
+        model.hide(message);
+        model.hide(card);
+        assert_eq!(
+            shown(&model, &k),
+            vec![card],
+            "{mode:?}: the message hidden, the own card's row not hideable"
+        );
+        assert!(listed(&model).contains(&k), "{mode:?}");
+    }
+}
+
+/// Q3b: a received card proposal alone does not keep a conversation listed
+/// in the listed mode -- `conversations()` lists no card -- while in the
+/// windowed mode a proposal the store counts unread does (its summary
+/// stands for it); once read, its summary is the model's still, so the
+/// conversation stays listed with nothing unread until the next start
+/// reads the store again. Pins what the code does.
+#[test]
+fn a_received_card_proposal_alone_keeps_a_conversation_listed_only_in_the_windowed_mode() {
+    let p = peer();
+    let k = key(&p);
+
+    let mut whole = UiModel::new();
+    whole.card_received(proposal_from(&p, 3, 40));
+    assert!(
+        !listed(&whole).contains(&k),
+        "listed mode: a proposal alone lists nothing"
+    );
+    whole.read(row(3));
+    assert!(
+        !listed(&whole).contains(&k),
+        "listed mode: read, still none"
+    );
+
+    let mut windowed = UiModel::new();
+    windowed.started(
+        Vec::new(),
+        vec![StoredSummary {
+            conversation: k.clone(),
+            unread: 1,
+            kept: 0,
+            newest: Some(NewestRow::card(row(3), 40)),
+        }],
+        None,
+    );
+    windowed.card_received(proposal_from(&p, 3, 40));
+    let unread = windowed
+        .conversations()
+        .into_iter()
+        .find(|c| c.key == k)
+        .map(|c| c.unread);
+    assert_eq!(unread, Some(1), "windowed: unread, listed and counted");
+    windowed.read(row(3));
+    let read = windowed
+        .conversations()
+        .into_iter()
+        .find(|c| c.key == k)
+        .map(|c| c.unread);
+    assert_eq!(read, Some(0), "windowed: read, still listed, none unread");
+}
