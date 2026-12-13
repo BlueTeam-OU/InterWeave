@@ -1802,18 +1802,19 @@ fn closing_without_saving_after_a_pick_opens_no_share_sheet() {
 }
 
 /// #463 F3 on a contact's overflow (contact-cards design sections 4 and
-/// 6.3, identities section 11's keys): Escape and Back close its menu
-/// with nothing chosen, the contact's page stays, and focus goes back to
-/// the overflow button. Mutations: Back closing the page under the open
-/// menu; Escape leaving focus in the closed menu.
+/// 6.3, identities section 11's keys): Escape, Back and a press outside
+/// close its menu with nothing chosen, the contact's page stays, and focus
+/// goes back to the overflow button. Mutations: Back closing the page
+/// under the open menu; Escape leaving focus in the closed menu; the
+/// scrim's press not closing it.
 #[test]
-fn a_contacts_overflow_menu_closes_on_escape_and_back_with_focus_on_its_button() {
+fn a_contacts_overflow_menu_closes_on_escape_back_and_a_press_outside() {
     let mut view = view();
     let mut model = UiModel::new();
     model.contacts_listed(vec![contact("c1", "Ada", P)]);
     view.render(&model);
     open_contact(&mut view, &mut model, "Ada");
-    for how in ["escape", "back"] {
+    for how in ["escape", "back", "a press outside"] {
         press(&view, text(UiText::ContactOptions));
         settle();
         assert!(
@@ -1823,7 +1824,9 @@ fn a_contacts_overflow_menu_closes_on_escape_and_back_with_focus_on_its_button()
         assert_eq!(focus(&view), "contact-delete", "{how}: its first item");
         match how {
             "escape" => key(&view, slint::platform::Key::Escape),
-            _ => assert!(view.window().invoke_handle_back()),
+            "back" => assert!(view.window().invoke_handle_back()),
+            // Beside the menu, over the page: the scrim takes it.
+            _ => tap_at(&view, (4.0, 200.0)),
         }
         assert!(
             intents(&mut view, &mut model).is_empty(),

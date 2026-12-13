@@ -65,7 +65,8 @@ pub const CANCELLED_CAP: usize = 65;
 /// evicts: a row is moved once per session, and forgetting one would move
 /// it a second time, taking a second card off the count. Once it is full a
 /// NEW row is not moved and not told: it stays counted as at a start, in
-/// its conversation's unread count, the safe state.
+/// its conversation's unread count, the safe state
+/// (`the_told_memory_is_bounded_and_never_forgets`).
 pub const TOLD_SET_ASIDE_CAP: usize = 256;
 
 /// The set-aside rows moved and told in this run, in the order met.
@@ -339,8 +340,9 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     rows_read: u64,
     /// The card rows a page set aside that were already told as
     /// `UnreadNotListed`, oldest first, at most [`TOLD_SET_ASIDE_CAP`]. A
-    /// row id is local and never reused, so it names the same card for the
-    /// run.
+    /// row id is local and never reused (the unread table's AUTOINCREMENT,
+    /// store `the_unique_key_and_the_autoincrement_are_part_of_the_verified_shape`),
+    /// so it names the same card for the run.
     told_set_aside: ToldRows,
     /// The settings acts the daemon has not answered yet, in the order
     /// their commands were carried out. One runs at a time, the front: it

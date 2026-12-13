@@ -252,7 +252,8 @@ pub(crate) fn page(
     // (`kind_of`, classified again at the start when another build made
     // them), so no row of it is left out here but a card whose context the
     // store refuses as corrupt (below), whose failure the page hands back.
-    // At most a page's rows, which the store bounds.
+    // At most a page's rows, which the store bounds to its `PageLimits`
+    // (store `bulk_reads_are_paged_with_record_and_byte_ceilings`).
     let mut set_aside = Vec::new();
     for row in window.page.items {
         if row.kept_at.is_some() {
