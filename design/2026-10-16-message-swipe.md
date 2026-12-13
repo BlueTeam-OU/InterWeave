@@ -272,8 +272,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     same way. Leaving the conversation closes the snackbar too, and
     focus then goes where leaving the conversation puts it from any
     control (look spec §5, "Back to Chats"): that conversation's row on
-    the Chats list, or the "Conversations" heading when it has no row
-    there.
+    the Chats list, or the "Conversations" heading when the
+    conversation has no row there.
   - **Two headings become focusable.** The conversation's header title
     and the Chats screen's "Conversations" heading
     (`UiText::Conversations`) are plain text today, which keyboard focus
