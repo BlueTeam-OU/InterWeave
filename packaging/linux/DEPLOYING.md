@@ -6,7 +6,12 @@ system-wide. One account runs one profile here; a host with many profiles
 runs one account per profile (ADR-0055 decision 5), and repeats this for
 each. The recorded run is
 [`evidence/2026-10-22-deployment-run.md`](evidence/2026-10-22-deployment-run.md),
-in one account under a scratch home, not a second one.
+in one account under a scratch home, not a second one. It predates the
+endpoint keys (ADR-0067): its `config.yaml` names the endpoint by `id`,
+which a current daemon refuses. Step 2's `endpoint init` and step 3's
+entry by key and alias are recorded in
+[`evidence/2026-12-13-endpoint-key-steps.md`](evidence/2026-12-13-endpoint-key-steps.md),
+a foreground daemon and no unit.
 
 Every command runs **as the account that will run the profile, in that
 account's own login session** -- an SSH login or a console, which starts
@@ -77,7 +82,11 @@ for an account set up otherwise:
   refused), at most 1 MiB.
 - **The key** (`identity.key`) and every file in the state directory
   are owner-only (0600); one restored from a backup with wider modes, or
-  owned by another uid, stops the daemon.
+  owned by another uid, stops the daemon. The exception is an endpoint
+  key under `endpoint-keys/` (step 2). The daemon starts without
+  reading it, and that endpoint loads in the key-missing state: its row
+  is kept, and nothing is signed under it. Nothing is logged at `info`
+  (`evidence/2026-12-13-endpoint-key-steps.md`).
 - **`$XDG_RUNTIME_DIR/interweave`**, the sockets' directory, is the
   account's and exactly 0700; the daemon creates it so.
 - **A profile name** is 1 to 64 characters of `A-Z a-z 0-9 _ -`, not
