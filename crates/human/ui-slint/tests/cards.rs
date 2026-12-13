@@ -2254,6 +2254,95 @@ fn delete_contact_is_in_the_overflow_and_deletes_at_once_with_undo() {
     assert_eq!(focus(&view), "contact:0", "Ada's row, back first");
 }
 
+/// Delete contact, then its Undo pressed with another contact's page shown
+/// (contact-cards section 9, "Undo of Delete contact"): the page does not
+/// change and focus goes to its title.
+#[test]
+fn undo_of_delete_contact_on_another_contacts_page_focuses_that_pages_title() {
+    use interweave_human_ui_model::ContactChange;
+    let mut view = view();
+    let mut model = UiModel::new();
+    let ada = contact("c1", "Ada", P);
+    let bob = contact("c2", "Bob", Q);
+    model.contacts_listed(vec![ada.clone(), bob.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, text(UiText::ContactOptions));
+    settle();
+    labelled(&view, text(UiText::DeleteContact))[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    let _ = intents(&mut view, &mut model);
+    model.contact_changed("c1".to_owned(), ContactChange::Deleted, 1);
+    model.contacts_listed(vec![bob.clone()]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(shows(&view, text(UiText::Undo)), "the snackbar is up");
+
+    press(&view, &spoken(&isolated("Bob")));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact,
+        "Bob's page is shown"
+    );
+    assert!(shows(&view, text(UiText::Undo)), "the snackbar lives on it");
+    press(&view, text(UiText::Undo));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::UndoContact {
+            contact_id: "c1".to_owned(),
+            change: ContactChange::Deleted,
+            hold: 1,
+        }]
+    );
+    model.contacts_listed(vec![ada, bob]);
+    model.contact_restored("c1", ContactChange::Deleted);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact,
+        "the page shown does not change"
+    );
+    assert_eq!(focus(&view), "cards-title", "the title of Bob's page");
+}
+
+/// An Undo of Delete contact the store refuses, pressed on the Contacts
+/// list: focus goes to the list's title, identities F16.
+#[test]
+fn refused_undo_of_delete_contact_focuses_the_lists_title() {
+    use interweave_human_ui_model::ContactChange;
+    let mut view = view();
+    let mut model = UiModel::new();
+    let ada = contact("c1", "Ada", P);
+    let bob = contact("c2", "Bob", Q);
+    model.contacts_listed(vec![ada, bob.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, text(UiText::ContactOptions));
+    settle();
+    labelled(&view, text(UiText::DeleteContact))[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    let _ = intents(&mut view, &mut model);
+    model.contact_changed("c1".to_owned(), ContactChange::Deleted, 1);
+    model.contacts_listed(vec![bob]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    press(&view, text(UiText::Undo));
+    let undo = intents(&mut view, &mut model);
+    assert_eq!(undo.len(), 1);
+    // As the facade answers a refused Undo: the intent refused.
+    model.intent_refused(&undo[0]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contacts
+    );
+    assert_eq!(focus(&view), "cards-title", "the list's title");
+}
+
 /// Contacts with none says how one is made; every row is a control
 /// labelled by its title, the name drawn in it in the client's one order (human-client-ui.md
 /// section 3): the root's collation, so case stands together and an

@@ -815,7 +815,14 @@ impl UiModel {
             self.swipe.contact_awaiting = None;
             self.swipe.contact_restore_focus = None;
             self.swipe.released.contacts.push(*hold);
-            let focus = contact_closed_focus(contact_id, *change);
+            // A refused Undo of Delete contact is F16's, the title of the
+            // page shown, and not the list's first row a delete sent focus
+            // to: the page shown may be a contact page (contact-cards
+            // section 9, "Undo of Delete contact").
+            let focus = match change {
+                ContactChange::Deleted => FocusTarget::CardsTitle,
+                _ => contact_closed_focus(contact_id, *change),
+            };
             self.set_outcome(None, Some(focus), None);
             return;
         }

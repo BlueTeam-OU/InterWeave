@@ -1549,10 +1549,19 @@ impl View {
                     .min()
                     .map_or_else(|| "contacts-empty".to_owned(), |h| format!("contact:{h}"))
             }),
-            FocusTarget::Contact(id) => (page == Some(CardsPage::Contacts))
-                .then(|| drawn.contacts.iter().find(|(_, c)| *c == id))
-                .flatten()
-                .map(|(h, _)| format!("contact:{h}")),
+            // The restored row on the Contacts list; where the list is not
+            // the page shown (the snackbar lives on a contact page too),
+            // the title of the page shown, which does not change
+            // (contact-cards section 9, "Undo of Delete contact").
+            FocusTarget::Contact(id) => match page {
+                Some(CardsPage::Contacts) => drawn
+                    .contacts
+                    .iter()
+                    .find(|(_, c)| *c == id)
+                    .map(|(h, _)| format!("contact:{h}")),
+                Some(CardsPage::Contact) => Some(CARDS_TITLE_FOCUS.to_owned()),
+                _ => None,
+            },
             // The page a Move landed on: its title (F20).
             FocusTarget::ContactPage(id) => (page == Some(CardsPage::Contact)
                 && self.cards.contact.as_ref() == Some(id))
