@@ -2719,6 +2719,18 @@ impl SwarmRuntime {
                                     tracked_sources: funnel.tracked_sources(),
                                     pending: funnel.pending(),
                                 };
+                                // Both halves present or neither: the
+                                // state and the behaviour are built
+                                // together from one `config.kademlia`.
+                                let kademlia = kademlia_state.as_ref().zip(swarm.kademlia_mut()).map(
+                                    |(state, behaviour)| {
+                                        kademlia_driver::status(
+                                            state,
+                                            behaviour,
+                                            in_flight.outstanding_from(DialOrigin::KademliaQuery),
+                                        )
+                                    },
+                                );
                                 let _ = reply.send(status::RuntimeStatus {
                                     connectivity,
                                     dial_gate,
@@ -2728,6 +2740,7 @@ impl SwarmRuntime {
                                     kademlia_record_writes_dropped: kademlia_state
                                         .as_ref()
                                         .map(kademlia_driver::KademliaState::record_writes_dropped),
+                                    kademlia,
                                     direct_reservations_outstanding: outstanding,
                                     broadcast_join_references: join_references,
                                     broadcast_queue_overflow_total: dropped_total,

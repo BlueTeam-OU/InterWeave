@@ -22,7 +22,9 @@
 //!   tracked peers, each lane counting its own senders and not the
 //!   other's;
 //! - `tests/connectivity`: the relay reservations and readiness
-//!   (`relay_client.rs`) and the relayed peer paths (`relayed_paths.rs`).
+//!   (`relay_client.rs`) and the relayed peer paths (`relayed_paths.rs`);
+//! - `kademlia_status.rs` beside this file: the Kademlia block, absent
+//!   and present, and each of its fields between real peers.
 //!
 //! NOT WATCHED MOVING anywhere: `direct_inbound` (loopback gives AutoNAT
 //! no verdict), `hole_punch_inflight` (a punch's window is not caught),
