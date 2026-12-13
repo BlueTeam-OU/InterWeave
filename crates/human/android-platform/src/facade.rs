@@ -913,6 +913,7 @@ mod closing_tests {
             counted_through: None,
             undecodable_unread: 0,
             undecodable_other: 0,
+            set_aside: Vec::new(),
             kept: 0,
             contacts: Ok(Vec::new()),
             identity: None,

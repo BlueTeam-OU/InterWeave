@@ -197,23 +197,25 @@ pub(crate) fn reply_target(store: &HumanStore, ask: &ReplyAsk) -> Result<bool, S
     }
 }
 
+/// The cards a page set aside as corrupt, each with its row.
+pub(crate) type SetAside = Vec<(RowId, StoreError)>;
+
 /// One page of the open conversation as `ask` names it: its rows decoded,
 /// each table apart, its cards as proposals, and whether more remain -- at
 /// the unread room said apart, since the limit row shows only then -- with
-/// how many rows the store gave, and the first failure of the cards it set
-/// aside, if any.
+/// how many rows the store gave, and the cards it set aside, if any.
 ///
 /// # Errors
 /// The store's, when the page or a proposal's context cannot be read; a
 /// card whose context the store refuses as corrupt ([`StoreError::Corrupt`]:
 /// a route whose recorded key differs, or any other damaged row of its
-/// contact) is left out of the page instead, and its failure handed back
-/// for the caller to tell (`a_damaged_route_key_sets_its_proposal_aside_not_the_page`,
+/// contact) is left out of the page instead, and its row and failure handed
+/// back for the caller to tell (`a_damaged_route_key_sets_its_proposal_aside_not_the_page`,
 /// `a_damaged_contact_row_sets_its_proposal_aside_and_is_told`).
 pub(crate) fn page(
     store: &HumanStore,
     ask: PageAsk,
-) -> Result<(PageRows, u64, Option<StoreError>), StoreError> {
+) -> Result<(PageRows, u64, SetAside), StoreError> {
     let mut rows = PageRows {
         ask,
         unread: Vec::new(),
@@ -222,7 +224,7 @@ pub(crate) fn page(
         end: PageEnd::Exhausted,
     };
     let Some(conversation) = stored_conversation(&rows.ask.conversation) else {
-        return Ok((rows, 0, None));
+        return Ok((rows, 0, Vec::new()));
     };
     let cursor = |m: PageMark| WindowCursor::at(m.received_at, m.kept, m.row);
     let window = store.conversation_window(
@@ -250,7 +252,8 @@ pub(crate) fn page(
     // (`kind_of`, classified again at the start when another build made
     // them), so no row of it is left out here but a card whose context the
     // store refuses as corrupt (below), whose failure the page hands back.
-    let mut set_aside = None;
+    // At most a page's rows, which the store bounds.
+    let mut set_aside = Vec::new();
     for row in window.page.items {
         if row.kept_at.is_some() {
             rows.kept.extend(inbound(&row));
@@ -267,7 +270,7 @@ pub(crate) fn page(
                 // an arriving card's is. Any other store failure is the
                 // page's.
                 Err(corrupt @ StoreError::Corrupt(_)) => {
-                    set_aside.get_or_insert(corrupt);
+                    set_aside.push((row.row_id, corrupt));
                 }
                 Err(other) => return Err(other),
             }

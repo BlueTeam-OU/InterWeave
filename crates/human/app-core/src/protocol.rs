@@ -858,6 +858,14 @@ pub struct Start {
     pub undecodable_unread: usize,
     /// Kept rows likewise, and pending rows that do not decode.
     pub undecodable_other: usize,
+    /// The unread cards pages of this facade set aside as corrupt, each
+    /// with its conversation, which the model takes out of that
+    /// conversation's unread count and counts among the rows not shown
+    /// ([`Update::CardSetAside`]): carried by every start, so a model made
+    /// again over the same facade (Android's window, made again in the
+    /// same process) keeps what the facade will not tell a second time.
+    /// At most [`crate::facade::TOLD_SET_ASIDE_CAP`].
+    pub set_aside: Vec<(ConversationKey, RowId)>,
     /// Kept rows of a kind this build shows, counted in the store with
     /// the hidden ones: what a command line's `status` says, held rows or
     /// not (architect-cto's 01a18ecf Q1).
@@ -953,6 +961,17 @@ pub enum Update {
     /// refuses as corrupt, which no later page shows while that damage
     /// stands.
     UnreadNotListed(Failure),
+    /// An unread card a page set aside as corrupt, told once per row in a
+    /// run beside [`Update::UnreadNotListed`]: the session takes it out of
+    /// its conversation's unread count and into the count of rows not
+    /// shown. Nothing is written, so it is counted as a card again at the
+    /// next start.
+    CardSetAside {
+        /// The conversation whose page set it aside.
+        conversation: ConversationKey,
+        /// The card's row.
+        row: RowId,
+    },
     /// A message committed unread and handed over.
     Received(Received),
     /// A contact card committed unread and handed over: a proposal, which

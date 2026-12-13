@@ -58,6 +58,67 @@ pub const READ_COPY_CAP: usize = 256;
 /// limit, so this is about 3 MiB at most.
 pub const CANCELLED_CAP: usize = 65;
 
+/// How many set-aside card rows a run moves out of its counts and tells
+/// ([`ToldRows`]): 256 per facade. Past it the 257th and later rows of a run
+/// are neither moved nor told; they stay in their conversations' unread
+/// counts as at a start. The memory is bounded (AGENTS.md section 6) and never
+/// evicts: a row is moved once per session, and forgetting one would move
+/// it a second time, taking a second card off the count. Once it is full a
+/// NEW row is not moved and not told: it stays counted as at a start, in
+/// its conversation's unread count, the safe state.
+pub const TOLD_SET_ASIDE_CAP: usize = 256;
+
+/// The set-aside rows moved and told in this run, in the order met.
+#[derive(Default)]
+struct ToldRows(Vec<(ConversationKey, RowId)>);
+
+impl ToldRows {
+    /// Whether `row` is met now for the first time and there is room: it is
+    /// kept from now on. False for a row held, and for any row once full.
+    fn remember(&mut self, conversation: &ConversationKey, row: RowId) -> bool {
+        if self.0.len() >= TOLD_SET_ASIDE_CAP || self.0.iter().any(|(_, r)| *r == row) {
+            return false;
+        }
+        self.0.push((conversation.clone(), row));
+        true
+    }
+}
+
+#[cfg(test)]
+mod told_rows_tests {
+    use super::*;
+
+    /// The memory never grows past its cap, a row held is not new, and a
+    /// row met once full is not remembered and not new, nor is a held one
+    /// forgotten. Mutations: the cap check removed -- the length passes the
+    /// cap; the `contains` check removed -- a row is new twice.
+    #[test]
+    fn the_told_memory_is_bounded_and_never_forgets() {
+        let mut told = ToldRows::default();
+        let key = ConversationKey::Channel(
+            interweave_transport_api::ChannelId::parse("general").expect("a channel"),
+        );
+        let cap = i64::try_from(TOLD_SET_ASIDE_CAP).unwrap();
+        for n in 1..=cap {
+            assert!(told.remember(&key, RowId::from_stored(n)), "first time");
+        }
+        assert!(
+            !told.remember(&key, RowId::from_stored(1)),
+            "held, so not new"
+        );
+        assert!(!told.remember(&key, RowId::from_stored(cap + 1)), "full");
+        assert!(
+            !told.remember(&key, RowId::from_stored(cap + 1)),
+            "still not"
+        );
+        assert_eq!(told.0.len(), TOLD_SET_ASIDE_CAP);
+        assert!(
+            !told.remember(&key, RowId::from_stored(1)),
+            "never forgotten"
+        );
+    }
+}
+
 /// How many received messages one turn hands over, at most.
 const DRAIN_PER_TURN: usize = 64;
 
@@ -276,6 +337,11 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     own_saves: VecDeque<OwnSave>,
     /// How many stored rows have been read and decoded ([`Self::rows_read`]).
     rows_read: u64,
+    /// The card rows a page set aside that were already told as
+    /// `UnreadNotListed`, oldest first, at most [`TOLD_SET_ASIDE_CAP`]. A
+    /// row id is local and never reused, so it names the same card for the
+    /// run.
+    told_set_aside: ToldRows,
     /// The settings acts the daemon has not answered yet, in the order
     /// their commands were carried out. One runs at a time, the front: it
     /// alone is polled, at every turn and never awaited, so a daemon that
@@ -555,6 +621,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             own_photo: OwnPhoto::Held(Held::Card),
             own_saves: VecDeque::new(),
             rows_read: 0,
+            told_set_aside: ToldRows::default(),
             settings_acts: VecDeque::new(),
             migrated_acknowledged: false,
             configured: Vec::new(),
@@ -1166,6 +1233,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             undecodable_other: usize::try_from(counts.hidden_kept)
                 .unwrap_or(usize::MAX)
                 .saturating_add(undecodable_pending),
+            set_aside: self.told_set_aside.0.clone(),
             kept: usize::try_from(counts.kept).unwrap_or(usize::MAX),
             contacts,
             identity,
@@ -1243,10 +1311,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 self.rows_read += read;
                 updates.push(Update::Page(Box::new(rows)));
                 // A card the page set aside stays unread and unshown: told
-                // as an arriving card's failure is.
-                if let Some(e) = set_aside {
-                    updates.push(Update::UnreadNotListed(store_failure(&e)));
-                }
+                // as an arriving card's failure is, once per row.
+                Self::tell_set_aside(
+                    &ask.conversation,
+                    &mut self.told_set_aside,
+                    set_aside,
+                    updates,
+                );
             }
             WindowCommand::ReadReplyTarget(ask) => updates.push(Update::ReplyTarget {
                 stored: listing::reply_target(store, ask).map_err(|e| store_failure(&e))?,
@@ -1277,6 +1348,31 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             }
         }
         Ok(())
+    }
+
+    /// Tell the rows of `set_aside` not told before in this run: the first
+    /// one's failure as unread content not listed, and each row's move out
+    /// of its conversation's counts. Told again at no later page (a card
+    /// set aside stays unread, so every page sets it aside again).
+    fn tell_set_aside(
+        conversation: &ConversationKey,
+        told: &mut ToldRows,
+        set_aside: Vec<(RowId, StoreError)>,
+        updates: &mut Vec<Update>,
+    ) {
+        let mut first = None;
+        for (row, error) in set_aside {
+            if told.remember(conversation, row) {
+                first.get_or_insert(error);
+                updates.push(Update::CardSetAside {
+                    conversation: conversation.clone(),
+                    row,
+                });
+            }
+        }
+        if let Some(e) = first {
+            updates.push(Update::UnreadNotListed(store_failure(&e)));
+        }
     }
 
     /// How many stored rows this side has read and decoded so far --

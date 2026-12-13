@@ -292,6 +292,17 @@ impl UiModel {
         }
     }
 
+    /// An unread card of `conversation` that the store's page set aside as
+    /// corrupt leaves the conversation's unread count for this session: the
+    /// row stays unread in the store, which counts it again at the next
+    /// start. Nothing under zero; a conversation not listed has no count to
+    /// lower.
+    pub fn card_set_aside(&mut self, conversation: &ConversationKey) {
+        if let Some(windowed) = self.windowed.as_mut() {
+            windowed.left_unread(conversation);
+        }
+    }
+
     /// Whether the model started from summaries.
     #[must_use]
     pub const fn windowed(&self) -> bool {
@@ -438,6 +449,29 @@ mod tests {
         assert_eq!(kept.unread, 0);
         assert_eq!(kept.last.as_ref().unwrap().preview.shown(), "kept long ago");
         assert_eq!(model.conversations()[0].key, direct(P), "newest first");
+    }
+
+    /// A card set aside leaves its conversation's count, never below zero,
+    /// and a conversation not listed is left alone. Mutation: the
+    /// `left_unread` call removed -- the count stands.
+    #[test]
+    fn a_card_set_aside_leaves_its_conversations_count() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 2, Table::Unread, 1, 10, "older")],
+            None,
+        );
+        model.card_set_aside(&direct(P));
+        assert_eq!(listed(&model, P).unread, 1);
+        model.card_set_aside(&direct(P));
+        model.card_set_aside(&direct(P));
+        assert_eq!(listed(&model, P).unread, 0, "never below zero");
+        model.card_set_aside(&direct(Q));
+        assert!(
+            model.conversations().iter().all(|s| s.key != direct(Q)),
+            "an unlisted conversation is not made"
+        );
     }
 
     /// A row that arrives is counted once and is the preview; read, it
