@@ -1424,11 +1424,16 @@ impl UiModel {
     }
 
     /// The unread rows of `conversation` the store holds above the top edge
-    /// and not loaded: the store's count less the unread rows held,
+    /// and not loaded: the shown count (the store's, less the cards a page
+    /// set aside, which no page will show) less the unread rows held,
     /// messages and cards alike, one per row as the store counts them, and
     /// less those let go into gaps, which each gap's line counts.
     fn unread_not_loaded(&self, conversation: &ConversationKey) -> u64 {
-        let Some(stored) = self.windowed.as_ref().map(|w| w.unread_of(conversation)) else {
+        let Some(stored) = self
+            .windowed
+            .as_ref()
+            .map(|w| w.shown_unread_of(conversation))
+        else {
             return 0;
         };
         let (messages, cards) = self.held_unread(conversation);

@@ -79,6 +79,18 @@ pub(super) struct Summaries {
     /// is no larger than the summaries, which the store's listing bounds
     /// (`hidden_marks_are_bounded_by_the_listed_conversations`, below).
     hidden: BTreeMap<ConversationKey, NewestRow>,
+    /// Per listed conversation, the unread cards a page set aside as
+    /// corrupt ([`UiModel::card_set_aside`]): kept apart from the store's
+    /// count, which still holds their rows, so only what the person is
+    /// shown -- the badge and the earlier-unread line -- leaves them out,
+    /// while Hide and the hidden marks go on seeing a row the store holds
+    /// (`a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide`,
+    /// `tests/swipe.rs`). A key enters only for a conversation these
+    /// summaries list, so it is no larger than they are
+    /// (`a_card_set_aside_leaves_its_conversations_count`, below); a
+    /// re-base starts
+    /// it empty, and the caller applies its set-aside rows again.
+    set_aside: BTreeMap<ConversationKey, u64>,
 }
 
 impl Summaries {
@@ -92,6 +104,7 @@ impl Summaries {
             handed_through: None,
             paged_first: BTreeSet::new(),
             hidden: BTreeMap::new(),
+            set_aside: BTreeMap::new(),
         }
     }
 
@@ -187,6 +200,13 @@ impl Summaries {
     /// The store's count of `conversation`'s unread rows, as kept current.
     pub(super) fn unread_of(&self, conversation: &ConversationKey) -> u64 {
         self.by.get(conversation).map_or(0, |s| s.unread)
+    }
+
+    /// The count of `conversation`'s unread rows shown to the person: the
+    /// store's, less the cards a page set aside.
+    pub(super) fn shown_unread_of(&self, conversation: &ConversationKey) -> u64 {
+        self.unread_of(conversation)
+            .saturating_sub(self.set_aside.get(conversation).copied().unwrap_or(0))
     }
 
     /// The store's count of `conversation`'s kept rows, as kept current.
@@ -342,6 +362,24 @@ impl UiModel {
         }
     }
 
+    /// An unread card of `conversation` at `row` that the store's page set
+    /// aside as corrupt leaves the conversation's shown unread count for
+    /// this session: the row stays unread in the store, which counts it
+    /// again at the next start, and the store's count, which Hide reads,
+    /// keeps it. Only a row the counts hold is taken off them -- one at or
+    /// below the mark of the start or relist they were read at; a damaged
+    /// card committed after that was never counted, since the drain hands
+    /// over no card it cannot read. Nothing under zero; a conversation not
+    /// listed has no count to lower.
+    pub fn card_set_aside(&mut self, conversation: &ConversationKey, row: RowId) {
+        if let Some(windowed) = self.windowed.as_mut()
+            && !windowed.above_mark(row)
+            && windowed.by.contains_key(conversation)
+        {
+            *windowed.set_aside.entry(conversation.clone()).or_default() += 1;
+        }
+    }
+
     /// Whether the model started from summaries.
     #[must_use]
     pub const fn windowed(&self) -> bool {
@@ -488,6 +526,41 @@ mod tests {
         assert_eq!(kept.unread, 0);
         assert_eq!(kept.last.as_ref().unwrap().preview.shown(), "kept long ago");
         assert_eq!(model.conversations()[0].key, direct(P), "newest first");
+    }
+
+    /// A card set aside leaves its conversation's count, never below zero,
+    /// and a conversation not listed is left alone; a card above the mark
+    /// the counts were read at was never in them and takes nothing off.
+    /// Mutations: the set-aside count not taken off the badge -- the count
+    /// stands; the mark ignored -- the card above it lowers the count; the
+    /// listed check removed -- the unlisted conversation is counted aside.
+    #[test]
+    fn a_card_set_aside_leaves_its_conversations_count() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 2, Table::Unread, 1, 10, "older")],
+            Some(RowId::from_stored(20)),
+        );
+        model.card_set_aside(&direct(P), RowId::from_stored(21));
+        assert_eq!(listed(&model, P).unread, 2, "above the mark: never counted");
+        model.card_set_aside(&direct(P), RowId::from_stored(5));
+        assert_eq!(listed(&model, P).unread, 1);
+        model.card_set_aside(&direct(P), RowId::from_stored(6));
+        model.card_set_aside(&direct(P), RowId::from_stored(7));
+        assert_eq!(listed(&model, P).unread, 0, "never below zero");
+        model.card_set_aside(&direct(Q), RowId::from_stored(8));
+        assert!(
+            model.conversations().iter().all(|s| s.key != direct(Q)),
+            "an unlisted conversation is not made"
+        );
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .is_some_and(|w| !w.set_aside.contains_key(&direct(Q))),
+            "nor counted aside: a row of it arriving later would show 0"
+        );
     }
 
     /// A row that arrives is counted once and is the preview; read, it
