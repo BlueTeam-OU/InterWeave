@@ -136,6 +136,21 @@ allows and dials. The unit does not create a key: a daemon started
 without one exits naming the path. The key is backed up in step 4,
 once `config.yaml` exists.
 
+Each local client's endpoint is a key of its own, and its id is derived
+from that key the way the PeerId is (ADR-0067). Mint the bridge's, under
+the alias the entry below names:
+
+```sh
+transportctl --profile <profile> endpoint init --alias claude
+```
+
+prints the id, then the entry's `key:` and `alias:` lines, and writes the
+key under `~/.local/state/interweave/profiles/<profile>/endpoint-keys/`.
+It needs no `config.yaml` and no daemon, and never writes `config.yaml`.
+Keep the id: a peer that sends to this endpoint names it, never `claude`,
+since an alias stays on this host. Each further row in step 3 is minted
+the same way, under its own alias.
+
 ## 3. `config.yaml`
 
 At `~/.config/interweave/profiles/<profile>/config.yaml`, owned by the
@@ -152,7 +167,11 @@ trust:
 endpoints:
   default_direct_endpoint: claude
   entries:
-    - { id: claude, enabled: true, advertise: false, allowed_client_kinds: [claude-channel] }
+    - key: <EndpointId>.key   # the id endpoint init printed
+      alias: claude
+      enabled: true
+      advertise: false
+      allowed_client_kinds: [claude-channel]
 channels: { desired: [] }
 discovery:
   providers:
@@ -197,7 +216,11 @@ observability: { log_level: info }
   a host behind NAT with no forwarded port is those, configured under
   `transport.connectivity` and not covered here. An empty `listen`
   list starts a daemon that accepts no connection.
-- **Endpoints.** One row per local client. The bridge claims the row
+- **Endpoints.** One row per local client, each named by its key file,
+  `<EndpointId>.key`, with the id `endpoint init` printed (step 2).
+  An entry by `id` is refused at load (`EndpointIdNotDerived`), and the
+  refusal names the command that applies; no program edits this file.
+  `default_direct_endpoint` names the row by its alias. The bridge claims the row
   that admits `claude-channel`; a desktop client on the same profile
   needs a row admitting `human-client`. A client claims one row at a
   time, and a second client of the same row is refused while the first
@@ -247,7 +270,10 @@ PeerId:
 transportctl --profile <profile> identity backup --to-file <new path>
 ```
 
-The record is a secret; keep it off the host. This is the one window
+The record is a secret; keep it off the host. It holds the node key
+alone: an endpoint key is not in it, and after a restore onto fresh
+state every endpoint is in the key-missing state
+(`architecture/contracts/IDENTITY-RECOVERY.md`, restore item 12). This is the one window
 for it: `backup` reads `config.yaml`, so it is refused before step 3,
 and like every `identity` command it takes the profile's lock, so it is
 refused while the daemon runs (stop it first:
