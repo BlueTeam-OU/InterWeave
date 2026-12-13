@@ -707,8 +707,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row | tests |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | the conversation no longer has a row on Chats (its only rows were read rows, and the session bound dropped them; the builder's hook brings the bound within reach), or never had one (it was opened with no item); focus was on any control, or on none | the "Conversations" title | tests |
-    | the snackbar's Undo had focus | that conversation's row, else the "Conversations" title: the row for leaving the conversation in swipe spec §11 item 21 | the check given there |
-    | a channel's "Leave failed" Try again had focus | that conversation's row, else the "Conversations" title: `design/2026-12-03-channel-join-leave.md` F16 | the check given there |
+    | the snackbar's Undo had focus | that conversation's row, else the "Conversations" title, as swipe spec §11 item 21 says for leaving the conversation | the check given there |
+    | a channel's "Leave failed" Try again had focus | that conversation's row, else the "Conversations" title, as `design/2026-12-03-channel-join-leave.md` F16 says | the check given there |
     | Escape on the desktop | that conversation's row | blocked, not failed, while Escape does not close a conversation in a narrow window (channel join/leave F16) |
     | the list and the conversation side by side | cannot occur: Back leaves the app (§8, item 20) | — |
     | TalkBack | the same targets as above | a person's check, blocked until TalkBack reaches the app (item 19) |
