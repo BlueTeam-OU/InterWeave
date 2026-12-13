@@ -3697,9 +3697,10 @@ fn a_rows_handle_survives_an_identity_that_has_not_read_peers() {
 }
 
 /// The address rows are the profile's, but each identity's model holds its
-/// own read of them: an add reaches the model in front only, so the model
-/// behind holds an older list, without the row. Drawing that list after a
-/// switch is no sign the row went, and the row, drawn again under the
+/// own read of them. Here b holds an older list, without the row, as an
+/// identity behind does when an add is answered under the one in front
+/// (app-core's `AddressesAdded` arm). Drawing that list after a switch is
+/// no sign the row went, and the row, drawn again under the
 /// identity that added it, has the handle it had and acts under it.
 /// Mutation: `AddressHandles::drawn` keeping only its own rows on the first
 /// render under a front (the `None` arm retaining to `keys`) -- b's older

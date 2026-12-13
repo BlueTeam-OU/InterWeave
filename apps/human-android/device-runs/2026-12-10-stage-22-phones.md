@@ -357,7 +357,10 @@ Under architect-cto's `01a26b76`, each act read its list first.
 
 The switch case stays held until both causes are known: why the hidden
 conversation stayed listed, and a Peers row handle that holds across a
-switch.
+switch. (Both are answered in code on PR #903 and proved on the host
+only: a conversation hidden for the session leaves the windowed Chats
+list, and a Peers row's handle holds across a switch to an identity
+holding an older read and back. No phone has run the case since.)
 
 ## Still on no phone at this file's writing
 

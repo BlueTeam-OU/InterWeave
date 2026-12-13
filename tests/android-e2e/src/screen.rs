@@ -893,9 +893,11 @@ impl Screens {
     /// compares counts, or sets taken in the same launch. Chats' and
     /// Trust's are the row's under its identity (`IdentityHandles`); a
     /// Peers row is the profile's, the same under every identity, and
-    /// keeps its handle across a switch to an identity that has not read
-    /// Peers and back (`AddressHandles`,
-    /// `a_rows_handle_survives_an_identity_that_has_not_read_peers`).
+    /// keeps its handle across a switch and back to an identity that has
+    /// not read Peers or holds an older read without the row, as row 0 does
+    /// when the host is added under row 1 (`AddressHandles`,
+    /// `a_rows_handle_survives_an_identity_that_has_not_read_peers`,
+    /// `a_rows_handle_survives_an_identity_holding_an_older_read`).
     /// Contacts' `contact:` handles are not `Handles`: each is the row's position
     /// in name order (ui-slint `cards.rs`, `render_contacts`), so a set
     /// difference there names the last position, not the new row, and a
