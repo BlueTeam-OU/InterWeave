@@ -41,7 +41,14 @@ trust:
   allowed_peers: []
 endpoints:
   entries:
-{entries}"
+{entries}discovery:
+  providers:
+    - type: static-bootstrap
+      enabled: true
+      priority: 10
+      config:
+        peers: []
+"
     );
     let mut profile: ProfileConfig = serde_norway::from_str(&doc).expect("the document parses");
     assert!(
