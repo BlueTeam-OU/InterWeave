@@ -145,18 +145,92 @@
         }
       },
       "description": "The relay server role's served addresses (ADR-0035, A 2026-11-29; architect-cto's acceptance, REPLY 01a226e1). ABSENT while the profile's relay server role is off. Admin socket only: no data-plane surface carries it, and it names no peer."
+    },
+    "kademlia": {
+      "type": "object",
+      "required": [
+        "mode",
+        "protocol_hash",
+        "routing_peer_count",
+        "nonempty_bucket_count",
+        "active_queries_by_class",
+        "pending_behaviour_dials"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "client",
+            "server"
+          ],
+          "description": "The Kademlia behaviour's mode as it stands: the configured one, or the one set since. The operator's setting, never inferred from reachability evidence."
+        },
+        "protocol_hash": {
+          "type": "string",
+          "pattern": "^[a-z2-7]{26}$",
+          "description": "The network hash this node's Kademlia protocol id carries (kademlia-integration.md section 4): 26 characters of lower-case base32."
+        },
+        "routing_peer_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Peers in the behaviour's routing table, every bucket summed."
+        },
+        "nonempty_bucket_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 256,
+          "description": "Buckets holding at least one peer."
+        },
+        "active_queries_by_class": {
+          "type": "object",
+          "required": [
+            "bootstrap",
+            "targeted",
+            "exploration"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "bootstrap": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "targeted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "exploration": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "description": "Queries in flight by the class each runs under. Exact for the queries the provider commanded. A query the library starts by itself counts as bootstrap, and for those the figure is a floor: the driver leaves one untracked past its ceiling of such queries or while its backlog of query events is full, and an untracked query is counted nowhere."
+        },
+        "pending_behaviour_dials": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Dials the Kademlia behaviour asked for that the root dial gate admitted and the Swarm has not yet settled. A dial the gate refused was never pending and is not counted; a live figure, not a total."
+        },
+        "last_query_progress_at": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "When the driver last saw a query progress, any query, in UNIX-epoch wall milliseconds, the clock of connectivity.updated_at. Absent until a query has progressed."
+        }
+      },
+      "description": "The Kademlia driver's bounded diagnostic state (ADR-0009 A 2026-12-11, kademlia-integration.md section 3). ABSENT while Kademlia is off for the profile. Since 1.5.0, served on a connection that negotiated IPC 3.1 or later; on a 3.0 connection the 1.4 shape is served without it (LOCAL-IPC.md, admin.status, A 2026-12-13). Scalars and one fixed-width tag: no peer, key, address or routing-table entry. Admin socket only: no data-plane surface carries it."
     }
   },
   "x-contract": {
     "name": "ipc.admin-status",
     "status": "active",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "adr": [
       "0017",
       "0037",
       "0036",
       "0035",
-      "0026"
+      "0026",
+      "0009",
+      "0034"
     ],
     "specification": "architecture/contracts/LOCAL-IPC.md"
   }

@@ -1101,6 +1101,14 @@ pub struct AdminStatus {
     /// address): `None` while the profile's relay server role is off,
     /// which is absent on the wire.
     pub relay_server: Option<RelayServerView>,
+    /// The Kademlia driver's diagnostic block (`admin.status`'s
+    /// `kademlia`, IPC 3.1; ADR-0009 A 2026-12-11): `None` while
+    /// Kademlia is off. A binding that serializes it serves it only on a
+    /// connection that negotiated 3.1 or later (the IPC binding's
+    /// `the_kademlia_block_is_served_at_three_one_only`). Its
+    /// `active_queries_by_class` is exact for commanded queries and a
+    /// floor for the ones the library starts by itself.
+    pub kademlia: Option<interweave_kademlia_control_api::KademliaStatus>,
 }
 
 /// The relay server's hop gate at one instant (`RELAY.md` §8): whether

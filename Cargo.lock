@@ -3966,6 +3966,7 @@ dependencies = [
 name = "interweave-ipc-protocol"
 version = "0.5.0"
 dependencies = [
+ "interweave-kademlia-control-api",
  "interweave-local-client-api",
  "interweave-test-support",
  "interweave-transport-api",
@@ -3979,6 +3980,7 @@ name = "interweave-ipc-server"
 version = "0.5.0"
 dependencies = [
  "interweave-ipc-protocol",
+ "interweave-kademlia-control-api",
  "interweave-local-client-api",
  "interweave-test-support",
  "interweave-transport-api",
@@ -4039,6 +4041,7 @@ dependencies = [
 name = "interweave-local-client-api"
 version = "0.5.0"
 dependencies = [
+ "interweave-kademlia-control-api",
  "interweave-test-support",
  "interweave-transport-api",
  "serde",
@@ -4229,6 +4232,7 @@ dependencies = [
  "interweave-discovery-kademlia",
  "interweave-discovery-mdns",
  "interweave-discovery-static",
+ "interweave-ipc-protocol",
  "interweave-kademlia-control-api",
  "interweave-local-client-api",
  "interweave-profile-config",

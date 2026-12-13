@@ -20,6 +20,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+# `admin-status`'s `kademlia` block (3.1) is the neutral driver status,
+# re-shaped here; its mode and network-hash types are reused as they are.
+interweave-kademlia-control-api = { path = "../kademlia-control-api" }
 interweave-local-client-api = { path = "../local-client-api" }
 interweave-transport-api = { path = "../transport-api" }
 serde = { workspace = true, features = ["derive"] }

@@ -1372,6 +1372,8 @@ impl AdminPort for FakeAdmin {
             events_dropped: None,
             events_refused: None,
             relay_server: None,
+            // The fake runs no Kademlia.
+            kademlia: None,
         })
     }
 
