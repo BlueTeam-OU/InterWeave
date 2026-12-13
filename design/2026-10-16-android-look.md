@@ -192,8 +192,9 @@ From the top:
   Chats lists, with that rule's exception in start-window §6.1.
   Whether a channel has a row is decided by
   `design/2026-12-03-channel-join-leave.md` §5.3, which always lists a
-  joined channel, and §7.3, which lists a channel left or not joined
-  only while it holds an unread or kept post. The conversation has no
+  joined channel, §6.4, which lists a channel not joined only while it
+  holds an unread or kept post, and §7.3, which lists a channel left
+  only while it holds one. The conversation has no
   row, for example, when a channel that is left (in this process or an
   earlier one) or not joined holds nothing unread or kept any more,
   whether the person left it while it was open, or it was listed only
@@ -751,7 +752,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
     | every message row of a direct conversation dismissed, the conversation holding no card, then Back | the "Conversations" title | keyboard; tests |
     | every message row of a direct conversation dismissed, the conversation still holding a card the person sent into it, then Back | that conversation's row | keyboard; tests |
-    | a direct conversation whose only row is a received card that a page sets aside as damaged (start-window §6.1; planted as start-window §10 item 13b(e) plants it), opened, then Back | that conversation's row | tests, which set the card aside as damaged in-process, the way app-core's recorded test does; keyboard, on the phone and the desktop, blocked (not failed) until the builder's test hook that plants such a card exists (start-window §10 item 13b) |
+    | a direct conversation whose only row is a received card that a page sets aside as damaged (start-window §6.1; planted as start-window §10 item 13b(e) plants it), opened, then Back | that conversation's row | tests: a view test over a conversation that Chats lists and whose page shows no item, since setting the card aside is app-core's and its recorded test (`damaged_card_context`) covers it; keyboard, on the phone and the desktop, blocked (not failed) until the builder's test hook that plants such a card exists (start-window §10 item 13b) |
     | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
     | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |
     | on Android, a notification of the identity in front opened while the conversation is open, focus on a bubble | that conversation's row, else the "Conversations" title | keyboard, on the phone, raising the notification as channel join/leave F17's check does; the desktop has no system notification (identities §9) |
