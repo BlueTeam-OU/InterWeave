@@ -299,7 +299,8 @@ impl InFlightTickets {
 
     /// Dials currently in flight that were admitted under `origin`.
     ///
-    /// A scan, bounded as [`Self::dials_peer`]'s is.
+    /// A scan of the same table [`Self::dials_peer`] scans
+    /// (`held_tickets_are_counted_by_the_origin_they_were_admitted_under`).
     #[must_use]
     pub fn outstanding_from(&self, origin: DialOrigin) -> usize {
         self.lock()

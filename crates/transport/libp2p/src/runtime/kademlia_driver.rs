@@ -620,7 +620,9 @@ fn as_count(n: usize) -> u32 {
 /// revalidates like any other.
 fn routing_counts(behaviour: &mut kad::Behaviour<MemoryStore>) -> (u32, u32) {
     let (mut peers, mut buckets) = (0_usize, 0_usize);
-    // `kbuckets` yields the non-empty buckets only.
+    // `kbuckets` yields the non-empty buckets only
+    // (`the_status_block_reads_the_table_the_mode_the_hash_and_the_last_progress`
+    // counts two of 256).
     for bucket in behaviour.kbuckets() {
         peers += bucket.num_entries();
         buckets += 1;

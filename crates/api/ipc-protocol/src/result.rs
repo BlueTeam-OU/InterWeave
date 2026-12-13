@@ -180,7 +180,7 @@ pub struct AdminStatusResult {
         deserialize_with = "absent_or_relay_server"
     )]
     pub relay_server: Option<RelayServerRow>,
-    /// The Kademlia driver's bounded diagnostic block (IPC 3.1, ADR-0009
+    /// The Kademlia driver's diagnostic block (IPC 3.1, ADR-0009
     /// A 2026-12-11): absent while Kademlia is off, and absent on every
     /// connection that negotiated below 3.1 whatever the runtime holds
     /// -- a 3.0 reader refuses an unknown member
@@ -201,7 +201,8 @@ pub const KADEMLIA_STATUS_SINCE: Since = Since::THREE_ONE;
 pub const MAX_KADEMLIA_BUCKETS: u64 = 256;
 
 /// `admin-status.kademlia` (3.1): scalars and one fixed-width tag, no
-/// peer, key, address or table entry.
+/// peer, key, address or table entry; an unknown member is refused
+/// (`the_kademlia_block_refuses_what_its_shape_does_not_hold`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KademliaRow {
@@ -212,7 +213,9 @@ pub struct KademliaRow {
     /// Peers in the routing table, every bucket summed.
     pub routing_peer_count: u64,
     /// Buckets holding at least one peer, at most
-    /// [`MAX_KADEMLIA_BUCKETS`]: more is refused on the way in.
+    /// [`MAX_KADEMLIA_BUCKETS`]: more is refused on the way in
+    /// (`the_kademlia_block_refuses_what_its_shape_does_not_hold`) and cut
+    /// on the way out (`a_bucket_count_past_the_table_is_cut_to_it`).
     #[serde(deserialize_with = "bucket_count")]
     pub nonempty_bucket_count: u64,
     /// Queries in flight by class, every class always present.
@@ -220,7 +223,8 @@ pub struct KademliaRow {
     /// Kademlia's gate-admitted dials the Swarm has not settled.
     pub pending_behaviour_dials: u64,
     /// UNIX-epoch wall milliseconds of the last query progress; absent
-    /// until a query has progressed, never `null`.
+    /// until a query has progressed, never `null`
+    /// (`the_kademlia_block_round_trips_with_and_without_progress`).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -252,8 +256,9 @@ impl From<&KademliaStatus> for KademliaRow {
             mode: status.mode,
             protocol_hash: status.protocol_hash.clone(),
             routing_peer_count: u64::from(status.routing_peer_count),
-            // A table has 256 buckets, so the cut is never taken; it keeps
-            // what this side sends inside what its reader accepts.
+            // A table has 256 buckets, so a real count is already inside
+            // the cut; it keeps what this side sends inside what its
+            // reader accepts (`a_bucket_count_past_the_table_is_cut_to_it`).
             nonempty_bucket_count: u64::from(status.nonempty_bucket_count)
                 .min(MAX_KADEMLIA_BUCKETS),
             active_queries_by_class: ActiveQueriesRow {
@@ -2907,6 +2912,27 @@ mod tests {
         };
         assert!(wire(off.clone(), at(1)).get("kademlia").is_none(), "off");
         assert!(wire(off, at(0)).get("kademlia").is_none(), "off at 3.0");
+    }
+
+    /// A count past the table's 256 buckets is cut to 256 on the way out,
+    /// so this side never sends what its own reader refuses.
+    #[test]
+    fn a_bucket_count_past_the_table_is_cut_to_it() {
+        let mut status = kademlia_status(None);
+        if let Some(block) = status.kademlia.as_mut() {
+            block.nonempty_bucket_count = 300;
+        }
+        let json = serde_json::to_value(AdminStatusResult::new(
+            status,
+            ServerCounters::default(),
+            at(1),
+        ))
+        .expect("ser");
+        assert_eq!(json["kademlia"]["nonempty_bucket_count"], 256);
+        assert!(
+            serde_json::from_value::<AdminStatusResult>(json).is_ok(),
+            "its own reader takes what it sends"
+        );
     }
 
     /// `additionalProperties: false` throughout: an unknown member of the

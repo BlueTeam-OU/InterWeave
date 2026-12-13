@@ -794,9 +794,13 @@ pub const NETWORK_HASH_CHARS: usize = 26;
 /// (`kademlia-integration.md` §4): exactly [`NETWORK_HASH_CHARS`]
 /// lower-case RFC 4648 base32 characters.
 ///
-/// A fixed-width tag, checked at its one constructor and by the
-/// deserializer through it, so the status block that carries it stays
-/// bounded whoever built it. Not the `network_id`: the hash is what the
+/// A fixed-width tag whoever built it, so the status block that carries
+/// it stays bounded: [`Self::parse`] checks its input, the deserializer
+/// goes through it, and [`Self::from_truncated_digest`] is correct by
+/// construction -- 128 bits encode as exactly 26 characters of the same
+/// alphabet -- and the test holds both
+/// (`a_network_hash_is_exactly_twenty_six_base32_characters`). Not the
+/// `network_id`: the hash is what the
 /// wire carries, and what an operator compares with a peer's advertised
 /// protocol.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -905,7 +909,7 @@ pub struct ActiveQueries {
     pub exploration: u32,
 }
 
-/// The Kademlia driver's bounded diagnostic state (ADR-0009 A 2026-12-11,
+/// The Kademlia driver's diagnostic state (ADR-0009 A 2026-12-11,
 /// `kademlia-integration.md` §3): the block of the runtime's status read
 /// that is present while Kademlia runs and absent while it is off.
 ///
@@ -933,7 +937,9 @@ pub struct KademliaStatus {
     /// settled: the tickets held under the one origin the Kademlia
     /// behaviour announces (`KademliaQuery`), from the gate's pending hook
     /// until the connection establishes, fails, or a later hook refuses
-    /// it. A dial the gate refused was never pending and is not counted.
+    /// it. A dial the gate refused deposits no ticket and is not counted
+    /// (the outbound gate's
+    /// `an_untrusted_behaviour_dial_is_refused_and_reserves_nothing`).
     pub pending_behaviour_dials: u32,
     /// When the driver last saw a query progress, any query, tracked or
     /// not, in UNIX-epoch wall milliseconds (the clock of the
