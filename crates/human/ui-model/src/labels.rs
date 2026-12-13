@@ -1235,6 +1235,13 @@ ui_texts! {
     /// A contact's page: delete the contact and its routes.
     // PLACEHOLDER (en)
     DeleteContact => "Delete contact",
+    /// A contact's page: its app bar's overflow button, its accessible
+    /// name (contact-cards design section 6.3), told apart from
+    /// `AppOptions`, `MoreOptions` and `IdentityOptions` as identities
+    /// section 6.2 tells those apart. No design text names it yet: a
+    /// proposal, by `IdentityOptions`' pattern.
+    // PLACEHOLDER (en)
+    ContactOptions => "Contact options",
     /// A contact's page: Delete's confirmation, Cancel first; `{name}`
     /// the contact. Its conversations and the peer's trust stay.
     // PLACEHOLDER (en)
