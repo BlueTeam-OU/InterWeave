@@ -255,7 +255,7 @@ impl Discovery {
     /// reachability evidence its server-mode health reads
     /// (`KademliaDiscovery::set_connectivity`). Health only
     /// (`connectivity_evidence_moves_server_health_and_never_the_mode`):
-    /// the manager learns the change at the next round's drain, as it
+    /// the manager learns the change from a later round's drain, as it
     /// does a trust change's.
     pub(crate) fn set_connectivity(&mut self, summary: &ConnectivitySummary) {
         if let Some(kademlia) = self.kademlia.as_mut() {

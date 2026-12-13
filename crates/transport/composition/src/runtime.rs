@@ -1504,17 +1504,17 @@ impl Driver {
     async fn publish_state(&mut self) {
         let status = self.swarm.status(None).await.ok();
         // KADEMLIA'S REACHABILITY EVIDENCE IS FED HERE, from this status
-        // read, and the provider takes each summary whole. This runs at
-        // the end of every connectivity announce, so an edge event that
-        // reaches the driver moves the provider at once
-        // (`a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`),
-        // and at the end of every discovery round, which is what moves it
-        // when the libp2p runtime dropped a relay event under its
+        // read, and the provider takes each summary whole
+        // (`a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`).
+        // This runs at the end of every connectivity announce and at the
+        // end of every discovery round; the round is what moves the
+        // provider when the libp2p runtime dropped a relay event under its
         // base-capacity rule (`buffer_informational`) and no announce ran
         // (`a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`).
         // The health read just below is the manager's, which learns the
-        // provider's change at a later round's drain: the published
-        // aggregate follows the provider, not with it.
+        // provider's change from a later round's drain, so the published
+        // aggregate trails the provider's own health rather than moving
+        // with it.
         if let Some(status) = status.as_ref() {
             self.discovery.set_connectivity(&status.connectivity);
         }

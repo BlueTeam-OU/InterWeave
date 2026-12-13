@@ -230,8 +230,8 @@ async fn a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_d
 /// runs the driver's announce once the reservation is held, so the
 /// provider can learn the loss only from the status the driver reads each
 /// round. It holds that the round read moves health at all, not how many
-/// rounds it takes: the published aggregate follows the manager's next
-/// drain, and the wait below is generous.
+/// rounds it takes: the health it reads is the manager's, which follows
+/// the provider from a later drain, and the wait below is generous.
 ///
 /// The hook withholds MORE than the substrate can drop: the relay
 /// connection's `Disconnected` runs the announce too, and no host-local
