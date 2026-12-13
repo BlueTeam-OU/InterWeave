@@ -9,6 +9,10 @@
 //!   `active_relay_reservation` class, produced by the substrate and
 //!   carried to the provider by the runtime's connectivity funnel -- and
 //!   `Degraded` again when the relay goes and the reservation with it;
+//! - the same loss with the driver's event-driven announce withheld, as
+//!   if the substrate had dropped every event that runs it: the provider
+//!   is degraded all the same, by the status the driver re-reads each
+//!   round;
 //! - the control, beside it: with no relay configured, the same
 //!   server-mode subject stays `Degraded` while a client-mode subject in
 //!   the same overlay is `Healthy`, which shows the overlay itself
@@ -215,6 +219,61 @@ async fn a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_d
         peers.iter().any(|p| p.peer == b),
         "B is still connected, so the degradation is the evidence's: {peers:?}"
     );
+
+    subject.shutdown().await.expect("clean shutdown");
+    target.shutdown().await.expect("clean shutdown");
+}
+
+/// THE PER-ROUND BACKSTOP. The relay client's `RelayReservationChanged`
+/// is informational: the substrate drops it when its outbox has no base
+/// room, and only `ConnectivityChanged` bypasses that. Here no event runs
+/// the driver's announce once the reservation is held, so the provider
+/// can learn the loss only from the status the driver reads each round.
+///
+/// The hook withholds MORE than the substrate can drop: the relay
+/// connection's `Disconnected` runs the announce too, and no host-local
+/// case loses a reservation while its connection holds, so the edge
+/// alone cannot be withheld here; the whole announce is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lost_reservation_edge_degrades_server_mode_kademlia_within_a_round() {
+    let ip = interweave_test_support::net::require_private_interface_v4();
+    let (b_id, b) = id();
+    let (a_id, a) = id();
+    let relay = Relay::start_on(&[&a], ip).await;
+    let target = ComposedRuntime::start(&b_id, &profile(&[&a], &[], "server", ""), listen(ip))
+        .await
+        .expect("b composes");
+    let b_addr = format!("{}/p2p/{}", target.listening()[0], b.as_str());
+    let subject = ComposedRuntime::start(
+        &a_id,
+        &profile(&[&b], &[b_addr], "server", &reserving_on(&relay)),
+        listen(ip),
+    )
+    .await
+    .expect("a composes");
+
+    until(
+        &subject,
+        "a held reservation and a healthy server-mode provider",
+        |health, summary| {
+            summary.active_relay_reservations >= 1 && health == Some(ProviderHealth::Healthy)
+        },
+    )
+    .await;
+
+    subject
+        .withhold_connectivity_announcements(true)
+        .await
+        .expect("answered");
+    drop(relay);
+    until(
+        &subject,
+        "the reservation lost, no edge read, and the server-mode provider degraded",
+        |health, summary| {
+            summary.active_relay_reservations == 0 && health == Some(ProviderHealth::Degraded)
+        },
+    )
+    .await;
 
     subject.shutdown().await.expect("clean shutdown");
     target.shutdown().await.expect("clean shutdown");

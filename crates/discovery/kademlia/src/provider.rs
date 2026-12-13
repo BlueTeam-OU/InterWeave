@@ -476,7 +476,9 @@ impl KademliaDiscovery {
     /// Replace the connectivity evidence with the runtime's latest
     /// summary (`kademlia-integration.md` §14).
     ///
-    /// The composition root gives every summary the transport produces.
+    /// The composition root gives the summary on each connectivity edge
+    /// that reaches it and, as the backstop for an edge the transport
+    /// dropped, the summary its status read returns every discovery round.
     /// Which of its members are a strong reachability class is
     /// `health::ServerReachability::from_summary`'s to say, and the
     /// result changes the health a server-mode provider reports and

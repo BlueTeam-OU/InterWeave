@@ -50,7 +50,8 @@ tracing = { workspace = true }
 # `inject_path_change` (a path change through the driver's own handling,
 # so a test between real runtimes reaches it without a relay),
 # `end_driver`, `abort_driver`, `fail_publishes`, `hold_next_endpoint_publish`, `fail_overlay_writes`,
-# `keep_forgets`, `held_forgets`, `operator_holds` and `discovery_round`,
+# `keep_forgets`, `held_forgets`, `operator_holds`, `discovery_round` and
+# `withhold_connectivity_announcements`,
 # `OverlayFault` and `PublishHold`. Enabled by
 # test crates as a dev-dependency feature; nothing that ships turns it on.
 test-hooks = []

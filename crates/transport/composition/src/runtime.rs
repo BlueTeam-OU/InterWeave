@@ -351,6 +351,11 @@ pub(crate) enum Request {
     /// tick runs after it. Test builds only.
     #[cfg(feature = "test-hooks")]
     DiscoveryRound(oneshot::Sender<()>),
+    /// Whether the event-driven connectivity announce is skipped, as if
+    /// the substrate had dropped every event that runs it. Test builds
+    /// only.
+    #[cfg(feature = "test-hooks")]
+    WithholdConnectivityAnnouncements(bool, oneshot::Sender<()>),
     /// End the driver as if its substrate had gone: how a test reaches
     /// a runtime that ends on its own. Test builds only.
     #[cfg(feature = "test-hooks")]
@@ -752,6 +757,8 @@ impl ComposedRuntime {
             endpoint_publish_hold: None,
             #[cfg(feature = "test-hooks")]
             kept_forgets: 0,
+            #[cfg(feature = "test-hooks")]
+            withhold_announcements: false,
             outcomes: LastOutcomes::default(),
             refusals: ReconnectRefusals::default(),
             writes: LastWrites::new(order),
@@ -1010,6 +1017,26 @@ impl ComposedRuntime {
         self.ask(Request::DiscoveryRound).await
     }
 
+    /// Skip the driver's event-driven connectivity announce from now on
+    /// -- the summary it emits, Kademlia's evidence it feeds and the state
+    /// publish it ends with, on every event that runs it (a connectivity
+    /// edge, a connect, a disconnect, a path change) -- or stop skipping
+    /// it: how a test reaches a driver that no event told of a summary
+    /// change, as when the substrate dropped an informational edge under
+    /// a full outbox. The discovery round's state publish still runs.
+    /// TEST BUILDS ONLY.
+    ///
+    /// # Errors
+    /// `BackendUnavailable` once the runtime has stopped.
+    #[cfg(feature = "test-hooks")]
+    pub async fn withhold_connectivity_announcements(
+        &self,
+        withhold: bool,
+    ) -> Result<(), TransportError> {
+        self.ask(|reply| Request::WithholdConnectivityAnnouncements(withhold, reply))
+            .await
+    }
+
     /// Make the next `count` trust or endpoint publishes fail as if the
     /// substrate were gone, after their overlay was written: how a test reaches the
     /// restore after a failed publish. TEST BUILDS ONLY.
@@ -1159,6 +1186,10 @@ struct Driver {
     /// How many of the next book removals answer "kept" (test builds).
     #[cfg(feature = "test-hooks")]
     kept_forgets: usize,
+    /// Whether the event-driven connectivity announce is skipped (test
+    /// builds).
+    #[cfg(feature = "test-hooks")]
+    withhold_announcements: bool,
     /// The bootstrap-peers overlay as it is in force (ADR-0062).
     bootstrap: BootstrapOverlay,
     bootstrap_file: Option<PathBuf>,
@@ -1426,15 +1457,25 @@ impl Driver {
     /// notification, not a history (`CONNECTIVITY.md` §5), so a summary
     /// equal to the last one but for its timestamp is not announced.
     async fn announce_connectivity(&mut self) {
+        if self.announcements_withheld() {
+            return;
+        }
         let Ok(status) = self.swarm.status(None).await else {
             return;
         };
         let summary = status.connectivity;
         // KADEMLIA'S REACHABILITY EVIDENCE IS FED HERE, before the
-        // unchanged check: this is the one funnel every summary edge
-        // passes (an AutoNAT verdict, its expiry, a reservation won or
-        // lost), and the provider takes each summary whole
+        // unchanged check, for promptness: an edge event that reaches the
+        // driver (an AutoNAT verdict, its expiry, a reservation won or
+        // lost) moves the provider at once, and the provider takes each
+        // summary whole
         // (`a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`).
+        // It is not the only feed: the substrate DROPS an informational
+        // edge (a relay event) when its outbox has no base room, and only
+        // `ConnectivityChanged` bypasses that, so `publish_state`'s
+        // per-round status read feeds the provider too and corrects a
+        // lost edge within one round
+        // (`a_lost_reservation_edge_degrades_server_mode_kademlia_within_a_round`).
         self.discovery.set_connectivity(&summary);
         let unchanged = self.last_summary.as_ref().is_some_and(|last| {
             ConnectivitySummary {
@@ -1473,6 +1514,13 @@ impl Driver {
     /// an admin port reads and the summary, normalized.
     async fn publish_state(&mut self) {
         let status = self.swarm.status(None).await.ok();
+        // THE BACKSTOP FOR A DROPPED EDGE, before the health is read: the
+        // substrate's word every round, so Kademlia's server-mode health
+        // never rests on an edge event that the substrate's outbox dropped
+        // (`a_lost_reservation_edge_degrades_server_mode_kademlia_within_a_round`).
+        if let Some(status) = status.as_ref() {
+            self.discovery.set_connectivity(&status.connectivity);
+        }
         let health = self.health_report(status.is_some()).aggregate;
         self.notices
             .server_state(health, status.map(|status| status.connectivity));
@@ -1661,6 +1709,11 @@ impl Driver {
                 self.discovery_round().await;
                 let _ = reply.send(());
             }
+            #[cfg(feature = "test-hooks")]
+            Request::WithholdConnectivityAnnouncements(withhold, reply) => {
+                self.withhold_announcements = withhold;
+                let _ = reply.send(());
+            }
         }
     }
 
@@ -1711,6 +1764,25 @@ impl Driver {
         #[cfg(feature = "test-hooks")]
         if self.publish_faults > 0 {
             self.publish_faults -= 1;
+            return true;
+        }
+        false
+    }
+
+    /// Whether the event-driven announce is to be skipped (test builds
+    /// only): the driver then holds what it holds when the substrate
+    /// dropped every event that would have run it.
+    #[cfg_attr(
+        not(feature = "test-hooks"),
+        expect(
+            clippy::unused_self,
+            clippy::missing_const_for_fn,
+            reason = "the test-hooks build reads self.withhold_announcements"
+        )
+    )]
+    fn announcements_withheld(&self) -> bool {
+        #[cfg(feature = "test-hooks")]
+        if self.withhold_announcements {
             return true;
         }
         false
