@@ -11475,8 +11475,9 @@ its next branch carries them, and each is marked so below.
   not on `main`. The
   Accept under an added identity is proved on the desktop (the note
   of 2026-12-11) and run on no phone.
-- **The switch on a phone** stays as the note of 2026-12-11 (ii) has
-  it. From #885 the case also refused to start under an identity that
+- **The switch on a phone** stayed, as this note was written, as the
+  note of 2026-12-11 (ii) had it; the restatement of 2026-12-13 below
+  says what changed. From #885 the case also refused to start under an identity that
   already held a contact, before it made anything, so on a phone
   whose first identity held contacts it did not run. (Changed with
   #903, 35a820b1e: the case makes its conversations from a plain text
