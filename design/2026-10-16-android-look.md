@@ -177,8 +177,8 @@ From the top:
   conversation may have moved the row. The person goes on from where
   they were in the list, and a person who uses a keyboard or switch
   access does not start again from the top of the list (WCAG 2.4.3,
-  focus order). The rule holds whichever control in the conversation
-  had focus. The rule also holds when no control had focus, as after a
+  focus order). This placement holds whichever control in the
+  conversation had focus. It also holds when no control had focus, as after a
   touch on the back arrow or a Back gesture: the row takes focus all
   the same. Its ring follows §7: the ring is drawn for keyboard
   focus and never after a touch (Android review F5), so a person who
@@ -202,8 +202,8 @@ From the top:
   person sent into it or a card set aside as damaged (swipe spec §8);
   or when a direct conversation that the
   person opened with "Open conversation" on a contact's route row
-  (`design/2026-10-21-contact-cards.md` §6.3) held no item then and
-  still holds none. A joined channel always keeps its row, even when
+  (`design/2026-10-21-contact-cards.md` §6.3) held no item when the
+  person opened it and still holds none when they come back. A joined channel always keeps its row, even when
   every message row in it was dismissed. §11 item 24 gives each case
   named here, with its check. Other ways of leaving keep their own
   targets: "Hide conversation" in the
@@ -731,8 +731,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
     had focus: in that case focus already goes to the conversation's
     row (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`),
-    and its fallback to the "Conversations" title is owed. Every other
-    case in the table below is owed by the build.
+    and its fallback to the "Conversations" title was not built. No
+    other case in the table below was built on that main.
 
     | Case | Focus goes to | Check |
     |---|---|---|
@@ -749,7 +749,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | on Android, a notification of the identity in front opened while the conversation is open, focus on a bubble | that conversation's row, else the "Conversations" title | keyboard, on the phone, raising the notification as channel join/leave F17's check does; the desktop has no system notification (identities §9) |
     | the snackbar's Undo had focus | that conversation's row, else the "Conversations" title, as swipe spec §11 item 21 says for leaving the conversation | the check given there |
     | a channel's "Leave failed" Try again had focus | that conversation's row, else the "Conversations" title, as `design/2026-12-03-channel-join-leave.md` F16 says | the check given there |
-    | Escape on the desktop | that conversation's row | blocked, not failed, while Escape does not close a conversation in a narrow window (channel join/leave F16) |
+    | Escape on the desktop | that conversation's row | blocked (not failed) until Escape closes a conversation in a narrow window (channel join/leave F16) |
     | the list and the conversation side by side, Back | cannot occur: Back leaves the app (§8, item 20) | — |
     | the list and the conversation side by side, on Android, a notification of the identity in front opened, focus on a bubble | the conversation stays shown and focus stays on the bubble (§5) | tests; keyboard, on a phone window wide enough for both panes, raising the notification as channel join/leave F17's check does |
     | TalkBack | the same targets as above | a person's check, blocked until TalkBack reaches the app (item 19) |
