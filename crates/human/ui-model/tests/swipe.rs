@@ -2161,6 +2161,48 @@ fn a_conversation_holding_an_own_sent_card_stays_listed_after_every_message_is_h
     }
 }
 
+/// Q3c: in the windowed mode, a received proposal that is read keeps no
+/// conversation listed once its last message row is hidden: `hide` counts
+/// what is left among the messages and what the store counts unread or
+/// kept, and a read proposal is neither, so the conversation leaves Chats
+/// while the open page still draws the proposal. An unread proposal is
+/// counted, and the conversation stays. Pins what the code does; which of
+/// the two the design means for a read one is ux-designer's open question.
+/// Mutation: `hide` hiding the conversation whatever stays unread -- the
+/// unread run fails.
+#[test]
+fn a_read_proposal_keeps_no_conversation_listed_once_its_last_message_is_hidden() {
+    for proposal_read in [true, false] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = UiModel::new();
+        // The store holds both rows unread: the proposal and the message
+        // whose reading below takes one off the count.
+        model.started(
+            Vec::new(),
+            vec![StoredSummary {
+                conversation: k.clone(),
+                unread: 2,
+                kept: 0,
+                newest: Some(NewestRow::card(row(3), 40)),
+            }],
+            None,
+        );
+        model.card_received(proposal_from(&p, 3, 40));
+        let message = read(&mut model, &p, 1, 50);
+        if proposal_read {
+            model.read(row(3));
+        }
+        assert!(listed(&model).contains(&k), "read {proposal_read}: control");
+        model.hide(message);
+        assert_eq!(
+            listed(&model).contains(&k),
+            !proposal_read,
+            "read {proposal_read}: listed only while the proposal is unread"
+        );
+    }
+}
+
 /// Q3b: a received card proposal alone does not keep a conversation listed
 /// in the listed mode -- `conversations()` lists no card -- while in the
 /// windowed mode a proposal the store counts unread does (its summary
