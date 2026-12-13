@@ -180,9 +180,14 @@ From the top:
   focus order). The rule holds whichever control in the conversation
   had focus. The rule also holds when no control had focus, as after a
   touch on the back arrow or a Back gesture: the row takes focus all
-  the same, and draws its ring as §7 says of keyboard focus. If the
+  the same. Its ring follows §7: it is drawn for keyboard focus,
+  never after a touch (Android review F5), so a person who came back
+  by a touch sees no ring, and a person who had moved by Tab sees the
+  row's ring at once. If the
   conversation has no row on Chats when the person comes back, focus
-  goes to the "Conversations" title (§9). The conversation has no row,
+  goes to the "Conversations" title (§9). Whether it has a row is
+  `design/2026-10-27-start-window.md` §3's rule for what Chats lists,
+  with its §6.1 exception. The conversation has no row,
   for example, when a channel that is left (in this process or an
   earlier one) or not joined holds nothing unread or kept any more,
   whether the person left it while it was open, or it was listed only
@@ -190,10 +195,10 @@ From the top:
   last unread post or unkept its last kept post
   (`design/2026-12-03-channel-join-leave.md` §6.4, §7.3); when every
   message row of a direct conversation was dismissed while the
-  conversation was open, and the conversation holds no card set aside
-  as damaged (swipe spec §8; under
-  `design/2026-10-27-start-window.md` §6.1, a conversation that holds
-  such a card stays listed); or when a direct conversation that the
+  conversation was open, and the conversation holds no other row that
+  keeps it listed under start-window §3 and §6.1, such as a card the
+  person sent into it or a card set aside as damaged (swipe spec §8);
+  or when a direct conversation that the
   person opened with "Open conversation" on a contact's route row
   (`design/2026-10-21-contact-cards.md` §6.3) held no item then and
   still holds none. A joined channel always keeps its row, even when
@@ -203,7 +208,12 @@ From the top:
   conversation's header (swipe spec §10), and an identity's Switch
   back (`design/2026-11-04-identities.md`). With the list and the
   conversation side by side, Back leaves the app and no conversation
-  is closed (§8), so this rule never applies there.
+  is closed (§8). Opening a notification of the identity in front
+  closes nothing there either: that identity's Chats is already on
+  screen (identities §9), the conversation stays shown beside it, as
+  start-window §6.1 and channel join/leave F17 already say, and focus
+  stays on the control that had it, since nothing the person was on
+  has gone. So this rule never applies there.
 - **The list.** Each conversation is a Material list item, at least
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
@@ -702,12 +712,15 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     under the app bar.
 24. **Back to Chats** (§5), in a narrow window: a phone-wide portrait
     window on the Pixel 9a, and a desktop window narrower than the
-    two-pane width. Chats lists at least three conversations, so that
+    two-pane width; the rows for the list and the conversation side
+    by side are run in a window wide enough for both panes. Chats
+    lists at least three conversations, so that
     the row of the conversation the person leaves is neither the first
     nor the last. "Keyboard" on the phone means a hardware keyboard,
     and the check there is the row's ring seen in a screenshot: the
     Android build has no accessibility tree (§7), so no tool reads
-    focus there. "Tests" means a ui-slint view test that asserts the
+    focus there. A keyboard run reaches the control it starts from by
+    Tab, so the ring is drawn (§5). "Tests" means a ui-slint view test that asserts the
     focused item after the person leaves the conversation. On main
     2f318a135, no code places focus after Back in a narrow window
     (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
@@ -720,16 +733,18 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     |---|---|---|
     | the back arrow pressed with Enter, focus on it | that conversation's row, its ring drawn | keyboard, on the phone and the desktop; tests |
     | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
-    | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row | tests |
+    | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row, no ring drawn (§7, Android review F5) | tests; on the phone, a screenshot shows no ring |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
     | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
-    | every message row of a direct conversation dismissed, the conversation holding no card set aside as damaged (start-window §6.1), then Back | the "Conversations" title | keyboard; tests |
+    | every message row of a direct conversation dismissed, the conversation holding no card, then Back | the "Conversations" title | keyboard; tests |
+    | every message row of a direct conversation dismissed, the conversation still holding a card the person sent into it, then Back | that conversation's row | keyboard; tests |
     | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
     | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |
     | on Android, a notification of the identity in front opened while the conversation is open, focus on a bubble | that conversation's row, else the "Conversations" title | keyboard, on the phone, raising the notification as channel join/leave F17's check does; the desktop has no system notification (identities §9) |
     | the snackbar's Undo had focus | that conversation's row, else the "Conversations" title, as swipe spec §11 item 21 says for leaving the conversation | the check given there |
     | a channel's "Leave failed" Try again had focus | that conversation's row, else the "Conversations" title, as `design/2026-12-03-channel-join-leave.md` F16 says | the check given there |
     | Escape on the desktop | that conversation's row | blocked, not failed, while Escape does not close a conversation in a narrow window (channel join/leave F16) |
-    | the list and the conversation side by side | cannot occur: Back leaves the app (§8, item 20) | — |
+    | the list and the conversation side by side, Back | cannot occur: Back leaves the app (§8, item 20) | — |
+    | the list and the conversation side by side, on Android, a notification of the identity in front opened, focus on a bubble | the conversation stays shown and focus stays on the bubble (§5) | tests; keyboard, on a phone window wide enough for both panes, raising the notification as channel join/leave F17's check does |
     | TalkBack | the same targets as above | a person's check, blocked until TalkBack reaches the app (item 19) |
