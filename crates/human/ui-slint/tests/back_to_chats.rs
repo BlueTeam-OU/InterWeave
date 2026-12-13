@@ -1149,12 +1149,9 @@ fn a_listed_conversation_whose_page_shows_no_item_goes_back_to_its_row() {
 // --- the identity page over a conversation, and Chats queued ------------
 
 /// Recovery's page, the identity page the tests below raise.
-fn recovery_page() -> Option<interweave_human_ui_slint::IdentityPage> {
+fn recovery_page() -> interweave_human_ui_slint::IdentityPage {
     use interweave_human_ui_model::{StoreRecovery, StoreScreen};
-    Some(interweave_human_ui_slint::store_page(&StoreRecovery::new(
-        StoreScreen::Recovery,
-        1,
-    )))
+    interweave_human_ui_slint::store_page(&StoreRecovery::new(StoreScreen::Recovery, 1))
 }
 
 /// TAB on the identity page until its Try again holds focus.
@@ -1188,7 +1185,7 @@ fn a_front_notification_queued_behind_the_identity_page_focuses_the_heading() {
     let key = direct(&peers[2]);
     view.render(&model);
     open(&mut view, &mut model, &key);
-    view.show_identity(recovery_page());
+    view.show_identity(Some(recovery_page()));
     settle();
     focus_try_again(&view);
     view.show_front_chats();
@@ -1254,7 +1251,7 @@ fn a_front_notification_behind_a_page_and_the_identity_page_focuses_the_heading(
     labelled(&view, text(UiText::AppOptions))[0].invoke_accessible_default_action();
     labelled(&view, text(UiText::TrustHeading))[0].invoke_accessible_default_action();
     let _ = turn(&mut view, &mut model);
-    view.show_identity(recovery_page());
+    view.show_identity(Some(recovery_page()));
     settle();
     focus_try_again(&view);
     view.show_front_chats();
