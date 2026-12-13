@@ -611,9 +611,11 @@ pub(crate) const SNACKBAR_UP: Duration = Duration::from_millis(6_000);
 /// the host's load. A read is a walk over time, so the text and the Undo
 /// are fetched at two moments of it, and two fetches of the Undo node can
 /// lie up to twice the slowest read plus [`POLL`] apart; only when that
-/// is shorter than [`SNACKBAR_UP`] is a read sure to have landed while the
-/// snackbar was up, so the Undo was absent from the tree: the client's
-/// defect, not load.
+/// is shorter than [`SNACKBAR_UP`] did a read of this wait land while the
+/// snackbar was up, so the Undo most likely was absent from the tree: the
+/// client's defect, not load. Neither is a verdict: the wait sees only its
+/// own reads, and a snackbar that opened during the case's earlier reads
+/// (an `until_focused` after the action) may be nearly over by its first.
 pub(crate) fn deadline_message(
     snackbar: Option<(usize, usize)>,
     present: &[bool],
@@ -643,9 +645,11 @@ pub(crate) fn deadline_message(
             write!(
                 note,
                 "\ntwice the slowest read ({slowest:?}) plus the {POLL:?} poll is inside the \
-                 snackbar's {SNACKBAR_UP:?} (ui-slint's SNACKBAR_MIN_MS), so a read landed \
-                 while it was up and found no Undo: the Undo was absent from the tree \
-                 while the snackbar was up, a defect of the client"
+                 snackbar's {SNACKBAR_UP:?} (ui-slint's SNACKBAR_MIN_MS), so a read of this \
+                 wait landed while it was up, unless it opened before the wait's first \
+                 read (the case's earlier reads are not counted here): most likely the \
+                 Undo was absent from the tree while the snackbar was up, a defect of the \
+                 client"
             )
         };
     }
@@ -717,7 +721,9 @@ mod tests {
 
     /// The snackbar note names the time-up and the slowest read exactly
     /// when the text was found and the Undo was not, blaming the host's
-    /// load only when a read outlasted the time-up; any other shape
+    /// load when twice the slowest read plus the poll reaches the time-up
+    /// and the client below that, naming the reads before the wait it
+    /// cannot see; any other shape
     /// (Undo found, text missing, no snackbar wanted) gets the read
     /// counts alone.
     #[test]
@@ -736,6 +742,7 @@ mod tests {
         let fast = [Duration::from_millis(900), edge - Duration::from_millis(1)];
         let said = deadline_message(Some((0, 1)), &[true, false], &fast);
         assert!(said.contains("absent from the tree"), "{said}");
+        assert!(said.contains("before the wait's first read"), "{said}");
         assert!(!said.contains("host's load"), "{said}");
         // A slowest read from that edge up to the time-up is still load:
         // each read is faster than the snackbar, the pair of fetches not.
