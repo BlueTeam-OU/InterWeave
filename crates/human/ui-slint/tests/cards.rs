@@ -54,6 +54,12 @@ fn text(t: UiText) -> &'static str {
 
 fn view() -> View {
     i_slint_backend_testing::init_no_event_loop();
+    another_view()
+}
+
+/// A further window in a test that has made its first with [`view`]: the
+/// testing platform is set once a thread.
+fn another_view() -> View {
     let mut view = View::new(RuntimeHost::Daemon).expect("a window");
     view.set_clock(|| NOW, |_| 0);
     view.window().show().expect("shown");
@@ -2149,6 +2155,147 @@ fn the_own_card_refuses_an_empty_name_in_place_and_saves_a_valid_one() {
         ],
         "the names and the removal, written together"
     );
+}
+
+/// The one control labelled `label`.
+fn one(view: &View, label: &str) -> ElementHandle {
+    let found = labelled(view, label);
+    assert_eq!(found.len(), 1, "one control labelled {label:?}");
+    found.into_iter().next().expect("one")
+}
+
+/// Contact-cards design section 6.3 and cards section 5.2: a card
+/// page's app bar is the back arrow at the start, the title, then the
+/// overflow at the end, mirrored right to left, and Tab goes back arrow,
+/// title, overflow in either direction; the overflow's menu opens under
+/// its button. On a narrow window the page is the window; on a wide one
+/// it is the pane after the list and its 1 px divider, which are not
+/// mirrored, so the bar's ends are the pane's. A contact's page and an
+/// identity's, whose overflow is placed over its slot from after the
+/// page. Mutations: the back arrow's column not mirrored; the contact
+/// overflow's; the identity overflow's place not mirrored; either menu
+/// at the window's left edge right to left; the back arrow declared
+/// after the title.
+#[test]
+fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
+    const NEAR: f32 = 0.5;
+    let mut first = Some(view());
+    for rtl in [false, true] {
+        for width in [360_u32, 1000] {
+            let how = format!("rtl={rtl} width={width}");
+            let (start, end) = if width < 600 {
+                (12.0, width as f32 - 12.0)
+            } else {
+                (280.0 + 1.0 + 12.0, width as f32 - 12.0)
+            };
+            // The bar's edge a control at its start, or its end, is on.
+            let (start_at, end_at) = if rtl { (end, start) } else { (start, end) };
+            let edge = |e: &common::Edges, at: f32| {
+                if (at - start).abs() < NEAR {
+                    e.left
+                } else {
+                    e.right
+                }
+            };
+            let check_bar = |view: &View, options: &str, what: &str| {
+                let back = common::Edges::of(&one(view, &view.window().get_cards_back()));
+                let button = common::Edges::of(&one(view, options));
+                assert!(
+                    (edge(&back, start_at) - start_at).abs() < NEAR,
+                    "{how} {what}: the back arrow at the start, {start_at}: {}..{}",
+                    back.left,
+                    back.right
+                );
+                assert!(
+                    (edge(&button, end_at) - end_at).abs() < NEAR,
+                    "{how} {what}: the overflow at the end, {end_at}: {}..{}",
+                    button.left,
+                    button.right
+                );
+                assert!(
+                    (back.top - button.top).abs() < NEAR,
+                    "{how} {what}: one row"
+                );
+                button
+            };
+            let under = |item: &ElementHandle, button: &common::Edges, what: &str| {
+                let item = common::Edges::of(item);
+                assert!(
+                    item.left <= button.left
+                        && item.right >= button.right
+                        && item.top >= button.bottom - NEAR,
+                    "{how} {what}: the menu under its button: item {}..{} below {}, button {}..{}",
+                    item.left,
+                    item.right,
+                    item.top,
+                    button.left,
+                    button.right
+                );
+                assert!(
+                    item.left >= start.min(end) - 12.0 && item.right <= width as f32,
+                    "{how} {what}: the menu over the page, not the list"
+                );
+            };
+
+            // A contact's page.
+            let mut view = first.take().unwrap_or_else(another_view);
+            view.window()
+                .window()
+                .set_size(slint::PhysicalSize::new(width, 720));
+            view.window().set_rtl(rtl);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            let button = check_bar(&view, text(UiText::ContactOptions), "contact");
+            let window = view.window();
+            window.set_focus_target("close-cards".into());
+            window.set_focus_seq(window.get_focus_seq() + 1);
+            settle();
+            assert_eq!(focus(&view), "close-cards", "{how} contact: control");
+            assert_eq!(
+                tab_stops(&view, 2),
+                ["cards-title", "contact-options"],
+                "{how} contact: back arrow, title, overflow"
+            );
+            press(&view, text(UiText::ContactOptions));
+            settle();
+            under(&one(&view, text(UiText::DeleteContact)), &button, "contact");
+
+            // An identity's page, its overflow offering Add another.
+            let mut view = another_view();
+            view.window()
+                .window()
+                .set_size(slint::PhysicalSize::new(width, 720));
+            view.window().set_rtl(rtl);
+            let mut model = held_model(1);
+            model.identity_shown(ada(
+                false,
+                interweave_human_ui_model::OwnKey::Ready {
+                    fingerprint: "0123456789abcdef".to_owned(),
+                },
+            ));
+            own_card(&mut view, &mut model);
+            let button = check_bar(&view, text(UiText::IdentityOptions), "identity");
+            let window = view.window();
+            window.set_focus_target("close-cards".into());
+            window.set_focus_seq(window.get_focus_seq() + 1);
+            settle();
+            assert_eq!(focus(&view), "close-cards", "{how} identity: control");
+            assert_eq!(
+                tab_stops(&view, 1),
+                ["cards-title"],
+                "{how} identity: back arrow, then title"
+            );
+            press(&view, text(UiText::IdentityOptions));
+            settle();
+            under(
+                &one(&view, text(UiText::AddAnotherIdentity)),
+                &button,
+                "identity",
+            );
+        }
+    }
 }
 
 /// Contact-cards design section 6.3: Delete contact is the contact

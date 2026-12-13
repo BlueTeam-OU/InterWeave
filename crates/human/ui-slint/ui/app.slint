@@ -6214,6 +6214,16 @@ export component AppWindow inherits Window {
     // it to decide what a person can see, so a resize across `narrow`
     // cannot leave a conversation counted as seen behind the list.
     out property <bool> pane-shown: !root.narrow || !root.list-shown;
+    // Whether the cards app bar draws an overflow at its end: the
+    // columns its controls take close up without one.
+    property <bool> cards-bar-end: root.cards-page == CardsPage.contact
+        || (root.cards-page == CardsPage.own-card && root.own-overflow-shown);
+    // The x of the shown pane's start edge, after the list and its 1px
+    // divider on a wide window: right to left, an overflow menu opens there,
+    // under its button at the mirrored bar's end (the panes themselves are
+    // not mirrored).
+    property <length> pane-left: root.safe-area-insets.left + root.list-width
+        + (root.narrow ? 0px : 1px);
     changed pane-shown => { root.pane-changed(); }
     // The bottom of the window an open virtual keyboard covers. Set only
     // by the platform's keyboard; in-out so a view test can stand in for
@@ -8597,10 +8607,22 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                 padding: 12px;
                 spacing: 8px;
-                cards-bar := HorizontalLayout {
+                // The app bar: back arrow, title, then the overflow at the
+                // bar's end (contact-cards design 6.3, cards 5.2), mirrored
+                // right to left. A Slint layout is never mirrored and Tab
+                // follows declaration, so the controls are declared in
+                // reading order and each takes its column from the
+                // direction: Tab goes back, title, overflow either way
+                // (tests/cards.rs
+                // `the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order`).
+                // An empty column would still be spaced, so the columns
+                // close up when no overflow is drawn.
+                cards-bar := GridLayout {
                     min-height: 64px;
-                    spacing: 8px;
-                    if !root.rtl: VerticalLayout {
+                    spacing-horizontal: 8px;
+                    VerticalLayout {
+                        row: 0;
+                        col: root.rtl ? (root.cards-bar-end ? 2 : 1) : 0;
                         alignment: center;
                         IconButton {
                             glyph: Glyph.back;
@@ -8618,6 +8640,8 @@ export component AppWindow inherits Window {
                     // Contacts and Your card put focus when opened from the menu
                     // (contact-cards section 9, item 1).
                     VerticalLayout {
+                        row: 0;
+                        col: root.rtl ? (root.cards-bar-end ? 1 : 0) : 1;
                         horizontal-stretch: 1;
                         alignment: center;
                         FocusHeading {
@@ -8655,15 +8679,15 @@ export component AppWindow inherits Window {
                             accessible-role: none;
                         }
                     }
-                    // The card editor's overflow, drawn only while it
-                    // holds an item (identities F28), at the bar's end.
-                    // The overflow button's place, drawn only while the
-                    // overflow holds an item or a change runs on the page
-                    // (identities F28, F31), at the bar's end. The button
-                    // itself is placed over it from after the page (below),
-                    // so Tab reaches it after the alias's Copy (identities
-                    // section 11).
+                    // The card editor's overflow button's place, drawn only
+                    // while the overflow holds an item or a change runs on
+                    // the page (identities F28, F31), at the bar's end. The
+                    // button itself is placed over it from after the page
+                    // (below), so Tab reaches it after the alias's Copy
+                    // (identities section 11).
                     if root.cards-page == CardsPage.own-card && root.own-overflow-shown: Rectangle {
+                        row: 0;
+                        col: root.rtl ? 0 : 2;
                         width: 48px;
                     }
                     // A contact's overflow (contact-cards design section
@@ -8672,6 +8696,8 @@ export component AppWindow inherits Window {
                     // section 6.3's (identities section 11), the app bar --
                     // back arrow, title, overflow -- before the page.
                     if root.cards-page == CardsPage.contact: VerticalLayout {
+                        row: 0;
+                        col: root.rtl ? 0 : 2;
                         alignment: center;
                         IconButton {
                             glyph: Glyph.more;
@@ -8681,20 +8707,6 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "contact-options";
                             pressed => { root.contact-menu-open = true; }
-                            focused(k) => { root.focus-id = k; }
-                        }
-                    }
-                    if root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.back;
-                            rtl: root.rtl;
-                            ink: Palette.on-surface;
-                            label: root.cards-back;
-                            focus-key: "close-cards";
-                            focus-seq: root.focus-seq;
-                            focus-wanted: root.focus-target == "close-cards";
-                            pressed => { root.close-cards-page(); }
                             focused(k) => { root.focus-id = k; }
                         }
                     }
@@ -9808,7 +9820,7 @@ export component AppWindow inherits Window {
                 // shows a progress indicator in place of its icon and is
                 // named IdentityChanging; it still opens its menu.
                 if root.cards-page == CardsPage.own-card && root.own-overflow-shown: Rectangle {
-                    x: cards-bar.x + cards-bar.width - 48px - (root.rtl ? 56px : 0px);
+                    x: cards-bar.x + (root.rtl ? 0px : cards-bar.width - 48px);
                     y: cards-bar.y + (cards-bar.height - 48px) / 2;
                     width: 48px;
                     height: 48px;
@@ -11967,7 +11979,7 @@ export component AppWindow inherits Window {
             }
         }
         if root.own-menu-open && root.own-overflow-shown: Rectangle {
-            x: root.rtl ? root.safe-area-insets.left + 8px
+            x: root.rtl ? root.pane-left + 8px
                 : root.width - self.width - root.safe-area-insets.right - 8px;
             y: root.safe-area-insets.top + 72px;
             width: max(200px, own-menu-items.preferred-width);
@@ -12025,7 +12037,7 @@ export component AppWindow inherits Window {
             }
         }
         if root.contact-menu-open && root.cards-page == CardsPage.contact: Rectangle {
-            x: root.rtl ? root.safe-area-insets.left + 8px
+            x: root.rtl ? root.pane-left + 8px
                 : root.width - self.width - root.safe-area-insets.right - 8px;
             y: root.safe-area-insets.top + 72px;
             width: max(200px, contact-menu-items.preferred-width);
