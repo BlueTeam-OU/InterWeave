@@ -22,8 +22,8 @@ use libp2p::{Multiaddr, PeerId, StreamProtocol, identify};
 use sha2::{Digest, Sha256};
 
 use interweave_kademlia_control_api::{
-    KademliaCommand, KademliaEvent, KademliaMode, MAX_RESULTS_PER_QUERY, QueryClass, QueryFailure,
-    QueryHandle, QueryOrigin,
+    ActiveQueries, KademliaCommand, KademliaEvent, KademliaMode, KademliaStatus,
+    MAX_RESULTS_PER_QUERY, NetworkHash, QueryClass, QueryFailure, QueryHandle, QueryOrigin,
 };
 use interweave_transport_api::TransportIdentity;
 use interweave_transport_runtime::reachability::is_advertised_address;
@@ -38,9 +38,6 @@ use libp2p::swarm::SwarmEvent as Libp2pSwarmEvent;
 /// 32 key bytes, which is what lets a targeted lookup key rebuild the
 /// full identity.
 const ED25519_ENVELOPE: [u8; 6] = [0x00, 0x24, 0x08, 0x01, 0x12, 0x20];
-
-/// RFC 4648 base32, lower-cased, for the §4 namespace tag.
-const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
 /// Peers whose Identify advertisement is remembered, at most.
 ///
@@ -134,26 +131,19 @@ pub fn network_id_is_legal(id: &str) -> bool {
 /// every vector in `fixtures/kademlia/kad-network-namespace-v1.json`.
 #[must_use]
 pub fn network_hash(network_id: &str) -> String {
+    network_hash_tag(network_id).as_str().to_owned()
+}
+
+/// [`network_hash`] as the status block's fixed-width tag: the one
+/// encoder, the neutral crate's, behind both.
+fn network_hash_tag(network_id: &str) -> NetworkHash {
     let mut h = Sha256::new();
     h.update(b"interweave/kad-network/v1\0");
     h.update(network_id.as_bytes());
     let digest = h.finalize();
-
-    let mut out = String::with_capacity(26);
-    let mut acc: u32 = 0;
-    let mut bits = 0_u32;
-    for &b in &digest[..16] {
-        acc = (acc << 8) | u32::from(b);
-        bits += 8;
-        while bits >= 5 {
-            bits -= 5;
-            out.push(char::from(BASE32[((acc >> bits) & 0x1f) as usize]));
-        }
-    }
-    if bits > 0 {
-        out.push(char::from(BASE32[((acc << (5 - bits)) & 0x1f) as usize]));
-    }
-    out
+    let mut prefix = [0_u8; 16];
+    prefix.copy_from_slice(&digest[..16]);
+    NetworkHash::from_truncated_digest(prefix)
 }
 
 /// `/interweave/kad/1.0.0/<network-hash>` (§4).
@@ -416,6 +406,11 @@ pub(super) struct KademliaState {
     unconfirmed: BTreeSet<PeerId>,
     /// Inbound record writes dropped, counted never stored (§12).
     record_writes_dropped: u64,
+    /// The network hash `protocol` carries, for the status block.
+    network_hash: NetworkHash,
+    /// The wall-clock time (UNIX ms) of the last query progress event
+    /// this driver saw, for the status block.
+    last_query_progress_at: Option<u64>,
     /// Shutting down: new queries are refused.
     stopping: bool,
     /// The runtime holds [`MAX_QUERY_TRANSACTION_EVENTS`] undelivered
@@ -454,6 +449,8 @@ impl KademliaState {
             operator: crate::operator_set::OperatorSet::new(),
             unconfirmed: BTreeSet::new(),
             record_writes_dropped: 0,
+            network_hash: network_hash_tag(&settings.network_id),
+            last_query_progress_at: None,
             stopping: false,
             backlogged: false,
         }
@@ -567,6 +564,90 @@ impl KademliaState {
     /// §16 diagnostics snapshot was deferred until; test-gated before it.
     pub(super) const fn record_writes_dropped(&self) -> u64 {
         self.record_writes_dropped
+    }
+
+    /// The queries this driver tracks, by class: every commanded one
+    /// under the class it was issued for, and every library-started one
+    /// it announced as bootstrap, which is the class it announced it
+    /// under. A floor for bootstrap, since a library query left
+    /// untracked (`reconcile_implicit`: past [`MAX_IMPLICIT_QUERIES`] or
+    /// while backlogged) is in neither map;
+    /// `the_active_query_count_is_exact_for_commanded_work_and_a_floor_for_the_librarys`
+    /// holds both halves.
+    fn active_queries(&self) -> ActiveQueries {
+        count_by_class(
+            self.queries
+                .values()
+                .map(|(class, _)| *class)
+                .chain(self.implicit.values().map(|_| QueryClass::Bootstrap)),
+        )
+    }
+}
+
+/// One query class per query, tallied.
+fn count_by_class(classes: impl IntoIterator<Item = QueryClass>) -> ActiveQueries {
+    let mut tally = ActiveQueries::default();
+    for class in classes {
+        let slot = match class {
+            QueryClass::Bootstrap => &mut tally.bootstrap,
+            QueryClass::Targeted => &mut tally.targeted,
+            QueryClass::Exploration => &mut tally.exploration,
+        };
+        *slot = slot.saturating_add(1);
+    }
+    tally
+}
+
+/// A count as the status block's `u32`, reading the ceiling rather than
+/// wrapping. Unreachable for every count here: this crate's limits hold
+/// each of them far below it.
+fn as_count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// The routing table's population and its non-empty buckets, read from
+/// the behaviour -- the table itself, not this driver's seat accounting,
+/// which also holds optimistic claims the table has not confirmed.
+///
+/// THE READ IS THE LIBRARY'S OWN, and it is the one way the library
+/// offers to look: `kbuckets` takes `&mut` because every read of a
+/// bucket in libp2p-kad 0.49 applies a pending replacement whose timeout
+/// has ALREADY passed -- as the library's own reads do, on every query
+/// step, every inbound lookup and every connection event. It starts no
+/// query (`the_status_block_reads_the_table_the_mode_the_hash_and_the_last_progress`
+/// reads the pool after it); what it can do is land a replacement that
+/// was due one read sooner, whose `RoutingUpdated` the driver
+/// revalidates like any other.
+fn routing_counts(behaviour: &mut kad::Behaviour<MemoryStore>) -> (u32, u32) {
+    let (mut peers, mut buckets) = (0_usize, 0_usize);
+    // `kbuckets` yields the non-empty buckets only.
+    for bucket in behaviour.kbuckets() {
+        peers += bucket.num_entries();
+        buckets += 1;
+    }
+    (as_count(peers), as_count(buckets))
+}
+
+/// The status read's Kademlia block (ADR-0009 A 2026-12-11), from what
+/// the Swarm task owns: the behaviour, this driver's bookkeeping, and
+/// `pending_behaviour_dials`, the gate's held `KademliaQuery` tickets.
+pub(super) fn status(
+    state: &KademliaState,
+    behaviour: &mut kad::Behaviour<MemoryStore>,
+    pending_behaviour_dials: usize,
+) -> KademliaStatus {
+    let (routing_peer_count, nonempty_bucket_count) = routing_counts(behaviour);
+    KademliaStatus {
+        mode: match behaviour.mode() {
+            kad::Mode::Client => KademliaMode::Client,
+            kad::Mode::Server => KademliaMode::Server,
+        },
+        protocol_hash: state.network_hash.clone(),
+        routing_peer_count,
+        nonempty_bucket_count,
+        active_queries_by_class: state.active_queries(),
+        pending_behaviour_dials: as_count(pending_behaviour_dials),
+        last_query_progress_at: state.last_query_progress_at,
     }
 }
 
@@ -1425,150 +1506,170 @@ fn handle_kad_event(
         }
         kad::Event::OutboundQueryProgressed {
             id, result, step, ..
-        } => match result {
-            kad::QueryResult::GetClosestPeers(outcome) => {
-                if !state.queries.contains_key(&id) {
-                    // A closest-peers walk this driver never commanded;
-                    // nothing upstream is waiting on it.
+        } => {
+            // ANY QUERY'S PROGRESS, tracked or not, and before any arm
+            // can return: the status block's "last progress" is evidence
+            // the overlay answers, whoever started the walk. On the wall
+            // clock, the summary's, not `now_ms`'s monotonic one.
+            state.last_query_progress_at = Some(super::dialing::wall_ms());
+            handle_query_progress(state, manager, id, result, step, now_ms, out);
+        }
+        _ => {}
+    }
+}
+
+/// Fold one query's progress step onto the port.
+fn handle_query_progress(
+    state: &mut KademliaState,
+    manager: &ConnectionManager,
+    id: kad::QueryId,
+    result: kad::QueryResult,
+    step: kad::ProgressStep,
+    now_ms: u64,
+    out: &mut Vec<KademliaEvent>,
+) {
+    match result {
+        kad::QueryResult::GetClosestPeers(outcome) => {
+            if !state.queries.contains_key(&id) {
+                // A closest-peers walk this driver never commanded;
+                // nothing upstream is waiting on it.
+                return;
+            }
+            let (peers, timed_out) = match &outcome {
+                Ok(ok) => (&ok.peers, false),
+                Err(kad::GetClosestPeersError::Timeout { peers, .. }) => (peers, true),
+            };
+            accumulate(state, manager, id, peers, now_ms);
+            if step.last {
+                let Some((class, handle)) = state.queries.remove(&id) else {
+                    return;
+                };
+                let found = state.results.remove(&id).unwrap_or_default();
+                if found.is_empty() && timed_out {
+                    out.push(KademliaEvent::QueryFailed {
+                        handle,
+                        class,
+                        reason: QueryFailure::TimedOut,
+                    });
+                } else if let Ok(candidates) =
+                    interweave_kademlia_control_api::ObservedCandidates::new(found)
+                {
+                    out.push(KademliaEvent::QueryResults {
+                        handle,
+                        candidates,
+                        class,
+                    });
+                }
+            }
+        }
+        kad::QueryResult::Bootstrap(outcome) if step.last => {
+            {
+                // AN UNKNOWN ID IS NOT AN ANONYMOUS ONE any more.
+                // The library's implicit bootstrap (F2) was reported
+                // as a bare bootstrap-class completion, and the
+                // provider then had to guess which charge it
+                // settled. `reconcile_implicit` has already given
+                // this query a handle and told the provider to
+                // charge it, so the completion names the same query
+                // and settles that charge and no other.
+                // A COMPLETION IS ALSO A BEGINNING, when it is the
+                // first this driver has heard of the query. Review
+                // finding on PR #64: the library starts its
+                // automatic bootstrap inside `Behaviour::poll` and
+                // emits NOTHING (`behaviour.rs`
+                // `poll_next_bootstrap`), 500ms behind
+                // `DEFAULT_AUTOMATIC_THROTTLE`, which this driver
+                // does not configure. Under `BucketInserts::Manual`
+                // discovered peers never enter the buckets, so
+                // `remaining` is empty, `step.last` is set on the
+                // first completion, and that completion is the ONLY
+                // Kademlia event the query produces in its life.
+                //
+                // `reconcile_implicit` cannot see such a query: by
+                // the time anything wakes it, the query is already
+                // gone from the pool. Returning here left the work
+                // uncharged — which the inference this PR replaced
+                // did charge, so it was a regression rather than an
+                // unimproved case.
+                //
+                // So an unknown completion is announced and settled
+                // in one pass. The charge and its release are still
+                // the same object, which is the property this design
+                // exists for; they simply arrive together.
+                //
+                // WHAT MAKES THAT SAFE IS THE `step.last` GUARD ON
+                // THIS ARM, and it is a property of the pinned
+                // dependency rather than of this code. In
+                // libp2p-kad 0.48 `query_finished` and
+                // `query_timeout` both set `step.last` only in the
+                // branch that does NOT call
+                // `continue_iter_closest`, so a last-step bootstrap
+                // completion is one that has left the pool. If a
+                // future version emitted a last step for a query it
+                // then re-entered, `reconcile_implicit` would meet
+                // that query alive and announce it a SECOND time
+                // under a second handle — one charge per bucket
+                // walked. The check that would catch it is
+                // `behaviour.query(&id).is_none()`; it is not
+                // written because today it is constant, and a guard
+                // that cannot fail teaches a reader the wrong thing
+                // about where the safety comes from.
+                let known = state.queries.remove(&id).or_else(|| {
+                    state
+                        .implicit
+                        .remove(&id)
+                        .map(|h| (QueryClass::Bootstrap, h))
+                });
+                // AND THIS DOOR CLOSES WHILE STOPPING TOO. The
+                // guard went on `reconcile_implicit` and not here,
+                // so a drained driver still announced — by the very
+                // path a re-entered bootstrap walks through. Safe by
+                // construction: while stopping, an unknown id is
+                // either one the sweep already settled or one that
+                // began after it and was never charged, so there is
+                // no permit to release and nothing to announce.
+                // AND WHILE BACKLOGGED: an unknown id then is a query
+                // left untracked (`KademliaState::set_backlogged`),
+                // never charged, so it announces and settles nothing.
+                if (state.stopping || state.backlogged) && known.is_none() {
                     return;
                 }
-                let (peers, timed_out) = match &outcome {
-                    Ok(ok) => (&ok.peers, false),
-                    Err(kad::GetClosestPeersError::Timeout { peers, .. }) => (peers, true),
-                };
-                accumulate(state, manager, id, peers, now_ms);
-                if step.last {
-                    let Some((class, handle)) = state.queries.remove(&id) else {
-                        return;
-                    };
-                    let found = state.results.remove(&id).unwrap_or_default();
-                    if found.is_empty() && timed_out {
-                        out.push(KademliaEvent::QueryFailed {
-                            handle,
-                            class,
-                            reason: QueryFailure::TimedOut,
-                        });
-                    } else if let Ok(candidates) =
-                        interweave_kademlia_control_api::ObservedCandidates::new(found)
-                    {
-                        out.push(KademliaEvent::QueryResults {
-                            handle,
-                            candidates,
-                            class,
-                        });
-                    }
-                }
-            }
-            kad::QueryResult::Bootstrap(outcome) if step.last => {
-                {
-                    // AN UNKNOWN ID IS NOT AN ANONYMOUS ONE any more.
-                    // The library's implicit bootstrap (F2) was reported
-                    // as a bare bootstrap-class completion, and the
-                    // provider then had to guess which charge it
-                    // settled. `reconcile_implicit` has already given
-                    // this query a handle and told the provider to
-                    // charge it, so the completion names the same query
-                    // and settles that charge and no other.
-                    // A COMPLETION IS ALSO A BEGINNING, when it is the
-                    // first this driver has heard of the query. Review
-                    // finding on PR #64: the library starts its
-                    // automatic bootstrap inside `Behaviour::poll` and
-                    // emits NOTHING (`behaviour.rs`
-                    // `poll_next_bootstrap`), 500ms behind
-                    // `DEFAULT_AUTOMATIC_THROTTLE`, which this driver
-                    // does not configure. Under `BucketInserts::Manual`
-                    // discovered peers never enter the buckets, so
-                    // `remaining` is empty, `step.last` is set on the
-                    // first completion, and that completion is the ONLY
-                    // Kademlia event the query produces in its life.
-                    //
-                    // `reconcile_implicit` cannot see such a query: by
-                    // the time anything wakes it, the query is already
-                    // gone from the pool. Returning here left the work
-                    // uncharged — which the inference this PR replaced
-                    // did charge, so it was a regression rather than an
-                    // unimproved case.
-                    //
-                    // So an unknown completion is announced and settled
-                    // in one pass. The charge and its release are still
-                    // the same object, which is the property this design
-                    // exists for; they simply arrive together.
-                    //
-                    // WHAT MAKES THAT SAFE IS THE `step.last` GUARD ON
-                    // THIS ARM, and it is a property of the pinned
-                    // dependency rather than of this code. In
-                    // libp2p-kad 0.48 `query_finished` and
-                    // `query_timeout` both set `step.last` only in the
-                    // branch that does NOT call
-                    // `continue_iter_closest`, so a last-step bootstrap
-                    // completion is one that has left the pool. If a
-                    // future version emitted a last step for a query it
-                    // then re-entered, `reconcile_implicit` would meet
-                    // that query alive and announce it a SECOND time
-                    // under a second handle — one charge per bucket
-                    // walked. The check that would catch it is
-                    // `behaviour.query(&id).is_none()`; it is not
-                    // written because today it is constant, and a guard
-                    // that cannot fail teaches a reader the wrong thing
-                    // about where the safety comes from.
-                    let known = state.queries.remove(&id).or_else(|| {
-                        state
-                            .implicit
-                            .remove(&id)
-                            .map(|h| (QueryClass::Bootstrap, h))
+                let (class, handle) = if let Some(pair) = known {
+                    pair
+                } else {
+                    state.next_implicit = state.next_implicit.wrapping_add(1);
+                    let handle = QueryHandle::implicit(state.next_implicit);
+                    out.push(KademliaEvent::QueryStarted {
+                        handle,
+                        class: QueryClass::Bootstrap,
+                        origin: QueryOrigin::Implicit,
                     });
-                    // AND THIS DOOR CLOSES WHILE STOPPING TOO. The
-                    // guard went on `reconcile_implicit` and not here,
-                    // so a drained driver still announced — by the very
-                    // path a re-entered bootstrap walks through. Safe by
-                    // construction: while stopping, an unknown id is
-                    // either one the sweep already settled or one that
-                    // began after it and was never charged, so there is
-                    // no permit to release and nothing to announce.
-                    // AND WHILE BACKLOGGED: an unknown id then is a query
-                    // left untracked (`KademliaState::set_backlogged`),
-                    // never charged, so it announces and settles nothing.
-                    if (state.stopping || state.backlogged) && known.is_none() {
-                        return;
-                    }
-                    let (class, handle) = if let Some(pair) = known {
-                        pair
-                    } else {
-                        state.next_implicit = state.next_implicit.wrapping_add(1);
-                        let handle = QueryHandle::implicit(state.next_implicit);
-                        out.push(KademliaEvent::QueryStarted {
-                            handle,
-                            class: QueryClass::Bootstrap,
-                            origin: QueryOrigin::Implicit,
-                        });
-                        (QueryClass::Bootstrap, handle)
-                    };
-                    match outcome {
-                        // Empty is always within the bound; a bootstrap
-                        // completion carries no candidates of its own.
-                        Ok(_) => {
-                            if let Ok(candidates) =
-                                interweave_kademlia_control_api::ObservedCandidates::new([])
-                            {
-                                out.push(KademliaEvent::QueryResults {
-                                    handle,
-                                    candidates,
-                                    class,
-                                });
-                            }
+                    (QueryClass::Bootstrap, handle)
+                };
+                match outcome {
+                    // Empty is always within the bound; a bootstrap
+                    // completion carries no candidates of its own.
+                    Ok(_) => {
+                        if let Ok(candidates) =
+                            interweave_kademlia_control_api::ObservedCandidates::new([])
+                        {
+                            out.push(KademliaEvent::QueryResults {
+                                handle,
+                                candidates,
+                                class,
+                            });
                         }
-                        Err(_) => out.push(KademliaEvent::QueryFailed {
-                            handle,
-                            class,
-                            reason: QueryFailure::TimedOut,
-                        }),
                     }
+                    Err(_) => out.push(KademliaEvent::QueryFailed {
+                        handle,
+                        class,
+                        reason: QueryFailure::TimedOut,
+                    }),
                 }
             }
-            // No command exists that could start any other query kind
-            // (§12: the port has no record verbs).
-            _ => {}
-        },
+        }
+        // No command exists that could start any other query kind
+        // (§12: the port has no record verbs).
         _ => {}
     }
 }
@@ -4877,6 +4978,234 @@ mod tests {
         assert!(
             !got.contains(&oversized.to_string()),
             "an address past the byte bound is skipped, not carried"
+        );
+    }
+
+    fn status_settings(mode: KademliaMode) -> KademliaSettings {
+        KademliaSettings {
+            mode,
+            network_id: "example-private-network".to_owned(),
+            kbucket_size: NonZeroUsize::new(20).expect("nonzero"),
+            query_timeout: Duration::from_secs(30),
+            parallelism: NonZeroUsize::new(3).expect("nonzero"),
+            disjoint_query_paths: true,
+            max_routing_peers: 256,
+            max_results_per_query: NonZeroUsize::new(20).expect("nonzero"),
+            max_concurrent_queries: NonZeroUsize::new(4).expect("nonzero"),
+        }
+    }
+
+    /// The status block's query tally, against the pool the behaviour
+    /// actually runs. Commanded queries are counted under the class each
+    /// was issued for, exactly; the library's own are counted as
+    /// bootstrap only once announced, so a query started while the
+    /// runtime is backlogged, or past `MAX_IMPLICIT_QUERIES`, runs
+    /// uncounted and the figure is a floor of the pool.
+    #[test]
+    fn the_active_query_count_is_exact_for_commanded_work_and_a_floor_for_the_librarys() {
+        let settings = status_settings(KademliaMode::Client);
+        let mut state = KademliaState::new(&settings);
+        let mut behaviour = build_behaviour(&settings, PeerId::random()).expect("buildable");
+        let manager = interweave_transport_runtime::ConnectionManager::new(
+            interweave_transport_runtime::ConnectionPolicy::default(),
+            8,
+        );
+        // A bootstrap needs one routing peer to start at all.
+        let _ = behaviour.add_address(
+            &PeerId::random(),
+            "/ip4/192.0.2.1/tcp/4001".parse().expect("valid"),
+        );
+        let commands = [
+            (
+                QueryClass::Bootstrap,
+                LookupKey::KeySpacePoint { point: [0; 32] },
+            ),
+            (
+                QueryClass::Targeted,
+                LookupKey::Ed25519PublicKey { key: [7; 32] },
+            ),
+            (
+                QueryClass::Exploration,
+                LookupKey::KeySpacePoint { point: [9; 32] },
+            ),
+        ];
+        for (i, (class, key)) in (1_u64..).zip(commands) {
+            let out = handle_command(
+                &mut state,
+                &mut behaviour,
+                &manager,
+                KademliaCommand::StartQuery {
+                    handle: QueryHandle::commanded(i),
+                    class,
+                    key,
+                },
+                0,
+            );
+            assert!(out.is_empty(), "{class:?} runs: {out:?}");
+        }
+        let counted = |state: &KademliaState| state.active_queries();
+        assert_eq!(
+            counted(&state),
+            ActiveQueries {
+                bootstrap: 1,
+                targeted: 1,
+                exploration: 1
+            },
+            "each commanded query under its own class"
+        );
+
+        // BACKLOGGED: a library query starts and is not tracked.
+        state.set_backlogged(true);
+        let _ = behaviour.get_closest_peers(PeerId::random());
+        let mut out = Vec::new();
+        reconcile_implicit(&mut state, &behaviour, &mut out);
+        assert_eq!(behaviour.iter_queries().count(), 4, "four run");
+        assert_eq!(counted(&state).bootstrap, 1, "three are counted: a floor");
+
+        // Announced once the backlog clears, as bootstrap.
+        state.set_backlogged(false);
+        reconcile_implicit(&mut state, &behaviour, &mut out);
+        assert_eq!(counted(&state).bootstrap, 2);
+
+        // PAST THE CEILING: the library's queries beyond it run uncounted.
+        for _ in 0..MAX_IMPLICIT_QUERIES {
+            let _ = behaviour.get_closest_peers(PeerId::random());
+        }
+        reconcile_implicit(&mut state, &behaviour, &mut out);
+        let live = behaviour.iter_queries().count();
+        let tally = counted(&state);
+        assert_eq!(live, 3 + 1 + MAX_IMPLICIT_QUERIES);
+        assert_eq!(
+            tally,
+            ActiveQueries {
+                bootstrap: 1 + u32::try_from(MAX_IMPLICIT_QUERIES).expect("small"),
+                targeted: 1,
+                exploration: 1
+            }
+        );
+        assert_eq!(
+            usize::try_from(tally.bootstrap + tally.targeted + tally.exploration).expect("small"),
+            live - 1,
+            "one runs uncounted"
+        );
+
+        // Settled, every class reads zero.
+        let _ = handle_command(
+            &mut state,
+            &mut behaviour,
+            &manager,
+            KademliaCommand::Shutdown,
+            0,
+        );
+        assert_eq!(counted(&state), ActiveQueries::default());
+    }
+
+    /// The status block's other fields through the function the task
+    /// calls: the routing table's population and non-empty buckets read
+    /// from the behaviour -- three peers, two of them in one bucket, so
+    /// neither count can stand in for the other -- the mode as the last
+    /// `SetMode` left it, the configured network's hash (the §4 golden
+    /// fixture's), the gate's figure passed through, and the last
+    /// progress on the wall clock, `None` until a query progresses.
+    #[test]
+    fn the_status_block_reads_the_table_the_mode_the_hash_and_the_last_progress() {
+        let settings = status_settings(KademliaMode::Server);
+        let local = PeerId::random();
+        let mut state = KademliaState::new(&settings);
+        let mut behaviour = build_behaviour(&settings, local).expect("buildable");
+        let bucket = |p: &PeerId| {
+            kad::KBucketKey::from(*p)
+                .distance(&kad::KBucketKey::from(local))
+                .ilog2()
+                .expect("not the local key")
+        };
+        // Half of all keys sit in the farthest bucket, and half do not.
+        let mut farthest = std::iter::repeat_with(PeerId::random).filter(|p| bucket(p) == 255);
+        let first = farthest.next().expect("endless");
+        let same = farthest.next().expect("endless");
+        let other = std::iter::repeat_with(PeerId::random)
+            .find(|p| bucket(p) != 255)
+            .expect("endless");
+        for (i, peer) in [first, same, other].iter().enumerate() {
+            let address = format!("/ip4/192.0.2.{}/tcp/4001", i + 1);
+            assert_eq!(
+                behaviour.add_address(peer, address.parse().expect("valid")),
+                kad::RoutingUpdate::Success
+            );
+        }
+
+        let read = status(&state, &mut behaviour, 2);
+        assert_eq!(read.routing_peer_count, 3);
+        assert_eq!(read.nonempty_bucket_count, 2);
+        assert_eq!(read.mode, KademliaMode::Server);
+        assert_eq!(read.protocol_hash.as_str(), "ssbtblqj7mexczivog5qfbfjvi");
+        assert_eq!(read.pending_behaviour_dials, 2);
+        assert_eq!(read.last_query_progress_at, None, "no query has run");
+        assert_eq!(read.active_queries_by_class, ActiveQueries::default());
+        assert_eq!(
+            behaviour.iter_queries().count(),
+            0,
+            "the read started no query"
+        );
+
+        let manager = interweave_transport_runtime::ConnectionManager::new(
+            interweave_transport_runtime::ConnectionPolicy::default(),
+            8,
+        );
+        let _ = handle_command(
+            &mut state,
+            &mut behaviour,
+            &manager,
+            KademliaCommand::SetMode {
+                mode: KademliaMode::Client,
+            },
+            0,
+        );
+        assert_eq!(
+            status(&state, &mut behaviour, 0).mode,
+            KademliaMode::Client,
+            "the mode as set, not as configured"
+        );
+
+        // A progress step of a query this driver never commanded still
+        // stamps the time.
+        let walk = behaviour.get_closest_peers(PeerId::random());
+        let before = crate::runtime::dialing::wall_ms();
+        let mut out = Vec::new();
+        handle_kad_event(
+            &mut state,
+            Some(&mut behaviour),
+            &manager,
+            kad::Event::OutboundQueryProgressed {
+                id: walk,
+                result: kad::QueryResult::GetClosestPeers(Ok(kad::GetClosestPeersOk {
+                    key: Vec::new(),
+                    peers: Vec::new(),
+                })),
+                stats: kad::QueryStats::empty(),
+                step: kad::ProgressStep {
+                    count: NonZeroUsize::new(1).expect("nonzero"),
+                    last: false,
+                },
+            },
+            0,
+            &mut out,
+        );
+        let after = crate::runtime::dialing::wall_ms();
+        let stamped = status(&state, &mut behaviour, 0)
+            .last_query_progress_at
+            .expect("stamped");
+        assert!(
+            (before..=after).contains(&stamped),
+            "{before} <= {stamped} <= {after}: the wall clock, not the task's"
+        );
+
+        // Another network, another hash.
+        let mut elsewhere = status_settings(KademliaMode::Server);
+        elsewhere.network_id = "another-network".to_owned();
+        assert_ne!(
+            status(&KademliaState::new(&elsewhere), &mut behaviour, 0).protocol_hash,
+            read.protocol_hash
         );
     }
 }

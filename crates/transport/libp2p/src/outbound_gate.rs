@@ -297,6 +297,17 @@ impl InFlightTickets {
         self.lock().len()
     }
 
+    /// Dials currently in flight that were admitted under `origin`.
+    ///
+    /// A scan, bounded as [`Self::dials_peer`]'s is.
+    #[must_use]
+    pub fn outstanding_from(&self, origin: DialOrigin) -> usize {
+        self.lock()
+            .values()
+            .filter(|t| t.origin() == origin)
+            .count()
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<ConnectionId, DialTicket>> {
         // Recovered for the same reason as [`AdmittedDials::lock`]: no
         // invariant spans two operations on the map itself.
@@ -1208,6 +1219,36 @@ mod tests {
             .expect("ours");
         assert_eq!(ticket.address(), "", "admitted on the placeholder (F9)");
         assert_eq!(ticket.origin(), DialOrigin::KademliaQuery);
+    }
+
+    /// The status block's `pending_behaviour_dials` reads tickets by
+    /// origin: a Kademlia dial and an ordinary one held together are one
+    /// each, and settling the Kademlia one takes it out of its count.
+    #[tokio::test]
+    async fn held_tickets_are_counted_by_the_origin_they_were_admitted_under() {
+        let m = manager(&[TRUSTED]);
+        let (mut g, in_flight) = gate(&m);
+        behaviour_dial(&mut g, 1, TRUSTED).expect("trusted, fresh policy");
+        let ordinary = m
+            .handle()
+            .load()
+            .admit(
+                &DialRequest {
+                    peer: Some(ident(TRUSTED)),
+                    address: "/ip4/192.0.2.1/tcp/4001".to_owned(),
+                    origin: DialOrigin::ConnectionManager,
+                },
+                0,
+            )
+            .expect("admitted");
+        in_flight.deposit(ConnectionId::new_unchecked(2), ordinary);
+        assert_eq!(in_flight.outstanding(), 2);
+        assert_eq!(in_flight.outstanding_from(DialOrigin::KademliaQuery), 1);
+        assert_eq!(in_flight.outstanding_from(DialOrigin::ConnectionManager), 1);
+        assert_eq!(in_flight.outstanding_from(DialOrigin::Manual), 0);
+        drop(in_flight.settle(ConnectionId::new_unchecked(1)));
+        assert_eq!(in_flight.outstanding_from(DialOrigin::KademliaQuery), 0);
+        assert_eq!(in_flight.outstanding_from(DialOrigin::ConnectionManager), 1);
     }
 
     #[tokio::test]

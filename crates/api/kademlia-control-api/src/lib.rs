@@ -787,6 +787,160 @@ impl RoutingView {
     }
 }
 
+/// Characters in a §4 network hash: base32 of 16 bytes, unpadded.
+pub const NETWORK_HASH_CHARS: usize = 26;
+
+/// The network hash in the protocol id `/interweave/kad/<major>.0.0/<hash>`
+/// (`kademlia-integration.md` §4): exactly [`NETWORK_HASH_CHARS`]
+/// lower-case RFC 4648 base32 characters.
+///
+/// A fixed-width tag, checked at its one constructor and by the
+/// deserializer through it, so the status block that carries it stays
+/// bounded whoever built it. Not the `network_id`: the hash is what the
+/// wire carries, and what an operator compares with a peer's advertised
+/// protocol.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
+pub struct NetworkHash(String);
+
+impl NetworkHash {
+    /// Check a borrowed hash and take a copy only if it is one.
+    ///
+    /// # Errors
+    /// [`InvalidNetworkHash`] unless `hash` is exactly
+    /// [`NETWORK_HASH_CHARS`] characters of `a-z` and `2-7`.
+    pub fn parse(hash: &str) -> Result<Self, InvalidNetworkHash> {
+        let legal = hash.len() == NETWORK_HASH_CHARS
+            && hash
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b));
+        if legal {
+            Ok(Self(hash.to_owned()))
+        } else {
+            Err(InvalidNetworkHash)
+        }
+    }
+
+    /// The hash of a digest's first 16 bytes: §4's encoding, lower-case
+    /// RFC 4648 base32 without padding. The digest itself is the
+    /// driver's to compute; this crate holds no hash function.
+    #[must_use]
+    pub fn from_truncated_digest(prefix: [u8; 16]) -> Self {
+        const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
+        let mut out = String::with_capacity(NETWORK_HASH_CHARS);
+        let mut acc: u32 = 0;
+        let mut bits = 0_u32;
+        for b in prefix {
+            acc = (acc << 8) | u32::from(b);
+            bits += 8;
+            while bits >= 5 {
+                bits -= 5;
+                out.push(char::from(BASE32[((acc >> bits) & 0x1f) as usize]));
+            }
+        }
+        // 128 bits are 25 whole characters and three bits over.
+        if bits > 0 {
+            out.push(char::from(BASE32[((acc << (5 - bits)) & 0x1f) as usize]));
+        }
+        Self(out)
+    }
+
+    /// The hash.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl core::fmt::Display for NetworkHash {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for NetworkHash {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+
+        impl serde::de::Visitor<'_> for V {
+            type Value = NetworkHash;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                write!(f, "{NETWORK_HASH_CHARS} lower-case base32 characters")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                NetworkHash::parse(v).map_err(E::custom)
+            }
+        }
+
+        d.deserialize_str(V)
+    }
+}
+
+/// A string that is not a §4 network hash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidNetworkHash;
+
+impl core::fmt::Display for InvalidNetworkHash {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "a network hash is {NETWORK_HASH_CHARS} lower-case base32 characters"
+        )
+    }
+}
+
+impl core::error::Error for InvalidNetworkHash {}
+
+/// Queries the driver tracks as in flight, by the class each runs under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ActiveQueries {
+    /// Bootstrap-class queries: the commanded ones, and the ones the
+    /// library started by itself that the driver announced.
+    pub bootstrap: u32,
+    /// Targeted lookups, all commanded.
+    pub targeted: u32,
+    /// Random-key explorations, all commanded.
+    pub exploration: u32,
+}
+
+/// The Kademlia driver's bounded diagnostic state (ADR-0009 A 2026-12-11,
+/// `kademlia-integration.md` §3): the block of the runtime's status read
+/// that is present while Kademlia runs and absent while it is off.
+///
+/// Scalars and one fixed-width tag: no peer, key, address or routing
+/// table entry, so its size does not grow with the overlay. An operator's
+/// read (§16), outside the neutral connectivity summary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KademliaStatus {
+    /// The behaviour's mode as it stands: the configured one, or the one
+    /// a later `SetMode` set (a shutdown withdraws to client).
+    pub mode: KademliaMode,
+    /// The network hash this node's protocol id carries.
+    pub protocol_hash: NetworkHash,
+    /// Peers in the behaviour's routing table, every bucket summed.
+    pub routing_peer_count: u32,
+    /// Buckets holding at least one peer.
+    pub nonempty_bucket_count: u32,
+    /// Queries in flight by class. EXACT for commanded queries; for the
+    /// ones the library starts by itself, which count as bootstrap, a
+    /// FLOOR: the driver leaves one untracked when it already tracks its
+    /// ceiling of such queries or while the runtime's backlog of query
+    /// events is full, and an untracked query is counted nowhere.
+    pub active_queries_by_class: ActiveQueries,
+    /// Kademlia's dials the root gate admitted and the Swarm has not yet
+    /// settled: the tickets held under the one origin the Kademlia
+    /// behaviour announces (`KademliaQuery`), from the gate's pending hook
+    /// until the connection establishes, fails, or a later hook refuses
+    /// it. A dial the gate refused was never pending and is not counted.
+    pub pending_behaviour_dials: u32,
+    /// When the driver last saw a query progress, any query, tracked or
+    /// not, in UNIX-epoch wall milliseconds (the clock of the
+    /// connectivity summary's `updated_at`); `None` until the first.
+    pub last_query_progress_at: Option<u64>,
+}
+
 /// The cross-field rules the configuration must satisfy when enabled.
 ///
 /// Stated as code beside the port that depends on them, because these are
@@ -1219,5 +1373,47 @@ mod tests {
             "key": short
         });
         assert!(serde_json::from_value::<KademliaCommand>(json).is_err());
+    }
+
+    /// The status block's one string is exactly a §4 hash, by the
+    /// constructor and by the deserializer: the golden fixture's hash
+    /// passes, one character short or long fails, and so does every
+    /// character outside lower-case base32.
+    #[test]
+    fn a_network_hash_is_exactly_twenty_six_base32_characters() {
+        let golden = "ssbtblqj7mexczivog5qfbfjvi";
+        assert_eq!(
+            NetworkHash::parse(golden).map(|h| h.as_str().to_owned()),
+            Ok(golden.to_owned())
+        );
+        assert_eq!(
+            NetworkHash::parse(&golden[..25]),
+            Err(InvalidNetworkHash),
+            "short"
+        );
+        assert_eq!(
+            NetworkHash::parse(&format!("{golden}a")),
+            Err(InvalidNetworkHash),
+            "long"
+        );
+        for outside in ['A', '1', '8', '0', '=', '-'] {
+            let mut bad = golden[..25].to_owned();
+            bad.push(outside);
+            assert_eq!(NetworkHash::parse(&bad), Err(InvalidNetworkHash), "{bad}");
+        }
+        let json = serde_json::json!(golden);
+        assert_eq!(
+            serde_json::from_value::<NetworkHash>(json)
+                .expect("de")
+                .as_str(),
+            golden
+        );
+        assert!(serde_json::from_value::<NetworkHash>(serde_json::json!(&golden[..25])).is_err());
+
+        // The infallible constructor makes only values the parser takes.
+        for prefix in [[0_u8; 16], [0xff; 16], [0xa5; 16]] {
+            let made = NetworkHash::from_truncated_digest(prefix);
+            assert_eq!(NetworkHash::parse(made.as_str()), Ok(made));
+        }
     }
 }
