@@ -44,7 +44,11 @@ OBSERVATION 01a1f387 (the ruling of 2026-11-19 for the Stage 22
 store): from the Stage 22 release the 64 endpoints of one peer are
 counted for each identity, not over all identities together; §3, the §9
 `NotSentEndpointLimit` row and §10 item 11b say what changes then,
-and what holds until then.
+and what holds until then. Revised again for rust-ui-dev-02's
+QUESTION 01a26ddb (their j273) and architect-cto's ruling on it
+(REPLY 01a26ddf-5339): a card a page sets aside as damaged is a
+second kind of row the app cannot show, and leaves the badge once a
+page finds it (§6.1, §9 `RowsNotShown`, §10 item 13b).
 
 Owner of the design: ux-designer. The words are language-culture's:
 §9 names each string, where it shows and what it must say. Built by
@@ -530,14 +534,61 @@ gap are not among them: the gap's own line counts those (§5.1).
 
 ### 6.1 Unread rows the app cannot show
 
-A stored unread row that does not decode never becomes an item, so no
-load shows it and no view reads it (`listing.rs`, `undecodable_unread`;
-`model_side.rs`, `hidden_rows`). Neither the line nor the
-conversation's badge counts it, as today's badge does not: (a) means
-every unread row this build can decode, and the hidden-rows count is
-the surface for the rest (architect-cto, REPLY 01a17be2, Q4). So the
-line reaches zero, and goes, once every unread row the app can show is
-loaded.
+**The rule: a row the app cannot show is never in the badge once the
+app knows it cannot show it.** There are two such rows, and the app
+learns of each at a different moment:
+
+- **A row that does not decode** (a kind or form this build does not
+  read). The start knows it: such a row never becomes an item, so no
+  load shows it and no view reads it (`listing.rs`,
+  `undecodable_unread`; `model_side.rs`, `hidden_rows`). Neither the
+  line nor the conversation's badge counts it, as today's badge does
+  not: (a) means every unread row this build can decode, and the
+  hidden-rows count is the surface for the rest (architect-cto, REPLY
+  01a17be2, Q4).
+- **A card a page sets aside as damaged**: a received card whose
+  contact rows the store refuses as corrupt (a route whose recorded
+  key differs from the card's, or another damaged row of its contact;
+  `listing.rs`, `page`). Only damage to the store makes one
+  (STATE.md). The start cannot know it: its counts come from the
+  store's index by kind, with no mark of the damage (architect-cto,
+  REPLY 01a26ddf-5339). So at the start it is counted in its
+  conversation's badge and on the `EarlierUnread` line as any unread
+  card is. **The page that sets it aside** takes it out of both, and
+  `hidden_rows` counts it (in `hidden_unread`), for the rest of the
+  session. The page shows no item for it; nothing else changes in
+  the conversation, and nothing is announced. It stays stored and
+  unread: never shown, it is never read, and it goes only by the
+  identity's Remove or a store discard (RETENTION.md; the same
+  ruling).
+  - **The session** is the app's process. A window remade over a
+    running process is the same session, and the card stays out of
+    the badge; once the process ends (quit, or killed in the
+    background), the next start counts it in the badge again until
+    the conversation's page that holds it is fetched again. That is a
+    designed consequence of keeping no stored mark, not a defect.
+  - **Each card counts once.** A page holding two such cards moves
+    two; fetching a page again (after a release under §5.1, or after
+    closing and reopening the conversation) that holds a card already
+    moved moves nothing more.
+  - **Its conversation stays on Chats for the session**, even when
+    the card is its only row: the start listed it, and it is listed
+    again at every start, so taking it off once opened would make the
+    same conversation come and go between sessions, and would need
+    a focus target for the row that went (look's Back returns focus
+    to it) and an answer for the wide layout, where the conversation
+    is never closed. Its badge reads 0 once the page has run; its
+    preview and time stay those of the summary the start read (§12).
+    Opened, a direct conversation with no other row shows contact
+    cards' empty-conversation offer (`ShareCardOffer`,
+    `design/2026-10-21-contact-cards.md` §5.3), as any direct
+    conversation with no item does. A card is sent to one peer only,
+    so no channel conversation holds one.
+
+So the line reaches zero, and goes, once every unread row the app can
+show is loaded; when the line's last row is such a card, it goes with
+the page that sets the card aside, though that page adds no item, and
+§7's row for the line's count reaching zero places focus.
 
 architect-cto's condition: the hidden count stays reachable when the
 badge and the line read zero. Today only the command-line client
@@ -550,11 +601,14 @@ shown inside a conversation. Required: while
 line, `RowsNotShown`, with that count. The count is every stored row
 that does not decode, not only unread ones: the person's own pending
 sends and kept rows too (`hidden_rows` is `hidden_unread` plus
-`hidden_other`). It is text, not a control,
+`hidden_other`), and, for the session, every card a page has set
+aside as damaged. It is text, not a control,
 focusable, not announced, and styled as the `EarlierUnread` line
-(§8). It says that these messages are still stored and that this
-version of the app cannot show them; it claims nothing about who sent
-them or why. It is the same count the command-line client prints; no
+(§8). It says that these messages are still stored and that the app
+cannot show them; it names neither cause, since one line counts
+both, and claims nothing about who sent them or why. It is the same
+count the command-line client prints (`apps/human-cli`, `verbs.rs`,
+its `undisplayable` field, read from `hidden_rows`); no
 per-conversation count is needed.
 
 ## 7. Focus
@@ -701,7 +755,7 @@ The words are language-culture's; these say what each must do.
 |---|---|---|---|
 | `EarlierUnread` | Unread messages and contact cards not shown yet: {count} | the line of §6, and in a gap (§5.1) | how many unread items are above, not yet shown; the count after a colon, one text for every count (below); must not say "messages" if it counts cards too, or must cover both |
 | `ReadNotShown` | one: 1 message that you read or sent is no longer shown. It cannot be shown again. other: {count} messages that you read or sent are no longer shown. They cannot be shown again. | the line of §7.1 | that messages the person already read or sent were removed from this screen and cannot come back; a plural by count; must not suggest they were deleted by anyone else |
-| `RowsNotShown` | one: 1 message is saved on this device, but this version of InterWeave cannot show it. other: {count} messages are saved on this device, but this version of InterWeave cannot show them. | the line at the end of Chats (§6.1) | that these messages (received unread, kept, or the person's own still waiting to send) are still stored and this app version cannot show them; must not use "kept" in the sense of Keep; a plural by count; must not blame a sender or suggest tampering |
+| `RowsNotShown` | one: 1 message is saved on this device, but this version of InterWeave cannot show it. other: {count} messages are saved on this device, but this version of InterWeave cannot show them. | the line at the end of Chats (§6.1) | that these messages (received unread, kept, or the person's own still waiting to send) are still stored and the app cannot show them; it counts two causes in one line (rows this version does not read, and received cards set aside because the stored data they need is damaged, §6.1), so it must name neither cause: not "this version", which sends the person to update for a damaged card, and not "damaged", which is false for the other rows; must not use "kept" in the sense of Keep; a plural by count; must not blame a sender or suggest tampering. The English in this row's text column is pending language-culture's pass for this requirement (j292) |
 | `EarlierAtLimit` | If you choose Show more messages, InterWeave makes room for more messages by no longer showing some messages that you read or sent in this session. It begins with the ones you read or sent first, in any conversation, including this one. It never stops showing kept messages. The messages that it no longer shows cannot be shown again. | the limit row (§7.1), at the top edge or in a gap (§5.1) | before anything happens: what showing more messages removes (messages read, and the person's own once accepted, first in this session, in every conversation), that it cannot be undone, and that kept messages stay |
 | `EarlierShowAnyway` | Show more messages | the limit row's button (§7.1) | the action, which the text above it qualifies |
 | `EarlierLoading` | Loading more messages | the progress row's accessible name (§5), at the top edge or in a gap (§5.1); never visible text; not on Contacts, whose progress row is named `ContactsLoading` | that more rows are on their way |
@@ -923,6 +977,36 @@ its desktop counterpart, through Slint's accessibility tree, runs now.
     row, with the app restarted so the session holds none of B's
     rows: B's preview and time are those of its newest row that
     decodes, and `RowsNotShown` shows 3.
+
+    13b. **A card a page sets aside as damaged** (§6.1). The damage
+    is made as the recorded app-core test makes it
+    (`crates/human/app-core/tests/window.rs`, `damaged_card_context`:
+    the card's route given an `identity_key` other than the card's);
+    on a running app that needs the builder's test hook to plant it,
+    and until one exists the on-screen steps are blocked, not
+    passed, while the counts are checked through the model's state
+    (badge, line, `hidden_rows`). With A's window budget small
+    enough that A's oldest rows are past the first page: (a) plant
+    one such unread card as A's oldest row and start the app. A's
+    badge and `EarlierUnread` count it; `RowsNotShown` does not.
+    Open A and page up to it: the page that holds it shows no item
+    for it, A's badge and the line drop by 1 at that page (the line
+    goes when that was its last row, focus as §7's row for a count
+    reaching zero), `RowsNotShown` shows 1, and nothing is announced.
+    (b) Close A and open it again, paging to the same row: nothing
+    moves a second time (`RowsNotShown` still 1). (c) Plant two such
+    cards in one page of B: that page moves 2. (d) Plant one as the
+    only row of a fourth conversation C: at start C is on Chats with
+    badge 1 and the preview `CardPreviewReceived`; opened, it shows
+    `ShareCardOffer` and its badge reads 0; Back to Chats: C is still
+    listed, focus on C's row as look's Back gives it. (e) On Android,
+    remake the window (rotate, or the app locale changed) with A's
+    card moved: A's badge stays as it was. (f) End the process (quit
+    on the desktop; on Android, kill it in the background) and start
+    again: each planted card is counted in its badge again, and
+    `RowsNotShown` shows 0 until each page that holds one is fetched.
+    The command-line client's `undisplayable` count agrees with
+    `RowsNotShown` at each step its session reaches.
 14. **The held-row ceiling** (§5.1), with a test ceiling small enough
     to reach (the builder's hook) and the session bound out of reach.
     (a) Open A in a focused app window, at its newest row; take focus
@@ -1192,8 +1276,29 @@ line. Two of five failing is enough to reopen §6.
   of that page is kept and showing it would drop nothing; pressing `EarlierShowAnyway` then drops nothing. Accepted:
   knowing it beforehand needs the page's rows read first, and the cost
   is one question the person did not need.
+- **A line inside a conversation for a card set aside as damaged**
+  (§6.1). The person who opens a conversation from a badge of 1 and
+  meets no item is told only by `RowsNotShown`, at the end of Chats.
+  Accepted: only store damage makes such a card, §6.1 already keeps
+  every per-conversation count out, and a line here would need words
+  for a cause the person cannot act on.
+- **A corrected Chats preview for a card set aside as damaged**
+  (§6.1). The summary the start read still says
+  `CardPreviewReceived` for the session, though the conversation shows
+  no card. Accepted for the same reason: correcting it means reading
+  the summary again per session for a row only damage makes.
+- **A card that arrives while the app runs and cannot be judged**:
+  told as `UnreadNotListed` (`facade.rs`), as a page's is; whether it
+  is in the badge before a page finds it is not changed here (§13,
+  J1).
 
 ## 13. Questions
+
+- **J1, rust-ui-dev-02** (from j273): a card that arrives while the
+  app runs, whose contact rows the store refuses as corrupt, is not
+  handed over as a proposal. Say whether the arrival counts it in its
+  conversation's badge for the session; if it does, §6.1's rule holds
+  for it once its page is fetched, and nothing more is asked.
 
 - **Q1, architect-cto** (put to them by rust-ui-dev-02 with REPLY
   01a17bd8): pending rows have no count ceiling, so holding every one
