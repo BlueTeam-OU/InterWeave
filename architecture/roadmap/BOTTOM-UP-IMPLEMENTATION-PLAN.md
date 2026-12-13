@@ -11489,8 +11489,9 @@ its next branch carries them, and each is marked so below.
   `main` at f73b83aa3, read and not run: the case passed on the Pixel
   9a at 1d1198688, #903's head after its third review round (by `git
   diff 1d1198688..67d9ab35c`, and not by that record, the four commits
-  after it to the merged head change the record alone), as that file's run 17, each identity's
-  Chats, Contacts and Trust reading as before. Its reads do not show
+  after it to the merged head change the record alone), as that file's
+  run 17, each identity's Chats, Contacts and Trust reading as before.
+  Its reads do not show
   that the host cannot deliver the plain text twice, and the added
   identity's Chats were not read again after its own read, so a later
   delivery under it would not have been seen. As restated the case
