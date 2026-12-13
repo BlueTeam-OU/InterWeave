@@ -226,11 +226,73 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     });
 }
 
+/// The handles of Peers' address rows. Those rows are the profile's, the
+/// same under every identity, so a row's handle is not scoped by identity
+/// as a trust row's is (`crate::IdentityHandles`); it is the row's for the
+/// launch while a read of the address list still carries the row. A model
+/// that has not read the list (an identity behind that never opened Peers,
+/// a fresh model the root made at a service's running-state change) draws
+/// no rows because it knows none, not because they went, so it drops no
+/// handle (`a_rows_handle_survives_an_identity_that_has_not_read_peers`).
+///
+/// What is kept is bounded by the rows the reads carried -- at most
+/// `MAX_BOOTSTRAP_ADDRESS_ROWS` (64, `ipc-protocol` `result.rs`) in one
+/// read, each read dropping the handles of rows outside it -- and the
+/// rows a focus request named between reads, one at a time.
+///
+/// Between a switch and the render that names the new front the window
+/// still holds the old front's rows, and no handle acts
+/// (`a_row_handle_acts_nowhere_between_a_switch_and_its_render`).
+pub(crate) struct AddressHandles {
+    handles: crate::Handles<String>,
+    acting: bool,
+}
+
+impl AddressHandles {
+    const fn new() -> Self {
+        Self {
+            handles: crate::Handles::new(),
+            acting: true,
+        }
+    }
+
+    /// The handle of the row at `address`, given now if it had none.
+    fn of(&mut self, address: &String) -> i32 {
+        self.handles.of(address)
+    }
+
+    /// The rows a read carried are `live`: a row outside them loses its
+    /// handle.
+    fn retain(&mut self, live: &[String]) {
+        self.handles.retain(live);
+    }
+
+    /// The address `handle` stands for, once the front's render has named it.
+    fn key_of(&self, handle: i32) -> Option<&String> {
+        if self.acting {
+            self.handles.key_of(handle)
+        } else {
+            None
+        }
+    }
+
+    /// The identity in front changed and the window has not drawn the new
+    /// one's rows: no handle acts until [`Self::front_is`].
+    pub(crate) const fn front_left(&mut self) {
+        self.acting = false;
+    }
+
+    /// The render names the front: its handles act again.
+    pub(crate) const fn front_is(&mut self) {
+        self.acting = true;
+    }
+}
+
 /// The models the window's Peers lists are drawn from.
 pub(crate) struct PeerLists {
     rows: Rc<VecModel<PeerAddressRow>>,
     row_keys: Vec<String>,
-    row_handles: crate::Handles<String>,
+    pub(crate) row_handles: AddressHandles,
     blocks: Rc<VecModel<PeerTrustBlock>>,
     block_keys: Vec<TransportIdentity>,
     pub(crate) block_handles: crate::Handles<TransportIdentity>,
@@ -418,7 +480,7 @@ impl PeerLists {
         Self {
             rows,
             row_keys: Vec::new(),
-            row_handles: crate::Handles::new(),
+            row_handles: AddressHandles::new(),
             blocks,
             block_keys: Vec::new(),
             block_handles: crate::Handles::new(),
@@ -667,7 +729,13 @@ impl View {
         .find_map(|prefix| id.strip_prefix(prefix))?
         .parse::<i32>()
         .ok()?;
-        self.peer_lists.row_handles.key_of(handle).cloned()
+        // Only a row the last render drew: a handle kept while the model
+        // read no list names no row on show, as one retired used to.
+        let address = self.peer_lists.row_handles.key_of(handle)?;
+        self.peer_lists
+            .row_keys
+            .contains(address)
+            .then(|| address.clone())
     }
 
     /// Draw `peer`'s block's state line without its live region, as it
@@ -742,7 +810,11 @@ impl View {
             .into(),
         );
         let keys: Vec<String> = rows.iter().map(|r| r.address.clone()).collect();
-        self.peer_lists.row_handles.retain(&keys);
+        // A model that has read no list knows no rows to drop handles of
+        // (`AddressHandles`).
+        if peers.list().is_some() {
+            self.peer_lists.row_handles.retain(&keys);
+        }
         // A row's menu is open only while its row is drawn: a read that
         // dropped the row, wherever focus is, takes its menu with it, or
         // Back would close a menu no one sees
@@ -752,7 +824,7 @@ impl View {
                 .peer_lists
                 .row_handles
                 .key_of(window.get_peer_menu())
-                .is_none()
+                .is_none_or(|address| !keys.contains(address))
         {
             window.set_peer_menu(-1);
         }
@@ -1410,6 +1482,22 @@ fn snack_text(snack: &PeersSnack) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window holds the old front's rows from a switch until the
+    /// render that draws the new front's: no handle names a row then, and
+    /// each does again once the render has named the front. Mutation:
+    /// `key_of` not asking `acting` -- the handle names its row between.
+    #[test]
+    fn no_handle_names_a_row_between_a_switch_and_its_render() {
+        let mut handles = AddressHandles::new();
+        let address = "/ip4/192.168.1.20/tcp/4001".to_owned();
+        let handle = handles.of(&address);
+        assert_eq!(handles.key_of(handle), Some(&address));
+        handles.front_left();
+        assert_eq!(handles.key_of(handle), None);
+        handles.front_is();
+        assert_eq!(handles.key_of(handle), Some(&address));
+    }
 
     #[test]
     fn a_host_and_port_are_read_from_each_address_shape() {

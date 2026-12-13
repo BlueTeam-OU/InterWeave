@@ -17,7 +17,8 @@ use interweave_human_client_api::{
     TrustList, TrustRow,
 };
 use interweave_human_ui_model::{
-    HostText, Intent, RuntimeHost, TrustChange, UiModel, UiText, fill, placeholder_en, short_peer,
+    HeldIdentity, HostText, IdentityKey, IdentityState, Intent, PeersInput, RuntimeHost,
+    TrustChange, UiModel, UiText, fill, placeholder_en, short_peer,
 };
 use interweave_human_ui_slint::{View, ViewEvent};
 use interweave_profile_identity::ProfileIdentity;
@@ -3450,4 +3451,144 @@ fn decided_unasked(several: bool, held: Held2) {
     // Read on focus there, the new line is not said by its live region
     // as well; anywhere else it is the announcement.
     assert_eq!(first.state_live, held != Held2::Problem, "{held:?}");
+}
+
+fn ident(tag: &str) -> IdentityKey {
+    IdentityKey::new(endpoint_id(tag).as_str())
+}
+
+/// A model holding `a` and `b` with `front` in front: its own Peers, not
+/// yet read.
+fn own(front: &str) -> UiModel {
+    let held = ["a", "b"]
+        .iter()
+        .enumerate()
+        .map(|(i, tag)| HeldIdentity {
+            key: ident(tag),
+            card_name: None,
+            alias: (*tag).to_owned(),
+            state: IdentityState::Ready,
+            is_first: i == 0,
+            is_default: i == 0,
+            unread: 0,
+            not_sent: false,
+            key_problem: None,
+        })
+        .collect();
+    let mut model = UiModel::new();
+    model
+        .identities_mut()
+        .held_changed(held)
+        .expect("a held list");
+    model.identities_mut().start(Some(ident(front)));
+    model
+}
+
+fn read_rows(model: &mut UiModel, rows: &[PeerAddress]) {
+    model.addresses_read(Ok(AddressList {
+        addresses: rows.to_vec(),
+    }));
+}
+
+/// The view's events of one take, then a render of `model`.
+fn taken(view: &mut View, model: &UiModel) -> Vec<ViewEvent> {
+    let events = view.take_events(model);
+    view.render(model);
+    events
+}
+
+fn removes(events: &[ViewEvent], address: &str) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, ViewEvent::Peers(PeersInput::Remove(a)) if a == address))
+}
+
+/// The address rows are the profile's, the same under both identities, so
+/// a row's handle is the row's for the launch: an identity that has not
+/// read Peers draws none and knows none, which drops no handle, and the
+/// row is found under the handle it had when an identity that has read
+/// them is back -- or a fresh model the root made at a running-state
+/// change draws the identity's own rows again (the Android switch case
+/// took the host's row as `row-menu:0` and found it as `row-menu:1`).
+/// Mutation: `render_peer_list` retaining whatever the model read -- the
+/// row comes back under a new handle.
+#[test]
+fn a_rows_handle_survives_an_identity_that_has_not_read_peers() {
+    let mut view = view();
+    let p = peer();
+    let mut a = own("a");
+    read_rows(&mut a, &[added(&p)]);
+    let b = own("b");
+    view.render(&a);
+    let handle = row_handle(&view, &at(&p));
+
+    let _ = view.front_changed(&a);
+    view.render(&b);
+    assert_eq!(view.window().get_peer_rows().row_count(), 0, "b read none");
+    let _ = view.front_changed(&b);
+    view.render(&a);
+    assert_eq!(row_handle(&view, &at(&p)), handle, "after a switch back");
+
+    view.render(&own("a"));
+    view.render(&a);
+    assert_eq!(row_handle(&view, &at(&p)), handle, "after a fresh model");
+}
+
+/// A row a read no longer carries loses its handle, and the handle is not
+/// given to another row: what a read keeps is what it carries. Mutation:
+/// `render_peer_list` not retaining -- the dropped row comes back under
+/// the handle it had.
+#[test]
+fn a_row_a_read_drops_loses_its_handle() {
+    let mut view = view();
+    let (p, q) = (peer(), peer());
+    let mut model = own("a");
+    read_rows(&mut model, &[added(&p), added(&q)]);
+    view.render(&model);
+    let (hp, hq) = (row_handle(&view, &at(&p)), row_handle(&view, &at(&q)));
+    read_rows(&mut model, &[added(&q)]);
+    view.render(&model);
+    read_rows(&mut model, &[added(&p), added(&q)]);
+    view.render(&model);
+    let again = row_handle(&view, &at(&p));
+    assert_ne!(again, hp, "a dropped row's handle is not kept");
+    assert_ne!(again, hq, "and is not another's");
+    assert_eq!(row_handle(&view, &at(&q)), hq, "a kept row keeps its own");
+}
+
+/// Between a switch and the render that draws the new front the window
+/// still holds the old front's rows, and a press carrying a row's handle
+/// reaches no row, as after the render a press of a row the front does not
+/// draw. Mutations: `front_changed` not clearing the window's row map --
+/// the press proposes the removal; `AddressHandles::key_of` not asking
+/// `acting` is the unit test `no_handle_names_a_row_between_a_switch_and_its_render`.
+#[test]
+fn a_row_handle_acts_nowhere_between_a_switch_and_its_render() {
+    let mut view = view();
+    let p = peer();
+    let mut a = own("a");
+    read_rows(&mut a, &[added(&p)]);
+    let b = own("b");
+    view.render(&a);
+    let handle = row_handle(&view, &at(&p));
+    view.window().invoke_row_remove(handle);
+    assert!(
+        removes(&view.take_events(&a), &at(&p)),
+        "control: the press removes the row while its identity is in front"
+    );
+
+    let _ = view.front_changed(&a);
+    view.window().invoke_row_remove(handle);
+    view.window().invoke_row_trust(handle);
+    let events = taken(&mut view, &b);
+    assert!(
+        events.iter().all(|e| !matches!(e, ViewEvent::Peers(_))),
+        "nothing before the render: {events:?}"
+    );
+    view.window().invoke_row_remove(handle);
+    let events = taken(&mut view, &b);
+    assert!(
+        events.iter().all(|e| !matches!(e, ViewEvent::Peers(_))),
+        "nothing under an identity that read no row: {events:?}"
+    );
 }

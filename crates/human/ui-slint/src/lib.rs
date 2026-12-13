@@ -2142,12 +2142,14 @@ impl View {
         // conversation they were drawn in closes here.
         self.conversation_handles.front_left();
         self.trusted_handles.front_left();
+        self.peer_lists.row_handles.front_left();
         self.item_handles.retain(&[]);
         {
             let mut shared = self.shared.borrow_mut();
             shared.conversations.clear();
             shared.items.clear();
             shared.trusted.clear();
+            shared.peer_rows.clear();
             shared
                 .swipes
                 .retain(|k, _| !k.starts_with("c:") && !k.starts_with("m:"));
@@ -3479,6 +3481,7 @@ impl View {
         let ids = model.identities();
         self.conversation_handles.front_is(ids.front(), ids.held());
         self.trusted_handles.front_is(ids.front(), ids.held());
+        self.peer_lists.row_handles.front_is();
         // Before the lists retire the handles of the rows they remove.
         let focused = self.focused_row();
         // The snackbar's Undo reports "undo" on gaining focus, and nothing
@@ -6494,7 +6497,8 @@ mod tests {
     /// and seen again gets a new one, no other key is given a dropped
     /// key's, and a kept key keeps its own. The android-e2e cases find the
     /// row a step made by difference on this for Peers, drawn through
-    /// `Handles`, and for conversations and trust, drawn through
+    /// `peers::AddressHandles` over a `Handles`, and for conversations
+    /// and trust, drawn through
     /// `IdentityHandles`, which gives handles alike
     /// (`an_identitys_handles_go_with_it_and_a_rows_with_its_row`;
     /// `screen.rs`, `held_handles`, `the_one_new`). Contacts' rows are not: their
