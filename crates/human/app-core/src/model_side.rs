@@ -1660,11 +1660,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// with the transition under way, so the old front's drain, the
     /// surface's call and the crossing are the switch's own; one with no
     /// one identity and news in two or more opens the switcher over the
-    /// identity in front, switching nothing; the rest, and that one, show
-    /// the identity in front's Chats through
-    /// [`Surface::show_front_chats`]: a page the person was on closes, and
-    /// a conversation beside the list stays. False, and nothing done, while the model side
-    /// has no identity named (the caller keeps the open until it has).
+    /// identity in front, switching nothing, through
+    /// [`Surface::show_chats`]; the rest show the identity in front's
+    /// Chats through [`Surface::show_front_chats`]: a page the person was
+    /// on closes, and a conversation beside the list stays. False, and
+    /// nothing done, while the model side has no identity named (the
+    /// caller keeps the open until it has).
     ///
     /// The transition ends in [`Self::opening_turn`].
     pub fn open_notification(
