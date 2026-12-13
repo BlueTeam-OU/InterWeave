@@ -88,8 +88,9 @@ test-threads = 8
 
 # At eight threads the slint cases, which draw in software and are
 # cpu-bound, ran three to four times as long (trace 132 s -> 446 s
-# summed). Each takes two of the eight slots, so at most four of them run
-# at once, as at four threads.
+# summed). So each takes two slots: at eight threads that gives them the
+# share of the runner's cpus they had at four. A change to test-threads
+# changes that share; nothing checks the two numbers together.
 [[profile.ci.overrides]]
 filter = 'package(interweave-human-ui-slint) | package(interweave-human-desktop)'
 threads-required = 2
