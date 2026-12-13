@@ -82,7 +82,7 @@ The human client persists message content only under ADR-0044: pending outbound,
 
 ## Direct conversation flow
 
-Alice runs one PeerId with `human` and `claude` endpoints. Bob's human UI targets Alice's `human` endpoint (superseded in one respect by ADR-0061 decision 5, A 2026-10-21: a human identity's endpoint is not advertised, so Bob learns the EndpointId from Alice, not from the directory, and the directory examples and the suggested profile below predate that rule):
+Alice runs one PeerId with `human` and `claude` endpoints. Bob's human UI targets Alice's `human` endpoint (superseded in one respect by ADR-0061 decision 5, A 2026-10-21: a human identity's endpoint is not advertised, so Bob learns the EndpointId from Alice, not from the directory, and the directory examples below predate that rule):
 
 ```text
 Bob Human UI
@@ -92,8 +92,8 @@ Bob Human UI
 Bob daemon
   |
   | DirectMessageV2
-  | source_endpoint=human
-  | destination_endpoint=human
+  | source_endpoint=<EndpointId of Bob's human endpoint>
+  | destination_endpoint=<EndpointId of Alice's human endpoint>
   v
 Alice daemon
   |
@@ -130,8 +130,8 @@ For an inbound direct event at Alice `human`:
 
 ```text
 source_peer = Bob
-source_endpoint = human
-destination_endpoint = human
+source_endpoint = <EndpointId of Bob's human endpoint>
+destination_endpoint = <EndpointId of Alice's human endpoint>
 ```
 
 The local reply route becomes:
@@ -244,19 +244,23 @@ endpoints:
   directory:
     enabled: true
   entries:
-    - id: human
+    - key: <EndpointId of the human endpoint>.key
+      alias: human
       enabled: true
-      advertise: true
+      advertise: false
       allowed_client_kinds: [human-client]
-      inbound: { policy: inherit-profile-trust }
-      outbound: { policy: inherit-profile-trust }
-    - id: claude
+      inbound: inherit_profile_trust
+      outbound: inherit_profile_trust
+    - key: <EndpointId of the claude endpoint>.key
+      alias: claude
       enabled: true
       advertise: true
       allowed_client_kinds: [claude-channel]
-      inbound: { policy: inherit-profile-trust }
-      outbound: { policy: inherit-profile-trust }
+      inbound: inherit_profile_trust
+      outbound: inherit_profile_trust
 ```
+
+Each entry names its endpoint's key file, which `transportctl endpoint init` mints, and the EndpointId is derived from that file at load; an entry written by `id` is refused (ADR-0067, `contracts/ENDPOINTS.md`). `config/examples/human-desktop.yaml` is this profile in full, and the human entry is not advertised (ADR-0061 decision 5).
 
 `allowed_client_kinds` is for configuration hygiene, not strong local authentication.
 
