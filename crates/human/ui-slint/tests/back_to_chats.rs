@@ -1098,6 +1098,13 @@ fn a_front_notification_hides_the_snackbar_only_where_it_closes_the_conversation
             !closes,
             "{width}: before any take"
         );
+        // The root renders before it takes: the render leaves it as it is.
+        view.render(&model);
+        assert_eq!(
+            view.window().get_snack_shown(),
+            !closes,
+            "{width}: after the render before the take"
+        );
     }
 }
 

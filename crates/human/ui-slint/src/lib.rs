@@ -678,9 +678,12 @@ impl SnackUp {
     /// Whether `input`, once taken, closes this snackbar: its own closing,
     /// and for a conversation's, each input that leaves it (§5) -- Back, a
     /// pick of another conversation, the trust settings opened in its
-    /// place. What [`View::take_events`] resolves each to.
-    fn closed_by(&self, input: &Input) -> bool {
+    /// place, and a notification of the identity in front where it closes
+    /// the conversation, in a `narrow` window. What [`View::take_events`]
+    /// resolves each to.
+    fn closed_by(&self, input: &Input, narrow: bool) -> bool {
         match input {
+            Input::FrontChats => narrow && self.conversation.is_some(),
             Input::SnackClosed(id) => *id == self.id,
             Input::Left
             | Input::Chats
@@ -707,15 +710,11 @@ impl Shared {
     /// (`a_refused_pick_leaves_the_undo_on_screen`).
     #[must_use]
     fn push(&mut self, input: Input) -> Option<Rc<dyn Fn()>> {
-        // A notification closes a conversation's snackbar only where it
-        // closes the conversation: in a narrow window.
-        let front_closes = input == Input::FrontChats
-            && self.window.upgrade().is_some_and(|w| w.get_narrow())
-            && self
-                .snack
-                .as_ref()
-                .is_some_and(|s| s.conversation.is_some());
-        let closes = front_closes || self.snack.as_ref().is_some_and(|s| s.closed_by(&input));
+        let narrow = self.narrow();
+        let closes = self
+            .snack
+            .as_ref()
+            .is_some_and(|s| s.closed_by(&input, narrow));
         let refused = self.refused;
         let photo = self.cards.changes_own_photo(&input);
         let wake = self.queue(input);
@@ -734,7 +733,13 @@ impl Shared {
     /// off screen
     /// (`no_undo_is_offered_after_picking_another_conversation_and_coming_back`).
     fn closing(&self, snack: &SnackUp) -> bool {
-        self.inputs.iter().any(|i| snack.closed_by(i))
+        let narrow = self.narrow();
+        self.inputs.iter().any(|i| snack.closed_by(i, narrow))
+    }
+
+    /// Whether the window shows one pane at a time, as it is now.
+    fn narrow(&self) -> bool {
+        self.window.upgrade().is_some_and(|w| w.get_narrow())
     }
 
     /// Queue `input` by the rules below, or refuse it at the cap.
@@ -820,10 +825,12 @@ impl Shared {
         // The root's Chats is not a press: a discard's restart that the
         // cap refused would leave the person in a conversation whose data
         // is gone. One waits at a time, of either kind: a Chats closes
-        // everything a notification's would, so it takes a waiting
-        // notification's place, and a notification behind a waiting Chats
-        // adds nothing
-        // (`a_queue_with_leavings_holds_at_most_six_times_the_cap_plus_eleven`).
+        // everything a notification's would, so a waiting notification is
+        // dropped and the Chats queued at the back -- after whatever the
+        // person did meanwhile, which it must close too -- and a
+        // notification behind a waiting Chats adds nothing
+        // (`a_queue_with_leavings_holds_at_most_six_times_the_cap_plus_eleven`,
+        // `a_roots_chats_takes_a_waiting_notifications_place`).
         if matches!(input, Input::Chats | Input::FrontChats) {
             if input == Input::Chats {
                 self.inputs.retain(|i| *i != Input::FrontChats);
@@ -1322,7 +1329,7 @@ pub struct View {
     /// (`tests/back_to_chats.rs`).
     left_for_chats: Option<ConversationKey>,
     /// The identity page going put focus on Chats' heading for a Chats
-    /// still queued, which `take_chats` then leaves to it
+    /// still queued, which `take_chats_asked` then leaves to it
     /// (`chats_after_a_discard_closes_what_r_covered`): the conversation
     /// that Chats closes was covered by that page, not left.
     heading_for_chats: Cell<bool>,
@@ -3698,7 +3705,7 @@ impl View {
     /// page, the trust settings) or another conversation picked in the same
     /// take keeps its own focus.
     fn place_focus_after_leaving(&mut self) {
-        // The render after the one that took the Back or the root's Chats:
+        // The render after the one that took the Back or the notification:
         // a turn renders before it takes, so without the wake asked where
         // it was recorded this waits for the next unrelated one.
         let Some(key) = self.left_for_chats.take() else {
