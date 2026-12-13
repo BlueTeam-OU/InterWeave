@@ -44,17 +44,18 @@ endpoints:
     cache_ttl: 60s
     max_advertised: 16
   entries:
-    - id: human
+    - key: <EndpointId>.key
+      alias: human
       enabled: true
-      advertise: true
+      advertise: false
       allowed_client_kinds: [human-client]
-      inbound: { policy: inherit-profile-trust }
-      outbound: { policy: inherit-profile-trust }
+      inbound: inherit_profile_trust
+      outbound: inherit_profile_trust
 ```
 
 Normative rules:
 
-- endpoint IDs are unique and satisfy `EndpointId` grammar;
+- each entry names its endpoint's key file, `<EndpointId>.key`, and the id is derived from that file at load; an entry written by `id` is refused, and `alias` is a local name the wire does not carry (ADR-0067, `contracts/ENDPOINTS.md`);
 - at most 64 configured endpoints;
 - `default_direct_endpoint`, when set, references an enabled entry;
 - endpoint `static-subset` peer lists must be subsets of profile `trust.allowed_peers`;
