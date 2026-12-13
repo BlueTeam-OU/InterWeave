@@ -1186,8 +1186,10 @@ while the Accept's snackbar is open:
 
 - the confirmation row's accessible description is `CardUndoHint`,
   read after the row's text; it goes when the snackbar closes;
-- the snackbar's timeout does not run while focus is anywhere from
-  the confirmation row to the snackbar in the reading order (the row,
+- the snackbar's time waits as message-swipe §6 says for every
+  snackbar with an action, its span starting at the confirmation row
+  where Accept puts focus: the timeout does not run while focus is
+  anywhere from the confirmation row to the snackbar in the reading order (the row,
   any message or control after it, the composer, the snackbar), so the
   snackbar does not time out while the person moves focus from the row
   to the Undo that the hint names (within the cap below); it starts, in full (message-swipe §6's
@@ -1200,7 +1202,7 @@ while the Accept's snackbar is open:
   any message there, so focus on it, or on its Try again or
   `EarlierShowAnyway`, does not start the timeout; one placed before
   the row is outside the span (QUESTION 01a18cfc, Q2);
-- whatever focus does, the snackbar is never shown for more than
+- whatever focus and the pointer do, the snackbar is never shown for more than
   message-swipe §6's 2 minutes, counted from Accept, and then closes
   as by its timeout; so a person who accepts with a pointer or a touch
   and moves no focus sees it close by then;
@@ -1323,10 +1325,12 @@ from the missing bubble and the warning:
 **Two differences from message-swipe §6 and §7 for Accept, on
 purpose.** Accept's result is not announced through the live region,
 as §7's Announcement would have it, because focus moves to the
-confirmation row and reads the result there (§8 Announcements); and its
+confirmation row and reads the result there (§8 Announcements); and the
+row's description points to the Undo (§5.4.2), so the person can
+still find the Undo, though the snackbar is not announced. Its
 snackbar's timeout waits while focus is between that row and the
-snackbar, for at most message-swipe §6's 2 minutes, with the row's description pointing to the Undo (§5.4.2), so
-the person can still reach the Undo, though the snackbar is not announced.
+snackbar, for at most 2 minutes, as message-swipe §6 has every
+snackbar with an action wait.
 Decline and every Undo (with "Action undone", message-swipe §9) are
 announced as §7 says.
 

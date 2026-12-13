@@ -138,7 +138,8 @@ with nothing saying so (found by rust-ui-dev-01, 2026-10-16).
 
 **What closes the snackbar:**
 
-- its timeout;
+- its timeout, which waits while the person is on their way to its
+  action, never past 2 minutes (§6);
 - the person swiping it away;
 - another snackbar replacing it;
 - leaving the conversation;
@@ -170,6 +171,52 @@ happened.
   FLAG_CONTENT_TEXT | FLAG_CONTENT_CONTROLS)` if that is longer (TalkBack
   users get the time their setting asks for). It is never shown for more
   than 2 minutes, the longest the platform setting offers.
+- **Its time waits while the person is on their way to its action.**
+  This holds for every snackbar with an action (an Undo, or
+  channel-join-leave §7.3's Try again), on every page and platform
+  that shows one; it is how a person who moves by keyboard or a screen
+  reader gets more than 6 s on the desktop, which has no recommended
+  timeout to read (rust-ui-dev-01's OBSERVATION 01a27180):
+  - its **span** is the reading order from the control the action put
+    focus on (§7), or, where the action moved none, the control holding
+    focus as the snackbar appears, through the snackbar and its action.
+    If that control leaves the screen while the snackbar shows, the
+    span starts at the control focus goes to then. Where nothing holds
+    focus as it appears (Android after a touch, whose touch mode clears
+    focus), the span is the snackbar alone;
+  - while focus is in the span, the time does not run. It starts, in
+    full, when focus leaves the span (to a control before its start,
+    one after the snackbar, or off the page), and stops again if focus
+    comes back into it. An action shown disabled that still takes focus
+    (identities' "while a change runs") is in the span;
+  - while the pointer is on the snackbar, the time does not run either,
+    and it starts in full when the pointer leaves;
+  - the desktop window losing the system's focus changes nothing: the
+    focus inside the window is what counts;
+  - whatever focus and the pointer do, it closes 2 minutes after it
+    appeared, as by its timeout;
+  - the wait holds back only the timeout: every other closer (§5)
+    closes it as before.
+
+  For example, on the desktop, Dismiss from a row's menu puts focus on
+  the next row (§7); the rows after it, the composer and the Undo are
+  the span, so the person can Tab to the Undo, or let Orca read on, at
+  their own pace for up to 2 minutes, while Shift+Tab above that row
+  starts the 6 s. contact-cards §5.4.2's Accept is this rule, its span
+  starting at the confirmation row where Accept puts focus. A
+  snackbar with no action is outside this rule: add-a-peer §5.7 and
+  android-identity §5's copy snackbar say how long those stay.
+
+  Why: a keyboard walkthrough of the desktop conversation (by its
+  focus rules, not a run) gives at least one Tab stop per row after the
+  action's row, then the composer's field and Send, before the Undo:
+  a fixed 6 s ends before that on any long conversation. WCAG 2.2.1
+  (Timing Adjustable) asks that a limit can be turned off, adjusted or
+  extended; the wait extends it while the person heads for the action,
+  without asking them anything, up to 20 times the 6 s. A person who
+  needs more than 2 minutes still loses the snackbar's Undo: the
+  row's menu stays their way back where the action has a reverse there
+  (Keep and Unkeep). The cap and that residual are §9's.
 - Its Undo is a button with a touch target of at least 48 × 48 dp,
   reachable by TalkBack and by a hardware keyboard.
 - An Undo restores exactly the state before the swipe. Two undos in a
@@ -261,7 +308,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     closes and focus goes to that row's first remaining control
     (above).
   - **When the snackbar closes while its Undo holds focus**, the focused
-    control is gone, whatever closed it: the timeout, a swipe-away, a
+    control is gone, whatever closed it: its 2 minutes (§6: the
+    timeout itself waits while the Undo has focus), a swipe-away, a
     newer snackbar, an arrival (§8, §10), or the app going to the
     background (§5). Focus goes to the row that the closing snackbar's
     action was about: to its first control if the row is still in the
@@ -490,7 +538,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     for a trust change (`human-client-ui.md` §4, §8, §10).
 - **Desktop.** The row's menu (§7) and the snackbar live in the shared
   views and appear on desktop, where the menu opens by keyboard or a
-  secondary click. This spec is reviewed on Android only.
+  secondary click. This spec is reviewed on Android only, except §6's
+  wait, which the desktop needs most and is reviewed there too
+  (acceptance 24).
 - **The words.** language-culture finalised them (below).
   The keys below were added to `labels.rs` (rust-ui-dev's file) in
   InterWeave#289; those marked "existed" were there before. A swipe's
@@ -579,6 +629,17 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   Sending, or the Unconfirmed form when it is Unconfirmed. The clause
   that names the peer is dropped. A direct conversation keeps
   every waiting text as it is.
+- **A snackbar held past 2 minutes, and a setting for its time.** §6's
+  wait ends at 2 minutes, the longest Android's own setting offers, so
+  a snackbar never lingers on a screen the person left in mind long
+  ago. A person who needs longer loses the snackbar's Undo; a
+  setting in the app that turns the timeout off or lengthens it would
+  remove that, and is a new capability, so it is architect-cto's to
+  decide, not this spec's. Reading a desktop system's own notification
+  or accessibility timeout, as Android's is read, is not specified: the
+  desktop build reads none today, and the wait does not depend on one. A key that undoes the last action from
+  anywhere (Ctrl+Z) is left out too: the composer's field already
+  gives it a meaning.
 - **The colour values and icon shapes.** rust-ui-dev chooses them,
   against the roles and contrasts named in §7, until a brand-comms
   holder is placed here.
@@ -851,11 +912,11 @@ passed.
     | Chats: the same, focus elsewhere | stays where it was | keyboard |
     | a dismissed message gains a stored row (§8), focus on the Dismiss's Undo | the returned row's first control | tests |
     | the same, focus elsewhere | stays where it was | tests |
-    | the snackbar times out, focus on its Undo | the first control of the action's row, or, for a removed row, as after a removal (§7) | keyboard |
-    | the snackbar is swiped away or replaced, focus on its Undo | as for the timeout | keyboard |
+    | the snackbar reaches its 2 minutes (§6), focus on its Undo | the first control of the action's row, or, for a removed row, as after a removal (§7) | keyboard |
+    | the snackbar is swiped away or replaced, focus on its Undo | as at its 2 minutes | keyboard |
     | any case above whose target is scrolled off screen (an Undo's restored row, a refused Cancel's row, the snackbar closing) | that target, scrolled into view | keyboard; the ui-slint view tests |
     | leaving the conversation with focus on the snackbar's Undo | the conversation's row on the Chats list, else the "Conversations" heading (look spec §5, "Back to Chats") | keyboard |
-    | the app goes to the background with focus on the snackbar's Undo, then returns | as for the timeout | keyboard |
+    | the app goes to the background with focus on the snackbar's Undo, then returns | as at its 2 minutes | keyboard |
     | Chats: a swipe with TalkBack on | cannot occur, as above | — |
 
     The two headings take focus (§7), and every case where the focused
@@ -887,3 +948,32 @@ passed.
       past the swipe threshold moves no row and commits nothing;
     - on the desktop, a secondary click on a bubble opens the same
       menu.
+24. **The snackbar's wait** (§6), on the desktop, by keyboard and by
+    the ui-slint view tests, in a conversation of at least ten rows,
+    with Dismiss chosen from the third row's menu by keyboard:
+    - with focus left where the Dismiss put it, the snackbar is still
+      shown 10 s later, and 2 minutes after it appeared it closes, with
+      focus as the table above gives for its 2 minutes;
+    - Tab from there to the Undo, taking longer than 6 s, then Enter:
+      the message is back, as Undo always restores it;
+    - Shift+Tab above the row focus landed on: the snackbar closes 6 s
+      later; and Tab back into the span before those 6 s end keeps it
+      shown, the 6 s starting again in full when focus next leaves;
+    - with the Undo shown disabled and focused (an identity change
+      running, identities' "while a change runs"), the snackbar stays as
+      it does with focus on an enabled Undo;
+    - with the pointer resting on the snackbar and focus outside the
+      span, it stays shown past 6 s and closes 6 s after the pointer
+      leaves; with the pointer still on it, it closes at 2 minutes;
+    - another window raised over the app, focus still in the span
+      inside it, does not start the 6 s;
+    - the same on a contact's page (Remove photo), a channel's "Leave
+      failed" snackbar (focus on Try again), and Peers (Remove): each
+      waits while focus is between where its action left focus and its
+      action;
+    - on Android, a touch swipe with no keyboard attached still closes
+      its snackbar at 6 s (or the accessibility timeout): touch mode
+      leaves no focus, so the span is the snackbar alone. Where the
+      check needs the screen reader's focus, it is blocked until the
+      app has an accessibility tree on Android (the release gate), not
+      passed.
