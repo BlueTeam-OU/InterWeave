@@ -60,6 +60,10 @@ use interweave_transport_libp2p::{SubstrateConfig, SwarmEvent, SwarmRuntime};
 use interweave_transport_runtime::TrustSources;
 use libp2p::Multiaddr;
 
+/// How many pump steps a failure prints: enough for the opening of a
+/// run, where a routing seat and the first `tick` are ordered.
+const TRACE_STEPS: usize = 64;
+
 /// Long enough for two loopback nodes to identify, admit each other and
 /// answer one walk; short enough that a hang is a failure rather than a
 /// wait.
@@ -221,12 +225,23 @@ async fn a_small_trusted_overlay_becomes_healthy_through_the_port() {
     let mut now_ms = 0_u64;
     let mut entropy = 1_u8;
     let mut queries_issued = 0_usize;
+    // WHAT THE PUMP SAW, kept so a failure names it. This test failed
+    // every run for one session on a loaded host and passed for every
+    // other, and its asserts printed only a count: nothing said which
+    // events arrived or what `tick` answered in between. Each `tick`
+    // decision and each ingested event is a line, with the routing
+    // count it was taken at, up to TRACE_STEPS lines: the opening is
+    // where the order is decided.
+    let mut trace: Vec<String> = Vec::new();
+    let mut last_tick: Option<(bool, u32)> = None;
     loop {
         assert!(
             tokio::time::Instant::now() < deadline,
-            "the overlay never became healthy: {:?}, routing={}, queries={queries_issued}",
+            "the overlay never became healthy: {:?}, routing={}, queries={queries_issued}\n\
+             pump trace:\n{}",
             provider.health(),
-            provider.routing_view().routing_peers
+            provider.routing_view().routing_peers,
+            trace.join("\n")
         );
         now_ms += 100;
 
@@ -234,7 +249,17 @@ async fn a_small_trusted_overlay_becomes_healthy_through_the_port() {
         // round and the pace allows one, so calling it every pass is
         // how a scheduler drives it, not a way to force a query.
         entropy = entropy.wrapping_add(1);
-        let _ = provider.tick(now_ms, [entropy; 32]);
+        let issued = provider.tick(now_ms, [entropy; 32]);
+        let routing = provider.routing_view().routing_peers;
+        // A line per CHANGE of answer, not per pass: an idle provider
+        // refuses every 100 ms and would fill the trace with that.
+        if last_tick != Some((issued, routing)) && trace.len() < TRACE_STEPS {
+            trace.push(format!(
+                "t={now_ms} tick issued={issued} routing={routing} health={:?}",
+                provider.health()
+            ));
+        }
+        last_tick = Some((issued, routing));
         for command in provider.drain_commands(usize::MAX) {
             if matches!(command, KademliaCommand::StartQuery { .. }) {
                 queries_issued += 1;
@@ -255,6 +280,9 @@ async fn a_small_trusted_overlay_becomes_healthy_through_the_port() {
         if let Ok(Some(SwarmEvent::Kademlia { event })) =
             tokio::time::timeout(Duration::from_millis(100), asker.next_event()).await
         {
+            if trace.len() < TRACE_STEPS {
+                trace.push(format!("t={now_ms} event {event:?}"));
+            }
             provider.ingest_driver_event(event, now_ms);
         }
     }
@@ -286,7 +314,9 @@ async fn a_small_trusted_overlay_becomes_healthy_through_the_port() {
     // halves against each other.
     assert!(
         queries_issued > 0,
-        "the provider commanded a query and the driver's channel took it"
+        "the provider commanded a query and the driver's channel took it\n\
+         pump trace:\n{}",
+        trace.join("\n")
     );
 
     asker.shutdown().await.expect("stops");
