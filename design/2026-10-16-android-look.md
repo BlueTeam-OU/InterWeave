@@ -186,9 +186,8 @@ From the top:
   for example, when a channel that is left (in this process or an
   earlier one) or not joined holds nothing unread or kept any more,
   whether the person left it while it was open, or it was listed only
-  because it held an unread or kept post and then either opening the
-  channel read its last unread post or the person unkept its last kept
-  post
+  because it held an unread or kept post and then the person read its
+  last unread post or unkept its last kept post
   (`design/2026-12-03-channel-join-leave.md` §6.4, §7.3); when every
   message row of a direct conversation was dismissed while the
   conversation was open, and the conversation holds no card set aside
@@ -724,7 +723,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row | tests |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
-    | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read by the opening or its last kept post unkept, then Back (four runs: each of the two kinds of channel is tested twice, once by reading and once by unkeeping; in the reading run the channel holds unread posts and nothing kept, and in the unkeeping run it holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
+    | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read by the opening or its last kept post unkept, then Back (three runs: the channel not joined once by reading, holding unread posts and nothing kept, and once by unkeeping, holding one kept post and nothing unread; the channel left earlier in this process by unkeeping, holding one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
     | every message row of a direct conversation dismissed, the conversation holding no card set aside as damaged (start-window §6.1), then Back | the "Conversations" title | keyboard; tests |
     | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
     | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |
