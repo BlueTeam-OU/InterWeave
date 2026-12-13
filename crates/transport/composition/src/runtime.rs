@@ -1464,19 +1464,8 @@ impl Driver {
             return;
         };
         let summary = status.connectivity;
-        // KADEMLIA'S REACHABILITY EVIDENCE IS FED HERE, before the
-        // unchanged check, for promptness: an edge event that reaches the
-        // driver (an AutoNAT verdict, its expiry, a reservation won or
-        // lost) moves the provider at once, and the provider takes each
-        // summary whole
-        // (`a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`).
-        // `publish_state`'s per-round status read feeds the provider too:
-        // the libp2p runtime queues its relay events under the
-        // base-capacity rule (`buffer_informational`), so one can be
-        // dropped when its outbox has no base room, and the round read is
-        // what corrects the provider then
-        // (`a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`).
-        self.discovery.set_connectivity(&summary);
+        // Kademlia's reachability evidence is fed by the `publish_state`
+        // this announce ends with, from its own status read, not here.
         let unchanged = self.last_summary.as_ref().is_some_and(|last| {
             ConnectivitySummary {
                 updated_at: summary.updated_at,
@@ -1514,14 +1503,18 @@ impl Driver {
     /// an admin port reads and the summary, normalized.
     async fn publish_state(&mut self) {
         let status = self.swarm.status(None).await.ok();
-        // THE BACKSTOP FOR A DROPPED EDGE: the substrate's word every
-        // round, so Kademlia's server-mode evidence does not wait on an
-        // edge event the substrate's outbox dropped
+        // KADEMLIA'S REACHABILITY EVIDENCE IS FED HERE, from this status
+        // read, and the provider takes each summary whole. This runs at
+        // the end of every connectivity announce, so an edge event that
+        // reaches the driver moves the provider at once
+        // (`a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`),
+        // and at the end of every discovery round, which is what moves it
+        // when the libp2p runtime dropped a relay event under its
+        // base-capacity rule (`buffer_informational`) and no announce ran
         // (`a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`).
-        // It moves the PROVIDER this round; the health read just below
-        // is the manager's, which learns the provider's change at the
-        // next round's drain, so the published aggregate follows a round
-        // later.
+        // The health read just below is the manager's, which learns the
+        // provider's change at a later round's drain: the published
+        // aggregate follows the provider, not with it.
         if let Some(status) = status.as_ref() {
             self.discovery.set_connectivity(&status.connectivity);
         }
