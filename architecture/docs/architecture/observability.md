@@ -21,6 +21,7 @@ Endpoint availability is reported independently so an offline `human` route does
 
 - local PeerId / identity epoch;
 - configured endpoint count, active lease count, default endpoint state;
+- endpoints loaded in the key-missing state, one `warn` line each at load with its cause class (`contracts/ENDPOINTS.md` §Configured endpoint set; A 2026-12-13);
 - endpoint claim/release/revoke/conflict counts;
 - endpoint direct route outcomes by bounded reason class;
 - endpoint directory enabled state, queries, cache hits/stale results;

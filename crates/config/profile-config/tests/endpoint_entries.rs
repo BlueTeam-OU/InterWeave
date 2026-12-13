@@ -372,11 +372,19 @@ fn a_keystore_files_header_is_read_whatever_its_body() {
 }
 
 /// No file is the key-missing state with the stem's id; so is a file
-/// nobody can read and a directory in the file's place -- never a
-/// refusal, never present.
+/// nobody can read, one another account can, and a directory in the
+/// file's place -- never a refusal, never present. Each names its cause
+/// of the load line's closed set (ADR-0067 A 2026-12-13).
 #[test]
 fn an_absent_or_unreadable_key_file_loads_key_missing() {
-    for case in ["absent", "mode 000", "a directory", "not a record"] {
+    for case in [
+        "absent",
+        "mode 000",
+        "mode 0644",
+        "too large",
+        "a directory",
+        "not a record",
+    ] {
         let dir = private_tempdir();
         let p = paths(dir.path());
         let id = endpoint_id("human");
@@ -389,8 +397,19 @@ fn an_absent_or_unreadable_key_file_loads_key_missing() {
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000))
                     .expect("chmod");
             }
+            "mode 0644" => {
+                let _ = endpoint_key::mint_filesystem(&p).expect("a key dir");
+                plant_key(&p, &id, "anything");
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
+                    .expect("chmod");
+            }
             "a directory" => {
                 create_private_dir(&path).expect("a directory in its place");
+            }
+            "too large" => {
+                let _ = endpoint_key::mint_filesystem(&p).expect("a key dir");
+                let over = usize::try_from(endpoint_key::MAX_RECORD_BYTES).expect("small") + 1;
+                plant_key(&p, &id, &"A".repeat(over));
             }
             _ => plant_key(&p, &id, "SURLMQ=="),
         }
@@ -398,8 +417,27 @@ fn an_absent_or_unreadable_key_file_loads_key_missing() {
         let loaded = ProfileConfig::load(&p).expect(case);
         let e = &loaded.endpoints.entries[0];
         assert_eq!(e.id, id, "{case}");
+        let EndpointKeyState::Missing(why) = e.key_state else {
+            panic!("{case}: {:?}", e.key_state);
+        };
+        let expected = match case {
+            "absent" => "absent",
+            // A directory in its place is not a regular file.
+            "mode 0644" | "a directory" => "not_private",
+            "not a record" => "record",
+            _ => "unreadable",
+        };
+        assert_eq!(why.cause(), expected, "{case}");
         match (case, e.key_state) {
             ("absent", EndpointKeyState::Missing(KeyMissing::Absent))
+            | (
+                "too large",
+                EndpointKeyState::Missing(KeyMissing::Unreadable(KeyFileError::TooLarge)),
+            )
+            | (
+                "mode 0644",
+                EndpointKeyState::Missing(KeyMissing::Unreadable(KeyFileError::NotPrivate)),
+            )
             | (
                 "mode 000",
                 EndpointKeyState::Missing(KeyMissing::Unreadable(KeyFileError::Io(

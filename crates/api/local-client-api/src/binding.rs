@@ -473,7 +473,8 @@ pub enum EndpointAddRefusal {
     AliasInvalid,
     /// The key file is absent or unreadable.
     KeyMissing,
-    /// The key file's header derives another id than its name's.
+    /// The key file's header derives another id than its name's stem, or
+    /// names an id its own key does not derive.
     KeyMismatch,
     /// Another entry holds the id.
     Exists,
