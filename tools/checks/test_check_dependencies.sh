@@ -102,6 +102,10 @@ db-path = "$TMP/advisory-db"
 db-urls = ["https://advisory-db.invalid/rustsec/advisory-db"]
 CFG
 expect "a failed fetch is an environment answer" 2 bash "$GUARD" --config "$TMP/unreachable.toml"
+# A coloured run wraps the level in escapes ("[\e[31mERROR\e[0m]"), which
+# the outage match does not read; the guard turns colour off itself.
+expect "a failed fetch is an environment answer when colour is forced" 2 \
+  env CARGO_TERM_COLOR=always bash "$GUARD" --config "$TMP/unreachable.toml"
 
 echo "check_dependencies: a missing cargo-deny is exit 2, not exit 1"
 # A PATH that still has bash and cargo but NOT cargo-deny, since

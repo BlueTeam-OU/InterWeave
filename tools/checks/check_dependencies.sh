@@ -88,7 +88,11 @@ MSG
   exit 2
 fi
 
-output="$(cd "$ROOT" && cargo deny --config "$CONFIG" check 2>&1)"
+# --color never: the outage match below reads the "[ERROR]" level, and a
+# coloured run (CARGO_TERM_COLOR=always) prints it "[\e[31mERROR\e[0m]",
+# which would read an outage as a violation (measured on 0.20.2; the
+# self-test runs its outage case coloured).
+output="$(cd "$ROOT" && cargo deny --color never --config "$CONFIG" check 2>&1)"
 status=$?
 
 printf '%s\n' "$output"
