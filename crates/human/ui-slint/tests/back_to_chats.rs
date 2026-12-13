@@ -993,3 +993,55 @@ fn a_left_channel_read_by_loading_earlier_rows_goes_back_to_the_heading() {
     assert!(row_handle(&view, &model, &key).is_none(), "control: no row");
     assert_on_heading(&view);
 }
+
+// --- a notification of the identity in front ----------------------------
+
+/// The identity-in-front notification in a WIDE window: the open
+/// conversation stays shown, selected, with its messages, and focus on
+/// the bubble stays; `show_chats`, which the store discard's restart and
+/// the switcher use, still closes it (the control). Mutation:
+/// `show_front_chats` taking the Chats input -- the conversation closes.
+#[test]
+fn a_front_notification_leaves_a_wide_windows_conversation_and_focus_as_they_are() {
+    let mut view = view_of(RuntimeHost::Daemon, 1000.0);
+    let (mut model, peers) = chats(5);
+    let key = direct(&peers[2]);
+    view.render(&model);
+    open(&mut view, &mut model, &key);
+    let bubble = tab_to(&view, "item:");
+    let title = view.window().get_header_title().to_string();
+    let rows = view.window().get_messages().row_count();
+    assert!(!title.is_empty() && rows > 0, "control: a conversation");
+    view.show_front_chats();
+    let _ = turn(&mut view, &mut model);
+    assert!(!view.window().get_narrow(), "control: wide");
+    assert!(!view.window().get_list_shown(), "still the conversation's");
+    assert_eq!(view.window().get_header_title().as_str(), title);
+    assert_eq!(view.window().get_messages().row_count(), rows);
+    assert_eq!(focus_id(&view), bubble, "focus stays on the bubble");
+
+    view.show_chats();
+    let _ = turn(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_messages().row_count(),
+        0,
+        "control: show_chats closes it in every width"
+    );
+}
+
+/// The same notification in a NARROW window is Back to Chats: the row.
+/// Mutation: the narrow case treated as the wide one -- focus stays on
+/// the bubble that went with the pane.
+#[test]
+fn a_front_notification_in_a_narrow_window_focuses_the_conversations_row() {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    let key = direct(&peers[2]);
+    view.render(&model);
+    open(&mut view, &mut model, &key);
+    tab_to(&view, "item:");
+    view.show_front_chats();
+    let _ = turn(&mut view, &mut model);
+    assert_list_shown(&view);
+    assert_on_row(&view, &model, &key);
+}

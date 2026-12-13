@@ -453,6 +453,11 @@ enum Input {
     Move(interweave_human_ui_model::MoveInput),
     /// The root's: Chats, with nothing open over it ([`View::show_chats`]).
     Chats,
+    /// The root's, for a notification of the identity in front
+    /// ([`View::show_front_chats`]): Chats as [`Input::Chats`] in a narrow
+    /// window, and where Chats shows beside the conversation, the
+    /// conversation stays.
+    FrontChats,
 }
 
 /// Whether focus key `id` names a control of the identity page: its own
@@ -807,7 +812,7 @@ impl Shared {
         // The root's Chats is not a press: a discard's restart that the
         // cap refused would leave the person in a conversation whose data
         // is gone. One waits at a time.
-        if let Input::Chats = input {
+        if matches!(input, Input::Chats | Input::FrontChats) {
             if !self.inputs.contains(&input) {
                 self.inputs.push_back(input);
             }
@@ -873,6 +878,7 @@ impl Shared {
                         | Input::SnackClosed(_)
                         | Input::Left
                         | Input::Chats
+                        | Input::FrontChats
                 )
             })
             .count();
@@ -2094,6 +2100,18 @@ impl View {
         let _ = self.shared.borrow_mut().push(Input::Chats);
     }
 
+    /// A notification of the identity in front opened: its Chats. In a
+    /// narrow window as [`Self::show_chats`], focus then going to the
+    /// conversation's row (design/2026-10-16-android-look.md section 5).
+    /// Beside the list the conversation stays -- shown, selected, its
+    /// reader and snackbar, and focus where it is -- since the list is
+    /// already on screen; a page in the conversation's place is closed as
+    /// ever, in either width. Apart from [`Self::show_chats`], which a
+    /// store discard's restart and the switcher need to close everything.
+    pub fn show_front_chats(&self) {
+        let _ = self.shared.borrow_mut().push(Input::FrontChats);
+    }
+
     /// The identity in front changed (app-core's `Surface::front_changed`,
     /// before the next render, which is of the new front's): what the
     /// view holds of the old identity closes at once, so none of it is
@@ -2126,7 +2144,7 @@ impl View {
         self.shared
             .borrow_mut()
             .inputs
-            .retain(|input| matches!(input, Input::Focus(_) | Input::Chats));
+            .retain(|input| matches!(input, Input::Focus(_) | Input::Chats | Input::FrontChats));
         self.close_reader();
         self.shown = None;
         self.left_for_chats = None;
@@ -2384,7 +2402,11 @@ impl View {
             // Chats already: the root hides a screen before it takes its
             // inputs, so a discard's restart reaches here with the
             // conversation it is about to close still shown.
-            let chats_queued = self.shared.borrow().inputs.contains(&Input::Chats);
+            let chats_queued = {
+                let shared = self.shared.borrow();
+                shared.inputs.contains(&Input::Chats)
+                    || shared.inputs.contains(&Input::FrontChats) && self.window.get_narrow()
+            };
             if focused_on_it
                 && (chats_queued || self.page == Page::Conversation && self.reader.is_none())
             {
@@ -2875,6 +2897,14 @@ impl View {
                 Input::Undo(id) => out.push(ViewEvent::Undo(id)),
                 Input::Chats => {
                     if self.take_chats(model, &mut out) {
+                        return out;
+                    }
+                }
+                Input::FrontChats => {
+                    // Wide, the open conversation is not what the
+                    // notification replaces: Chats is beside it already.
+                    let stays = !self.window.get_narrow() && self.page == Page::Conversation;
+                    if !stays && self.take_chats(model, &mut out) {
                         return out;
                     }
                 }
