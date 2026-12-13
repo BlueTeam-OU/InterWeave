@@ -1715,10 +1715,13 @@ ui_texts! {
     ReadNotShownOne => "1 message that you read or sent is no longer shown. It cannot be shown again.",
     /// The same for more than one; `{count}` is the number.
     ReadNotShown => "{count} messages that you read or sent are no longer shown. They cannot be shown again.",
-    /// The line at the end of Chats: one stored row this build cannot show.
-    RowsNotShownOne => "1 message is saved on this device, but this version of InterWeave cannot show it.",
+    /// The line at the end of Chats: one stored row the app cannot show,
+    /// either because this build does not read it or because it is a
+    /// received card a page set aside as damaged (start-window §6.1). It
+    /// names neither cause, since one count holds both (§9).
+    RowsNotShownOne => "1 item is saved on this device, but InterWeave cannot show it.",
     /// The same for more than one; `{count}` is the number.
-    RowsNotShown => "{count} messages are saved on this device, but this version of InterWeave cannot show them.",
+    RowsNotShown => "{count} items are saved on this device, but InterWeave cannot show them.",
     /// The limit row's text, before anything is let go (§7.1).
     EarlierAtLimit => "If you choose Show more messages, InterWeave makes room for more messages by no longer showing some messages that you read or sent in this session. It begins with the ones you read or sent first, in any conversation, including this one. It never stops showing kept messages. The messages that it no longer shows cannot be shown again.",
     /// The limit row's button.
