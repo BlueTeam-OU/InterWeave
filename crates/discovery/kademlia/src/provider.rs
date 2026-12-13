@@ -476,11 +476,10 @@ impl KademliaDiscovery {
     /// Replace the connectivity evidence with the runtime's latest
     /// summary (`kademlia-integration.md` §14).
     ///
-    /// The composition root gives the summary its status read returns at
-    /// the end of each connectivity announce and, as the backstop for an
-    /// event the transport dropped, after each round its tick runs; its
-    /// first round gives the summary from its own read, before any
-    /// announce.
+    /// The composition root gives the summary its status read returns
+    /// whenever it publishes its state, which also follows each round its
+    /// tick runs as the backstop for an event the transport dropped; its
+    /// first round gives the summary from its own read, before any publish.
     /// Which of its members are a strong reachability class is
     /// `health::ServerReachability::from_summary`'s to say, and the
     /// result changes the health a server-mode provider reports and
