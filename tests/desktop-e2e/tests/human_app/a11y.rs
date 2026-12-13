@@ -62,7 +62,7 @@ fn bus_error(e: zbus::fdo::Error) -> zbus::Error {
     }
 }
 
-/// A control [`Window::until_all`] waits for: what it is called in a failure, and the test for it.
+/// A control [`Window::until_snackbar_and_undo`] waits for: what it is called in a failure, and the test for it.
 pub(crate) type Wanted<'a> = (&'a str, &'a dyn Fn(&Element) -> bool);
 
 /// One element of the tree, as read at one moment.
@@ -370,18 +370,39 @@ impl Window<'_> {
         })
     }
 
-    /// Wait until one read holds, for each of `wanted`, an element its
-    /// predicate accepts, and return them in that order. For controls that
-    /// are up for a few seconds: a second read for the second control would
-    /// find the first one gone.
-    pub(crate) async fn until_all(
+    /// Wait until one read holds a snackbar's text and its Undo, and return
+    /// them in that order (a second read for the Undo would find the
+    /// snackbar gone): when the deadline passes with the text found and the Undo
+    /// not, the failure says why that is not the client dropping the Undo
+    /// ([`deadline_message`]).
+    pub(crate) async fn until_snackbar_and_undo(
+        &self,
+        text_name: &str,
+        text: &dyn Fn(&Element) -> bool,
+        undo: &dyn Fn(&Element) -> bool,
+        log: impl Fn() -> String,
+    ) -> [Element; 2] {
+        let wanted: [Wanted<'_>; 2] = [(text_name, text), ("the snackbar's Undo", undo)];
+        self.until_all_noting(&wanted, Some((0, 1)), log)
+            .await
+            .try_into()
+            .expect("one element per predicate")
+    }
+
+    /// `snackbar` is the indexes into `wanted` of a snackbar's text and
+    /// of its Undo, for the failure's note.
+    async fn until_all_noting(
         &self,
         wanted: &[Wanted<'_>],
+        snackbar: Option<(usize, usize)>,
         log: impl Fn() -> String,
     ) -> Vec<Element> {
         let deadline = tokio::time::Instant::now() + PATIENCE;
+        let mut reads = Vec::new();
         loop {
+            let started = tokio::time::Instant::now();
             let tree = self.read().await;
+            reads.push(started.elapsed());
             let found: Vec<Option<Element>> = wanted
                 .iter()
                 .map(|(_, f)| tree.iter().find(|e| f(e)).cloned())
@@ -396,12 +417,14 @@ impl Window<'_> {
                 .filter(|(_, e)| e.is_none())
                 .map(|((n, _), _)| *n)
                 .collect();
+            let present: Vec<bool> = found.iter().map(Option::is_some).collect();
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "never in one read of the tree: {}\n{}\n{}",
+                "never in one read of the tree: {}\n{}\n{}{}",
                 missing.join(" and "),
                 describe(&tree),
-                log()
+                log(),
+                deadline_message(snackbar, &present, &reads)
             );
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -415,16 +438,20 @@ impl Window<'_> {
         log: impl Fn() -> String,
     ) -> Element {
         let deadline = tokio::time::Instant::now() + PATIENCE;
+        let mut reads = Vec::new();
         loop {
+            let started = tokio::time::Instant::now();
             let tree = self.read().await;
+            reads.push(started.elapsed());
             if let Some(element) = tree.iter().find(|e| found(e)) {
                 return element.clone();
             }
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "never in the tree: {what}\n{}\n{}",
+                "never in the tree: {what}\n{}\n{}{}",
                 describe(&tree),
-                log()
+                log(),
+                deadline_message(None, &[], &reads)
             );
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -562,6 +589,59 @@ impl Window<'_> {
     }
 }
 
+/// How long a snackbar is up at the least on the desktop: ui-slint's
+/// `SNACKBAR_MIN_MS` (`gesture.rs`), the `TouchSettings` default. This
+/// package does not depend on ui-slint (a window toolkit in a
+/// process-test package), so the number is copied here.
+pub(crate) const SNACKBAR_UP: Duration = Duration::from_millis(6_000);
+
+/// What a deadline failure adds to its message: how many reads the wait
+/// made and the slowest one, since a read costs seconds on a saturated
+/// host. With `snackbar` (the indexes of a snackbar's text and of its Undo
+/// in the wanted list) and `present` showing the text found and the Undo
+/// not, it says which of two causes the reads allow. The snackbar closes
+/// whole after [`SNACKBAR_UP`], but its sentence stays said by the
+/// window's one polite live region until the next announcement, so a read
+/// slower than the time-up finds the text without the Undo: the host's
+/// load. With every read faster than that, a read landed while the
+/// snackbar was up and found no Undo, so the Undo was absent from the
+/// tree: the client's defect, never excused as load.
+pub(crate) fn deadline_message(
+    snackbar: Option<(usize, usize)>,
+    present: &[bool],
+    reads: &[Duration],
+) -> String {
+    let slowest = reads.iter().max().copied().unwrap_or_default();
+    let mut note = format!(
+        "\nread the tree {} times, the slowest read took {slowest:?}",
+        reads.len()
+    );
+    if let Some((text, undo)) = snackbar
+        && present.get(text) == Some(&true)
+        && present.get(undo) == Some(&false)
+    {
+        use std::fmt::Write as _;
+        let _ = if slowest > SNACKBAR_UP {
+            write!(
+                note,
+                "\nthe snackbar is up for {SNACKBAR_UP:?} (ui-slint's SNACKBAR_MIN_MS) and \
+                 then closes whole, but its text stays said by the window's live region \
+                 after it closes: a read slower than the time-up (the slowest took \
+                 {slowest:?}) finds the text without the Undo, which is the host's load \
+                 and not the client dropping the Undo"
+            )
+        } else {
+            write!(
+                note,
+                "\nevery read was faster than the snackbar's {SNACKBAR_UP:?} \
+                 (ui-slint's SNACKBAR_MIN_MS), so a read landed while it was up and \
+                 found no Undo: the Undo was absent from the tree, not outrun"
+            )
+        };
+    }
+    note
+}
+
 /// The tree, one element a line, for a failure's message.
 pub(crate) fn describe(tree: &[Element]) -> String {
     tree.iter()
@@ -623,6 +703,40 @@ mod tests {
             .await
             .expect("a proxy");
         let _ = bus.application_under(&root, std::process::id()).await;
+    }
+
+    /// The snackbar note names the time-up and the slowest read exactly
+    /// when the text was found and the Undo was not, blaming the host's
+    /// load only when a read outlasted the time-up; any other shape
+    /// (Undo found, text missing, no snackbar wanted) gets the read
+    /// counts alone.
+    #[test]
+    fn the_snackbar_note_is_for_text_found_and_undo_missing() {
+        let reads = [Duration::from_millis(900), Duration::from_millis(7_300)];
+        let said = deadline_message(Some((0, 1)), &[true, false], &reads);
+        assert!(said.contains("read the tree 2 times"), "{said}");
+        assert!(said.contains("the slowest read took 7.3s"), "{said}");
+        assert!(said.contains("SNACKBAR_MIN_MS"), "{said}");
+        assert!(said.contains("6s"), "{said}");
+        assert!(said.contains("live region"), "{said}");
+        // Every read inside the time-up: no load to blame, the Undo was
+        // absent while the snackbar was up.
+        let fast = [Duration::from_millis(900), Duration::from_millis(5_900)];
+        let said = deadline_message(Some((0, 1)), &[true, false], &fast);
+        assert!(said.contains("absent from the tree"), "{said}");
+        assert!(!said.contains("host's load"), "{said}");
+        for (snackbar, present) in [
+            (Some((0, 1)), [true, true]),
+            (Some((0, 1)), [false, false]),
+            (Some((0, 1)), [false, true]),
+            (None, [true, false]),
+        ] {
+            let said = deadline_message(snackbar, &present, &reads);
+            assert!(said.contains("the slowest read took 7.3s"), "{said}");
+            assert!(!said.contains("SNACKBAR_MIN_MS"), "{said}");
+        }
+        let said = deadline_message(Some((0, 1)), &[true, true], &fast);
+        assert!(!said.contains("absent from the tree"), "{said}");
     }
 
     /// A call left unanswered fails the read; any other error is the

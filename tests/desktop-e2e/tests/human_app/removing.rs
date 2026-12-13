@@ -473,19 +473,13 @@ async fn make_default_moves_the_daemons_default_and_undo_moves_it_back() {
     // daemon wait below must not come between seeing it and pressing it
     // by way of another read.
     let [_, undo] = &window
-        .until_all(
-            &[
-                ("ConfirmDefaultSet", &|e: &Element| e.name == set),
-                ("Undo", &|e: &Element| {
-                    e.role == "button" && e.name == text(UiText::Undo)
-                }),
-            ],
+        .until_snackbar_and_undo(
+            "ConfirmDefaultSet",
+            &|e: &Element| e.name == set,
+            &|e: &Element| e.role == "button" && e.name == text(UiText::Undo),
             &log,
         )
-        .await[..]
-    else {
-        unreachable!("one element per predicate")
-    };
+        .await;
     until_default(&home, &id, &log).await;
 
     window.activate(undo, "click").await;
