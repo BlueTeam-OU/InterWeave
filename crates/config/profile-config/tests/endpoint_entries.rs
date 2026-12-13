@@ -420,14 +420,14 @@ fn an_absent_or_unreadable_key_file_loads_key_missing() {
         let EndpointKeyState::Missing(why) = e.key_state else {
             panic!("{case}: {:?}", e.key_state);
         };
-        let cause = match case {
+        let expected = match case {
             "absent" => "absent",
             // A directory in its place is not a regular file.
             "mode 0644" | "a directory" => "not_private",
             "not a record" => "record",
             _ => "unreadable",
         };
-        assert_eq!(why.cause(), cause, "{case}");
+        assert_eq!(why.cause(), expected, "{case}");
         match (case, e.key_state) {
             ("absent", EndpointKeyState::Missing(KeyMissing::Absent))
             | (

@@ -3,7 +3,7 @@
 //! The load's key-missing line (`ENDPOINTS.md` §Configured endpoint set,
 //! ADR-0067 A 2026-12-13): a start writes one `warn` for each endpoint it
 //! loads in the key-missing state -- `config.yaml`'s and the overlay's
-//! added alike -- with the EndpointId, the alias and the cause's class,
+//! added alike -- with the `EndpointId`, the alias and the cause's class,
 //! no path, and starts anyway.
 //!
 //! Its own test binary: a GLOBAL subscriber, since the runtime logs from
@@ -28,12 +28,14 @@ use endpoint_set_common::{Profile, add_minted, admin, id, mint, options, paths};
 /// as `ProfileConfig::load` reads them (the daemon's and the embedded
 /// host's load).
 fn authored(p: &Profile, entries: &[(&str, &str)]) -> ProfileConfig {
-    let entries: String = entries
-        .iter()
-        .map(|(key, alias)| {
-            format!("    - key: {key}\n      alias: {alias}\n      enabled: true\n      advertise: false\n")
-        })
-        .collect();
+    let entries: String = entries.iter().fold(String::new(), |mut doc, (key, alias)| {
+        use std::fmt::Write as _;
+        let _ = write!(
+            doc,
+            "    - key: {key}\n      alias: {alias}\n      enabled: true\n      advertise: false\n"
+        );
+        doc
+    });
     let doc = format!(
         "schema_version: 2
 trust:
