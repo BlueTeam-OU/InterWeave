@@ -60,11 +60,13 @@
 #      and is not read.
 #   6. current stamp: a parenthetical holding a schema name and a
 #      version and nothing else, /\(`(?:ipc\/)?([a-z-]+)` (\d+\.\d+\.\d+)\)/,
-#      not followed by " brought", claims the schema's current version,
+#      not followed by " brought" (", brought" and "; brought" too),
+#      claims the schema's current version,
 #      so the version == V(name): a stale lower version fails here,
 #      where rule 4 lets it pass as history. History is written outside
 #      this grammar: a date, a "since" or an amendment inside the
-#      parenthetical, or the version history's "(...) brought M.N".
+#      parenthetical, or the version history's "(...) brought M.N",
+#      which LOCAL-IPC.md also writes "(...), brought M.N".
 #      A name with no schema file is left to rule 4 (#900:
 #      `send-params` 2.0.0 stood against a 3.0.0 file, unread).
 # A failure names the rule and the line. An input that cannot be read
@@ -99,8 +101,10 @@ PAREN = re.compile(r"`([a-z-]+)` \((\d+\.\d+\.\d+) since [^()]*?which (\d+)\.(\d
 # prefixed one: only the prefixed spelling must name a file that exists.
 NAMED = re.compile(r"`(ipc/)?([a-z-]+)` (\d+\.\d+\.\d+)")
 # " brought" after one is the version history's entry ("(`ipc/peer-list`
-# 1.1.0) brought 2.6"): the version that minor brought, not today's.
-CURRENT = re.compile(r"\(`(ipc/)?([a-z-]+)` (\d+\.\d+\.\d+)\)(?! brought)")
+# 1.1.0) brought 2.6"): the version that minor brought, not today's. The
+# history also puts a comma between ("(`ipc/session-losses-result` 1.0.0),
+# brought 2.11"), so a comma or semicolon may stand before " brought".
+CURRENT = re.compile(r"\(`(ipc/)?([a-z-]+)` (\d+\.\d+\.\d+)\)(?![,;]? brought)")
 # A major's bare minors, the major filled in; " or later" after one is a
 # rule about minors to come, not a claim that one exists.
 MINOR_OF = r"(?<![\d.]){major}\.(\d{{1,2}})(?!\d|\.\d)(?! or later)"
