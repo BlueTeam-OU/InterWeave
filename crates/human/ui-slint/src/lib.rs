@@ -1294,6 +1294,12 @@ pub struct View {
     /// A take changed the conversation shown and has not rendered it yet.
     selection_unrendered: bool,
     shown: Option<ConversationKey>,
+    /// The conversation a narrow window's person just left for Chats, until
+    /// the render that draws Chats places focus on its row. Kept apart from
+    /// `shown`, which a Back leaves set (the pane is only hidden), so a
+    /// stale `shown` is not mistaken for a conversation just left
+    /// (`tests/back_to_chats.rs`).
+    left_for_chats: Option<ConversationKey>,
     focused: bool,
     /// What the right-hand pane shows.
     page: Page,
@@ -1805,6 +1811,7 @@ impl View {
             selection_unrendered: false,
             opened_from_chats: 0,
             shown: None,
+            left_for_chats: None,
             focused: false,
             page: Page::Conversation,
             trusted,
@@ -2122,6 +2129,7 @@ impl View {
             .retain(|input| matches!(input, Input::Focus(_) | Input::Chats));
         self.close_reader();
         self.shown = None;
+        self.left_for_chats = None;
         self.shared.borrow_mut().selected = None;
         self.selection_unrendered = true;
         self.window.set_draft(SharedString::new());
@@ -2779,6 +2787,9 @@ impl View {
             self.opened_from_chats += u64::from(opens_from_chats(&input));
             match input {
                 Input::Select(key) => {
+                    // A pick after a Back in the same take: that conversation
+                    // is on screen, nothing is left for Chats.
+                    self.left_for_chats = None;
                     // A conversation picked in the list beside the trust
                     // settings is shown in their place: the settings close,
                     // dropping a change still waiting, and only then is the
@@ -2877,6 +2888,16 @@ impl View {
                     if out.iter().any(|e| matches!(e, ViewEvent::Intent(_))) {
                         self.shared.borrow_mut().inputs.push_front(Input::Left);
                         return out;
+                    }
+                    // Back clears nothing of `shown`: the conversation left
+                    // is the one it still names, and the window is on its
+                    // list by now (`handle-back` shows the list first).
+                    if self.page == Page::Conversation
+                        && self.window.get_narrow()
+                        && self.window.get_list_shown()
+                    {
+                        self.left_for_chats = self.shown.clone();
+                        self.wake_after(Duration::ZERO);
                     }
                     if let Some(snack) = model.snackbar()
                         && snack.conversation.is_some()
@@ -3141,6 +3162,15 @@ impl View {
     /// the take ends here, as a page it closes hands the root its close.
     fn take_chats(&mut self, model: &UiModel, out: &mut Vec<ViewEvent>) -> bool {
         self.close_reader();
+        // Read before `shown` is cleared: only a conversation on screen in a
+        // narrow window was left; beside the list nothing is placed.
+        self.left_for_chats = self
+            .on_screen()
+            .filter(|_| self.window.get_narrow())
+            .cloned();
+        if self.left_for_chats.is_some() {
+            self.wake_after(Duration::ZERO);
+        }
         self.shown = None;
         self.shared.borrow_mut().selected = None;
         self.window.set_list_shown(true);
@@ -3519,6 +3549,9 @@ impl View {
         let moving = self.render_move(model);
         let window = self.render_window();
         let outcome = self.render_swipe(model, focused.as_ref(), on_undo);
+        // After render_swipe, so a row that is gone sends focus to the
+        // heading instead of the Undo path's cleared focus.
+        self.place_focus_after_leaving();
         let identities::Rendered {
             said: identities,
             focus: identity_focus,
@@ -3576,6 +3609,33 @@ impl View {
             if unread || !model.proposals_viewed(key, true).is_empty() {
                 self.shared.borrow_mut().viewed = true;
             }
+        }
+    }
+
+    /// Focus after the person left a conversation for Chats in a narrow
+    /// window (design/2026-10-16-android-look.md section 5, "Back to
+    /// Chats"): the conversation's row wherever the list now draws it, else
+    /// the "Conversations" heading. Whichever control held focus, or none.
+    /// Dropped when Chats is not what shows: a page over it (an identity
+    /// page, the trust settings) or another conversation picked in the same
+    /// take keeps its own focus.
+    fn place_focus_after_leaving(&mut self) {
+        // The render after the one that took the Back or the root's Chats:
+        // a turn renders before it takes, so without the wake asked where
+        // it was recorded this waits for the next unrelated one.
+        let Some(key) = self.left_for_chats.take() else {
+            return;
+        };
+        let on_chats = self.window.get_narrow()
+            && self.window.get_list_shown()
+            && self.page == Page::Conversation
+            && !self.window.get_identity_active();
+        if on_chats {
+            // A row the render just removed is still in `conversation_keys`
+            // as a zero-height leaving row until its slide is over.
+            let leaving = self.leaving_conversations.iter().any(|(k, ..)| *k == key);
+            let _ = !leaving && self.focus_on(&FocusTarget::Conversation(key))
+                || self.focus_on(&FocusTarget::ConversationsHeading);
         }
     }
 
