@@ -3503,6 +3503,168 @@ fn removes(events: &[ViewEvent], address: &str) -> bool {
         .any(|e| matches!(e, ViewEvent::Peers(PeersInput::Remove(a)) if a == address))
 }
 
+/// `model` with step two's block for `p` drawn: its address scanned and
+/// added, its trust read.
+fn add_block(model: &mut UiModel, p: &TransportIdentity) {
+    let _ = model.peers_input(PeersInput::OpenAdd);
+    let _ = model.peers_input(PeersInput::ScanPressed(
+        interweave_human_ui_model::ScanControl::Camera,
+    ));
+    let _ = model.peers_input(PeersInput::Scanned(at(p)));
+    model.addresses_added(
+        &[at(p)],
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added { peer: None },
+            list: Ok(AddressList {
+                addresses: vec![added(p)],
+            }),
+        }),
+    );
+    model.trust_settings_mut().read(Ok(TrustList {
+        local_peer: None,
+        allowed: vec![],
+    }));
+}
+
+fn block_handle(view: &View) -> i32 {
+    let blocks = view.window().get_trust_blocks();
+    assert_eq!(blocks.row_count(), 1, "one block drawn");
+    blocks.row_data(0).expect("a block").handle
+}
+
+fn trusts(events: &[ViewEvent], p: &TransportIdentity) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, ViewEvent::Peers(PeersInput::Trust(t)) if t == p))
+}
+
+fn peers_said(events: &[ViewEvent]) -> bool {
+    events.iter().any(|e| matches!(e, ViewEvent::Peers(_)))
+}
+
+/// A block shows the front identity's trust, so the handle one identity's
+/// block had names nothing under the other, whose block of the same peer
+/// has a handle of its own, and is the block's again when its identity is
+/// back. Mutation: `block_handles` back on a plain `Handles` -- both
+/// identities' blocks of the peer share a handle, which then trusts under
+/// `b`.
+#[test]
+fn a_behind_identitys_block_handle_names_nothing() {
+    let mut view = view();
+    let p = peer();
+    let (mut a, mut b) = (own("a"), own("b"));
+    add_block(&mut a, &p);
+    add_block(&mut b, &p);
+    view.render(&a);
+    let under_a = block_handle(&view);
+    view.window().invoke_block_trust(under_a);
+    assert!(
+        trusts(&view.take_events(&a), &p),
+        "control: a's block trusts under a"
+    );
+
+    let _ = view.front_changed(&a);
+    view.render(&b);
+    let under_b = block_handle(&view);
+    assert_ne!(under_a, under_b, "b's block of the same peer is its own");
+    view.window().invoke_block_trust(under_a);
+    view.window().invoke_block_not_now(under_a);
+    let events = taken(&mut view, &b);
+    assert!(!peers_said(&events), "a's handle acts under b: {events:?}");
+    view.window().invoke_block_trust(under_b);
+    assert!(trusts(&taken(&mut view, &b), &p), "b's own acts");
+
+    let _ = view.front_changed(&b);
+    view.render(&a);
+    assert_eq!(block_handle(&view), under_a, "a's block, as it was");
+}
+
+/// Between a switch and the render that draws the new front the window
+/// still holds the old front's blocks, and a press of one reaches no
+/// block. Mutation: `front_changed` not clearing the window's block map
+/// -- the press trusts the peer.
+#[test]
+fn a_block_handle_acts_nowhere_between_a_switch_and_its_render() {
+    let mut view = view();
+    let p = peer();
+    let (mut a, mut b) = (own("a"), own("b"));
+    add_block(&mut a, &p);
+    add_block(&mut b, &p);
+    view.render(&a);
+    let handle = block_handle(&view);
+    let _ = view.front_changed(&a);
+    view.window().invoke_block_trust(handle);
+    view.window().invoke_block_not_now(handle);
+    let events = taken(&mut view, &b);
+    assert!(
+        !peers_said(&events),
+        "nothing before the render: {events:?}"
+    );
+}
+
+/// A block's handle goes when its identity is no longer held -- removed,
+/// or replaced by another key -- and when the block leaves the front's
+/// page: the same peer's block is given a new handle each time, never one
+/// already given. Mutations: `front_is` keeping an identity that is not
+/// held -- `b`'s block returns under its old handle; `render_add_page`
+/// not retaining -- the block that left returns under its old handle.
+#[test]
+fn block_handles_go_with_their_identity_and_their_block() {
+    let mut view = view();
+    let p = peer();
+    let mut b = own("b");
+    add_block(&mut b, &p);
+    view.render(&b);
+    let first = block_handle(&view);
+
+    let _ = view.front_changed(&b);
+    let mut removed = own("a");
+    removed
+        .identities_mut()
+        .held_changed(vec![held_one("a")])
+        .expect("a held list");
+    view.render(&removed);
+    let mut again = own("b");
+    add_block(&mut again, &p);
+    let _ = view.front_changed(&removed);
+    view.render(&again);
+    let second = block_handle(&view);
+    assert_ne!(second, first, "b was removed: its block's handle went");
+
+    let _ = view.front_changed(&again);
+    let mut replaced = own("a");
+    replaced
+        .identities_mut()
+        .held_changed(vec![held_one("a"), held_one("c")])
+        .expect("a held list");
+    view.render(&replaced);
+    let _ = view.front_changed(&replaced);
+    view.render(&again);
+    let third = block_handle(&view);
+    assert_ne!(third, second, "b was replaced by c: its handle went");
+
+    let _ = again.peers_input(PeersInput::Close);
+    view.render(&again);
+    assert_eq!(view.window().get_trust_blocks().row_count(), 0);
+    add_block(&mut again, &p);
+    view.render(&again);
+    assert_ne!(block_handle(&view), third, "the block left the page");
+}
+
+fn held_one(tag: &str) -> HeldIdentity {
+    HeldIdentity {
+        key: ident(tag),
+        card_name: None,
+        alias: tag.to_owned(),
+        state: IdentityState::Ready,
+        is_first: tag == "a",
+        is_default: tag == "a",
+        unread: 0,
+        not_sent: false,
+        key_problem: None,
+    }
+}
+
 /// The address rows are the profile's, the same under both identities, so
 /// a row's handle is the row's for the launch: an identity that has not
 /// read Peers draws none and knows none, which drops no handle, and the

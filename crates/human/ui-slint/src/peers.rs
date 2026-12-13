@@ -295,7 +295,10 @@ pub(crate) struct PeerLists {
     pub(crate) row_handles: AddressHandles,
     blocks: Rc<VecModel<PeerTrustBlock>>,
     block_keys: Vec<TransportIdentity>,
-    pub(crate) block_handles: crate::Handles<TransportIdentity>,
+    /// A block shows the front identity's trust, so its handle is the
+    /// block's under that identity, as a trust row's is: a block handle
+    /// taken under one identity names nothing under another.
+    pub(crate) block_handles: crate::IdentityHandles<TransportIdentity>,
     /// The focus request last carried out, by the model's count.
     focus_seen: u64,
     /// The key that request was sent as, and whether `PeerRowGoneAfterAct`
@@ -483,7 +486,7 @@ impl PeerLists {
             row_handles: AddressHandles::new(),
             blocks,
             block_keys: Vec::new(),
-            block_handles: crate::Handles::new(),
+            block_handles: crate::IdentityHandles::new(),
             focus_seen: 0,
             focus_sent: String::new(),
             focus_gone_said: false,

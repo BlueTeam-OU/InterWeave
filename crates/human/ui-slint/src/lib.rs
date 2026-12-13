@@ -1123,7 +1123,8 @@ impl<K: Ord + Clone> Handles<K> {
 }
 
 /// [`Handles`] for rows each held identity draws of its own -- its
-/// conversations, its trusted peers -- under one key space that two
+/// conversations, its trusted peers, the add page's trust blocks (which
+/// show the front's trust) -- under one key space that two
 /// identities share: the same peer's conversation, or its trust row, is
 /// the same key in both identities' models. A row's handle is the
 /// row's for the whole launch while its identity is held, so a handle a
@@ -2143,6 +2144,7 @@ impl View {
         self.conversation_handles.front_left();
         self.trusted_handles.front_left();
         self.peer_lists.row_handles.front_left();
+        self.peer_lists.block_handles.front_left();
         self.item_handles.retain(&[]);
         {
             let mut shared = self.shared.borrow_mut();
@@ -2150,6 +2152,7 @@ impl View {
             shared.items.clear();
             shared.trusted.clear();
             shared.peer_rows.clear();
+            shared.blocks.clear();
             shared
                 .swipes
                 .retain(|k, _| !k.starts_with("c:") && !k.starts_with("m:"));
@@ -3482,6 +3485,9 @@ impl View {
         self.conversation_handles.front_is(ids.front(), ids.held());
         self.trusted_handles.front_is(ids.front(), ids.held());
         self.peer_lists.row_handles.front_is();
+        self.peer_lists
+            .block_handles
+            .front_is(ids.front(), ids.held());
         // Before the lists retire the handles of the rows they remove.
         let focused = self.focused_row();
         // The snackbar's Undo reports "undo" on gaining focus, and nothing
