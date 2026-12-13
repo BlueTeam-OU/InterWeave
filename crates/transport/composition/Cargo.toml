@@ -59,6 +59,11 @@ test-hooks = []
 # TEST-ONLY: this crate with its own `test-hooks` on, for this crate's
 # own tests that call the hooks the feature gates (listed above).
 interweave-transport-composition = { path = ".", features = ["test-hooks"] }
+# TEST-ONLY: `admin.status` as the IPC binding serializes the admin
+# port's answer at a negotiated version (`tests/admin.rs`, the 3.1
+# `kademlia` block). A neutral contract crate, already in the graph
+# through the daemon.
+interweave-ipc-protocol = { path = "../../api/ipc-protocol" }
 # TEST-ONLY: the host's private address for tests between real peers
 # (ADR-0052 refuses a peer's loopback). Never a production dependency.
 # `e2e` for its relay -- the production relay server field in a bare

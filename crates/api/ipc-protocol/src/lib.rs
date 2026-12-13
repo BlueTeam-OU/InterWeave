@@ -69,14 +69,15 @@ pub use request::{
     TrustSeedParams, TrustSetParams,
 };
 pub use result::{
-    AddressList, AddressResult, AddressRow, AddressesResult, AdminStatusResult, DirectoryResult,
-    EmptyResult, EndpointAddResult, EndpointList, EndpointRemoveResult, EndpointRow,
-    IngressCounters, IpcCounters, LeaseRow, LineOutcome, LineRow, MAX_ADDRESS_DETAIL_CHARS,
-    MAX_BOOTSTRAP_ADDRESS_ROWS, MAX_ENDPOINT_ROWS, MAX_PEER_PAGE_ROWS,
-    MAX_PEER_PAGE_ROWS_SINCE_LAST_SEEN, MAX_SERVED_ADDRESSES, MAX_TRUST_PAGE_ROWS, NotDialled,
-    OwnAddressList, OwnAddressRow, OwnKind, PeerList, PeerRow, PreAuthCounters, RelayServerRow,
-    RowSource, SendResult, ServedRow, ServedSourceWire, ServerCounters, SessionLossesResult,
-    SetAliasResult, SetEnabledResult, TrustList, TrustRow, TrustSeedResult, TrustSetResult,
+    ActiveQueriesRow, AddressList, AddressResult, AddressRow, AddressesResult, AdminStatusResult,
+    DirectoryResult, EmptyResult, EndpointAddResult, EndpointList, EndpointRemoveResult,
+    EndpointRow, IngressCounters, IpcCounters, KADEMLIA_STATUS_SINCE, KademliaRow, LeaseRow,
+    LineOutcome, LineRow, MAX_ADDRESS_DETAIL_CHARS, MAX_BOOTSTRAP_ADDRESS_ROWS, MAX_ENDPOINT_ROWS,
+    MAX_KADEMLIA_BUCKETS, MAX_PEER_PAGE_ROWS, MAX_PEER_PAGE_ROWS_SINCE_LAST_SEEN,
+    MAX_SERVED_ADDRESSES, MAX_TRUST_PAGE_ROWS, NotDialled, OwnAddressList, OwnAddressRow, OwnKind,
+    PeerList, PeerRow, PreAuthCounters, RelayServerRow, RowSource, SendResult, ServedRow,
+    ServedSourceWire, ServerCounters, SessionLossesResult, SetAliasResult, SetEnabledResult,
+    TrustList, TrustRow, TrustSeedResult, TrustSetResult,
 };
 pub use version::{
     IPC_MAJOR, IPC_MAX_MINOR, IpcVersion, Since, UnsupportedMajor, negotiate, supported,

@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 
+use interweave_kademlia_control_api::{ActiveQueries, KademliaMode, KademliaStatus, NetworkHash};
 use interweave_local_client_api::{
     AddressChange, AddressRefusal, AddressSource, AddressesChange, AdminStatus, AliasChange,
     AliasRefusal, BootstrapAddress, EndpointAddChange, EndpointAddRefusal, EndpointAdminView,
@@ -26,6 +27,8 @@ use interweave_transport_api::{
     TransportError, TransportIdentity,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::version::{IpcVersion, Since};
 
 /// The most rows `admin.endpoints.list` carries
 /// (`ipc/endpoint-list.schema.json` `maxItems`).
@@ -46,9 +49,10 @@ pub const MAX_TRUST_PAGE_ROWS: usize = 1024;
 // (2.9) and `superseded` (2.10), `admin-status`'s refusal total (2.13) --
 // are served on major 3 in the shape 2.13 served, to every connection,
 // and the older shape of each to none (`LOCAL-IPC.md` §Version
-// negotiation and phases, "One shape per document on 3.0"). So no
-// builder here takes the connection's minor: 3.0 has one shape per
-// document, until a shape widens behind a 3.<n>.
+// negotiation and phases, "One shape per document on 3.0"). The one
+// shape widened behind a minor of major 3 is `admin-status`'s `kademlia`
+// block (3.1), so `AdminStatusResult::new` is the one builder here that
+// takes the connection's version; every other has one shape on major 3.
 
 /// Rows on one `ipc/peer-list` page: a row is up to 194 bytes, so 1024
 /// would overflow the 128 KiB body and 512 is about 100 KB; a full
@@ -176,6 +180,129 @@ pub struct AdminStatusResult {
         deserialize_with = "absent_or_relay_server"
     )]
     pub relay_server: Option<RelayServerRow>,
+    /// The Kademlia driver's bounded diagnostic block (IPC 3.1, ADR-0009
+    /// A 2026-12-11): absent while Kademlia is off, and absent on every
+    /// connection that negotiated below 3.1 whatever the runtime holds
+    /// -- a 3.0 reader refuses an unknown member
+    /// (`the_kademlia_block_is_served_at_three_one_only`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "absent_or_kademlia"
+    )]
+    pub kademlia: Option<KademliaRow>,
+}
+
+/// The version `admin-status`'s `kademlia` member arrived at.
+pub const KADEMLIA_STATUS_SINCE: Since = Since::THREE_ONE;
+
+/// Buckets in a Kademlia routing table: one per bit of the 256-bit key
+/// space, so `nonempty_bucket_count`'s ceiling.
+pub const MAX_KADEMLIA_BUCKETS: u64 = 256;
+
+/// `admin-status.kademlia` (3.1): scalars and one fixed-width tag, no
+/// peer, key, address or table entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KademliaRow {
+    /// `client` or `server`: the behaviour's mode as it stands.
+    pub mode: KademliaMode,
+    /// The network hash this node's protocol id carries.
+    pub protocol_hash: NetworkHash,
+    /// Peers in the routing table, every bucket summed.
+    pub routing_peer_count: u64,
+    /// Buckets holding at least one peer, at most
+    /// [`MAX_KADEMLIA_BUCKETS`]: more is refused on the way in.
+    #[serde(deserialize_with = "bucket_count")]
+    pub nonempty_bucket_count: u64,
+    /// Queries in flight by class, every class always present.
+    pub active_queries_by_class: ActiveQueriesRow,
+    /// Kademlia's gate-admitted dials the Swarm has not settled.
+    pub pending_behaviour_dials: u64,
+    /// UNIX-epoch wall milliseconds of the last query progress; absent
+    /// until a query has progressed, never `null`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "absent_or_count"
+    )]
+    pub last_query_progress_at: Option<u64>,
+}
+
+/// `admin-status.kademlia.active_queries_by_class`: all three classes
+/// required. EXACT for commanded queries; for the ones the library starts
+/// by itself, counted as bootstrap, a FLOOR -- the driver leaves such a
+/// query untracked past its ceiling or while the runtime's query-event
+/// backlog is full, and an untracked query is counted nowhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActiveQueriesRow {
+    /// Bootstrap-class queries (a floor: see the type).
+    pub bootstrap: u64,
+    /// Targeted lookups, all commanded.
+    pub targeted: u64,
+    /// Random-key explorations, all commanded.
+    pub exploration: u64,
+}
+
+impl From<&KademliaStatus> for KademliaRow {
+    fn from(status: &KademliaStatus) -> Self {
+        let queries = status.active_queries_by_class;
+        Self {
+            mode: status.mode,
+            protocol_hash: status.protocol_hash.clone(),
+            routing_peer_count: u64::from(status.routing_peer_count),
+            // A table has 256 buckets, so the cut is never taken; it keeps
+            // what this side sends inside what its reader accepts.
+            nonempty_bucket_count: u64::from(status.nonempty_bucket_count)
+                .min(MAX_KADEMLIA_BUCKETS),
+            active_queries_by_class: ActiveQueriesRow {
+                bootstrap: u64::from(queries.bootstrap),
+                targeted: u64::from(queries.targeted),
+                exploration: u64::from(queries.exploration),
+            },
+            pending_behaviour_dials: u64::from(status.pending_behaviour_dials),
+            last_query_progress_at: status.last_query_progress_at,
+        }
+    }
+}
+
+impl From<KademliaRow> for KademliaStatus {
+    /// The neutral block as a client reads it back; a count past the
+    /// neutral `u32` reads as its ceiling.
+    fn from(row: KademliaRow) -> Self {
+        let count = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+        let queries = row.active_queries_by_class;
+        Self {
+            mode: row.mode,
+            protocol_hash: row.protocol_hash,
+            routing_peer_count: count(row.routing_peer_count),
+            nonempty_bucket_count: count(row.nonempty_bucket_count),
+            active_queries_by_class: ActiveQueries {
+                bootstrap: count(queries.bootstrap),
+                targeted: count(queries.targeted),
+                exploration: count(queries.exploration),
+            },
+            pending_behaviour_dials: count(row.pending_behaviour_dials),
+            last_query_progress_at: row.last_query_progress_at,
+        }
+    }
+}
+
+fn absent_or_kademlia<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<KademliaRow>, D::Error> {
+    KademliaRow::deserialize(d).map(Some)
+}
+
+fn bucket_count<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    let n = u64::deserialize(d)?;
+    if n > MAX_KADEMLIA_BUCKETS {
+        return Err(serde::de::Error::custom(format!(
+            "at most {MAX_KADEMLIA_BUCKETS} non-empty buckets"
+        )));
+    }
+    Ok(n)
 }
 
 /// The most rows `admin-status.relay_server.served` carries: the 64
@@ -279,8 +406,18 @@ impl AdminStatusResult {
     /// the refusal total whenever the port keeps one
     /// (`the_refused_total_is_served_when_kept`).
     /// `ipc.active_leases` is the port's count, never the server's.
+    ///
+    /// `version` is the connection's: the `kademlia` block is carried
+    /// only when it is at [`KADEMLIA_STATUS_SINCE`] or later, so the
+    /// builder cannot be called without the version deciding it
+    /// (`the_kademlia_block_is_served_at_three_one_only`).
     #[must_use]
-    pub fn new(status: AdminStatus, counters: ServerCounters) -> Self {
+    pub fn new(status: AdminStatus, counters: ServerCounters, version: IpcVersion) -> Self {
+        let kademlia = status
+            .kademlia
+            .as_ref()
+            .filter(|_| KADEMLIA_STATUS_SINCE.admits(version))
+            .map(KademliaRow::from);
         Self {
             health: status.health,
             peer: status.peer,
@@ -308,6 +445,7 @@ impl AdminStatusResult {
                 ),
             }),
             relay_server: status.relay_server.as_ref().map(RelayServerRow::from),
+            kademlia,
         }
     }
 }
@@ -325,6 +463,7 @@ impl From<AdminStatusResult> for AdminStatus {
             events_dropped: result.ipc.events_dropped_total,
             events_refused: result.ipc.events_refused_total,
             relay_server: result.relay_server.map(RelayServerView::from),
+            kademlia: result.kademlia.map(KademliaStatus::from),
             // A block missing either count is not the funnel's view.
             pre_auth: result.pre_auth.and_then(|counters| {
                 Some(PreAuthCounts {
@@ -2095,6 +2234,13 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The newest version this build negotiates, for the cases about a
+    /// member every version carries.
+    const HEAD: IpcVersion = IpcVersion {
+        major: crate::IPC_MAJOR,
+        minor: crate::IPC_MAX_MINOR,
+    };
+
     fn ep(name: &str) -> EndpointId {
         interweave_test_support::endpoint_keys::endpoint_id(name)
     }
@@ -2236,8 +2382,9 @@ mod tests {
             events_dropped: Some(7),
             events_refused: Some(8),
             relay_server: None,
+            kademlia: None,
         };
-        let result = AdminStatusResult::new(status.clone(), ServerCounters::default());
+        let result = AdminStatusResult::new(status.clone(), ServerCounters::default(), HEAD);
         let wire = serde_json::to_value(&result).expect("ser");
         assert_eq!(
             wire["pre_auth"],
@@ -2269,6 +2416,7 @@ mod tests {
         let wire = serde_json::to_value(AdminStatusResult::new(
             none.clone(),
             ServerCounters::default(),
+            HEAD,
         ))
         .expect("ser");
         assert!(
@@ -2279,6 +2427,7 @@ mod tests {
             AdminStatus::from(AdminStatusResult::new(
                 none.clone(),
                 ServerCounters::default(),
+                HEAD,
             )),
             none
         );
@@ -2389,11 +2538,13 @@ mod tests {
             events_dropped: None,
             events_refused: None,
             relay_server: None,
+            kademlia: None,
         };
         let json = |status: &AdminStatus| {
             serde_json::to_value(AdminStatusResult::new(
                 status.clone(),
                 ServerCounters::default(),
+                HEAD,
             ))
             .expect("ser")
         };
@@ -2448,6 +2599,7 @@ mod tests {
             events_dropped: Some(2),
             events_refused: Some(5),
             relay_server: None,
+            kademlia: None,
         };
         let wire = |kept: Option<u64>| {
             serde_json::to_value(AdminStatusResult::new(
@@ -2456,6 +2608,7 @@ mod tests {
                     events_dropped_at_close: kept,
                     ..ServerCounters::default()
                 },
+                HEAD,
             ))
             .expect("ser")
         };
@@ -2505,11 +2658,13 @@ mod tests {
             events_dropped: Some(2),
             events_refused: None,
             relay_server: None,
+            kademlia: None,
         };
         let wire = |status: &AdminStatus| {
             serde_json::to_value(AdminStatusResult::new(
                 status.clone(),
                 ServerCounters::default(),
+                HEAD,
             ))
             .expect("ser")
         };
@@ -2562,11 +2717,13 @@ mod tests {
             events_dropped: None,
             events_refused: None,
             relay_server: None,
+            kademlia: None,
         };
         let wire = |status: &AdminStatus| {
             serde_json::to_value(AdminStatusResult::new(
                 status.clone(),
                 ServerCounters::default(),
+                HEAD,
             ))
             .expect("ser")
         };
@@ -2625,6 +2782,193 @@ mod tests {
                 json!({"address": "/ip4/8.8.8.8/tcp/1", "source": "declared", "withheld": false}),
             );
         assert!(serde_json::from_value::<AdminStatusResult>(json).is_err());
+    }
+
+    /// A status with Kademlia on: every count distinct, so a swapped
+    /// field shows.
+    fn kademlia_status(last_query_progress_at: Option<u64>) -> AdminStatus {
+        use interweave_transport_api::{
+            DirectInboundState, PathReadiness, PreferredPathPolicy, TransportIdentity,
+        };
+        AdminStatus {
+            health: Health::Healthy,
+            peer: TransportIdentity::parse("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN")
+                .expect("peer"),
+            connectivity: ConnectivitySummary {
+                direct_inbound: DirectInboundState::Unknown,
+                relay_inbound: PathReadiness::Unavailable,
+                active_relay_reservations: 0,
+                target_relay_reservations: 0,
+                active_relayed_peer_paths: 0,
+                hole_punch_inflight: 0,
+                preferred_path_policy: PreferredPathPolicy::DirectFirst,
+                updated_at: 0,
+            },
+            active_leases: 0,
+            pre_auth: None,
+            ingress: None,
+            events_dropped: None,
+            events_refused: None,
+            relay_server: None,
+            kademlia: Some(KademliaStatus {
+                mode: KademliaMode::Server,
+                protocol_hash: NetworkHash::parse("ssbtblqj7mexczivog5qfbfjvi").expect("hash"),
+                routing_peer_count: 11,
+                nonempty_bucket_count: 3,
+                active_queries_by_class: ActiveQueries {
+                    bootstrap: 1,
+                    targeted: 2,
+                    exploration: 4,
+                },
+                pending_behaviour_dials: 5,
+                last_query_progress_at,
+            }),
+        }
+    }
+
+    fn at(minor: u64) -> IpcVersion {
+        IpcVersion { major: 3, minor }
+    }
+
+    /// The block on the wire at 3.1, member for member, and back as the
+    /// port gave it; `last_query_progress_at` absent until a query has
+    /// progressed, never `null`.
+    #[test]
+    fn the_kademlia_block_round_trips_with_and_without_progress() {
+        let wire = |status: &AdminStatus| {
+            serde_json::to_value(AdminStatusResult::new(
+                status.clone(),
+                ServerCounters::default(),
+                at(1),
+            ))
+            .expect("ser")
+        };
+        let progressed = kademlia_status(Some(1_700_000_000_123));
+        let json = wire(&progressed);
+        assert_eq!(
+            json["kademlia"],
+            json!({
+                "mode": "server",
+                "protocol_hash": "ssbtblqj7mexczivog5qfbfjvi",
+                "routing_peer_count": 11,
+                "nonempty_bucket_count": 3,
+                "active_queries_by_class": {"bootstrap": 1, "targeted": 2, "exploration": 4},
+                "pending_behaviour_dials": 5,
+                "last_query_progress_at": 1_700_000_000_123_u64
+            })
+        );
+        let back: AdminStatusResult = serde_json::from_value(json.clone()).expect("de");
+        assert_eq!(AdminStatus::from(back), progressed);
+
+        let idle = kademlia_status(None);
+        let json = wire(&idle);
+        assert!(
+            json["kademlia"].get("last_query_progress_at").is_none(),
+            "absent before any progress: {json}"
+        );
+        let back: AdminStatusResult = serde_json::from_value(json.clone()).expect("de");
+        assert_eq!(AdminStatus::from(back), idle);
+        let mut null = json;
+        null["kademlia"]["last_query_progress_at"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<AdminStatusResult>(null).is_err());
+
+        // Client mode reads as its own name.
+        let mut client = kademlia_status(None);
+        if let Some(block) = client.kademlia.as_mut() {
+            block.mode = KademliaMode::Client;
+        }
+        assert_eq!(wire(&client)["kademlia"]["mode"], "client");
+    }
+
+    /// The block is served to a connection at 3.1 or later and to none
+    /// below it, whatever the runtime gives; absent with Kademlia off at
+    /// every version.
+    #[test]
+    fn the_kademlia_block_is_served_at_three_one_only() {
+        let wire = |status: AdminStatus, version| {
+            serde_json::to_value(AdminStatusResult::new(
+                status,
+                ServerCounters::default(),
+                version,
+            ))
+            .expect("ser")
+        };
+        let on = kademlia_status(None);
+        assert!(wire(on.clone(), at(1)).get("kademlia").is_some(), "at 3.1");
+        assert!(
+            wire(on.clone(), at(7)).get("kademlia").is_some(),
+            "past 3.1"
+        );
+        let below = wire(on.clone(), at(0));
+        assert!(below.get("kademlia").is_none(), "at 3.0: {below}");
+        let off = AdminStatus {
+            kademlia: None,
+            ..on
+        };
+        assert!(wire(off.clone(), at(1)).get("kademlia").is_none(), "off");
+        assert!(wire(off, at(0)).get("kademlia").is_none(), "off at 3.0");
+    }
+
+    /// `additionalProperties: false` throughout: an unknown member of the
+    /// block or of its query classes is refused, every query class is
+    /// required, an unknown mode is refused, and a bucket count past 256
+    /// is refused.
+    #[test]
+    fn the_kademlia_block_refuses_what_its_shape_does_not_hold() {
+        let json = serde_json::to_value(AdminStatusResult::new(
+            kademlia_status(Some(9)),
+            ServerCounters::default(),
+            at(1),
+        ))
+        .expect("ser");
+        assert!(
+            serde_json::from_value::<AdminStatusResult>(json.clone()).is_ok(),
+            "the control"
+        );
+        let refused = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let mut changed = json.clone();
+            edit(&mut changed);
+            serde_json::from_value::<AdminStatusResult>(changed).is_err()
+        };
+        assert!(
+            refused(&|j| j["kademlia"]["routing_table"] = json!([])),
+            "unknown member"
+        );
+        assert!(
+            refused(&|j| j["kademlia"]["active_queries_by_class"]["record"] = json!(0)),
+            "unknown query class"
+        );
+        for class in ["bootstrap", "targeted", "exploration"] {
+            assert!(
+                refused(&|j| {
+                    j["kademlia"]["active_queries_by_class"]
+                        .as_object_mut()
+                        .expect("classes")
+                        .remove(class);
+                }),
+                "{class} is required"
+            );
+        }
+        assert!(
+            refused(&|j| j["kademlia"]["mode"] = json!("auto")),
+            "unknown mode"
+        );
+        assert!(
+            refused(&|j| j["kademlia"]["protocol_hash"] = json!("not-a-hash")),
+            "a hash outside section 4's alphabet"
+        );
+        assert!(
+            refused(&|j| j["kademlia"]["nonempty_bucket_count"] = json!(257)),
+            "past 256 buckets"
+        );
+        assert!(
+            !refused(&|j| j["kademlia"]["nonempty_bucket_count"] = json!(256)),
+            "256 buckets, the bound itself"
+        );
+        assert!(
+            refused(&|j| j["kademlia"]["routing_peer_count"] = json!(-1)),
+            "a negative count"
+        );
     }
 
     #[test]

@@ -639,9 +639,10 @@ where
                 let port = Arc::clone(port);
                 let counters = Arc::clone(&self.shared.counters);
                 let grace = self.shared.config.shutdown_grace;
+                let version = self.version;
                 let answer = id.clone();
                 self.in_flight.spawn(async move {
-                    dispatch::admin(&*port, &counters, grace, answer, request).await
+                    dispatch::admin(&*port, &counters, grace, version, answer, request).await
                 })
             }
         };
