@@ -135,14 +135,14 @@ Evidence and hypotheses behind the choices below:
   undecodable rows are counted by §6.1's line. One exception: a
   conversation whose only rows are cards a page has set aside as
   damaged stays listed for the session, because the start listed it
-  and could not know (§6.1).
+  and could not know that the cards are damaged (§6.1).
 - **Each Chats row's last message and time are those of the newest
   message the conversation has, held in the session or stored**. It
   is the newer of two rows: the newest row the session holds (a message
   read or sent and accepted this session, which has no stored copy),
   and the newest stored row the app can show (§6.1); when that row is
-  a card a page later sets aside, the start's summary stays for the
-  session (§6.1, §12). That is look §5.2's rule, "the last
+  a card a page later sets aside, the preview and time from the
+  start's summary stay for the session (§6.1, §12). That is look §5.2's rule, "the last
   message the conversation holds in this session, received or sent",
   extended to the rows the window has not loaded; it holds unchanged
   otherwise, above all that showing a preview never reads a message.
@@ -549,7 +549,7 @@ cannot be shown, and each is found at a different moment:
   `Start::undecodable_unread`; `model_side.rs`, `hidden_rows`).
   Neither the line nor the conversation's badge counts it, as today's
   badge does not: (a) means every unread row this build can decode,
-  less the cards a page has set aside this session (below), and the
+  except the cards a page has set aside this session (below), and the
   hidden-rows count is the surface for the rest (architect-cto, REPLY
   01a17be2, Q4).
 - **A card a page sets aside as damaged**: a received card whose
@@ -562,9 +562,9 @@ cannot be shown, and each is found at a different moment:
   conversation's badge and on the `EarlierUnread` line as any unread
   card is. **The page that sets it aside** takes it out of both, and
   `hidden_rows` counts it, for the rest of the session: no later
-  listing of the conversation summaries (the arrival bullet below) and no
-  later fetch of a page brings it back into a badge or out of
-  `RowsNotShown`. The page shows no item for it; nothing else changes in
+  listing of the conversation summaries (the arrival bullet below)
+  and no later fetch of a page makes a badge count it again or makes
+  `hidden_rows` stop counting it. The page shows no item for it; nothing else changes in
   the conversation, and nothing is announced. It stays stored and
   unread: never shown, it is never read, and it is removed only by
   the identity's Remove or by a store discard (RETENTION.md; the
@@ -627,12 +627,12 @@ focusable, not announced, and styled as the `EarlierUnread` line
 (§8). It says that these items are still stored and that the app
 cannot show them; it names neither cause, since one line counts
 both, and claims nothing about who sent them or why. The
-command-line client prints the same count for its own run
+command-line client prints a count of the same kind for its own run
 (`apps/human-cli`, `verbs.rs`, its `undisplayable` field, read from
-`hidden_rows`): it counts a set-aside card only if that run fetches
-the page that holds it, which its `status` does not, so after a page
-has set a card aside the app's line and a `status` run differ by
-that card. No per-conversation count is needed.
+`hidden_rows`). That run counts a set-aside card only if it fetches
+the page that holds the card, and its `status` fetches no page. So
+after a page has set cards aside, the app's line is higher than a
+`status` run's count by the number of those cards. No per-conversation count is needed.
 
 ## 7. Focus
 
@@ -1002,18 +1002,19 @@ its desktop counterpart, through Slint's accessibility tree, runs now.
     decodes, and `RowsNotShown` shows 3.
 
     13b. **A card a page sets aside as damaged** (§6.1). The store is
-    §10's, without item 13's undecodable rows, so `RowsNotShown`
-    starts hidden; A's window budget is small enough that A's oldest
-    rows are past the first page, and A's unread rows hold no card
-    but those this item plants. Each planted card is a received card
-    whose sender is a contact with an accepted route, and the damage
-    gives that route alone an `identity_key` other than the card's, as
+    §10's, without item 13's undecodable rows, so the `RowsNotShown`
+    line is not shown at first. A's window budget is small enough that
+    A's oldest rows are past the first page, and the only cards among
+    A's unread rows are those this item plants. Each planted card is a
+    received card whose sender is a contact with an accepted route.
+    The damage changes only that route: it gives the route an
+    `identity_key` that differs from the card's, as
     the recorded app-core test does in-process
     (`crates/human/app-core/tests/window.rs`, `damaged_card_context`).
     The store refuses every card on a damaged route, so each step's
     cards are on a route of their own unless the step says otherwise.
-    The built app's store has no way in for that damage, so planting
-    it, before a start or while the app runs, needs the builder's
+    The built app offers no way to make that damage in its store, so
+    planting such a card, before a start or while the app runs, needs the builder's
     test hook (rust-ui-dev-02's j277). Until that hook exists, every
     step below is blocked on the desktop and the Pixel, not passed,
     and its counts are checked in app-core tests through the model's
@@ -1028,8 +1029,8 @@ its desktop counterpart, through Slint's accessibility tree, runs now.
     (b) Close A and open it again, paging to the same row: no count
     changes a second time (`RowsNotShown` still 1).
     (c) Make the app list the conversation summaries again (the
-    client's `UnreadInStore` event; the method that raises it in a
-    running app is the builder's to name, and until it is named this
+    client's `UnreadInStore` event; the builder names the method that
+    raises that event in a running app, and until it is named, this
     step is blocked too): A's badge and `RowsNotShown` do not change.
     (d) On a fresh store, plant two such cards on one route, next to
     each other among A's rows past the first page, and start the app:
@@ -1044,8 +1045,8 @@ its desktop counterpart, through Slint's accessibility tree, runs now.
     changed) with A's card already taken out of the badge: A's badge
     and `RowsNotShown` stay as they were.
     (g) With Chats shown, deliver a card into B from a sender whose
-    route is damaged: B's badge does not change and nothing shows
-    the card. Make the app list the conversation summaries again, as
+    route is damaged: B's badge does not change, and no row in B shows
+    the card (only the problem `UnreadNotListed` reports it). Make the app list the conversation summaries again, as
     in (c): B's badge rises by 1. Open B: its page takes the card out
     of B's badge, and `RowsNotShown` rises by 1.
     (h) End the process (quit on the desktop; on Android, kill it in
@@ -1368,8 +1369,8 @@ line. Two of five failing is enough to reopen §6.
 - **Q4, architect-cto**: answered (REPLY 01a17be2). (a) is every
   decodable unread row; the hidden count is the rest, reachable at
   zero (§6.1). Since architect-cto's REPLY 01a26ddf-5339, (a) is
-  every decodable unread row less the cards a page has set aside this
-  session, which the hidden count holds (§6.1).
+  every decodable unread row except the cards a page has set aside
+  this session; the hidden count includes those cards (§6.1).
 - **U1 to U4, rust-ui-dev-02** (QUESTION 01a17dc9): answered here. U1,
   the held-row ceiling, releases rows silently and never shows the
   limit row (§5.1). U2, initials until the photo arrives, holds
