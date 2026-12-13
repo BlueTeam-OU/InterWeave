@@ -11487,7 +11487,9 @@ its next branch carries them, and each is marked so below.
   2026-12-13, read by architect-cto from
   `apps/human-android/device-runs/2026-12-10-stage-22-phones.md` on
   `main` at f73b83aa3, read and not run: the case passed on the Pixel
-  9a at 1d1198688, #903's head, as that file's run 17, each identity's
+  9a at 1d1198688, #903's head after its third review round (the four
+  commits after it, to the merged head 67d9ab35c, change that record
+  alone), as that file's run 17, each identity's
   Chats, Contacts and Trust reading as before. Its reads do not show
   that the host cannot deliver the plain text twice, and the added
   identity's Chats were not read again after its own read, so a later
