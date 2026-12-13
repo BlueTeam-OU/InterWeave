@@ -38,6 +38,11 @@ const REGISTRY: &str = "org.a11y.atspi.Registry";
 /// carrying it.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The pause between two reads of the tree in the waits below
+/// ([`deadline_message`] counts it into how far apart two fetches of the
+/// tree can be).
+const POLL: Duration = Duration::from_millis(100);
+
 /// `reply` as the tree is read: a call that failed because the element
 /// went away is `None`, a call that went unanswered for [`CALL_TIMEOUT`]
 /// fails the case. Read as "gone" it would be a silent pass for every case
@@ -373,8 +378,8 @@ impl Window<'_> {
     /// Wait until one read holds a snackbar's text and its Undo, and return
     /// them in that order (a second read for the Undo would find the
     /// snackbar gone): when the deadline passes with the text found and the Undo
-    /// not, the failure says why that is not the client dropping the Undo
-    /// ([`deadline_message`]).
+    /// not, the failure says which of the host's load or the client's
+    /// missing Undo the reads allow ([`deadline_message`]).
     pub(crate) async fn until_snackbar_and_undo(
         &self,
         text_name: &str,
@@ -426,7 +431,7 @@ impl Window<'_> {
                 log(),
                 deadline_message(snackbar, &present, &reads)
             );
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::sleep(POLL).await;
         }
     }
 
@@ -453,7 +458,7 @@ impl Window<'_> {
                 log(),
                 deadline_message(None, &[], &reads)
             );
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::sleep(POLL).await;
         }
     }
 
@@ -602,10 +607,13 @@ pub(crate) const SNACKBAR_UP: Duration = Duration::from_millis(6_000);
 /// not, it says which of two causes the reads allow. The snackbar closes
 /// whole after [`SNACKBAR_UP`], but its sentence stays said by the
 /// window's one polite live region until the next announcement, so a read
-/// slower than the time-up finds the text without the Undo: the host's
-/// load. With every read faster than that, a read landed while the
-/// snackbar was up and found no Undo, so the Undo was absent from the
-/// tree: the client's defect, never excused as load.
+/// that finds the text without the Undo may have come after the time-up:
+/// the host's load. A read is a walk over time, so the text and the Undo
+/// are fetched at two moments of it, and two fetches of the Undo node can
+/// lie up to twice the slowest read plus [`POLL`] apart; only when that
+/// is shorter than [`SNACKBAR_UP`] is a read sure to have landed while the
+/// snackbar was up, so the Undo was absent from the tree: the client's
+/// defect, not load.
 pub(crate) fn deadline_message(
     snackbar: Option<(usize, usize)>,
     present: &[bool],
@@ -621,21 +629,23 @@ pub(crate) fn deadline_message(
         && present.get(undo) == Some(&false)
     {
         use std::fmt::Write as _;
-        let _ = if slowest > SNACKBAR_UP {
+        let _ = if slowest * 2 + POLL >= SNACKBAR_UP {
             write!(
                 note,
                 "\nthe snackbar is up for {SNACKBAR_UP:?} (ui-slint's SNACKBAR_MIN_MS) and \
                  then closes whole, but its text stays said by the window's live region \
-                 after it closes: a read slower than the time-up (the slowest took \
-                 {slowest:?}) finds the text without the Undo, which is the host's load \
-                 and not the client dropping the Undo"
+                 after it closes: two fetches of the tree can lie twice the slowest read \
+                 ({slowest:?}) plus the {POLL:?} poll apart, which reaches the time-up, so \
+                 a read can find the text without the Undo after the snackbar closed: \
+                 most likely the host's load, not the client dropping the Undo"
             )
         } else {
             write!(
                 note,
-                "\nevery read was faster than the snackbar's {SNACKBAR_UP:?} \
-                 (ui-slint's SNACKBAR_MIN_MS), so a read landed while it was up and \
-                 found no Undo: the Undo was absent from the tree, not outrun"
+                "\ntwice the slowest read ({slowest:?}) plus the {POLL:?} poll is inside the \
+                 snackbar's {SNACKBAR_UP:?} (ui-slint's SNACKBAR_MIN_MS), so a read landed \
+                 while it was up and found no Undo: the Undo was absent from the tree \
+                 while the snackbar was up, a defect of the client"
             )
         };
     }
@@ -719,12 +729,22 @@ mod tests {
         assert!(said.contains("SNACKBAR_MIN_MS"), "{said}");
         assert!(said.contains("6s"), "{said}");
         assert!(said.contains("live region"), "{said}");
-        // Every read inside the time-up: no load to blame, the Undo was
-        // absent while the snackbar was up.
-        let fast = [Duration::from_millis(900), Duration::from_millis(5_900)];
+        // Two fetches of the tree can lie twice the slowest read plus the
+        // poll apart: only below the time-up is there no load to blame,
+        // the Undo absent while the snackbar was up.
+        let edge = (SNACKBAR_UP - POLL) / 2;
+        let fast = [Duration::from_millis(900), edge - Duration::from_millis(1)];
         let said = deadline_message(Some((0, 1)), &[true, false], &fast);
         assert!(said.contains("absent from the tree"), "{said}");
         assert!(!said.contains("host's load"), "{said}");
+        // A slowest read from that edge up to the time-up is still load:
+        // each read is faster than the snackbar, the pair of fetches not.
+        for slowest in [edge, Duration::from_millis(5_900)] {
+            let between = [Duration::from_millis(900), slowest];
+            let said = deadline_message(Some((0, 1)), &[true, false], &between);
+            assert!(said.contains("the host's load"), "{said}");
+            assert!(!said.contains("absent from the tree"), "{said}");
+        }
         for (snackbar, present) in [
             (Some((0, 1)), [true, true]),
             (Some((0, 1)), [false, false]),
