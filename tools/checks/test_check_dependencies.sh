@@ -74,6 +74,35 @@ allow = []
 CFG
 expect "empty allow-list is a violation" 1 bash "$GUARD" --config "$TMP/impossible.toml"
 
+# Every diagnostic prints a source path, and the guard once matched the
+# bare word "network": on a login whose home held it, each violation read
+# as an outage. The policy file's own path is printed by a diagnostic
+# that points into it, so the word is planted there.
+mkdir -p "$TMP/network dns error connection refused"
+sed 's/^allow = \[\]$/allow = ["Apache-2.0", "NCSA"]/' "$TMP/impossible.toml" \
+  > "$TMP/network dns error connection refused/policy.toml"
+worded_out="$(bash "$GUARD" --config "$TMP/network dns error connection refused/policy.toml" 2>&1)"
+worded_rc=$?
+if [ "$worded_rc" -ne 1 ]; then
+  bad "outage words in a diagnostic's path stay a violation (exit $worded_rc, wanted 1)"
+elif ! grep -qF "dns error connection refused/policy.toml" <<<"$worded_out"; then
+  bad "outage words in a diagnostic's path: no diagnostic printed the path (the case proves nothing)"
+else
+  ok "outage words in a diagnostic's path stay a violation"
+fi
+
+echo "check_dependencies: an unreachable advisory database is exit 2, not exit 1"
+# .invalid never resolves (RFC 2606), so this fails the same way offline
+# and on a runner, with an empty database directory to force the fetch.
+mkdir -p "$TMP/advisory-db"
+cat > "$TMP/unreachable.toml" <<CFG
+[advisories]
+version = 2
+db-path = "$TMP/advisory-db"
+db-urls = ["https://advisory-db.invalid/rustsec/advisory-db"]
+CFG
+expect "a failed fetch is an environment answer" 2 bash "$GUARD" --config "$TMP/unreachable.toml"
+
 echo "check_dependencies: a missing cargo-deny is exit 2, not exit 1"
 # A PATH that still has bash and cargo but NOT cargo-deny, since
 # cargo-deny installs to ~/.cargo/bin. An empty PATH would only prove

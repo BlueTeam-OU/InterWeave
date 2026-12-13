@@ -101,7 +101,15 @@ fi
 # Tell an unreachable advisory database apart from a real violation. The
 # first is a bad afternoon on someone else's network; the second is a
 # decision this repository has to make.
-if grep -qiE 'unable to fetch advisory|failed to fetch|could not.*advisory-db|network|dns error|connection refused' <<<"$output"; then
+#
+# Matched on cargo-deny's own log line, never on loose words: every
+# diagnostic prints a source path ("┌─ <CARGO_HOME>/registry/src/…",
+# or the policy file), so a word such as "network" in a login's home
+# path read every violation as an outage (exit 2, "do not act"). The
+# line is what 0.20.2 — CI's pin — prints for both an unresolvable host
+# and a refused connection (measured; the self-test plants both the
+# failure and the word in a path).
+if grep -qE '\[ERROR\] failed to fetch advisory database' <<<"$output"; then
   printf '\ncheck_dependencies: the advisory database could not be fetched.\n' >&2
   printf 'This is an environment problem, not a policy violation.\n' >&2
   exit 2
