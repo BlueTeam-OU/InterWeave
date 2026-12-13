@@ -601,8 +601,8 @@ cannot be shown, and each is found at a different moment:
     and time stay those of the summary the start read (§12). Because
     the conversation stays listed, returning from it to Chats is the
     same as returning from any listed conversation: keeping it listed
-    adds no focus case to §7, and this note does not say where focus
-    goes on Chats after such a return.
+    adds no focus case to §7: focus goes where look spec §5's "Back to
+    Chats" puts it, on the conversation's row.
     Opened, a direct conversation with no other row shows contact
     cards' empty-conversation offer (`ShareCardOffer`,
     `design/2026-10-21-contact-cards.md` §5.3), as any direct
