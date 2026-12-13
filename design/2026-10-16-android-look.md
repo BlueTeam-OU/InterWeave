@@ -165,6 +165,29 @@ From the top:
   revision. The menu opens with focus on its first item; Escape, Back
   or a tap outside closes it with focus back on ⋮. "Trust" opens Trust
   with focus on its title, and Back from Trust returns focus to ⋮.
+- **Back to Chats** (a narrow window, which shows Chats and a
+  conversation one at a time). When the person leaves a conversation
+  for Chats with the conversation's back arrow, Android's Back or, on
+  the desktop, Escape, focus goes to that conversation's row on the
+  Chats list, scrolled into view. It is the row where the list shows
+  it now: a message that arrived in another
+  conversation meanwhile may have moved it. The person goes on from
+  the place they left, and a keyboard or switch user does not start
+  again from the top of the list (WCAG 2.4.3, focus order). This holds
+  whichever control in the conversation had focus, and when none had,
+  as after a touch on the back arrow or a Back gesture: the row takes
+  focus then too, and draws its ring as §7 says of keyboard focus.
+  Where the conversation has no row on Chats when the person comes
+  back, focus goes to the "Conversations" title (§9). That happens
+  when the conversation was listed only because of read rows that the
+  session bound dropped while it was open
+  (`design/2026-10-27-start-window.md` §7.1), and when it was opened
+  with no item and so was never listed. Every case, and its check, is
+  §11 item 24. Leaving by another way keeps its own target: Hide
+  conversation in the conversation's menu (swipe spec §10) and an
+  identity's Switch back (`design/2026-11-04-identities.md`). With the
+  list and the conversation side by side, Back leaves the app and no
+  conversation is closed (§8), so this rule never applies there.
 - **The list.** Each conversation is a Material list item, at least
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
@@ -661,3 +684,26 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     withheld, no composer and no Send are drawn, nothing is drawn in
     their place, and the `NetworkDenied` notice with its action shows
     under the app bar.
+24. **Back to Chats** (§5), in a narrow window: a phone-wide portrait
+    window on the Pixel 9a, and a desktop window narrower than the
+    two-pane width. Chats lists at least three conversations, so that
+    the row left is neither the first nor the last. "Keyboard" on the
+    phone means a hardware keyboard, the row's ring seen in a
+    screenshot; the Android build has no accessibility tree (§7), so no
+    tool reads focus there. "Tests" means a ui-slint view test that
+    asserts the focused item after the leaving. On main 2f318a135 no
+    code places focus after a narrow Back (rust-ui-dev-01, REPLY
+    01a26e31), so every row below is owed by the build.
+
+    | Case | Focus goes to | Check |
+    |---|---|---|
+    | the back arrow pressed with Enter, focus on it | that conversation's row, its ring drawn | keyboard, on the phone and the desktop; tests |
+    | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
+    | a touch on the back arrow, or a Back gesture, with no keyboard focus held | that conversation's row | tests |
+    | a message arrives in another conversation while this one is open and moves this one's row down the list | the row at its new place, scrolled into view | keyboard; tests |
+    | the conversation has no row on Chats any more (its only rows were read rows the session bound dropped, with the builder's small test bound) or never had one (opened with no item) | the "Conversations" title | tests |
+    | the snackbar's Undo had focus | that conversation's row: swipe spec §11 item 21's row for leaving the conversation | as there |
+    | a channel's "Leave failed" Try again had focus | that conversation's row: `design/2026-12-03-channel-join-leave.md` F16 | as there |
+    | Escape on the desktop | that conversation's row | blocked, not failed, while Escape does not close a conversation in a narrow window (channel join/leave F16) |
+    | the list and the conversation side by side | cannot occur: Back leaves the app (§8, item 20) | — |
+    | TalkBack | the same targets as above | a person's check, blocked until TalkBack reaches the app (item 19) |
