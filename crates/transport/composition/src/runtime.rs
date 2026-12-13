@@ -87,11 +87,14 @@ pub struct CompositionOptions {
     /// lasts until the runtime stops.
     pub bootstrap_overlay_file: Option<PathBuf>,
     /// The profile's paths, where `admin.endpoints.add` reads the header
-    /// of the key file it names (`<state_dir>/endpoint-keys/`). Every
-    /// production binding supplies them; without them -- a test
-    /// construction -- no key file is read, so an add that passes the
-    /// checks before the key's is refused `key_missing`, in the same order
-    /// (`without_a_state_directory_the_order_is_the_same`).
+    /// of the key file it names (`<state_dir>/endpoint-keys/`), and where
+    /// the start reads the overlay's added entries' headers for the
+    /// key-missing line (`endpoint_key_missing.rs`). Every production
+    /// binding supplies them; without them -- a test construction -- no
+    /// key file is read, so an add that passes the checks before the
+    /// key's is refused `key_missing`, in the same order
+    /// (`without_a_state_directory_the_order_is_the_same`), and an added
+    /// entry starts `NotRead`.
     pub profile_paths: Option<ProfilePaths>,
     /// Where the overlay files' directory walk stops (ADR-0028 A
     /// 2026-10-08): the profile paths' boundary -- `/` on the desktop,
@@ -560,6 +563,7 @@ impl ComposedRuntime {
         let authored = profile.clone();
         let mut profile = profile.clone();
         profile.endpoints = endpoint_overlay.apply(&endpoints_configured);
+        warn_key_missing(&profile.endpoints);
         let conflicts = profile.validate();
         if !conflicts.is_empty() && authored.validate().is_empty() {
             return Err(CompositionError::EndpointOverlayConflicts(conflicts));
@@ -2814,13 +2818,45 @@ fn load_endpoint_overlay(
     let Some(path) = &options.endpoint_overlay_file else {
         return Ok(EndpointOverlay::default());
     };
-    let (overlay, changes) =
+    let (mut overlay, changes) =
         EndpointOverlay::load_within(path, configured, &options.trust_boundary)
             .map_err(CompositionError::EndpointOverlay)?;
     for change in &changes {
         tracing::warn!("the endpoint overlay was normalised at load: {change}");
     }
+    // The added entries' keys read as `ProfileConfig::load` reads the
+    // authored entries', so the key-missing line covers both (ADR-0067 A
+    // 2026-12-13). A header that derives another id is NOT refused here:
+    // the add judged it, no start refused one before this line was
+    // written, and whether a start should is not ruled; the entry is
+    // left `NotRead`, which the line does not name.
+    if let Some(paths) = &options.profile_paths {
+        let _not_ruled = overlay.read_added_keys(paths);
+    }
     Ok(overlay)
+}
+
+/// The load's key-missing line (`ENDPOINTS.md` §Configured endpoint set,
+/// ADR-0067 A 2026-12-13): one `warn` per composed entry in the
+/// key-missing state, `config.yaml`'s and the overlay's added alike,
+/// with its EndpointId, its alias and the cause's class. Nothing read
+/// from the file and no path: the cause is [`interweave_profile_config::KeyMissing::cause`]'s
+/// closed set. It refuses nothing; the entry keeps its lease and routes.
+/// An entry no load read (`NotRead`, a profile built in code) is not
+/// named: unknown is not missing.
+fn warn_key_missing(endpoints: &interweave_profile_config::EndpointsConfig) {
+    use interweave_profile_config::EndpointKeyState;
+    for entry in &endpoints.entries {
+        if let EndpointKeyState::Missing(why) = &entry.key_state {
+            tracing::warn!(
+                endpoint = %entry.id.as_str(),
+                alias = entry.alias.as_ref().map_or("(none)", |a| a.as_str()),
+                cause = why.cause(),
+                "an endpoint loaded in the key-missing state: it keeps its lease and routes, \
+                 and nothing signs for it"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

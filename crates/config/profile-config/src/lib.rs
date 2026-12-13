@@ -1892,6 +1892,24 @@ pub enum KeyMissing {
     Unreadable(endpoint_key::KeyFileError),
 }
 
+impl KeyMissing {
+    /// The cause the load's key-missing line names, one of a closed set
+    /// (`ENDPOINTS.md` §Configured endpoint set, ADR-0067 A 2026-12-13):
+    /// `absent`, `not_private`, `unreadable` or `record`. Matched without
+    /// a wildcard, so a new [`endpoint_key::KeyFileError`] is placed in
+    /// the set by whoever adds it, not by default.
+    #[must_use]
+    pub fn cause(&self) -> &'static str {
+        use endpoint_key::KeyFileError;
+        match self {
+            Self::Absent => "absent",
+            Self::Unreadable(KeyFileError::NotPrivate) => "not_private",
+            Self::Unreadable(KeyFileError::TooLarge | KeyFileError::Io(_)) => "unreadable",
+            Self::Unreadable(KeyFileError::Record(_)) => "record",
+        }
+    }
+}
+
 /// Why an endpoint entry was refused `EndpointIdNotDerived` (ADR-0067
 /// decisions 2, 3 and 7): every shape of entry that does not name its
 /// key file as `<EndpointId>.key`.
