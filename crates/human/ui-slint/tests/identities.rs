@@ -2377,3 +2377,143 @@ fn turn_off_and_turn_on_are_drawn_on_the_first_and_ask_their_acts() {
         [IdentityIntent::TurnOn(key("a"))]
     );
 }
+
+/// One identity's own model, `front` in front of the held `tags`, with
+/// one conversation from `peer`'s endpoint "theirs" and `peer` trusted:
+/// the same peer under two identities is one conversation key and one
+/// trust row key in both models.
+fn own_model(tags: &[&str], front: &str, peer: &TransportIdentity) -> UiModel {
+    use interweave_human_client_api::{TrustList, TrustRow};
+    let mut model = UiModel::new();
+    hold(&mut model, held(tags));
+    model.identities_mut().start(Some(key(front)));
+    model.received(Received {
+        row: RowId::from_stored(1),
+        origin: Origin::Direct {
+            peer: peer.clone(),
+            endpoint: endpoint_id("theirs"),
+        },
+        envelope: HumanChatV2 {
+            v: 2,
+            kind: MessageKind::Text,
+            app_message_id: format!("{:032x}", 1),
+            text: format!("for {front}"),
+            reply_to: None,
+            sent_at_ms: None,
+            from_endpoint: None,
+        },
+        received_at: 1,
+    });
+    let _ = model.trust_settings_mut().opened();
+    model.trust_settings_mut().read(Ok(TrustList {
+        local_peer: None,
+        allowed: vec![TrustRow::configured(peer.clone())],
+    }));
+    model
+}
+
+/// The one conversation row's handle and preview, and the one trust
+/// row's handle.
+fn drawn_handles(view: &View) -> (i32, String, i32) {
+    let rows = view.window().get_conversations();
+    assert_eq!(rows.row_count(), 1);
+    let row = rows.row_data(0).unwrap();
+    let trusted = view.window().get_trusted();
+    assert_eq!(trusted.row_count(), 1);
+    (
+        row.handle,
+        row.preview.to_string(),
+        trusted.row_data(0).unwrap().handle,
+    )
+}
+
+/// The view's events of one take, then a render of `model`.
+fn taken(view: &mut View, model: &UiModel) -> Vec<ViewEvent> {
+    let events = view.take_events(model);
+    view.render(model);
+    events
+}
+
+/// The switch case's ground on the window (android-e2e
+/// `identity_add.rs`): a conversation row and a trust row of one peer
+/// under each of two identities. A press carrying the handle of the
+/// identity behind -- a select, a trust Remove -- opens nothing and
+/// proposes nothing under the identity in front, in the moment between
+/// the switch and its render as after it; once that identity is back in
+/// front its rows have the handles they had, read as they did, and a
+/// press carrying them acts. Mutations: the conversation and trust
+/// handles keyed without the identity (`render` naming no front to
+/// `IdentityHandles::front_is`) -- `b`'s rows take `a`'s handles, which
+/// then open and propose under `b`; `front_changed` not clearing the
+/// window's handle maps -- the press before the render opens `a`'s key
+/// under `b`; a behind identity's handles dropped -- `a`'s rows come
+/// back under new handles. What resolves a focus id to a row
+/// (`IdentityHandles::key_of`) is held by the unit test
+/// `a_behind_identitys_handle_names_nothing_until_it_is_back`.
+#[test]
+fn a_behind_identitys_press_reaches_no_row() {
+    use interweave_human_ui_model::TrustInput;
+    let peer: TransportIdentity = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("a peer id");
+    let both = ["a", "b"];
+    let model_a = own_model(&both, "a", &peer);
+    let model_b = own_model(&both, "b", &peer);
+    let mut view = view(1000.0);
+    view.render(&model_a);
+    let (a_chat, a_preview, a_trust) = drawn_handles(&view);
+    assert_eq!(a_preview, "for a");
+    let none = placeholder_en::text(UiText::NoConversation);
+
+    let _ = view.front_changed(&model_a);
+    view.window().invoke_select(a_chat);
+    view.window().invoke_trust_remove(a_trust);
+    let events = taken(&mut view, &model_b);
+    assert!(
+        events.iter().all(|e| !matches!(e, ViewEvent::Trust(_))),
+        "nothing proposed before the render: {events:?}"
+    );
+    assert_eq!(
+        view.window().get_header_title(),
+        none,
+        "nothing opened before the render"
+    );
+    let (b_chat, b_preview, b_trust) = drawn_handles(&view);
+    assert_eq!(b_preview, "for b");
+    assert_ne!(a_chat, b_chat);
+    assert_ne!(a_trust, b_trust);
+
+    view.window().invoke_select(a_chat);
+    view.window().invoke_trust_remove(a_trust);
+    let events = taken(&mut view, &model_b);
+    assert!(
+        events.iter().all(|e| !matches!(e, ViewEvent::Trust(_))),
+        "a's trust handle proposes nothing under b: {events:?}"
+    );
+    assert_eq!(
+        view.window().get_header_title(),
+        none,
+        "a's conversation handle opens nothing under b"
+    );
+
+    let _ = view.front_changed(&model_b);
+    view.render(&model_a);
+    assert_eq!(
+        drawn_handles(&view),
+        (a_chat, a_preview, a_trust),
+        "a's rows as they were, under their handles"
+    );
+    view.window().invoke_trust_remove(a_trust);
+    let events = taken(&mut view, &model_a);
+    assert!(
+        events.contains(&ViewEvent::Trust(TrustInput::ProposeRevoke(peer))),
+        "a's handle acts with a in front: {events:?}"
+    );
+    view.window().invoke_select(a_chat);
+    let _ = taken(&mut view, &model_a);
+    assert_ne!(
+        view.window().get_header_title(),
+        none,
+        "a's conversation opens with a in front"
+    );
+}

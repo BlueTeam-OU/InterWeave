@@ -226,14 +226,112 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     });
 }
 
+/// The handles of Peers' address rows. Those rows are the profile's, the
+/// same under every identity, so a row's handle is not scoped by identity
+/// as a trust row's is (`crate::IdentityHandles`); it is the row's for the
+/// launch while a read of the address list still carries the row. A model
+/// that has not read the list (an identity behind that never opened Peers,
+/// a fresh model the root made at a service's running-state change) draws
+/// no rows because it knows none, not because they went, so it drops no
+/// handle (`a_rows_handle_survives_an_identity_that_has_not_read_peers`).
+/// A model whose read is older than another identity's holds a list
+/// without a row that identity added, and drawing it is no sign the row
+/// went either: the first render after a switch keeps the rows the last
+/// front drew as well as its own
+/// (`a_rows_handle_survives_an_identity_holding_an_older_read`), and a
+/// later render under the same front whose rows changed drops every
+/// row outside them (`a_read_under_one_front_after_a_switch_still_drops_a_handle`,
+/// `a_row_a_read_drops_loses_its_handle`). A row the last front drew
+/// that neither of the two next fronts draws loses its handle: after a
+/// switch through a third identity holding an older read, the row comes
+/// back with a new one (`a_row_two_fronts_do_not_draw_loses_its_handle`).
+///
+/// What is kept is bounded by two lists' rows -- the list just drawn and
+/// the last front's -- at most 2 x `MAX_BOOTSTRAP_ADDRESS_ROWS` (64 each,
+/// `ipc-protocol` `result.rs`), plus the row a focus request named
+/// between renders (`handles_are_bounded_by_two_lists_across_switches`).
+///
+/// Between a switch and the render that names the new front the window
+/// still holds the old front's rows, and no handle acts
+/// (`a_row_handle_acts_nowhere_between_a_switch_and_its_render`).
+pub(crate) struct AddressHandles {
+    handles: crate::Handles<String>,
+    acting: bool,
+    /// The rows last drawn under the current front, none before its first
+    /// render with a list.
+    seen: Option<Vec<String>>,
+    /// The rows the last front to draw a list drew, which the first render
+    /// under the next keeps beside its own.
+    left: Vec<String>,
+}
+
+impl AddressHandles {
+    const fn new() -> Self {
+        Self {
+            handles: crate::Handles::new(),
+            acting: true,
+            seen: None,
+            left: Vec::new(),
+        }
+    }
+
+    /// A render under the current front drew `keys` from a list the model
+    /// has read. The first one after the front was entered keeps the last
+    /// front's rows too, since its list may be older than that identity's;
+    /// a later one that differs drops the handles of rows outside it.
+    fn drawn(&mut self, keys: &[String]) {
+        match &self.seen {
+            Some(seen) if seen == keys => return,
+            Some(_) => self.handles.retain(keys),
+            None => {
+                let kept: Vec<String> = keys.iter().chain(&self.left).cloned().collect();
+                self.handles.retain(&kept);
+            }
+        }
+        self.seen = Some(keys.to_vec());
+    }
+
+    /// The handle of the row at `address`, given now if it had none.
+    fn of(&mut self, address: &String) -> i32 {
+        self.handles.of(address)
+    }
+
+    /// The address `handle` stands for, once the front's render has named it.
+    fn key_of(&self, handle: i32) -> Option<&String> {
+        if self.acting {
+            self.handles.key_of(handle)
+        } else {
+            None
+        }
+    }
+
+    /// The identity in front changed and the window has not drawn the new
+    /// one's rows: no handle acts until [`Self::front_is`].
+    pub(crate) fn front_left(&mut self) {
+        self.acting = false;
+        // A front that drew no list leaves the one before it as the last.
+        if let Some(seen) = self.seen.take() {
+            self.left = seen;
+        }
+    }
+
+    /// The render names the front: its handles act again.
+    pub(crate) const fn front_is(&mut self) {
+        self.acting = true;
+    }
+}
+
 /// The models the window's Peers lists are drawn from.
 pub(crate) struct PeerLists {
     rows: Rc<VecModel<PeerAddressRow>>,
     row_keys: Vec<String>,
-    row_handles: crate::Handles<String>,
+    pub(crate) row_handles: AddressHandles,
     blocks: Rc<VecModel<PeerTrustBlock>>,
     block_keys: Vec<TransportIdentity>,
-    pub(crate) block_handles: crate::Handles<TransportIdentity>,
+    /// A block shows the front identity's trust, so its handle is the
+    /// block's under that identity, as a trust row's is: a block handle
+    /// taken under one identity names nothing under another.
+    pub(crate) block_handles: crate::IdentityHandles<TransportIdentity>,
     /// The focus request last carried out, by the model's count.
     focus_seen: u64,
     /// The key that request was sent as, and whether `PeerRowGoneAfterAct`
@@ -418,10 +516,10 @@ impl PeerLists {
         Self {
             rows,
             row_keys: Vec::new(),
-            row_handles: crate::Handles::new(),
+            row_handles: AddressHandles::new(),
             blocks,
             block_keys: Vec::new(),
-            block_handles: crate::Handles::new(),
+            block_handles: crate::IdentityHandles::new(),
             focus_seen: 0,
             focus_sent: String::new(),
             focus_gone_said: false,
@@ -667,7 +765,15 @@ impl View {
         .find_map(|prefix| id.strip_prefix(prefix))?
         .parse::<i32>()
         .ok()?;
-        self.peer_lists.row_handles.key_of(handle).cloned()
+        // A row the last render drew: a handle kept while the model read no
+        // list is not one on show, as one retired used to be. A guard
+        // beside `AddressHandles::key_of` that no test pins: a switch
+        // closes Peers, and a read under one front drops what it omits.
+        let address = self.peer_lists.row_handles.key_of(handle)?;
+        self.peer_lists
+            .row_keys
+            .contains(address)
+            .then(|| address.clone())
     }
 
     /// Draw `peer`'s block's state line without its live region, as it
@@ -742,7 +848,11 @@ impl View {
             .into(),
         );
         let keys: Vec<String> = rows.iter().map(|r| r.address.clone()).collect();
-        self.peer_lists.row_handles.retain(&keys);
+        // A model that has read no list knows no rows to drop handles of
+        // (`AddressHandles`).
+        if peers.list().is_some() {
+            self.peer_lists.row_handles.drawn(&keys);
+        }
         // A row's menu is open only while its row is drawn: a read that
         // dropped the row, wherever focus is, takes its menu with it, or
         // Back would close a menu no one sees
@@ -752,7 +862,7 @@ impl View {
                 .peer_lists
                 .row_handles
                 .key_of(window.get_peer_menu())
-                .is_none()
+                .is_none_or(|address| !keys.contains(address))
         {
             window.set_peer_menu(-1);
         }
@@ -1410,6 +1520,88 @@ fn snack_text(snack: &PeersSnack) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window holds the old front's rows from a switch until the
+    /// render that draws the new front's: no handle names a row then, and
+    /// each does again once the render has named the front. Mutation:
+    /// `key_of` not asking `acting` -- the handle names its row between.
+    #[test]
+    fn no_handle_names_a_row_between_a_switch_and_its_render() {
+        let mut handles = AddressHandles::new();
+        let address = "/ip4/192.168.1.20/tcp/4001".to_owned();
+        let handle = handles.of(&address);
+        assert_eq!(handles.key_of(handle), Some(&address));
+        handles.front_left();
+        assert_eq!(handles.key_of(handle), None);
+        handles.front_is();
+        assert_eq!(handles.key_of(handle), Some(&address));
+    }
+
+    /// Draws `keys` under the current front as `render_peer_list` does --
+    /// the drawn rows named first, then each row takes its handle -- and
+    /// answers how many handles are live.
+    fn draw(handles: &mut AddressHandles, keys: &[String]) -> usize {
+        handles.drawn(keys);
+        for k in keys {
+            handles.of(k);
+        }
+        handles.handles.by_key.len()
+    }
+
+    fn rows(tag: &str) -> Vec<String> {
+        (0..64).map(|i| format!("{tag}-{i}")).collect()
+    }
+
+    /// Across many switches, the live handles stay within two lists' rows,
+    /// both when each front draws its list once and when a front's rows
+    /// change under it. Mutations: the first render after a switch keeping
+    /// every handle -- the count grows with each front drawn once; a later
+    /// render never dropping -- it grows with each change.
+    #[test]
+    fn handles_are_bounded_by_two_lists_across_switches() {
+        let mut handles = AddressHandles::new();
+        let mut peak = 0;
+        for front in 0..10 {
+            handles.front_left();
+            handles.front_is();
+            let live = draw(&mut handles, &rows(&format!("once-{front}")));
+            assert!(live <= 128, "front {front} drawn once: {live}");
+            peak = peak.max(live);
+        }
+        for front in 0..10 {
+            handles.front_left();
+            handles.front_is();
+            peak = peak.max(draw(&mut handles, &rows(&format!("{front}-a"))));
+            let live = draw(&mut handles, &rows(&format!("{front}-b")));
+            assert!(live <= 64, "front {front} after a change: {live}");
+        }
+        assert_eq!(peak, 128, "two lists' rows at most, and the bound is met");
+    }
+
+    /// A row the last front drew keeps its handle through one front that
+    /// does not draw it, and loses it when the next front does not either:
+    /// it comes back with a new handle. Mutation: the first render after a
+    /// switch keeping every handle -- the handle stays the same.
+    #[test]
+    fn a_row_two_fronts_do_not_draw_loses_its_handle() {
+        let o = "o".to_owned();
+        let p = "p".to_owned();
+        let mut handles = AddressHandles::new();
+        draw(&mut handles, &[o.clone(), p.clone()]);
+        let first = handles.of(&p);
+        handles.front_left();
+        handles.front_is();
+        draw(&mut handles, std::slice::from_ref(&o));
+        assert_eq!(handles.handles.handle_of(&p), Some(first), "one front");
+        handles.front_left();
+        handles.front_is();
+        draw(&mut handles, std::slice::from_ref(&o));
+        assert_eq!(handles.handles.handle_of(&p), None, "two fronts");
+        handles.front_left();
+        handles.front_is();
+        draw(&mut handles, &[o, p.clone()]);
+        assert_ne!(handles.of(&p), first);
+    }
 
     #[test]
     fn a_host_and_port_are_read_from_each_address_shape() {
