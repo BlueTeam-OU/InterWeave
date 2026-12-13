@@ -382,18 +382,24 @@ impl Window<'_> {
         let deadline = tokio::time::Instant::now() + PATIENCE;
         loop {
             let tree = self.read().await;
-            let found: Option<Vec<Element>> = wanted
+            let found: Vec<Option<Element>> = wanted
                 .iter()
                 .map(|(_, f)| tree.iter().find(|e| f(e)).cloned())
                 .collect();
-            if let Some(found) = found {
-                return found;
+            if found.iter().all(Option::is_some) {
+                return found.into_iter().flatten().collect();
             }
-            let names: Vec<&str> = wanted.iter().map(|(n, _)| *n).collect();
+            // Only what this read lacked: the rest it showed.
+            let missing: Vec<&str> = wanted
+                .iter()
+                .zip(&found)
+                .filter(|(_, e)| e.is_none())
+                .map(|((n, _), _)| *n)
+                .collect();
             assert!(
                 tokio::time::Instant::now() < deadline,
                 "never in one read of the tree: {}\n{}\n{}",
-                names.join(" and "),
+                missing.join(" and "),
                 describe(&tree),
                 log()
             );
