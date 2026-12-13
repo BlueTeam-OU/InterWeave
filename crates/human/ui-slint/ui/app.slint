@@ -6337,7 +6337,6 @@ export component AppWindow inherits Window {
     in property <string> save-label;
     in property <string> remove-photo-label;
     in property <string> delete-contact-label;
-    in property <string> delete-contact-confirm;
     in property <string> cards-cancel-label;
     // Back with unsaved changes on the own card (design 5.2): the dialog's
     // words, whether it is open, where focus was, and whether what the
@@ -6350,9 +6349,17 @@ export component AppWindow inherits Window {
     pure callback own-card-unsaved(string, string) -> bool;
     in property <string> peer-id-label;
     in property <string> fingerprint-label;
-    in-out property <bool> contact-confirming-delete;
-    // The confirmation was cancelled: Delete takes focus back.
-    property <bool> contact-delete-refocus;
+    // A contact page's overflow (contact-cards design section 6.3): its
+    // button's accessible name, and whether its menu is open. Its one item
+    // is Delete contact, which deletes at once, with Undo in the
+    // snackbar.
+    in property <string> contact-options-label;
+    in-out property <bool> contact-menu-open;
+    function close-contact-menu() {
+        root.contact-menu-open = false;
+        root.focus-target = "contact-options";
+        root.focus-seq += 1;
+    }
     callback contact-save();
     callback contact-remove-photo();
     callback contact-delete();
@@ -6564,7 +6571,7 @@ export component AppWindow inherits Window {
     // phone, and focus back on the app options button that opened them
     // (contact-cards design 5.2; `saving_your_card_closes_it_back_to_the_list`).
     public function cards-left() {
-        root.contact-confirming-delete = false;
+        root.contact-menu-open = false;
         root.route-menu = -1;
         root.list-shown = true;
         root.chats-menu-closed-seq += 1;
@@ -6792,8 +6799,8 @@ export component AppWindow inherits Window {
             root.keep-editing();
             return true;
         }
-        if (root.cards-page == CardsPage.contact && root.contact-confirming-delete) {
-            root.contact-confirming-delete = false;
+        if (root.cards-page == CardsPage.contact && root.contact-menu-open) {
+            root.close-contact-menu();
             return true;
         }
         // A route's menu closes with nothing chosen, focus on its button
@@ -8574,9 +8581,9 @@ export component AppWindow inherits Window {
             // place: the back arrow and the page's title, then the page. On the
             // desktop, Escape that no control inside used is Back itself (design
             // section 4: they do the same), so what Back answers first -- a
-            // confirmation over the page -- Escape answers first too
+            // menu open on the page -- Escape answers first too
             // (`escape_on_a_card_page_is_its_back`,
-            // `escape_on_a_contacts_delete_confirmation_cancels_it`).
+            // `the_route_menu_closes_on_escape_with_focus_on_its_button`).
             if root.cards-page != CardsPage.none: FocusScope {
                 visible: root.pane-shown;
                 focus-on-click: false;
@@ -8658,6 +8665,24 @@ export component AppWindow inherits Window {
                     // section 11).
                     if root.cards-page == CardsPage.own-card && root.own-overflow-shown: Rectangle {
                         width: 48px;
+                    }
+                    // A contact's overflow (contact-cards design section
+                    // 6.3), at the bar's end where an identity's stands, but
+                    // in the bar itself: the contact page's reading order is
+                    // section 6.3's (identities section 11), the app bar --
+                    // back arrow, title, overflow -- before the page.
+                    if root.cards-page == CardsPage.contact: VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: Glyph.more;
+                            rtl: root.rtl;
+                            label: root.contact-options-label;
+                            focus-key: "contact-options";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "contact-options";
+                            pressed => { root.contact-menu-open = true; }
+                            focused(k) => { root.focus-id = k; }
+                        }
                     }
                     if root.rtl: VerticalLayout {
                         alignment: center;
@@ -8995,81 +9020,6 @@ export component AppWindow inherits Window {
                                 color: Palette.on-surface-variant;
                                 accessible-role: text;
                                 accessible-label: Drawn.spoken(self.text);
-                            }
-                            // Delete asks first, with its initial focus on
-                            // Cancel: there is no undo of a delete yet.
-                            if !root.contact-confirming-delete: delete-row := HorizontalLayout {
-                                alignment: start;
-                                // Back from the confirmation's Cancel, focus is
-                                // here again, once this row exists.
-                                property <bool> taken: !root.contact-delete-refocus;
-                                Timer {
-                                    interval: 1ms;
-                                    running: !delete-row.taken;
-                                    triggered => {
-                                        delete-row.taken = true;
-                                        root.contact-delete-refocus = false;
-                                        delete-button.focus();
-                                    }
-                                }
-                                delete-button := ActionButton {
-                                    text: root.delete-contact-label;
-                                    danger: true;
-                                    target: 48px;
-                                    focus-key: "contact-delete";
-                                    pressed => { root.contact-confirming-delete = true; }
-                                    focused(k) => { root.focus-id = k; }
-                                }
-                            }
-                            if root.contact-confirming-delete: confirm-delete := VerticalLayout {
-                                spacing: 8px;
-                                // Focus opens on Cancel once the confirmation is
-                                // in the window: Enter alone never deletes.
-                                property <bool> taken;
-                                Timer {
-                                    interval: 1ms;
-                                    running: !confirm-delete.taken;
-                                    triggered => {
-                                        confirm-delete.taken = true;
-                                        delete-cancel.focus();
-                                    }
-                                }
-                                Text {
-                                    text: root.delete-contact-confirm;
-                                    wrap: word-wrap;
-                                    min-height: self.preferred-height;
-                                    font-size: Type.body-medium;
-                                    color: Palette.on-surface;
-                                    accessible-role: text;
-                                    accessible-label: Drawn.spoken(self.text);
-                                }
-                                HorizontalLayout {
-                                    alignment: start;
-                                    spacing: 8px;
-                                    delete-cancel := ActionButton {
-                                        text: root.cards-cancel-label;
-                                        text-button: true;
-                                        target: 48px;
-                                        focus-key: "contact-delete-cancel";
-                                        pressed => {
-                                            root.contact-delete-refocus = true;
-                                            root.contact-confirming-delete = false;
-                                        }
-                                        focused(k) => { root.focus-id = k; }
-                                    }
-                                    ActionButton {
-                                        text: root.delete-contact-label;
-                                        danger: true;
-                                        filled: true;
-                                        target: 48px;
-                                        focus-key: "contact-delete-confirm";
-                                        pressed => {
-                                            root.contact-confirming-delete = false;
-                                            root.contact-delete();
-                                        }
-                                        focused(k) => { root.focus-id = k; }
-                                    }
-                                }
                             }
                         }
                         // Your identities (cards section 5.1), in the column
@@ -12054,6 +12004,53 @@ export component AppWindow inherits Window {
                         }
                     }
                     closed => { root.close-own-menu(); }
+                    focused(k) => { root.focus-id = k; }
+                }
+            }
+        }
+        // A contact's overflow menu (contact-cards design section 6.3),
+        // under its button at the pane's top end, as the card editor's is.
+        // Escape, Back or a press outside closes it, focus back on its
+        // button. Delete contact deletes at once: the page closes to the
+        // list, focus goes where the delete puts it (the list's first row,
+        // section 9's focus table), and the snackbar offers the Undo.
+        if root.contact-menu-open && root.cards-page == CardsPage.contact: TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                root.close-contact-menu();
+            }
+        }
+        if root.contact-menu-open && root.cards-page == CardsPage.contact: Rectangle {
+            x: root.rtl ? root.safe-area-insets.left + 8px
+                : root.width - self.width - root.safe-area-insets.right - 8px;
+            y: root.safe-area-insets.top + 72px;
+            width: max(200px, contact-menu-items.preferred-width);
+            height: contact-menu-items.preferred-height;
+            background: Palette.surface-container-high;
+            border-radius: 4px;
+            drop-shadow-blur: 8px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: #00000052;
+            TouchArea {}
+            contact-menu-items := VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                MenuItem {
+                    text: root.delete-contact-label;
+                    focus-key: "contact-delete";
+                    first: true;
+                    rtl: root.rtl;
+                    pressed => {
+                        // Raised first: closing the menu takes this item
+                        // away.
+                        root.contact-delete();
+                        root.contact-menu-open = false;
+                    }
+                    closed => { root.close-contact-menu(); }
                     focused(k) => { root.focus-id = k; }
                 }
             }

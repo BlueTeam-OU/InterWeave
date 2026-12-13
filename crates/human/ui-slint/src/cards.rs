@@ -1528,7 +1528,7 @@ impl View {
         self.cards.contact = None;
         self.cards.landed = None;
         window.set_cards_page(CardsPage::None);
-        window.set_contact_confirming_delete(false);
+        window.set_contact_menu_open(false);
         window.set_route_menu(-1);
         window.set_own_discard_open(false);
     }
@@ -2043,7 +2043,7 @@ impl View {
             self.cards.page = None;
             self.cards.contact = None;
             window.set_cards_page(CardsPage::None);
-            window.set_contact_confirming_delete(false);
+            window.set_contact_menu_open(false);
             window.set_own_discard_open(false);
         }
         self.tell_own_card(model);
@@ -2782,6 +2782,7 @@ impl View {
         window.set_save_label(text(UiText::Save).into());
         window.set_remove_photo_label(text(UiText::RemovePhoto).into());
         window.set_delete_contact_label(text(UiText::DeleteContact).into());
+        window.set_contact_options_label(text(UiText::ContactOptions).into());
         window.set_cards_cancel_label(text(UiText::Cancel).into());
         window.set_routes_heading(text(UiText::Conversations).into());
         window.set_peer_id_label(text(UiText::DetailsPeerId).into());
@@ -2834,10 +2835,6 @@ impl View {
                     .into(),
             );
         }
-        let name = isolated(&contact.name);
-        window.set_delete_contact_confirm(
-            fill(text(UiText::ContactDeleteConfirm), &[("name", &name)]).into(),
-        );
         window.set_contact_letters(initials(&contact.name).into());
         window.set_contact_hue(contact_hue(&contact));
         let when = |at: Option<u64>| at.map_or_else(String::new, |at| self.clock.date_text(at));

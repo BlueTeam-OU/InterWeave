@@ -805,9 +805,9 @@ impl Screens {
     }
 
     /// On Contacts, the case's own `contact` opened (`contact:<handle>`),
-    /// Delete contact (`contact-delete`) and its confirmation
-    /// (`contact-delete-confirm`), and the handle gone from the list: the
-    /// app stays on Contacts after a delete. Only a [`CaseContact`] is
+    /// its app bar's overflow (`contact-options`) and the menu's Delete
+    /// contact (`contact-delete`), which deletes at once, and the handle
+    /// gone from the list: the app stays on Contacts after a delete. Only a [`CaseContact`] is
     /// deleted: Contacts' handles are positions in name order, and a
     /// position under an identity that held contacts before can be the
     /// owner's
@@ -821,8 +821,8 @@ impl Screens {
         let deleted = self
             .still_sole(contact)
             .and_then(|()| self.press(&format!("contact:{handle}"), &[], patience))
+            .and_then(|()| self.press("contact-options", &[], patience))
             .and_then(|()| self.press("contact-delete", &[], patience))
-            .and_then(|()| self.press("contact-delete-confirm", &[], patience))
             .and_then(|()| self.settle().map(drop))
             .and_then(|()| self.until_gone("contact:", handle, patience));
         self.answer("delete_contact", deleted)
@@ -2989,8 +2989,8 @@ esac
     /// while Contacts, read again just before the press, is exactly its
     /// row: with another row drawn the step fails and nothing is pressed
     /// on Contacts. Mutation: `delete_contact` without its `still_sole`
-    /// -- the assert "the read, then the row, Delete and its confirm"
-    /// fails; `start_conversation_with_contact` without it -- the assert
+    /// -- the assert "the read, then the row, the overflow and its
+    /// Delete" fails; `start_conversation_with_contact` without it -- the assert
     /// "a start under a second row fails" fails.
     #[test]
     fn a_contact_is_pressed_only_while_it_is_the_identitys_sole_one() {
@@ -3000,8 +3000,9 @@ esac
             &std::collections::BTreeSet::from(["0".to_owned()]),
         )
         .expect("the sole contact of an identity that held none");
-        // Delete: on Contacts, the read, the row, Delete, its confirm,
-        // and the read that finds it gone.
+        // Delete: on Contacts, the read, the row, the overflow, its
+        // Delete (the menu's first item, focused as it opens), and the
+        // read that finds it gone.
         let (dir, mut s) = scripted(&[
             (0, "page=cards"),
             (0, "focus=cards-title"),
@@ -3010,23 +3011,20 @@ esac
             (3, "focus=cards-title"),
             (4, "focus=contact:0"),
             (5, "focus=contact-title"),
-            (6, "focus=contact-delete"),
-            (7, "focus=contact-delete-cancel"),
-            (8, "focus=contact-delete-confirm"),
-            (9, "focus=cards-title"),
-            (10, "focus=contacts-empty"),
-            (11, "focus=close-cards"),
-            (12, "focus=cards-title"),
-            (13, "focus=contacts-empty"),
+            (6, "focus=contact-options"),
+            (7, "focus=contact-delete"),
+            (8, "focus=cards-title"),
+            (9, "focus=contacts-empty"),
+            (10, "focus=close-cards"),
+            (11, "focus=cards-title"),
+            (12, "focus=contacts-empty"),
         ]);
         let step = s.delete_contact(&contact, Duration::from_millis(200));
         assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
         assert_eq!(
-            inputs(&dir)[..9],
-            [
-                "TAB", "TAB", "TAB", "TAB", "ENTER", "TAB", "ENTER", "TAB", "ENTER"
-            ],
-            "the read, then the row, Delete and its confirm"
+            inputs(&dir)[..8],
+            ["TAB", "TAB", "TAB", "TAB", "ENTER", "TAB", "ENTER", "ENTER"],
+            "the read, then the row, the overflow and its Delete"
         );
         let (dir, mut s) = scripted(&[
             (0, "page=cards"),
@@ -3037,9 +3035,8 @@ esac
             (4, "focus=cards-title"),
             (5, "focus=contact:0"),
             (6, "focus=contact-title"),
-            (7, "focus=contact-delete"),
-            (8, "focus=contact-delete-cancel"),
-            (9, "focus=contact-delete-confirm"),
+            (7, "focus=contact-options"),
+            (8, "focus=contact-delete"),
         ]);
         let step = s.delete_contact(&contact, Duration::from_millis(200));
         assert_eq!(
