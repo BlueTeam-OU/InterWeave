@@ -35,7 +35,7 @@ A human client has two conceptual authority surfaces, with platform-specific bin
 
 ### Data-plane session
 
-Desktop uses ordinary IPC v2; Android uses the equivalent in-process `LocalDataSession`:
+Desktop uses the ordinary local IPC data socket, at IPC major version 3 since ADR-0067 (`contracts/LOCAL-IPC.md`); Android uses the equivalent in-process `LocalDataSession`:
 
 - claims configured endpoint `human`;
 - receives direct messages addressed to `human` or to a default route that resolves to `human`;
@@ -160,7 +160,7 @@ Directory absence or stale data is normal. The user may enter an EndpointId manu
 
 ## Trust UX
 
-Peer trust remains profile-level and distinct from endpoint routing.
+Trust is per endpoint and distinct from endpoint routing (ADR-0067 decision 6, `contracts/ENDPOINTS.md`). A peer may connect when the node's admission set holds it, the union the transport derives from the operator's list and every endpoint's own set, and each endpoint's effective set decides at its route.
 
 A human UI may show:
 
@@ -172,7 +172,7 @@ Routes currently advertised: 1 (this UI's label: claude)
 
 It must not render `claude` as cryptographic evidence that the remote process is Claude, nor `human` as proof that a particular person is present.
 
-Endpoint-specific inbound/outbound ACLs can narrow which trusted peers may use the human endpoint. They never bypass profile trust.
+An authored `static_subset` narrows the operator's list for its endpoint and admits nothing beyond it; an identity's own set, kept in the endpoint overlay, is an admission source of its own. An endpoint that does not trust a connected peer refuses its route with the coarse `no_route` rejection.
 
 ## Broadcast UX
 
@@ -200,11 +200,11 @@ That application protocol must remain above this project. In particular, this tr
 ## Local endpoint lifecycle
 
 1. profile daemon starts and loads endpoint configuration;
-2. human UI connects to IPC v2 and requests endpoint `human`;
+2. human UI connects to the local IPC and claims its endpoint by EndpointId in `ipc/hello`, having resolved the alias `human` from the profile's configuration;
 3. daemon validates configured/enabled endpoint and grants exclusive lease;
 4. `human` becomes locally routable and, if configured, remotely advertised;
 5. UI disconnect/restart removes lease immediately; EndpointId leases require negotiated IPC keepalive by default, so a half-open/wedged first-party client is closed and its lease released after bounded missed probes;
-6. remote directory stops listing its EndpointId after fresh query/cache expiry;
+6. where the endpoint was advertised, the remote directory stops listing its EndpointId after fresh query/cache expiry;
 7. direct requests during downtime receive `no_route`;
 8. reconnect obtains a new lease and routing resumes without changing PeerId.
 
