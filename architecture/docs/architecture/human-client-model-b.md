@@ -167,7 +167,7 @@ A human UI may show:
 ```text
 PeerId: 12D3...
 Trusted: yes
-Routes currently advertised: 2 (this UI's labels: human, claude)
+Routes currently advertised: 1 (this UI's label: claude)
 ```
 
 It must not render `claude` as cryptographic evidence that the remote process is Claude, nor `human` as proof that a particular person is present.
@@ -260,7 +260,7 @@ endpoints:
       outbound: inherit_profile_trust
 ```
 
-Each entry names its endpoint's key file, which `transportctl endpoint init` mints, and the EndpointId is derived from that file at load; an entry written by `id` is refused (ADR-0067, `contracts/ENDPOINTS.md`). `config/examples/human-desktop.yaml` is this profile in full, and the human entry is not advertised (ADR-0061 decision 5).
+Each entry names its endpoint's key file, which `transportctl endpoint init` mints, and the EndpointId is derived from that file at load or, with the file absent or unreadable, taken from the name, the entry loading in the key-missing state; an entry written by `id` is refused (ADR-0067, `contracts/ENDPOINTS.md`). `config/examples/human-desktop.yaml` is this profile in full, and the human entry is not advertised (ADR-0061 decision 5).
 
 `allowed_client_kinds` is for configuration hygiene, not strong local authentication.
 

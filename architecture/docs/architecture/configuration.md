@@ -55,7 +55,7 @@ endpoints:
 
 Normative rules:
 
-- each entry names its endpoint's key file, `<EndpointId>.key`, and the id is derived from that file at load; an entry written by `id` is refused, and `alias` is a local name the wire does not carry (ADR-0067, `contracts/ENDPOINTS.md`);
+- each entry names its endpoint's key file, `<EndpointId>.key`, and the id is derived from that file at load or, with the file absent or unreadable, taken from the name, the entry loading in the key-missing state; an entry written by `id` is refused, and `alias` is a local name the wire does not carry (ADR-0067, `contracts/ENDPOINTS.md`);
 - within the profile an id equal to another entry's is refused at load, and an alias is unique (`AliasTaken`), `contracts/ENDPOINTS.md`;
 - at most 64 configured endpoints;
 - `default_direct_endpoint`, when set, references an enabled entry;
