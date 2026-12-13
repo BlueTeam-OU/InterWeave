@@ -1145,3 +1145,56 @@ fn a_listed_conversation_whose_page_shows_no_item_goes_back_to_its_row() {
     );
     assert_on_row(&view, &model, &key);
 }
+
+// --- the identity page over a conversation, and Chats queued ------------
+
+/// Recovery's page, the identity page the tests below raise.
+fn recovery_page() -> Option<interweave_human_ui_slint::IdentityPage> {
+    use interweave_human_ui_model::{StoreRecovery, StoreScreen};
+    Some(interweave_human_ui_slint::store_page(&StoreRecovery::new(
+        StoreScreen::Recovery,
+        1,
+    )))
+}
+
+/// TAB on the identity page until its Try again holds focus.
+fn focus_try_again(view: &View) {
+    for _ in 0..8 {
+        if focus_id(view) == "identity-primary" {
+            return;
+        }
+        key(view, Key::Tab);
+        // A headless window makes an element inside an `if` only when
+        // the tree is walked.
+        let _ = labelled(view, text(UiText::TryAgain)).len();
+        settle();
+    }
+    panic!("TAB never reached Try again");
+}
+
+/// The identity page going while a notification of the identity in front
+/// waits (`heading_for_chats`, `chats_queued`'s `FrontChats` term): the
+/// page's close puts focus on Chats' heading, and the notification's take
+/// then leaves that to it, since the conversation it closes was covered by
+/// the page, not left by the person -- the row is not focused. Mutation:
+/// `&& !covered` dropped from `take_chats_asked` -- the take records the
+/// conversation and focus goes to its row; the `FrontChats` term dropped
+/// from `chats_queued` -- the page's close puts focus on the header of the
+/// conversation, where the notification's take then closes nothing for it.
+#[test]
+fn a_front_notification_queued_behind_the_identity_page_focuses_the_heading() {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    let key = direct(&peers[2]);
+    view.render(&model);
+    open(&mut view, &mut model, &key);
+    view.show_identity(recovery_page());
+    settle();
+    focus_try_again(&view);
+    view.show_front_chats();
+    view.show_identity(None);
+    let _ = turn(&mut view, &mut model);
+    assert_list_shown(&view);
+    assert_on_heading(&view);
+}
+

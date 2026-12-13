@@ -1330,8 +1330,9 @@ pub struct View {
     left_for_chats: Option<ConversationKey>,
     /// The identity page going put focus on Chats' heading for a Chats
     /// still queued, which `take_chats_asked` then leaves to it
-    /// (`chats_after_a_discard_closes_what_r_covered`): the conversation
-    /// that Chats closes was covered by that page, not left.
+    /// (`a_front_notification_queued_behind_the_identity_page_focuses_the_heading`):
+    /// the conversation that Chats closes was covered by that page, not
+    /// left.
     heading_for_chats: Cell<bool>,
     focused: bool,
     /// What the right-hand pane shows.
