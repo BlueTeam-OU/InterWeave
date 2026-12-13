@@ -1238,14 +1238,8 @@ ui_texts! {
     /// A contact's page: its app bar's overflow button, its accessible
     /// name (contact-cards design section 6.3), told apart from
     /// `AppOptions`, `MoreOptions` and `IdentityOptions` as identities
-    /// section 6.2 tells those apart. No design text names it yet: a
-    /// proposal, by `IdentityOptions`' pattern.
-    // PLACEHOLDER (en)
+    /// section 6.2 tells those apart.
     ContactOptions => "Contact options",
-    /// A contact's page: Delete's confirmation, Cancel first; `{name}`
-    /// the contact. Its conversations and the peer's trust stay.
-    // PLACEHOLDER (en)
-    ContactDeleteConfirm => "Delete {name}? Your conversations with them stay, and so does whether you trust their PeerId.",
     /// A contact's page, a route row's one visible button: opens that
     /// route's direct conversation, an empty one when nothing of it is
     /// held (contact-cards design section 6.3).
