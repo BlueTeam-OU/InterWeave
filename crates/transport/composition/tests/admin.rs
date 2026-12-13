@@ -414,6 +414,123 @@ transport:
     );
 }
 
+/// The admin port's status carries the Kademlia driver's block
+/// (`admin.status`'s `kademlia`, IPC 3.1): with Kademlia on, the block
+/// the runtime's own status read holds, its mode the profile's and its
+/// protocol hash the frozen vector of the profile's `network_id`
+/// (`fixtures/kademlia/kad-network-namespace-v1.json`), served by the IPC
+/// result at 3.1 and not at 3.0; with Kademlia off, none at either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_admin_status_carries_the_kademlia_block_at_three_one() {
+    use interweave_ipc_protocol::{AdminStatusResult, IpcVersion, ServerCounters};
+    use interweave_kademlia_control_api::KademliaMode;
+
+    let at = |minor| IpcVersion { major: 3, minor };
+    // The admin port's status, the runtime's own status read after it,
+    // and the IPC result's `kademlia` member at 3.1 and at 3.0.
+    let read = |kademlia: Option<&'static str>| async move {
+        let (identity, _) = id();
+        let mut doc = profile(&[], &[]);
+        if let Some(mode) = kademlia {
+            let block: ProfileConfig = serde_norway::from_str(&format!(
+                "schema_version: 2
+trust: {{policy: static-allowlist, allowed_peers: []}}
+endpoints: {{entries: []}}
+discovery:
+  providers:
+    - type: static-bootstrap
+      enabled: true
+      priority: 10
+      config: {{peers: []}}
+    - type: kademlia
+      enabled: true
+      priority: 40
+      config:
+        network_id: example-private-network
+        mode: {mode}
+        seed_sources: [static-bootstrap]
+"
+            ))
+            .expect("the block parses");
+            doc.discovery = block.discovery;
+        }
+        let runtime = ComposedRuntime::start(
+            &identity,
+            &doc,
+            CompositionOptions {
+                listen: vec!["/ip4/127.0.0.1/tcp/0".to_owned()],
+                ..CompositionOptions::default()
+            },
+        )
+        .await
+        .expect("composes");
+        let admin = runtime
+            .sessions()
+            .admin([AdminCapability::Status].into())
+            .await
+            .expect("a port");
+        let status = admin.status().await.expect("answered");
+        let runtimes = runtime
+            .diagnostics()
+            .await
+            .expect("answered")
+            .substrate
+            .kademlia;
+        drop(admin);
+        runtime.stop().await.expect("stops");
+        let served = |minor| {
+            serde_json::to_value(AdminStatusResult::new(
+                status.clone(),
+                ServerCounters::default(),
+                at(minor),
+            ))
+            .expect("ser")
+            .get("kademlia")
+            .cloned()
+        };
+        let (three_one, three_zero) = (served(1), served(0));
+        (status.kademlia, runtimes, three_one, three_zero)
+    };
+
+    let (block, runtimes, three_one, three_zero) = read(Some("server")).await;
+    let block = block.expect("Kademlia on: the admin port carries the block");
+    let runtimes = runtimes.expect("Kademlia on: the runtime's read has it");
+    assert_eq!(block.mode, KademliaMode::Server, "the profile's mode");
+    assert_eq!(
+        block.protocol_hash.as_str(),
+        "ssbtblqj7mexczivog5qfbfjvi",
+        "the frozen hash of example-private-network"
+    );
+    // The fields a peerless node holds still between the two reads: the
+    // admin port's block is the runtime's, not one composed beside it.
+    assert_eq!(
+        (
+            block.mode,
+            &block.protocol_hash,
+            block.routing_peer_count,
+            block.nonempty_bucket_count,
+        ),
+        (
+            runtimes.mode,
+            &runtimes.protocol_hash,
+            runtimes.routing_peer_count,
+            runtimes.nonempty_bucket_count,
+        ),
+    );
+    let three_one = three_one.expect("served at 3.1");
+    assert_eq!(three_one["mode"], "server", "{three_one}");
+    assert_eq!(three_one["protocol_hash"], "ssbtblqj7mexczivog5qfbfjvi");
+    assert_eq!(
+        three_one["routing_peer_count"],
+        u64::from(block.routing_peer_count)
+    );
+    assert_eq!(three_zero, None, "not served at 3.0");
+
+    let (block, runtimes, three_one, three_zero) = read(None).await;
+    assert_eq!((block, runtimes), (None, None), "Kademlia off");
+    assert_eq!((three_one, three_zero), (None, None), "served at neither");
+}
+
 /// The admin port's status carries the substrate's ingress limiters:
 /// nothing tracked before a peer sends, then the direct sender on the
 /// direct lane and not on the broadcast one.

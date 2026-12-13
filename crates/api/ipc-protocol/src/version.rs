@@ -21,9 +21,12 @@ pub const IPC_MAJOR: u64 = 3;
 
 /// The highest IPC minor this build speaks. Major 3 starts at minor 0,
 /// and 3.0 holds every method, event, capability and member 2.13
-/// reached, each in the shape 2.13 served it: nothing is gated above
-/// 3.0, so no shape of major 2 is served to any connection.
-pub const IPC_MAX_MINOR: u64 = 0;
+/// reached, each in the shape 2.13 served it, so no shape of major 2 is
+/// served to any connection. 3.1 widens `admin-status` by its optional
+/// `kademlia` block ([`Since::THREE_ONE`]), served to a connection at 3.1
+/// or later and to none below it (ADR-0017 A 2026-10-07: a closed result
+/// shape widens behind a new minor, the old shape served below it).
+pub const IPC_MAX_MINOR: u64 = 1;
 
 /// The version that introduced a method, an event type or a
 /// capability: a (major, minor) pair, compared as a pair
@@ -42,6 +45,9 @@ pub struct Since {
 impl Since {
     /// 3.0: every row major 2 reached, and every row major 3 opened with.
     pub const THREE_ZERO: Self = Self { major: 3, minor: 0 };
+
+    /// 3.1: `admin-status`'s `kademlia` block.
+    pub const THREE_ONE: Self = Self { major: 3, minor: 1 };
 
     /// Whether a connection that negotiated `version` is at or after
     /// this pair, in (major, minor) order.
@@ -97,10 +103,6 @@ pub fn negotiate(proposed: IpcVersion) -> Result<IpcVersion, UnsupportedMajor> {
     if proposed.major != IPC_MAJOR {
         return Err(UnsupportedMajor(proposed.major));
     }
-    #[allow(
-        clippy::unnecessary_min_or_max,
-        reason = "IPC_MAX_MINOR is 0 at 3.0, so the min is constant today; it is the rule for every later minor"
-    )]
     let minor = proposed.minor.min(IPC_MAX_MINOR);
     Ok(IpcVersion {
         major: IPC_MAJOR,
@@ -171,9 +173,9 @@ mod tests {
 
     #[test]
     fn the_server_lowers_the_minor_and_keeps_its_major() {
-        // min(client, server): a 3.0 client is answered 3.0, and anything
-        // above this build's minor is lowered to it.
-        for (proposed, selected) in [(0, 0), (1, 0), (13, 0), (u64::MAX, IPC_MAX_MINOR)] {
+        // min(client, server): a 3.0 client is answered 3.0, a 3.1 client
+        // 3.1, and anything above this build's minor is lowered to it.
+        for (proposed, selected) in [(0, 0), (1, 1), (2, 1), (13, 1), (u64::MAX, 1)] {
             assert_eq!(
                 negotiate(IpcVersion {
                     major: 3,
@@ -204,7 +206,7 @@ mod tests {
                 minor: IPC_MAX_MINOR
             }]
         );
-        assert_eq!((IPC_MAJOR, IPC_MAX_MINOR), (3, 0));
+        assert_eq!((IPC_MAJOR, IPC_MAX_MINOR), (3, 1));
     }
 
     /// The pair is ordered major first: 2.13 is below 3.0 although its
@@ -216,7 +218,9 @@ mod tests {
         assert!(Since::THREE_ZERO.admits(at(3, 7)));
         assert!(!Since::THREE_ZERO.admits(at(2, 13)), "a higher minor of 2");
         assert!(!Since::THREE_ZERO.admits(at(2, 0)));
-        let three_one = Since { major: 3, minor: 1 };
+        let three_one = Since::THREE_ONE;
+        assert_eq!(three_one, Since { major: 3, minor: 1 });
+        assert!(!three_one.admits(at(2, 13)), "a higher minor of 2");
         assert!(!three_one.admits(at(3, 0)));
         assert!(three_one.admits(at(3, 1)));
         let two_four = Since { major: 2, minor: 4 };

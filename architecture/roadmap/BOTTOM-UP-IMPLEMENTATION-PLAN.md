@@ -7082,12 +7082,14 @@ is brought with. The requirements are SPIKE-003's expected evidence
   (`tests/kademlia/tests/overlay_health.rs`), 50 of 50 there and
   green in CI, unchanged since 2026-09-25; the cause is not found
   (their j169).
-- *Not implemented:* the `Snapshot` command and response (no such
-  command in `kademlia-control-api` or the driver); server mode
-  consuming AutoNAT or relay evidence
-  (`crates/discovery/kademlia/src/health.rs` caps server mode at
-  `Degraded` "before Stage 11", and nothing feeds a verdict or a
-  reservation into Kademlia's mode or health).
+- *Not implemented when the census was taken, and since changed (the
+  note of 2026-12-13):* the `Snapshot` command and response (no such
+  command in `kademlia-control-api` or the driver; it stays absent,
+  the status block answering it); server mode consuming AutoNAT or
+  relay evidence (`crates/discovery/kademlia/src/health.rs` then
+  capped server mode at `Degraded` "before Stage 11", and nothing fed
+  a verdict or a reservation into Kademlia's mode or health; it now
+  reads both strong classes).
 - *No test, and none buildable on one host today:* disjoint paths and
   several seeds reducing capture, which needs a router that lies in a
   topology where capture happens without them (SPIKE-003 found none
@@ -7103,15 +7105,15 @@ is owed; and the go for server mode to consume Stage 11's evidence,
 which changes behaviour and rests on SPIKE-004's four deferred limits.
 
 **2026-12-11 (ii), the three ruled by architect-cto.** The first and
-the third owe code, not built as this note is written and
-p2p-network-dev's to build after the `v0.5.0` cut; the second owes
-none. None moves the refusal of an implied `enabled`.
+the third owed code, not built as this note was written and
+p2p-network-dev's to build after the `v0.5.0` cut (both built since,
+the note of 2026-12-13); the second owes none. None moves the refusal of an implied `enabled`.
 
 - *`Snapshot`.* The status surface as built did not stand in: it
   carried one Kademlia value, the count of dropped record writes. The
   carrier is ruled to be the status read all the same, and the command
   is withdrawn (ADR-0009 A 2026-12-11, `kademlia-integration.md` §3):
-  the seven fields are owed as a Kademlia block of that read, absent
+  the seven fields were owed as a Kademlia block of that read, absent
   with Kademlia off, and owed before the gate is put as passable.
 - *Dial volume by query class.* No production counter is owed. The
   item is SPIKE-003's expected evidence and the spike met it (K23),
@@ -7135,6 +7137,63 @@ none. None moves the refusal of an implied `enabled`.
   discharged by it: they bound what a strong class means outside the
   measured matrix, and whether that is enough for the default is the
   owner's at the gate (ADR-0034 rule 7).
+
+**2026-12-13, the two pieces built (p2p-network-dev's j170).** Both
+pieces the note of 2026-12-11 (ii) left owed are in the code. Neither
+moves the refusal of an implied `enabled`, and neither puts the gate
+as passable: that stays the owner's.
+
+- *The Kademlia block.* The runtime's status read carries the seven
+  fields and the admin socket serves them as `admin.status`'s
+  `kademlia` member at IPC 3.1 (ADR-0009 A 2026-12-13, `LOCAL-IPC.md`
+  A 2026-12-13). Held by
+  `crates/transport/libp2p/tests/kademlia_status.rs` (the block absent
+  with Kademlia off and present in both modes with it on; the routing
+  counts; queries and held dials in flight, then zero), by the
+  composition case
+  `the_admin_status_carries_the_kademlia_block_at_three_one`
+  (`crates/transport/composition/tests/admin.rs`), and for 3.0 against
+  3.1 by `the_kademlia_block_is_served_at_three_one_only`
+  (`ipc-protocol`) and
+  `a_status_carries_the_kademlia_block_at_three_one_only`
+  (`ipc-server`). The `Snapshot` command stays absent, as ruled.
+- *Server mode and Stage 11's evidence.* `health.rs` no longer caps
+  server mode. It reads the two strong classes from
+  `ConnectivitySummary`, `direct_inbound` verified public or one
+  active reservation, which composition hands the provider with each
+  state publish (`publish_state`, from the status that publish
+  reads), which also follows each round the driver's tick runs, and
+  from `first_round`'s own status read, before the first round and
+  before any publish. The read after a tick's round is there because the
+  libp2p runtime queues its relay events under the base-capacity rule
+  (`buffer_informational`) and can drop one when its outbox has no
+  base room. A lapse returns the provider to `Degraded` either way,
+  from that read when no event said so; the published health
+  follows it at a later drain of the discovery manager. The mode is not
+  touched. Held over real sockets for the relay class, gain and loss,
+  by
+  `a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`,
+  with
+  `without_evidence_a_server_mode_kademlia_stays_degraded_where_a_client_is_healthy`
+  beside it, and the read after a tick's round by
+  `a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`
+  (`crates/transport/composition/tests/kademlia_reachability.rs`).
+  That last case withholds the whole event-driven announce through a
+  test hook, more than the outbox can drop: it shows that read
+  moves the provider's health, not a full outbox, and not in how many
+  rounds.
+- *Limits carried by name.*
+  - §14's reason `server_reachability_unverified` has no carrier:
+    `ProviderHealth` has no reason field, so the state is `Degraded`
+    and no reason is shown.
+  - An active relay reservation with no advertised address counts as
+    strong: the summary counts active reservations, and §14's
+    "advertised" is not read.
+  - The AutoNAT strong class is held at unit level alone
+    (`health.rs`): one host refuses loopback and private addresses as
+    public, so no case reaches `verified_public` over a socket.
+  - SPIKE-004's four deferred limits stand as the note of 2026-12-11
+    (ii) left them.
 
 ## 23. Parallel workstreams
 
@@ -11475,15 +11534,29 @@ its next branch carries them, and each is marked so below.
   not on `main`. The
   Accept under an added identity is proved on the desktop (the note
   of 2026-12-11) and run on no phone.
-- **The switch on a phone** stays as the note of 2026-12-11 (ii) has
-  it. From #885 the case also refused to start under an identity that
+- **The switch on a phone** stayed, as this note was written, as the
+  note of 2026-12-11 (ii) had it; the restatement of 2026-12-13 below
+  says what changed. From #885 the case also refused to start under an identity that
   already held a contact, before it made anything, so on a phone
   whose first identity held contacts it did not run. (Changed with
   #903, 35a820b1e: the case makes its conversations from a plain text
   and acts on no Contacts row, so that refusal is gone; it reads each
   identity's Chats, Contacts and Trust before and after and fails if
-  they differ. It has run on no phone since that change, by the lane's
-  OBSERVATION 01a26f22-72d2.)
+  they differ. As this note was written it had run on no phone since
+  that change, by the lane's OBSERVATION 01a26f22-72d2. Restated
+  2026-12-13, read by architect-cto from
+  `apps/human-android/device-runs/2026-12-10-stage-22-phones.md` on
+  `main` at f73b83aa3, read and not run: the case passed on the Pixel
+  9a at 1d1198688, #903's head after its third review round (by `git
+  diff 1d1198688..67d9ab35c`, and not by that record, the four commits
+  after it to the merged head change the record alone), as that file's
+  run 17, each identity's Chats, Contacts and Trust reading as before.
+  Its reads do not show
+  that the host cannot deliver the plain text twice, and the added
+  identity's Chats were not read again after its own read, so a later
+  delivery under it would not have been seen. As restated the case
+  had run on no A40: the phone could not be reached after run 17, and
+  the case was carried there by name.)
 - **Unchanged from the census:** the lock screen's draw, on no phone;
   the replacement stopped by the service's end, the refused
   replacement and "after a Save of a name, Replace shows", host cases;

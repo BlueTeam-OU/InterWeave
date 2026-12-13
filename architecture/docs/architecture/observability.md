@@ -97,7 +97,7 @@ Do not use raw EndpointIds as unbounded metric labels. Per-endpoint detail belon
 
 ## Kademlia diagnostics
 
-Kademlia diagnostics are part of the standard configured v1 posture when the default-enabled provider is present. Endpoint IDs and endpoint-directory data are not DHT diagnostics and must not be inserted into Kademlia records/labels.
+Kademlia diagnostics are part of the standard configured v1 posture when the default-enabled provider is present. Endpoint IDs and endpoint-directory data are not DHT diagnostics and must not be inserted into Kademlia records/labels. The driver's bounded state — mode, protocol hash, routing-table and bucket counts, queries in flight by class, pending behaviour dials, last query progress — is an operator's read: `admin.status`'s `kademlia` block on the admin socket, from IPC 3.1, absent with Kademlia off (`LOCAL-IPC.md`, `admin.status`, A 2026-12-13; ADR-0009 A 2026-12-11).
 
 
 Identity observability may expose algorithm, PeerId, key-file health, and whether an offline backup has been operator-acknowledged **only if that acknowledgement is non-secret state**. It must never expose recovery words, raw secret bytes, or phrase-derived material.
