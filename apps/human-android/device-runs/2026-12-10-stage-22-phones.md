@@ -355,14 +355,15 @@ Under architect-cto's `01a26b76`, each act read its list first.
 
   The overlays then held the first identity only and `"peers": []`.
 
-The switch case was then held until both causes were known: why the hidden
-conversation stayed listed, and a Peers row handle that holds across a
-switch. PR #903 changed both in code, on the host: a conversation hidden
-for the session leaves the windowed Chats list (the second cause, the
-hide not applying, was a product defect), and a Peers row's handle
-holds across a switch to an identity holding an older read and back.
-The host tests do not rule out the first cause, a second delivery of the
-plain text; run 17 is the case on a phone after those changes.
+The switch case was then held until two questions were answered: why
+the hidden conversation stayed listed, and how a Peers row's handle can
+hold across a switch. PR #903 answered each in code, on the host: a
+conversation hidden for the session leaves the windowed Chats list (of
+run 15's two candidates, the hide not applying was a product defect),
+and a Peers row's handle holds across a switch to an identity holding an
+older read and back. The host tests do not rule out run 15's other
+candidate, a second delivery of the plain text; run 17 is the case on a
+phone after those changes.
 
 ### Run 17, Pixel, 2026-12-13 about 12:37 UTC: the switch case passes
 
@@ -378,13 +379,17 @@ identity (pass, 69 s). The switch case passed (895 s).
   `contacts: {}`, `trusted: 0`); the first identity read once more at
   the case's end, empty.
 - **What the pass shows.** Under each identity the case made a
-  conversation from the host's plain text, took the switch and back on
-  every acting screen, and then removed the conversation and the host's
-  trust by the handles it recorded before the switch, and the host's
-  Peers row once by its handle: each identity's Chats then read as
-  before, so the hidden conversation left the list on the phone and no
-  second delivery listed it again during the case. That the host cannot
-  deliver the text twice is not shown.
+  conversation from the host's plain text and took the switch and back
+  on every acting screen. Then, identity by identity, it hid the
+  conversation and removed the host's trust by the handles it had
+  recorded before the switch, and read that identity's Chats once: each
+  read as before. So the hidden conversation had left the list on the
+  phone by that read, and no second delivery had listed it again by
+  then. The added identity's Chats were not read after its own read, so
+  a later delivery under it would not have been seen. The case then
+  removed the host's Peers row once by its handle and read the first
+  identity again. That the host cannot deliver the text twice is not
+  shown.
 - **The owner's clipboard.** The paste that adds the host overwrote it
   (`kept=false` on API 37); the case's end cleared the host's address
   from it.
