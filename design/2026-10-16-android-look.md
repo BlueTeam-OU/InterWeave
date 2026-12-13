@@ -171,29 +171,29 @@ From the top:
   the desktop, Escape), or when opening a notification of the identity
   in front shows that identity's Chats over the open conversation
   (Android; `design/2026-11-04-identities.md` §9), focus goes to that
-  conversation's row on the Chats list, scrolled into view. Focus
-  goes to the row where the list shows it when the person comes
-  back: while the conversation was open, a message that arrived in another conversation may have moved
-  the row. The person goes on from where they were in the list, and a
-  person who uses a keyboard or switch access does not start again
-  from the top of the list (WCAG 2.4.3, focus order). The rule holds
-  whichever control in the conversation had focus. The rule also
-  holds when no control had focus, as after a touch on the back arrow
-  or a Back gesture: the row takes focus all the same, and draws its
-  ring as §7 says of keyboard focus. If the conversation has no row
-  on Chats when the person comes back, focus goes to the
-  "Conversations" title (§9). The conversation has no row, for
-  example, when the person left a channel while it was open and it
-  holds nothing unread or kept (`design/2026-12-03-channel-join-leave.md`
-  §7.3); when every message row it held was dismissed or cancelled
-  while it was open (swipe spec §5, §8); or when a direct
-  conversation that the person opened with "Open conversation" on a
-  contact's route row (`design/2026-10-21-contact-cards.md` §6.3)
-  held no item then and still holds none. §11 item 24 gives every
-  case and its check. Other ways of leaving keep their own
-  targets: "Hide conversation" in the conversation's header (swipe
-  spec §10), and an identity's Switch back
-  (`design/2026-11-04-identities.md`). With the list and the
+  conversation's row on the Chats list, scrolled into view. Focus goes
+  to the row where the list shows it when the person comes back: while
+  the conversation was open, a message that arrived in another
+  conversation may have moved the row. The person goes on from where
+  they were in the list, and a person who uses a keyboard or switch
+  access does not start again from the top of the list (WCAG 2.4.3,
+  focus order). The rule holds whichever control in the conversation
+  had focus. The rule also holds when no control had focus, as after a
+  touch on the back arrow or a Back gesture: the row takes focus all
+  the same, and draws its ring as §7 says of keyboard focus. If the
+  conversation has no row on Chats when the person comes back, focus
+  goes to the "Conversations" title (§9). The conversation has no row,
+  for example, when the person left a channel while it was open and it
+  holds nothing unread or kept
+  (`design/2026-12-03-channel-join-leave.md` §7.3); when every message
+  row it held was dismissed or cancelled while it was open (swipe spec
+  §5, §8); or when a direct conversation that the person opened with
+  "Open conversation" on a contact's route row
+  (`design/2026-10-21-contact-cards.md` §6.3) held no item then and
+  still holds none. §11 item 24 gives every case and its check. Other
+  ways of leaving keep their own targets: "Hide conversation" in the
+  conversation's header (swipe spec §10), and an identity's Switch
+  back (`design/2026-11-04-identities.md`). With the list and the
   conversation side by side, Back leaves the app and no conversation
   is closed (§8), so this rule never applies there.
 - **The list.** Each conversation is a Material list item, at least
