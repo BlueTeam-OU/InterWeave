@@ -11493,9 +11493,9 @@ its next branch carries them, and each is marked so below.
   Chats, Contacts and Trust reading as before. Its reads do not show
   that the host cannot deliver the plain text twice, and the added
   identity's Chats were not read again after its own read, so a later
-  delivery under it would not have been seen. The case has run on no
-  A40: the phone could not be reached after run 17 and carries the
-  case by name.)
+  delivery under it would not have been seen. As restated the case
+  had run on no A40: the phone could not be reached after run 17, and
+  the case was carried there by name.)
 - **Unchanged from the census:** the lock screen's draw, on no phone;
   the replacement stopped by the service's end, the refused
   replacement and "after a Save of a name, Replace shows", host cases;
