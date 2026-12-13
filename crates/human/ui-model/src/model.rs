@@ -1542,10 +1542,14 @@ impl UiModel {
         };
         let mut by: BTreeMap<&ConversationKey, ConversationSummary> = BTreeMap::new();
         // The windowed mode lists every conversation the store shows a row
-        // of, held or not, counted as the store counts it: a held unread
-        // row is among the store's, so it is not counted again below.
+        // of, held or not, but those hidden for the session, counted as the
+        // store counts it: a held unread row is among the store's, so it is
+        // not counted again below.
         if let Some(windowed) = &self.windowed {
             for stored in windowed.iter() {
+                if windowed.is_hidden(&stored.conversation) {
+                    continue;
+                }
                 if let Some(newest) = &stored.newest {
                     let last = newest.last();
                     let at = last.local_at;

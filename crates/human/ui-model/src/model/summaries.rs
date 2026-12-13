@@ -69,6 +69,15 @@ pub(super) struct Summaries {
     /// over, or at a relist's re-base, so it holds only rows committed and
     /// not handed over yet.
     paged_first: BTreeSet<RowId>,
+    /// Conversations hidden from Chats for the session, each with the
+    /// newest row the summaries showed when it was hidden. Kept here and
+    /// not read off the held items, which a closed snackbar drops. A key
+    /// enters only for a conversation these summaries list, and leaves on
+    /// a new row in it ([`Self::arrived`]), an Undo ([`Self::unhide`]), or
+    /// a re-base that no longer lists it, lists a newer newest row, or
+    /// counts an unread or kept row of it ([`Self::keep_hidden_of`]); so it
+    /// is no larger than the summaries, which the store's listing bounds.
+    hidden: BTreeMap<ConversationKey, NewestRow>,
 }
 
 impl Summaries {
@@ -81,7 +90,40 @@ impl Summaries {
             counted_through,
             handed_through: None,
             paged_first: BTreeSet::new(),
+            hidden: BTreeMap::new(),
         }
+    }
+
+    /// Hide `conversation` from the list, if these summaries list it.
+    pub(super) fn hide(&mut self, conversation: &ConversationKey) {
+        if let Some(newest) = self.by.get(conversation).and_then(|s| s.newest.clone()) {
+            self.hidden.insert(conversation.clone(), newest);
+        }
+    }
+
+    /// Bring `conversation` back to the list.
+    pub(super) fn unhide(&mut self, conversation: &ConversationKey) {
+        self.hidden.remove(conversation);
+    }
+
+    /// Whether `conversation` is hidden from the list.
+    pub(super) fn is_hidden(&self, conversation: &ConversationKey) -> bool {
+        self.hidden.contains_key(conversation)
+    }
+
+    /// Carry `old`'s hidden conversations over a re-base: only those these
+    /// summaries still list with the very newest row they were hidden at
+    /// and holding no unread or kept row -- a conversation the store shows
+    /// anew is listed again.
+    fn keep_hidden_of(&mut self, old: BTreeMap<ConversationKey, NewestRow>) {
+        self.hidden = old
+            .into_iter()
+            .filter(|(key, newest)| {
+                self.by.get(key).is_some_and(|s| {
+                    s.unread == 0 && s.kept == 0 && s.newest.as_ref() == Some(newest)
+                })
+            })
+            .collect();
     }
 
     fn above_mark(&self, row: RowId) -> bool {
@@ -109,7 +151,9 @@ impl Summaries {
     }
 
     /// A row the store committed unread: counted, and the newest if it is.
+    /// A new row brings a hidden conversation back to the list.
     pub(super) fn arrived(&mut self, conversation: &ConversationKey, newest: NewestRow) {
+        self.hidden.remove(conversation);
         let summary = self
             .by
             .entry(conversation.clone())
@@ -269,7 +313,10 @@ impl UiModel {
         if self.windowed.is_none() {
             return;
         }
-        let summaries = Summaries::of(summaries, counted_through);
+        let mut summaries = Summaries::of(summaries, counted_through);
+        if let Some(old) = self.windowed.as_mut() {
+            summaries.keep_hidden_of(std::mem::take(&mut old.hidden));
+        }
         let missed = self.windows.open_conversation().cloned().filter(|open| {
             summaries
                 .by
@@ -619,6 +666,31 @@ mod tests {
         let now = listed(&model, P);
         assert_eq!(now.unread, 7);
         assert_eq!(now.last.as_ref().unwrap().preview.shown(), "after a while");
+    }
+
+    /// The hidden marks hold only conversations the summaries list: a hide
+    /// of one they do not list leaves no mark, so the marks are no more
+    /// than the summaries are, and a re-base that drops a conversation
+    /// drops its mark. Mutation: `hide` inserting without the summary.
+    #[test]
+    fn hidden_marks_are_bounded_by_the_listed_conversations() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 0, Table::Unread, 1, 10, "read")],
+            None,
+        );
+        let windowed = model.windowed.as_mut().expect("windowed");
+        windowed.hide(&direct(Q));
+        assert!(!windowed.is_hidden(&direct(Q)), "not listed: no mark");
+        assert!(windowed.hidden.is_empty());
+        windowed.hide(&direct(P));
+        assert_eq!(windowed.hidden.len(), 1);
+        model.summaries_listed(Vec::new(), None);
+        assert!(
+            model.windowed.as_ref().expect("windowed").hidden.is_empty(),
+            "a re-base that lists nothing drops the mark"
+        );
     }
 
     /// A path notice for a peer whose conversation the start summarised is

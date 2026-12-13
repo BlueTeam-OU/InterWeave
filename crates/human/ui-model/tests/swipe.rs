@@ -8,13 +8,14 @@
 
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{
-    ClientEvent, Destination, Origin, OutboundStatus, OutboundUpdate,
+    ClientEvent, Destination, Origin, OutboundStatus, OutboundUpdate, Received,
 };
 use interweave_human_core::{AppMessageId, RowId};
 use interweave_human_ui_model::LabelKey;
 use interweave_human_ui_model::{
-    Announce, Confirmation, ConversationKey, FocusTarget, Intent, ItemKey, ListedInbound, Reply,
-    RowAction, SESSION_ITEM_CAP, SwipeOffer, Table, UiModel, UndoClosed,
+    Announce, Confirmation, ConversationKey, FocusTarget, Intent, ItemKey, ListedInbound,
+    NewestRow, Reply, RowAction, SESSION_ITEM_CAP, StoredSummary, SwipeOffer, Table, UiModel,
+    UndoClosed,
 };
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
@@ -1710,4 +1711,267 @@ fn a_cancel_snackbar_says_channel_only_for_a_channel_post() {
             channel: false,
         }
     );
+}
+
+// --- Hide in the windowed mode ---------------------------------------------
+//
+// A model started from the store's summaries lists a conversation by its
+// summary, held rows or none: hiding must leave the list there too.
+
+/// The summary the store gives of `from`'s conversation: `unread` unread
+/// rows, `kept` kept ones, and row `newest_row` the newest, at that time.
+fn summary_of(from: &TransportIdentity, unread: u64, kept: u64, newest_row: i64) -> StoredSummary {
+    StoredSummary {
+        conversation: key(from),
+        unread,
+        kept,
+        newest: Some(NewestRow::message(
+            Table::Unread,
+            row(newest_row),
+            u64::try_from(newest_row).expect("small"),
+            "hello",
+        )),
+    }
+}
+
+/// A windowed model with `p`'s conversation (unread row 1) and `q`'s (unread
+/// row 2), both read, so the store holds nothing of either unread.
+fn windowed_read(p: &TransportIdentity, q: &TransportIdentity) -> UiModel {
+    let mut model = UiModel::new();
+    model.started(
+        Vec::new(),
+        vec![summary_of(p, 1, 0, 1), summary_of(q, 1, 0, 2)],
+        None,
+    );
+    read(&mut model, p, 1, 1);
+    read(&mut model, q, 2, 2);
+    assert_eq!(listed(&model), [key(q), key(p)]);
+    model
+}
+
+fn listed(model: &UiModel) -> Vec<ConversationKey> {
+    model.conversations().into_iter().map(|c| c.key).collect()
+}
+
+fn received(from: &TransportIdentity, n: i64, at: u64) -> Received {
+    Received {
+        row: row(n),
+        origin: Origin::Direct {
+            peer: from.clone(),
+            endpoint: endpoint("human"),
+        },
+        envelope: envelope(u32::try_from(n).expect("small"), "later"),
+        received_at: at,
+    }
+}
+
+/// Mutation: the list not taking a hidden conversation out of the
+/// summaries' (`conversations`), or `hide` not marking it.
+#[test]
+fn a_hidden_conversation_leaves_the_windowed_list_and_stays_out_after_the_snackbar() {
+    let (p, q) = (peer(), peer());
+    let mut model = windowed_read(&p, &q);
+    assert!(model.conversation_hide_offered(&key(&q)));
+    model.hide_conversation(&key(&q));
+    assert_eq!(listed(&model), [key(&p)], "the other is unaffected");
+    model.snackbar_closed(snack_id(&model));
+    assert_eq!(
+        listed(&model),
+        [key(&p)],
+        "its items are gone, it stays out"
+    );
+}
+
+/// Mutation: the Undo not clearing the mark.
+#[test]
+fn undo_lists_a_windowed_conversation_hidden_again() {
+    let (p, q) = (peer(), peer());
+    let mut model = windowed_read(&p, &q);
+    model.hide_conversation(&key(&q));
+    assert_eq!(model.undo(snack_id(&model)), None);
+    assert_eq!(listed(&model), [key(&q), key(&p)]);
+    // The held items list it too, so the summary's own mark shows only
+    // once they are let go of: a flood of other messages evicts them.
+    for n in 0..SESSION_ITEM_CAP {
+        read(
+            &mut model,
+            &p,
+            100 + i64::try_from(n).expect("small"),
+            100 + n as u64,
+        );
+    }
+    assert!(model.messages(&key(&q)).is_empty(), "evicted");
+    assert!(
+        listed(&model).contains(&key(&q)),
+        "still listed by its summary"
+    );
+}
+
+/// A message `received` into a conversation the window does not hold
+/// returns early, leaving only its summary: that alone brings the
+/// conversation back, snackbar open or closed. Mutation: `arrived` not
+/// clearing the mark.
+#[test]
+fn an_arrival_lists_a_hidden_windowed_conversation_again() {
+    let (p, q) = (peer(), peer());
+    let mut model = windowed_read(&p, &q);
+    model.hide_conversation(&key(&q));
+    model.snackbar_closed(snack_id(&model));
+    model.received(received(&q, 5, 50));
+    let after = model
+        .conversations()
+        .into_iter()
+        .find(|c| c.key == key(&q))
+        .expect("listed again");
+    assert_eq!(after.unread, 1);
+
+    // And under an open snackbar.
+    model.hide_conversation(&key(&p));
+    assert!(!listed(&model).contains(&key(&p)));
+    model.received(received(&p, 6, 60));
+    assert!(listed(&model).contains(&key(&p)));
+}
+
+/// A re-base lists a hidden conversation again when the store no longer
+/// lists it (then lists it anew), or lists a newer newest row; it keeps it
+/// hidden when the store says the same. Mutation: `keep_hidden_of` keeping
+/// every mark, or none.
+#[test]
+fn a_rebase_keeps_the_mark_only_for_the_same_newest_row() {
+    let (p, q) = (peer(), peer());
+    let mut model = windowed_read(&p, &q);
+    model.hide_conversation(&key(&q));
+    model.snackbar_closed(snack_id(&model));
+
+    model.summaries_listed(vec![summary_of(&q, 0, 0, 2), summary_of(&p, 0, 0, 1)], None);
+    assert_eq!(listed(&model), [key(&p)], "the same newest: still hidden");
+
+    model.summaries_listed(vec![summary_of(&p, 0, 0, 1)], None);
+    assert_eq!(listed(&model), [key(&p)]);
+    model.summaries_listed(vec![summary_of(&q, 0, 0, 2), summary_of(&p, 0, 0, 1)], None);
+    assert_eq!(
+        listed(&model),
+        [key(&q), key(&p)],
+        "not listed by one re-base: no mark left"
+    );
+
+    let mut model = windowed_read(&p, &q);
+    model.hide_conversation(&key(&q));
+    model.snackbar_closed(snack_id(&model));
+    model.summaries_listed(vec![summary_of(&q, 0, 0, 9), summary_of(&p, 0, 0, 1)], None);
+    assert!(listed(&model).contains(&key(&q)), "a newer newest row");
+}
+
+/// A re-base counting an unread or kept row of a hidden conversation lists
+/// it, whatever its newest row. Mutation: `keep_hidden_of` not looking at
+/// the counts.
+#[test]
+fn a_rebase_counting_unread_or_kept_rows_lists_a_hidden_conversation() {
+    let (p, q) = (peer(), peer());
+    for (unread, kept) in [(1, 0), (0, 1)] {
+        let mut model = windowed_read(&p, &q);
+        model.hide_conversation(&key(&q));
+        model.snackbar_closed(snack_id(&model));
+        model.summaries_listed(
+            vec![summary_of(&q, unread, kept, 2), summary_of(&p, 0, 0, 1)],
+            None,
+        );
+        assert!(
+            listed(&model).contains(&key(&q)),
+            "{unread} unread {kept} kept"
+        );
+    }
+}
+
+/// The store holding an unread or kept row of the conversation, held or
+/// not, refuses the hide (§10). Mutation: the guard removed.
+#[test]
+fn a_windowed_conversation_the_store_holds_unread_or_kept_rows_of_is_not_offered() {
+    let q = peer();
+    for (unread, kept) in [(2, 0), (1, 1)] {
+        let mut model = UiModel::new();
+        model.started(Vec::new(), vec![summary_of(&q, unread, kept, 2)], None);
+        read(&mut model, &q, 2, 2);
+        assert!(
+            !model.conversation_hide_offered(&key(&q)),
+            "{unread} unread {kept} kept"
+        );
+        model.hide_conversation(&key(&q));
+        assert_eq!(listed(&model), [key(&q)], "refused: nothing hidden");
+    }
+}
+
+/// Single-message Hide of the last shown message of a windowed
+/// conversation.
+#[test]
+fn hiding_the_last_shown_message_of_a_windowed_conversation() {
+    let (p, q) = (peer(), peer());
+    let mut model = windowed_read(&p, &q);
+    let item = item_at(&model, &key(&q), 2);
+    model.hide(item);
+    assert_eq!(listed(&model), [key(&p)]);
+    model.snackbar_closed(snack_id(&model));
+    assert_eq!(listed(&model), [key(&p)]);
+}
+
+/// The message's own Undo lists the conversation again, and a message
+/// hidden while another is shown, or while the store holds unread rows of
+/// it, takes nothing off the list. Mutations: `unhide_all` not clearing
+/// the items' conversations; the `nothing_left` or store-count checks of
+/// `hide` removed.
+#[test]
+fn a_messages_hide_takes_its_windowed_conversation_only_when_nothing_else_is_left() {
+    let (p, q) = (peer(), peer());
+    let mut model = windowed_read(&p, &q);
+    let item = item_at(&model, &key(&q), 2);
+    model.hide(item);
+    assert_eq!(model.undo(snack_id(&model)), None);
+    assert_eq!(listed(&model), [key(&q), key(&p)]);
+
+    let second = read(&mut model, &q, 3, 3);
+    let first = item_at(&model, &key(&q), 2);
+    model.hide(second);
+    assert_eq!(listed(&model), [key(&q), key(&p)], "another is shown");
+    model.hide(first);
+    assert_eq!(listed(&model), [key(&p)]);
+
+    // Held items list it now, the summary when they are let go of.
+    let mut model = windowed_read(&p, &q);
+    let only = item_at(&model, &key(&q), 2);
+    model.hide(only);
+    assert_eq!(model.undo(snack_id(&model)), None);
+    for n in 0..SESSION_ITEM_CAP {
+        read(
+            &mut model,
+            &p,
+            100 + i64::try_from(n).expect("small"),
+            100 + n as u64,
+        );
+    }
+    assert!(model.messages(&key(&q)).is_empty(), "evicted");
+    assert!(listed(&model).contains(&key(&q)), "the Undo listed it");
+
+    let mut model = windowed_read(&p, &q);
+    let second = read(&mut model, &q, 3, 3);
+    model.hide(second);
+    model.snackbar_closed(snack_id(&model));
+    for n in 0..SESSION_ITEM_CAP {
+        read(
+            &mut model,
+            &p,
+            100 + i64::try_from(n).expect("small"),
+            100 + n as u64,
+        );
+    }
+    assert!(model.messages(&key(&q)).is_empty(), "evicted");
+    assert!(
+        listed(&model).contains(&key(&q)),
+        "a message was left unhidden"
+    );
+
+    let mut stored = UiModel::new();
+    stored.started(Vec::new(), vec![summary_of(&q, 2, 0, 2)], None);
+    let held = read(&mut stored, &q, 2, 2);
+    stored.hide(held);
+    assert_eq!(listed(&stored), [key(&q)], "the store holds an unread row");
 }

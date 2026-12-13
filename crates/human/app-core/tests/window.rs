@@ -115,6 +115,7 @@ fn message(n: u32, from: &TransportIdentity, at: u64) -> NewInbound {
 struct Blind {
     renders: usize,
     window: Vec<WindowEvent>,
+    events: Vec<ViewEvent>,
 }
 
 impl Surface for Blind {
@@ -122,7 +123,7 @@ impl Surface for Blind {
         self.renders += 1;
     }
     fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
-        Vec::new()
+        std::mem::take(&mut self.events)
     }
     fn take_window(&mut self) -> Vec<WindowEvent> {
         std::mem::take(&mut self.window)
@@ -371,6 +372,42 @@ async fn an_opened_conversation_pages_its_rows_in_from_the_store() {
         .filter(|u| matches!(u, Update::Page(_)))
         .count();
     assert_eq!(pages, 2, "the exhausted edge asks nothing more");
+}
+
+/// A conversation read and hidden leaves Chats of a model started from the
+/// store's summaries, through the real store. Mutation: the windowed list
+/// taking no account of the hide (`UiModel::conversations`).
+#[tokio::test]
+async fn a_read_conversation_hidden_leaves_the_windowed_list() {
+    let from = peer();
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, texts(&from, 2)));
+    let key = direct(&from);
+    let listed = |root: &Root| root.model().conversations().iter().any(|c| c.key == key);
+    assert!(listed(&root));
+
+    root.model.window(WindowInput::Opened(key.clone()));
+    root.turn().await;
+    let reads = root.model().conversation_viewed(&key, true);
+    assert_eq!(reads.len(), 2);
+    root.model
+        .surface_mut()
+        .events
+        .extend(reads.into_iter().map(ViewEvent::Intent));
+    root.turn().await;
+    root.model.window(WindowInput::Closed(key.clone()));
+    root.turn().await;
+    assert!(listed(&root), "read, and still listed");
+    assert!(root.model().conversation_hide_offered(&key));
+
+    root.model
+        .surface_mut()
+        .events
+        .push(ViewEvent::Intent(Intent::HideConversation(key.clone())));
+    root.turn().await;
+    assert!(!listed(&root), "hidden");
+    root.turn().await;
+    assert!(!listed(&root), "and stays hidden");
 }
 
 /// Paging a conversation of more unread cards than the read proposals the
