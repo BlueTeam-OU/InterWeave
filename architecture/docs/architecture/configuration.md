@@ -59,7 +59,7 @@ Normative rules:
 - within the profile an id equal to another entry's is refused at load, and an alias is unique (`AliasTaken`), `contracts/ENDPOINTS.md`;
 - at most 64 configured endpoints;
 - `default_direct_endpoint`, when set, references an enabled entry;
-- endpoint `static-subset` peer lists must be subsets of profile `trust.allowed_peers`;
+- endpoint `static_subset` peer lists must be subsets of profile `trust.allowed_peers`;
 - endpoint policy can narrow but never widen profile trust;
 - number of enabled `advertise: true` endpoints cannot exceed directory maximum;
 - client kind is a hygiene check, not authentication;
