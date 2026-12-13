@@ -395,7 +395,7 @@ identity (pass, 69 s). The switch case passed (895 s).
 - **Not run: the A40.** architect-cto's `01a2687f` put the Pixel first,
   and after this pass their `01a26f7c` sent the case to the A40 under the
   same word and conditions, or, if the phone could not be reached, to be
-  carried by name. At about 13:05 UTC the A40 (`192.168.100.6`) answered
+  carried by name. At about 13:00 UTC the A40 (`192.168.100.6`) answered
   a ping, but its last adb port was closed and no TCP port from 30000 to
   49999 was open: Wireless debugging was off or had moved, which only a
   person at the phone can change. Its lease was free and was not taken.
