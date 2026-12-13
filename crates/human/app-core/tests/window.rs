@@ -692,8 +692,8 @@ async fn a_report_that_changes_what_is_drawn_draws_and_a_place_never_does() {
     );
 }
 
-/// TEST BUILDS ONLY (`test-hooks`): a store of `count` unread text rows
-/// from `from`.
+/// A store of `count` unread text rows from `from`, for the cases below
+/// (most of them lay `test-hooks` faults on it).
 fn texts(from: &TransportIdentity, count: u32) -> HumanStore {
     let mut store = HumanStore::open_in_memory(
         &interweave_test_support::endpoint_keys::endpoint_id("human"),
