@@ -263,6 +263,7 @@ edit "$F" "$HEAD" "$HEAD (\`ipc/send-params\` $STALE)" || exit 1
 expect_fail "$R" 6 "$(line_of "$F" "$HEAD")" "an ipc/ stamp below its file"
 for pass_case in "current:(\`send-params\` $SEND)" "history:(\`ipc/send-params\` $STALE) brought 2.6" \
                  "history-comma:(\`ipc/send-params\` $STALE), brought 2.6" \
+                 "history-semicolon:(\`ipc/send-params\` $STALE); brought 2.6" \
                  "no-schema:(\`no-such\` $STALE)" "dated:(\`send-params\` $STALE, A 2026-01-01)"; do
     R="$(copy "r6-${pass_case%%:*}")"; F="$R/$CONTRACT"
     edit "$F" "$HEAD" "$HEAD ${pass_case#*:}" || exit 1
