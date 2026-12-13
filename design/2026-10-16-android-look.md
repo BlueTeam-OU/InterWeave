@@ -185,12 +185,15 @@ From the top:
   goes to the "Conversations" title (§9). The conversation has no row,
   for example, when the person left a channel while it was open and it
   holds nothing unread or kept
-  (`design/2026-12-03-channel-join-leave.md` §7.3); when every message
-  row it held was dismissed or cancelled while it was open (swipe spec
-  §5, §8); or when a direct conversation that the person opened with
-  "Open conversation" on a contact's route row
+  (`design/2026-12-03-channel-join-leave.md` §7.3); when a channel
+  not joined was listed only because of an unread post, and opening it
+  read that post (`design/2026-12-03-channel-join-leave.md` §6.4);
+  when every message row of a direct conversation was dismissed while
+  it was open (swipe spec §8); or when a direct conversation that the
+  person opened with "Open conversation" on a contact's route row
   (`design/2026-10-21-contact-cards.md` §6.3) held no item then and
-  still holds none. §11 item 24 gives every case and its check. Other
+  still holds none. A joined channel always keeps its row. §11 item 24
+  gives each case named here, with its check. Other
   ways of leaving keep their own targets: "Hide conversation" in the
   conversation's header (swipe spec §10), and an identity's Switch
   back (`design/2026-11-04-identities.md`). With the list and the
@@ -715,7 +718,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row | tests |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
-    | every message row of the conversation dismissed, or its only pending message row cancelled, then Back | the "Conversations" title | keyboard; tests |
+    | a channel not joined, listed only because of an unread post, opened (which reads the post), then Back | the "Conversations" title | keyboard; tests |
+    | every message row of a direct conversation dismissed, then Back | the "Conversations" title | keyboard; tests |
+    | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
     | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |
     | on Android, a notification of the identity in front opened while the conversation is open, focus on a bubble | that conversation's row, else the "Conversations" title | keyboard, on the phone, raising the notification as channel join/leave F17's check does; the desktop has no system notification (identities §9) |
     | the snackbar's Undo had focus | that conversation's row, else the "Conversations" title, as swipe spec §11 item 21 says for leaving the conversation | the check given there |
