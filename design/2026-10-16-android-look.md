@@ -706,7 +706,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
     | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row | tests |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
-    | the conversation no longer has a row on Chats (its only rows were read rows, and the session bound dropped them; the builder's hook brings the bound within reach), or never had one (it was opened with no item) | the "Conversations" title | tests |
+    | whichever control had focus, the conversation no longer has a row on Chats (its only rows were read rows, and the session bound dropped them; the builder's hook brings the bound within reach), or never had one (it was opened with no item) | the "Conversations" title | tests |
     | the snackbar's Undo had focus | that conversation's row: the row for leaving the conversation in swipe spec §11 item 21 | the check given there |
     | a channel's "Leave failed" Try again had focus | that conversation's row: `design/2026-12-03-channel-join-leave.md` F16 | the check given there |
     | Escape on the desktop | that conversation's row | blocked, not failed, while Escape does not close a conversation in a narrow window (channel join/leave F16) |

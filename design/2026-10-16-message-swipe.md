@@ -271,8 +271,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     Chats list it goes to the conversation's row, or its place in the
     same way. Leaving the conversation closes the snackbar too, and
     focus then goes where leaving the conversation puts it from any
-    control: that conversation's row on the Chats list (look spec §5,
-    "Back to Chats").
+    control (look spec §5, "Back to Chats"): that conversation's row on
+    the Chats list, or the "Conversations" heading when it has no row
+    there.
   - **Two headings become focusable.** The conversation's header title
     and the Chats screen's "Conversations" heading
     (`UiText::Conversations`) are plain text today, which keyboard focus
@@ -853,7 +854,7 @@ passed.
     | the snackbar times out, focus on its Undo | the first control of the action's row, or, for a removed row, as after a removal (§7) | keyboard |
     | the snackbar is swiped away or replaced, focus on its Undo | as for the timeout | keyboard |
     | any case above whose target is scrolled off screen (an Undo's restored row, a refused Cancel's row, the snackbar closing) | that target, scrolled into view | keyboard; the ui-slint view tests |
-    | leaving the conversation with focus on the snackbar's Undo | the conversation's row on the Chats list | keyboard |
+    | leaving the conversation with focus on the snackbar's Undo | the conversation's row on the Chats list, else the "Conversations" heading (look spec §5, "Back to Chats") | keyboard |
     | the app goes to the background with focus on the snackbar's Undo, then returns | as for the timeout | keyboard |
     | Chats: a swipe with TalkBack on | cannot occur, as above | — |
 
