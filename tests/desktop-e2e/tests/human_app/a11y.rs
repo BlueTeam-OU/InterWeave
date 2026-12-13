@@ -27,6 +27,40 @@ use crate::common::PATIENCE;
 /// The registry every application on the bus is listed under.
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 
+/// How long one AT-SPI or bus method call waits for its reply. zbus waits
+/// forever by default, and every wait here asks its deadline ([`PATIENCE`])
+/// only between calls, so a peer that is connected and never answers would
+/// hold one call, and the case with it, past the deadline. One call ending
+/// well inside `PATIENCE` is what lets the deadline be asked: a silent
+/// adapter fails the call, and the case, instead of hanging it.
+/// `method_timeout_ends_a_silent_call` fails if the connection stops
+/// carrying it.
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `reply` as the tree is read: a call that failed because the element
+/// went away is `None`, a call that went unanswered for [`CALL_TIMEOUT`]
+/// fails the case. Read as "gone" it would be a silent pass for every case
+/// that asserts a control is absent from a tree that a silent adapter left
+/// short.
+fn answered<T>(reply: zbus::Result<T>, call: &str) -> Option<T> {
+    match reply {
+        Ok(value) => Some(value),
+        Err(zbus::Error::InputOutput(e)) if e.kind() == std::io::ErrorKind::TimedOut => {
+            panic!("the AT-SPI adapter never answered {call} within {CALL_TIMEOUT:?}")
+        }
+        Err(_) => None,
+    }
+}
+
+/// A bus-daemon call's error as [`answered`] reads it: a transport failure
+/// (a timeout among them) stays the `zbus::Error` it was.
+fn bus_error(e: zbus::fdo::Error) -> zbus::Error {
+    match e {
+        zbus::fdo::Error::ZBus(inner) => inner,
+        other => other.into(),
+    }
+}
+
 /// One element of the tree, as read at one moment.
 #[derive(Debug, Clone)]
 pub(crate) struct Element {
@@ -41,6 +75,7 @@ pub(crate) struct Element {
 /// The accessibility bus, connected.
 pub(crate) struct Bus {
     conn: zbus::Connection,
+    address: String,
 }
 
 impl Bus {
@@ -54,19 +89,25 @@ impl Bus {
         };
         let conn = zbus::connection::Builder::address(address.as_str())
             .expect("an AT-SPI bus address")
+            .method_timeout(CALL_TIMEOUT)
             .build()
             .await
             .expect("the AT-SPI bus answers");
-        Self { conn }
+        Self { conn, address }
     }
 
     async fn from_session() -> String {
-        let session = zbus::Connection::session().await.unwrap_or_else(|e| {
-            panic!(
-                "no session bus ({e}): the accessibility cases read the window over \
+        let session = zbus::connection::Builder::session()
+            .expect("a session bus address")
+            .method_timeout(CALL_TIMEOUT)
+            .build()
+            .await
+            .unwrap_or_else(|e| {
+                panic!(
+                    "no session bus ({e}): the accessibility cases read the window over \
                  AT-SPI (run under tools/ci/with_display.sh)"
-            )
-        });
+                )
+            });
         let reply = session
             .call_method(
                 Some("org.a11y.Bus"),
@@ -112,16 +153,19 @@ impl Bus {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for app in root.get_children().await.unwrap_or_default() {
+        let apps = answered(root.get_children().await, "GetChildren").unwrap_or_default();
+        for app in apps {
             let name = match app.as_accessible_proxy(&self.conn).await {
-                Ok(proxy) => proxy.name().await.unwrap_or_default(),
+                Ok(proxy) => answered(proxy.name().await, "Name").unwrap_or_default(),
                 Err(e) => format!("({e})"),
             };
             let pid = match app.name() {
-                Some(owner) => dbus
-                    .get_connection_unix_process_id(zbus::names::BusName::from(owner.clone()))
-                    .await
-                    .ok(),
+                Some(owner) => answered(
+                    dbus.get_connection_unix_process_id(zbus::names::BusName::from(owner.clone()))
+                        .await
+                        .map_err(bus_error),
+                    "GetConnectionUnixProcessId",
+                ),
                 None => None,
             };
             out.push((name, pid));
@@ -139,11 +183,28 @@ impl Bus {
 
     async fn application(&self, pid: u32) -> Option<ObjectRefOwned> {
         let root = self.registry().await.ok()?;
+        self.application_under(&root, pid).await
+    }
+
+    /// `application` against a given registry root. An unanswered call
+    /// fails the case, as in [`Window::read`]: read as "not listed yet" it
+    /// would be retried until `PATIENCE` and blamed on the client.
+    async fn application_under(
+        &self,
+        root: &AccessibleProxy<'_>,
+        pid: u32,
+    ) -> Option<ObjectRefOwned> {
         let dbus = zbus::fdo::DBusProxy::new(&self.conn).await.ok()?;
-        for app in root.get_children().await.ok()? {
+        for app in answered(root.get_children().await, "GetChildren")? {
             let Some(name) = app.name() else { continue };
             let owner = zbus::names::BusName::from(name.clone());
-            if dbus.get_connection_unix_process_id(owner).await.ok() == Some(pid) {
+            let its_pid = answered(
+                dbus.get_connection_unix_process_id(owner)
+                    .await
+                    .map_err(bus_error),
+                "GetConnectionUnixProcessId",
+            );
+            if its_pid == Some(pid) {
                 return Some(app);
             }
         }
@@ -255,7 +316,7 @@ impl Window<'_> {
             let Ok(node) = at.as_accessible_proxy(&self.bus.conn).await else {
                 continue;
             };
-            let Ok(children) = node.get_children().await else {
+            let Some(children) = answered(node.get_children().await, "GetChildren") else {
                 continue;
             };
             if let Some(element) = self.element(&node, at.clone()).await {
@@ -271,10 +332,12 @@ impl Window<'_> {
         Some(Element {
             // The role's name as a screen reader computes it: the adapter
             // answers GetRole and not GetRoleName.
-            role: node.get_role().await.ok()?.name().to_owned(),
-            name: node.name().await.ok()?,
-            description: node.description().await.unwrap_or_default(),
-            attributes: node.get_attributes().await.unwrap_or_default(),
+            role: answered(node.get_role().await, "GetRole")?
+                .name()
+                .to_owned(),
+            name: answered(node.name().await, "Name")?,
+            description: answered(node.description().await, "Description").unwrap_or_default(),
+            attributes: answered(node.get_attributes().await, "GetAttributes").unwrap_or_default(),
             actions,
             at,
         })
@@ -355,7 +418,7 @@ impl Window<'_> {
     /// read: the tree is live, and a wait that reads it again asks again.
     pub(crate) async fn focused_now(&self, element: &Element) -> Option<bool> {
         let node = element.at.as_accessible_proxy(&self.bus.conn).await.ok()?;
-        Some(node.get_state().await.ok()?.contains(State::Focused))
+        Some(answered(node.get_state().await, "GetState")?.contains(State::Focused))
     }
 
     /// Press `element` through its named accessible action, as a screen
@@ -427,9 +490,7 @@ impl Window<'_> {
         else {
             return Vec::new();
         };
-        proxy
-            .get_actions()
-            .await
+        answered(proxy.get_actions().await, "GetActions")
             .unwrap_or_default()
             .into_iter()
             .map(|a| a.name)
@@ -448,4 +509,130 @@ pub(crate) fn describe(tree: &[Element]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An object whose method is called and never answered: the adapter
+    /// that is connected and silent.
+    struct Silent;
+
+    #[zbus::interface(name = "org.interweave.test.Silent")]
+    impl Silent {
+        async fn never(&self) {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// A registry that is connected and silent: `GetChildren` never ends.
+    struct SilentRegistry;
+
+    #[zbus::interface(name = "org.a11y.atspi.Accessible")]
+    impl SilentRegistry {
+        async fn get_children(&self) -> Vec<(String, zbus::zvariant::OwnedObjectPath)> {
+            std::future::pending().await
+        }
+    }
+
+    /// `Bus::application` goes through `answered`: a silent registry fails
+    /// the case at the call, not at `PATIENCE` as a client that never
+    /// listed. Reading its `GetChildren` as "absent" fails this test.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[should_panic(expected = "never answered GetChildren")]
+    async fn a_silent_registry_fails_the_application_lookup() {
+        let bus = Bus::connect().await;
+        let peer = zbus::connection::Builder::address(bus.address.as_str())
+            .expect("an AT-SPI bus address")
+            .serve_at("/org/a11y/atspi/accessible/root", SilentRegistry)
+            .expect("the object is served")
+            .build()
+            .await
+            .expect("a second connection on the AT-SPI bus");
+        let to = peer.unique_name().expect("a bus name").to_owned();
+        let root = AccessibleProxy::builder(&bus.conn)
+            .destination(to)
+            .expect("a destination")
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await
+            .expect("a proxy");
+        let _ = bus.application_under(&root, std::process::id()).await;
+    }
+
+    /// A call left unanswered fails the read; any other error is the
+    /// element gone. Read as gone, a timeout would shorten the tree and
+    /// pass every case that asserts a control is absent.
+    #[test]
+    #[should_panic(expected = "never answered GetChildren")]
+    fn an_unanswered_call_fails_the_read() {
+        let timed_out = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        let _ = answered::<()>(
+            Err(zbus::Error::InputOutput(timed_out.into())),
+            "GetChildren",
+        );
+    }
+
+    #[test]
+    fn another_error_is_the_element_gone() {
+        let gone = zbus::Error::MethodError(
+            zbus::names::OwnedErrorName::try_from("org.freedesktop.DBus.Error.UnknownObject")
+                .expect("an error name"),
+            None,
+            zbus::message::Message::method_call("/", "Ping")
+                .expect("a message")
+                .build(&())
+                .expect("built"),
+        );
+        assert_eq!(answered::<()>(Err(gone), "GetChildren"), None);
+        assert_eq!(answered(Ok(7), "GetChildren"), Some(7));
+    }
+
+    /// A call to a peer on the AT-SPI bus that never replies ends in an
+    /// error at [`CALL_TIMEOUT`], not at the end of the world: the timeout
+    /// is on the connection [`Bus::connect`] makes. Without it the call
+    /// waits for ever, and the outer bound here is what fails the test.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn method_timeout_ends_a_silent_call() {
+        let bus = Bus::connect().await;
+        let peer = zbus::connection::Builder::address(bus.address.as_str())
+            .expect("an AT-SPI bus address")
+            .serve_at("/silent", Silent)
+            .expect("the object is served")
+            .build()
+            .await
+            .expect("a second connection on the AT-SPI bus");
+        let to = peer.unique_name().expect("a bus name").to_owned();
+
+        let margin = Duration::from_secs(3);
+        let started = tokio::time::Instant::now();
+        let outcome = tokio::time::timeout(
+            CALL_TIMEOUT * 2,
+            bus.conn.call_method(
+                Some(to.as_str()),
+                "/silent",
+                Some("org.interweave.test.Silent"),
+                "Never",
+                &(),
+            ),
+        )
+        .await
+        .expect("the call ended on its own, at the connection's method timeout");
+        let took = started.elapsed();
+
+        let error = outcome.expect_err("a silent peer answers nothing");
+        assert!(
+            matches!(&error, zbus::Error::InputOutput(e) if e.kind() == std::io::ErrorKind::TimedOut),
+            "the call failed as a timeout: {error:?}"
+        );
+        assert!(
+            took + Duration::from_secs(1) >= CALL_TIMEOUT && took < CALL_TIMEOUT + margin,
+            "ended after {took:?}, not near {CALL_TIMEOUT:?}"
+        );
+        assert!(
+            CALL_TIMEOUT * 2 < PATIENCE,
+            "one call ends well before PATIENCE"
+        );
+    }
 }

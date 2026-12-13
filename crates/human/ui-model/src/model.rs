@@ -978,9 +978,10 @@ impl UiModel {
         self.replies.to_default_sends = true;
     }
 
-    /// TEST BUILDS ONLY (the `test-hooks` feature): hold the model to a
-    /// session bound, a held-row ceiling and a read-proposal bound below
-    /// the published caps, so a test reaches each with a few rows.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`) (the
+    /// `test-hooks` feature): hold the model to a session bound, a held-row
+    /// ceiling and a read-proposal bound below the published caps, so a test
+    /// reaches each with a few rows.
     #[cfg(feature = "test-hooks")]
     pub fn set_bounds_for_test(
         &mut self,
@@ -996,11 +997,11 @@ impl UiModel {
         self.cards.set_read_cap(read_proposals);
     }
 
-    /// TEST BUILDS ONLY (the `test-hooks` feature): open Connect now,
-    /// whatever this start decided, so a test shows it after a
-    /// conversation was opened -- where the app itself opens it only on a
-    /// first start with nobody to reach (design/2026-10-27-start-window.md
-    /// section 10 item 12).
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`) (the
+    /// `test-hooks` feature): open Connect now, whatever this start decided, so
+    /// a test shows it after a conversation was opened -- where the app itself
+    /// opens it only on a first start with nobody to reach
+    /// (design/2026-10-27-start-window.md section 10 item 12).
     #[cfg(feature = "test-hooks")]
     pub fn open_connect_for_test(&mut self) {
         self.connect = ConnectState::Open(Connect::opened());
