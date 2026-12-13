@@ -97,7 +97,7 @@ pending_behaviour_dials
 last_query_progress_at?
 ```
 
-It is diagnostic state only: no payloads, private keys, unbounded peer lists, or raw routing-table dumps. It is an operator's read (section 16), outside the neutral connectivity summary.
+It is diagnostic state only: no payloads, private keys, unbounded peer lists, or raw routing-table dumps. It is an operator's read (section 16), outside the neutral connectivity summary. The admin socket serves it as `admin.status`'s `kademlia` member, from IPC 3.1 (`LOCAL-IPC.md`, `admin.status`, A 2026-12-13); the contract there is the shape, and this list its source.
 
 Both directions use bounded Tokio channels. The provider may schedule work; the Swarm task serializes all libp2p behavior mutation.
 
