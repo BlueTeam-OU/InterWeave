@@ -179,7 +179,7 @@ From the top:
   access does not start again from the top of the list (WCAG 2.4.3,
   focus order). This placement holds whichever control in the
   conversation had focus. It also holds when no control had focus, as
-  after a touch in the app (on the back arrow, for one): the row takes
+  after a touch in the app (for example, on the back arrow): the row takes
   focus all the same. Wherever focus goes, its ring follows §7, which
   ties the ring to keyboard focus: the ring is drawn when a control
   held keyboard focus as the person left, however they left (the back
