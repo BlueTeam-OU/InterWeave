@@ -409,7 +409,7 @@ pub(super) struct KademliaState {
     /// The network hash `protocol` carries, for the status block.
     network_hash: NetworkHash,
     /// The wall-clock time (UNIX ms) of the last query progress event
-    /// this driver saw, for the status block.
+    /// this driver saw, success or failure, for the status block.
     last_query_progress_at: Option<u64>,
     /// Shutting down: new queries are refused.
     stopping: bool,
@@ -1507,10 +1507,17 @@ fn handle_kad_event(
         kad::Event::OutboundQueryProgressed {
             id, result, step, ..
         } => {
-            // ANY QUERY'S PROGRESS, tracked or not, and before any arm
-            // can return: the status block's "last progress" is evidence
-            // the overlay answers, whoever started the walk. On the wall
-            // clock, the summary's, not `now_ms`'s monotonic one.
+            // ANY QUERY'S PROGRESS, tracked or not, success or failure,
+            // and before any arm can return: the status block's "last
+            // progress" is the time of the last progress event of any
+            // query, whoever started the walk -- an `Err(Timeout)` or an
+            // empty result stamps it too, so it is NOT proof that a peer
+            // answered (an empty result stamps it in
+            // `the_status_block_reads_the_table_the_mode_the_hash_and_the_last_progress`;
+            // walks that run out of peers in `kademlia_status.rs`'s
+            // `queries_and_held_kademlia_dials_read_while_in_flight_and_zero_once_settled`).
+            // On the wall clock, the summary's, not `now_ms`'s monotonic
+            // one.
             state.last_query_progress_at = Some(super::dialing::wall_ms());
             handle_query_progress(state, manager, id, result, step, now_ms, out);
         }
