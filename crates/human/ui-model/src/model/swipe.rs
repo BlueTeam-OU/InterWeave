@@ -493,9 +493,27 @@ impl UiModel {
     /// Whether conversation `key` may be hidden from the list (§10): it
     /// shows something, and every message it shows is a read, unkept
     /// received one or a sent one the transport is done with. Nothing
-    /// unread, kept or pending.
+    /// unread, kept or pending -- in the windowed mode, held or in the
+    /// store.
     #[must_use]
     pub fn conversation_hide_offered(&self, key: &ConversationKey) -> bool {
+        // §6: a channel the identity joined or the configuration names is
+        // listed whether or not it holds a post, so a hide would do nothing.
+        if let ConversationKey::Channel(channel) = key
+            && self
+                .channel_standing(channel)
+                .is_some_and(|s| !s.listed_while_held())
+        {
+            return false;
+        }
+        // The windowed mode's summary counts the store's rows, held or not:
+        // a conversation the store holds an unread or kept row of is not
+        // one this hides, and the mark would hide those rows too.
+        if let Some(windowed) = &self.windowed
+            && (windowed.unread_of(key) > 0 || windowed.kept_of(key) > 0)
+        {
+            return false;
+        }
         let mut shown = self
             .items
             .values()
@@ -537,6 +555,21 @@ impl UiModel {
         if let Some(item) = self.items.get_mut(&key) {
             item.hidden = true;
         }
+        // The last shown message of a conversation the store holds nothing
+        // unread or kept of takes the conversation off the list with it, as
+        // in a model that lists only what it holds; the summary would
+        // otherwise go on listing it.
+        let nothing_left = !self
+            .items
+            .values()
+            .any(|i| i.conversation == conversation && !i.hidden);
+        if nothing_left
+            && let Some(windowed) = self.windowed.as_mut()
+            && windowed.unread_of(&conversation) == 0
+            && windowed.kept_of(&conversation) == 0
+        {
+            windowed.hide(&conversation);
+        }
         self.open(
             Confirmation::Hidden,
             Some(conversation),
@@ -550,7 +583,9 @@ impl UiModel {
     }
 
     /// Hide conversation `key` from the list, every message in it as
-    /// [`Self::hide`] hides one (§10).
+    /// [`Self::hide`] hides one (§10). In the windowed mode the list also
+    /// takes it from the summaries, which outlive the messages held, until
+    /// a new message, an Undo or a re-base showing it anew lists it again.
     pub fn hide_conversation(&mut self, key: &ConversationKey) {
         if !self.conversation_hide_offered(key) {
             return;
@@ -575,6 +610,11 @@ impl UiModel {
             if let Some(item) = self.items.get_mut(k) {
                 item.hidden = true;
             }
+        }
+        // The summaries list the conversation whether or not any row of it
+        // is held, and outlive the snackbar's items.
+        if let Some(windowed) = self.windowed.as_mut() {
+            windowed.hide(key);
         }
         self.open(
             Confirmation::ConversationHidden,
@@ -969,7 +1009,7 @@ impl UiModel {
                 items,
                 conversation,
             } => {
-                self.unhide(&items);
+                self.unhide_all(&items, conversation.as_ref());
                 let focus = match conversation {
                     Some(c) => Some(FocusTarget::Conversation(c)),
                     None => items.first().map(|k| FocusTarget::Item(*k)),
@@ -1507,6 +1547,23 @@ impl UiModel {
         }
     }
 
+    /// Take back a Hide: its items shown again and, for a conversation's,
+    /// the conversation listed again.
+    fn unhide_all(&mut self, items: &[ItemKey], conversation: Option<&ConversationKey>) {
+        // A message's own Hide may have hidden its conversation with it
+        // (`hide`), so the items' conversations come back too.
+        let of_items: Vec<ConversationKey> = items
+            .iter()
+            .filter_map(|k| self.items.get(k).map(|i| i.conversation.clone()))
+            .collect();
+        self.unhide(items);
+        if let Some(windowed) = self.windowed.as_mut() {
+            for c in of_items.iter().chain(conversation) {
+                windowed.unhide(c);
+            }
+        }
+    }
+
     /// A store row was attached to `key` -- a Keep answered, a copy of the
     /// message received: a message the store holds is never hidden. The
     /// snackbar that hid it closes with nothing dropped, the others it hid
@@ -1521,8 +1578,12 @@ impl UiModel {
                 |o| matches!(&o.undo, Undo::Unhide { items, .. } if items.contains(&key)),
             );
         if hid_it && let Some(open) = self.swipe.open.take() {
-            if let Undo::Unhide { items, .. } = &open.undo {
-                self.unhide(items);
+            if let Undo::Unhide {
+                items,
+                conversation,
+            } = &open.undo
+            {
+                self.unhide_all(items, conversation.as_ref());
             }
             self.closed_under(&open);
             self.evict();
@@ -1539,8 +1600,12 @@ impl UiModel {
             |o| matches!(&o.undo, Undo::Unhide { conversation: Some(c), .. } if c == conversation),
         );
         if hid_it && let Some(open) = self.swipe.open.take() {
-            if let Undo::Unhide { items, .. } = &open.undo {
-                self.unhide(items);
+            if let Undo::Unhide {
+                items,
+                conversation,
+            } = &open.undo
+            {
+                self.unhide_all(items, conversation.as_ref());
             }
             self.closed_under(&open);
             self.evict();

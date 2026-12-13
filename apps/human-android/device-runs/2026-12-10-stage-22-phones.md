@@ -225,6 +225,187 @@ reason.
 The A40's records carry another form, three numbers after the key
 (`...,13,13,0`). They are not read, and the A40 keeps its flash line.
 
+### Runs 7 and 9: C1 and C3 against a host daemon
+
+`identity_counterparty.rs`'s two cases, under a case-made identity in
+front, with a host transport daemon on the LAN added through the app's
+own Add page by a paste (architect-cto `01a260c9`: no owner's word
+needed while the case identity is in front, its host rows are removed
+before it, and the first identity's trust, contacts and Chats read the
+same before and after):
+
+| case | Pixel 9a, run 7 (`1188cb0ca`) | Samsung A40, run 9 (`862b64e56`) |
+|---|---|---|
+| C3, a new conversation speaks as the case identity at the host | pass, 625 s | pass, 854 s |
+| C1, a card shared from the case identity reaches the host as it alone | pass, 618 s | pass, 866 s |
+
+Each case asserts the first identity's reads equal before and after.
+Clean-up failures before these runs had left the host's address in
+the profile's Peers twice; each was removed through the Peers page's
+own Remove, with `config.yaml` read the same after, and the overlay
+then read `"peers": []`.
+
+### Run 10, Pixel, 2026-12-10 about 21:55: the switch case fails
+
+`0d59df436`, under the owner's word for the switch case on both phones
+(architect-cto `01a26103`). A Create gave the added identity it needs
+(pass, 68 s). The switch case failed (438 s): after a switch, the
+conversation's row handle it had recorded named no row (40 TABs never
+reached `conversation:0`; the first identity's conversation came back
+under a new handle). Its clean-up did not run. The case was not run
+again and not run on the A40.
+
+The Pixel then held, under the first identity, the host's trust (both
+ways), a contact and a conversation from the host's accepted card; the
+case-made identity `phone935873`, trusting the host; and the host's
+address in Peers.
+
+### Runs 11 and 12, Pixel, 2026-12-11: the switch case's leftovers removed
+
+Under architect-cto's rulings `01a261c3`, `01a261e4` (the owner's word
+for deleting the host's contact under the first identity through the
+app's own UI) and `01a26512`; the Pixel at `192.168.100.91:34557` from
+this day. Each list was read before each act, with a stop on any row
+other than the host's.
+
+- **Run 11:** under the first identity, the host untrusted through
+  the Trust page; its trust lists in `endpoint-overlay.json` read `[]`
+  both ways after. Chats then read **no row**, where the case had
+  expected the host's conversation, and the run stopped there.
+- **Why Chats was empty** (a desktop check, 2026-12-11, at the level of
+  the app-core turn path with the real encrypted store and a fake
+  network, nothing rendered): the card arrived as an inbound message;
+  accepting it marks it read, and it was not kept, so its stored copy
+  goes (`RETENTION.md`). At a relaunch the Chats list holds only
+  conversations with an unread or kept message. Run 11 was a fresh
+  process, so the row had gone at the relaunch. Untrusting a peer never
+  took a conversation off Chats, in one process or across a restart.
+  Deleting the contact leaves one `conversation_index` row and one
+  `read_pairs` row naming the peer, which nothing lists and only the
+  identity's removal clears.
+- **Run 12:** Trust and Chats read empty (nothing to hide). Contacts
+  held one row, the one the case had saved (the first identity read no
+  contact before the case), and it was deleted through the app's own
+  Delete. Contacts, Chats and Trust then read empty, the trust lists
+  `[]`. `phone935873` was removed, and the host's address removed from
+  Peers (`"peers": []`, `config.yaml` read the same before and after).
+
+**What stays:** the first identity's encrypted store keeps the
+`conversation_index` and `read_pairs` rows with the host, unlisted; no
+hand edit was made (outside every word given). architect-cto carries
+them to the Stage 22 close record.
+
+### Runs 13 and 14, Pixel, 2026-12-11: C1 and C3 at #885's review fixes
+
+#885's review changed the counterparty cases' clean-up (a failing case
+removes what it recorded making, and names what it made but never
+identified) and how they press a contact (only as the identity's sole
+one). Both cases were run again:
+
+| run | head | C3 | C1 |
+|---|---|---|---|
+| 13 | `b2e06c87c` | pass, 823 s | pass, 812 s |
+| 14 | `ad70b558b` | pass, 819 s | pass, 833 s |
+
+Each run ended with no added identity and `"peers": []`. The A40 has
+not run them since these changes.
+
+### Run 15, Pixel, 2026-12-12 about 18:00 UTC: the switch case fails again
+
+`49c78906e`, which keeps a conversation's and a trust row's handle per
+identity across a switch (`29fd430c0`) and makes the case's
+conversations from a plain text the host sends, with no card and no
+contact (`35a820b1e`), under architect-cto's `01a26103` and `01a261c3`
+conditions. A Create gave the added identity (pass, 71 s). The switch
+case failed (667 s).
+
+- **Reads.** The first identity at the launch, and each identity before
+  the case acted: Chats, Contacts and Trust empty. Contacts read the
+  same after.
+- **The failure.** After its conversation was hidden, the added
+  identity's Chats still listed it. Two causes fit, and **neither was
+  checked**: a second delivery of the plain text (the host sends until
+  the phone takes it), or the hide not applying.
+- **The clean-up.** It removed the first identity's conversation and
+  its trust of the host. It did not remove the host's Peers row: that
+  row's handle had changed across the switch, which the per-identity
+  handles do not cover. The case-made identity `phone98459` was left
+  too. The run stopped there (OBSERVATION `01a26b75`).
+
+### Run 16, Pixel, 2026-12-12 about 18:15 UTC: run 15's leftovers removed
+
+Under architect-cto's `01a26b76`, each act read its list first.
+
+- **The first attempt stopped before it acted.** Its check that an
+  identity is case-made wanted six digits after the name's letters. A
+  case-made name ends in the creation second modulo one million, not
+  padded, so one to six digits: `phone98459` has five. Nothing was
+  removed.
+- **The earlier removal.** The same six-digit check guarded run 12's
+  removal of `phone935873`. It held there only because that name's
+  number had six digits.
+- **The second attempt** (architect-cto `01a26b78`) passed with the
+  check taking one to six digits and asserting the added list is
+  exactly the one expected:
+  - `phone98459` removed (53 s);
+  - the host's Peers row removed (224 s), `config.yaml` read the same
+    before and after;
+  - after a relaunch, the first identity's Chats, Contacts and Trust
+    read empty (44 s).
+
+  The overlays then held the first identity only and `"peers": []`.
+
+The switch case was then held until two questions were answered: why
+the hidden conversation stayed listed, and how a Peers row's handle can
+hold across a switch. PR #903 answered each in code, on the host: a
+conversation hidden for the session leaves the windowed Chats list (of
+run 15's two candidates, the hide not applying was a product defect),
+and a Peers row's handle holds across a switch to an identity holding an
+older read and back. The host tests do not rule out run 15's other
+candidate, a second delivery of the plain text; run 17 is the case on a
+phone after those changes.
+
+### Run 17, Pixel, 2026-12-13 about 12:37 UTC: the switch case passes
+
+`1d1198688`, PR #903's head after its third review round, under
+architect-cto's `01a26103` and `01a261c3` conditions; the APK installed
+with `install -r`, the phone holding the first identity only, no added
+identity and `"peers": []` before the run. A Create gave the added
+identity (pass, 69 s). The switch case passed (895 s).
+
+- **Reads.** Chats, Contacts and Trust, as the case prints them: the
+  first identity at the launch, each identity before the case acted,
+  and each identity after its removals, all read empty (`chats: {}`,
+  `contacts: {}`, `trusted: 0`); the first identity read once more at
+  the case's end, empty.
+- **What the pass shows.** Under each identity the case made a
+  conversation from the host's plain text and took the switch and back
+  on every acting screen. Then, identity by identity, it hid the
+  conversation and removed the host's trust by the handles it had
+  recorded before the switch, and read that identity's Chats once: each
+  read as before. So the hidden conversation had left the list on the
+  phone by that read, and no second delivery had listed it again by
+  then. The added identity's Chats were not read after its own read, so
+  a later delivery under it would not have been seen. The case then
+  removed the host's Peers row once by its handle and read the first
+  identity again. That the host cannot deliver the text twice is not
+  shown.
+- **The owner's clipboard.** The paste that adds the host overwrote it
+  (`kept=false` on API 37); the case's end cleared the host's address
+  from it.
+- **After the case.** The added identity was removed (pass, 55 s), the
+  first identity's Chats read empty after a relaunch (8 s), and the
+  overlays held what they held before the run: the first identity's
+  entry only, `"peers": []`.
+- **Not run: the A40.** architect-cto's `01a2687f` put the Pixel first,
+  and after this pass their `01a26f7c` sent the case to the A40 under the
+  same word and conditions, or, if the phone could not be reached, to be
+  carried by name. At about 13:00 UTC the A40 (`192.168.100.6`) answered
+  a ping, but its last adb port was closed and no TCP port from 30000 to
+  49999 was open: Wireless debugging was off or had moved, which only a
+  person at the phone can change. Its lease was free and was not taken.
+  The switch case is carried on the A40 by name.
+
 ## Still on no phone at this file's writing
 
 These are listed by name with what each needs. The owner decides what
@@ -235,13 +416,17 @@ is carried.
   It needs a conversation under each identity, so a host peer. The
   owner's word is given on both phones (architect-cto `01a26103`): the
   host peer trusted under the first identity and one conversation under
-  it, for the case's length. The case is built; it runs once the
-  paste-driven add lands. Since PR #885's review round 3 it also
-  refuses to run under an identity that already holds a contact
-  (Contacts' handles are positions, so it could not tell the host's
-  contact from the owner's): on a phone whose first identity holds
-  contacts it stops at the launch, before it makes anything under either
-  identity.
+  it, for the case's length. It failed in run 10 and, rebuilt on a plain
+  text with no card and no contact, again in run 15. After PR #903's
+  changes it passed on the Pixel (run 17); it has never run on the A40,
+  which could not be reached after run 17 and carries it by name.
+  From PR #885's
+  review round 3 to `35a820b1e` it refused to run under an identity that
+  already held a contact (Contacts' handles are positions, so it could
+  not tell the host's contact from the owner's). Since `35a820b1e` it
+  makes no contact and acts on no Contacts row, so it no longer refuses:
+  it reads each identity's Contacts before and after and fails if they
+  differ.
 - **The lock screen.** Its drawn entry and the two settings variants
   need the owner's word to change a phone's settings. That word was
   not given.
@@ -254,14 +439,11 @@ is carried.
   The first two need a debug hook that no build has. architect-cto
   ruled that no such hook is built (REPLY `01a2607b`): all three stay
   host cases and go to the owner to carry by name.
-- **Two identities held with a counterparty:**
-  - `identity_counterparty.rs` has two cases under a case-made identity,
-    read at a host daemon by its `source_endpoint`:
-    - the card shared;
-    - a new conversation's message.
-    They run once the paste-driven add lands.
-  - The Accept under an added identity is proved on the desktop and
-    not run on a phone (architect-cto `01a260c9`).
+- **Two identities held with a counterparty:** the card shared and a
+  new conversation's message under a case-made identity ran on both
+  phones (runs 7, 9, 13, 14, above). The Accept under an added
+  identity is proved on the desktop and not run on a phone
+  (architect-cto `01a260c9`).
 - **The earlier device cases at a Stage 22 head:** `human_chat`, `paths`
   and `app_lifecycle`. `human_chat` and `paths` provision their own
   configuration over the profile, which needs the owner's word.
