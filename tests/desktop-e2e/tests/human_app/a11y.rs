@@ -738,8 +738,11 @@ mod tests {
         // Two fetches of the tree can lie twice the slowest read plus the
         // poll apart: only below the time-up is there no load to blame,
         // the Undo absent while the snackbar was up.
-        let edge = (SNACKBAR_UP - POLL) / 2;
-        let fast = [Duration::from_millis(900), edge - Duration::from_millis(1)];
+        let edge = SNACKBAR_UP.saturating_sub(POLL) / 2;
+        let fast = [
+            Duration::from_millis(900),
+            edge.saturating_sub(Duration::from_millis(1)),
+        ];
         let said = deadline_message(Some((0, 1)), &[true, false], &fast);
         assert!(said.contains("absent from the tree"), "{said}");
         assert!(said.contains("before the wait's first read"), "{said}");
