@@ -177,33 +177,50 @@ From the top:
   conversation may have moved the row. The person goes on from where
   they were in the list, and a person who uses a keyboard or switch
   access does not start again from the top of the list (WCAG 2.4.3,
-  focus order). The rule holds whichever control in the conversation
-  had focus. The rule also holds when no control had focus, as after a
-  touch on the back arrow or a Back gesture: the row takes focus all
-  the same, and draws its ring as §7 says of keyboard focus. If the
-  conversation has no row on Chats when the person comes back, focus
-  goes to the "Conversations" title (§9). The conversation has no row,
-  for example, when a channel that is left (in this process or an
+  focus order). This placement holds whichever control in the
+  conversation had focus. It also holds when no control had focus, as
+  after a touch in the app (for example, on the back arrow): the row takes
+  focus all the same. Wherever focus goes, its ring follows §7, which
+  ties the ring to keyboard focus: the ring is drawn when a control
+  held keyboard focus as the person left, however they left (the back
+  arrow by Enter, Android's Back by key or gesture, or a notification
+  opened), and it is not drawn when no control held keyboard focus, as
+  after a touch in the app (Android review F5). If the conversation
+  has no row on Chats when the person comes back, focus goes to the
+  "Conversations" title (§9). Whether a direct conversation has a row
+  is decided by `design/2026-10-27-start-window.md` §3's rule for what
+  Chats lists, with that rule's exception in start-window §6.1.
+  Whether a channel has a row is decided by
+  `design/2026-12-03-channel-join-leave.md`: §5.3 always lists a joined
+  channel; for a channel not joined, §6.4 lists it only while it holds
+  an unread or kept post; and for a channel that was left, §7.3 lists
+  it only while it holds an unread or kept post. The conversation has no
+  row, for example, when a channel that is left (in this process or an
   earlier one) or not joined holds nothing unread or kept any more,
   whether the person left it while it was open, or it was listed only
   because it held an unread or kept post and then the person read its
-  last unread post or unkept its last kept post
-  (`design/2026-12-03-channel-join-leave.md` §6.4, §7.3); when every
-  message row of a direct conversation was dismissed while the
-  conversation was open, and the conversation holds no card set aside
-  as damaged (swipe spec §8; under
-  `design/2026-10-27-start-window.md` §6.1, a conversation that holds
-  such a card stays listed); or when a direct conversation that the
+  last unread post or unkept its last kept post (channel join/leave
+  §6.4, §7.3); when every message row of a direct conversation was
+  dismissed (swipe spec §8) while the conversation was open, and the
+  conversation holds no other row that keeps it listed under
+  start-window §3 and §6.1, such as a card the person sent into it or
+  a card set aside as damaged; or when a direct conversation that the
   person opened with "Open conversation" on a contact's route row
-  (`design/2026-10-21-contact-cards.md` §6.3) held no item then and
-  still holds none. A joined channel always keeps its row, even when
-  every message row in it was dismissed. §11 item 24 gives each case
-  named here, with its check. Other ways of leaving keep their own
-  targets: "Hide conversation" in the
-  conversation's header (swipe spec §10), and an identity's Switch
+  (`design/2026-10-21-contact-cards.md` §6.3) held no item when the
+  person opened it and still holds none when they come back. A joined
+  channel always keeps its row, even when every message row in it was
+  dismissed. §11 item 24 gives each case named here, with its check.
+  Other ways of leaving keep their own targets: "Hide conversation" in
+  the conversation's header (swipe spec §10), and an identity's Switch
   back (`design/2026-11-04-identities.md`). With the list and the
   conversation side by side, Back leaves the app and no conversation
-  is closed (§8), so this rule never applies there.
+  is closed (§8). Opening a notification of the identity in front
+  closes nothing in that layout either. That identity's Chats is
+  already on screen (identities §9), and the conversation stays shown
+  beside it (start-window §6.1, channel join/leave F17). Focus stays
+  on the control that had it, because the conversation and that
+  control are still on screen. The Back to Chats rule therefore never
+  applies with the list and the conversation side by side.
 - **The list.** Each conversation is a Material list item, at least
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
@@ -702,34 +719,46 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     under the app bar.
 24. **Back to Chats** (§5), in a narrow window: a phone-wide portrait
     window on the Pixel 9a, and a desktop window narrower than the
-    two-pane width. Chats lists at least three conversations, so that
-    the row of the conversation the person leaves is neither the first
-    nor the last. "Keyboard" on the phone means a hardware keyboard,
-    and the check there is the row's ring seen in a screenshot: the
-    Android build has no accessibility tree (§7), so no tool reads
-    focus there. "Tests" means a ui-slint view test that asserts the
-    focused item after the person leaves the conversation. On main
+    two-pane width. The two rows of the table below that begin "the
+    list and the conversation side by side" are not about a narrow
+    window: they are about a window wide enough for both panes. Chats
+    lists at least three conversations, so that the row of the
+    conversation the person leaves is neither the first nor the last.
+    "Keyboard" on the phone means a hardware keyboard, and the check
+    there is the ring, seen in a screenshot, on the item that the
+    "Focus goes to" column names: the Android build has no
+    accessibility tree (§7), so no tool reads focus there. A keyboard
+    run reaches the control it starts from with Tab, so focus is
+    keyboard focus and the item in the "Focus goes to" column draws
+    its ring (§5), whether the run then uses Android's Back (key or
+    gesture) or opens the notification. "Tests" means a ui-slint view
+    test that asserts the focused item after the person leaves the
+    conversation or opens the notification, as the case says. On main
     2f318a135, no code places focus after Back in a narrow window
     (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
     had focus: in that case focus already goes to the conversation's
     row (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`),
-    and its fallback to the "Conversations" title is owed. Every other
-    case in the table below is owed by the build.
+    and the fallback from that row to the "Conversations" title was
+    not built. No other case in the table below was built on main
+    2f318a135.
 
     | Case | Focus goes to | Check |
     |---|---|---|
     | the back arrow pressed with Enter, focus on it | that conversation's row, its ring drawn | keyboard, on the phone and the desktop; tests |
     | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
-    | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row | tests |
+    | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row, no ring drawn (§7, Android review F5) | tests; on the phone, a screenshot shows no ring |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
     | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
-    | every message row of a direct conversation dismissed, the conversation holding no card set aside as damaged (start-window §6.1), then Back | the "Conversations" title | keyboard; tests |
+    | every message row of a direct conversation dismissed, the conversation holding no card, then Back | the "Conversations" title | keyboard; tests |
+    | every message row of a direct conversation dismissed, the conversation still holding a card the person sent into it, then Back | that conversation's row | keyboard; tests |
+    | a direct conversation whose only row is a received card that a page sets aside as damaged (start-window §6.1; planted as start-window §10 item 13b(e) plants it), opened, then Back | that conversation's row | tests: a view test over a conversation that Chats lists and whose page shows no item, because app-core, not the view, sets the damaged card aside, and app-core's recorded test (`crates/human/app-core/tests/window.rs`, `a_damaged_route_key_sets_its_proposal_aside_not_the_page`) checks that app-core sets it aside; keyboard, on the phone and the desktop, blocked (not failed) until the builder's test hook that plants such a card exists (start-window §10 item 13b) |
     | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
     | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |
     | on Android, a notification of the identity in front opened while the conversation is open, focus on a bubble | that conversation's row, else the "Conversations" title | keyboard, on the phone, raising the notification as channel join/leave F17's check does; the desktop has no system notification (identities §9) |
     | the snackbar's Undo had focus | that conversation's row, else the "Conversations" title, as swipe spec §11 item 21 says for leaving the conversation | the check given there |
     | a channel's "Leave failed" Try again had focus | that conversation's row, else the "Conversations" title, as `design/2026-12-03-channel-join-leave.md` F16 says | the check given there |
-    | Escape on the desktop | that conversation's row | blocked, not failed, while Escape does not close a conversation in a narrow window (channel join/leave F16) |
-    | the list and the conversation side by side | cannot occur: Back leaves the app (§8, item 20) | — |
+    | Escape on the desktop | that conversation's row | blocked (not failed) until Escape closes a conversation in a narrow window (channel join/leave F16) |
+    | the list and the conversation side by side, Back | cannot occur: Back leaves the app (§8, item 20) | — |
+    | the list and the conversation side by side, on Android, a notification of the identity in front opened, focus on a bubble | the conversation stays shown and focus stays on the bubble (§5) | tests; keyboard, on a phone window wide enough for both panes, raising the notification as channel join/leave F17's check does |
     | TalkBack | the same targets as above | a person's check, blocked until TalkBack reaches the app (item 19) |
