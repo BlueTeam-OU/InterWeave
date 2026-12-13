@@ -920,34 +920,82 @@ fn a_waiting_messages_age_wakes_the_root_when_it_next_reads_otherwise() {
 
 /// Review F2 on #295, section 7: right to left the conversation's app bar
 /// mirrors -- Back at the line's start on the right, More options at its
-/// end on the left -- and the menu opens on More's side.
+/// end on the left -- and the menu opens under More; Tab goes Back, the
+/// name, More options in either direction (the cards bar's rule, #898
+/// review r1 F3). On a wide window there is no Back, and the pane starts
+/// after the list, which is not mirrored: the menu opens over the pane,
+/// never over the list. Mutations: Back and More declared in the
+/// mirrored order right to left; the menu at the window's left edge.
 #[test]
 fn the_conversation_bar_and_its_menu_mirror_right_to_left() {
+    use slint::platform::{Key, WindowEvent};
     let text = placeholder_en::text;
     let mut model = UiModel::new();
     model.received(received(1, "hi", NOW));
     model.read(RowId::from_stored(1));
     for rtl in [false, true] {
-        let view = opened(&model, rtl);
-        let back = left_of(&view, text(UiText::BackToConversations));
-        let more = left_of(&view, text(UiText::MoreOptions));
-        assert_eq!(back > more, rtl, "rtl={rtl}: back {back}, more {more}");
-        press(&view, text(UiText::MoreOptions));
-        let centre = |label: &str| {
-            let found = labelled(&view, label);
-            assert_eq!(found.len(), 1, "one {label:?}");
-            found[0].absolute_position().x + found[0].size().width / 2.0
-        };
-        let (menu, button) = (
-            centre(text(UiText::Details)),
-            centre(text(UiText::MoreOptions)),
-        );
-        assert_eq!(
-            menu < 195.0,
-            button < 195.0,
-            "rtl={rtl}: the menu on More's side"
-        );
-        view.window().set_menu_open(false);
+        for width in [390.0_f32, 1000.0] {
+            let how = format!("rtl={rtl} width={width}");
+            let narrow = width < 600.0;
+            let mut view = opened(&model, rtl);
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 1600.0));
+            view.render(&model);
+            slint::platform::update_timers_and_animations();
+            let edges = |label: &str| {
+                let found = labelled(&view, label);
+                assert_eq!(found.len(), 1, "{how}: one {label:?}");
+                common::Edges::of(&found[0])
+            };
+            let more = edges(text(UiText::MoreOptions));
+            if narrow {
+                let back = edges(text(UiText::BackToConversations));
+                assert_eq!(
+                    back.left > more.left,
+                    rtl,
+                    "{how}: back {}, more {}",
+                    back.left,
+                    more.left
+                );
+            } else {
+                assert!(labelled(&view, text(UiText::BackToConversations)).is_empty());
+            }
+            let tab = || {
+                let key: slint::SharedString = Key::Tab.into();
+                let window = view.window().window();
+                window.dispatch_event(WindowEvent::KeyPressed { text: key.clone() });
+                window.dispatch_event(WindowEvent::KeyReleased { text: key });
+                i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1));
+                view.window().get_focus_id().to_string()
+            };
+            let first = if narrow {
+                "back-to-list"
+            } else {
+                "header-title"
+            };
+            assert!(
+                (0..40).any(|_| tab() == first),
+                "{how}: Tab reaches {first}"
+            );
+            if narrow {
+                assert_eq!(tab(), "header-title", "{how}: Back, then the name");
+            }
+            assert_eq!(tab(), "more-options", "{how}: the name, then More");
+
+            press(&view, text(UiText::MoreOptions));
+            let menu = edges(text(UiText::Details));
+            let pane_left = if narrow { 0.0 } else { 280.0 + 1.0 };
+            assert!(
+                menu.left <= more.left && menu.right >= more.right && menu.left >= pane_left,
+                "{how}: the menu under More, over the pane: menu {}..{}, More {}..{}",
+                menu.left,
+                menu.right,
+                more.left,
+                more.right
+            );
+            view.window().set_menu_open(false);
+        }
     }
 }
 

@@ -6214,6 +6214,7 @@ export component AppWindow inherits Window {
     // it to decide what a person can see, so a resize across `narrow`
     // cannot leave a conversation counted as seen behind the list.
     out property <bool> pane-shown: !root.narrow || !root.list-shown;
+    changed pane-shown => { root.pane-changed(); }
     // Whether the cards app bar draws an overflow at its end: the
     // columns its controls take close up without one.
     property <bool> cards-bar-end: root.cards-page == CardsPage.contact
@@ -6224,7 +6225,16 @@ export component AppWindow inherits Window {
     // not mirrored).
     property <length> pane-left: root.safe-area-insets.left + root.list-width
         + (root.narrow ? 0px : 1px);
-    changed pane-shown => { root.pane-changed(); }
+    // The conversation's app bar in reading order: Back on a narrow
+    // window, the avatar once a conversation is open, the name, then More
+    // once a conversation is open. `conv-col` turns a control's place in
+    // that reading into its column, mirrored right to left.
+    property <int> conv-at-avatar: root.narrow ? 1 : 0;
+    property <int> conv-at-name: root.conv-at-avatar + (root.header-id != "" ? 1 : 0);
+    property <int> conv-bar-cols: root.conv-at-name + (root.header-id != "" ? 2 : 1);
+    pure function conv-col(at: int) -> int {
+        root.rtl ? root.conv-bar-cols - 1 - at : at
+    }
     // The bottom of the window an open virtual keyboard covers. Set only
     // by the platform's keyboard; in-out so a view test can stand in for
     // a keyboard, which the testing backend has none of.
@@ -9866,16 +9876,22 @@ export component AppWindow inherits Window {
                 // avatar, the name over the connectivity line and, once known,
                 // the path line, and the overflow menu. The identifier is in
                 // Details, no longer on the screen itself.
-                if !root.bar-aside: HorizontalLayout {
+                if !root.bar-aside: GridLayout {
                     min-height: 64px;
-                    spacing: 8px;
+                    spacing-horizontal: 8px;
                     init => { root.bar-height = self.height; }
                     changed height => { root.bar-height = self.height; }
-                    // A layout has no direction of its own: right to left, the
-                    // children come in the mirrored order, so Back sits at the
-                    // line's start on the right and More at its end on the left
-                    // (section 7), where its menu opens.
-                    if root.narrow && !root.rtl: VerticalLayout {
+                    // A layout has no direction of its own and Tab follows
+                    // declaration, so the controls are declared in reading
+                    // order -- Back, the avatar, the name, More -- and each
+                    // takes its column from the direction: right to left,
+                    // Back sits at the line's start on the right and More at
+                    // its end on the left (section 7), where its menu opens,
+                    // and Tab still goes Back, name, More. The columns close
+                    // up around what is not drawn: an empty one is spaced.
+                    if root.narrow: VerticalLayout {
+                        row: 0;
+                        col: root.conv-col(0);
                         alignment: center;
                         IconButton {
                             glyph: Glyph.back;
@@ -9890,7 +9906,9 @@ export component AppWindow inherits Window {
                             focused(k) => { root.focus-id = k; }
                         }
                     }
-                    if root.header-id != "" && !root.rtl: VerticalLayout {
+                    if root.header-id != "": VerticalLayout {
+                        row: 0;
+                        col: root.conv-col(root.conv-at-avatar);
                         alignment: center;
                         Avatar {
                             size: 36px;
@@ -9898,19 +9916,9 @@ export component AppWindow inherits Window {
                             hue: root.header-avatar-hue;
                         }
                     }
-                    if root.header-id != "" && root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.more;
-                            label: root.more-options-label;
-                            focus-key: "more-options";
-                            focus-seq: root.menu-closed-seq;
-                            focus-wanted: true;
-                            pressed => { root.open-overflow-menu(); }
-                            focused(k) => { root.focus-id = k; }
-                        }
-                    }
                     VerticalLayout {
+                        row: 0;
+                        col: root.conv-col(root.conv-at-name);
                         horizontal-stretch: 1;
                         alignment: center;
                         FocusHeading {
@@ -9927,7 +9935,9 @@ export component AppWindow inherits Window {
                             focused(k) => { root.focus-id = k; }
                         }
                     }
-                    if root.header-id != "" && !root.rtl: VerticalLayout {
+                    if root.header-id != "": VerticalLayout {
+                        row: 0;
+                        col: root.conv-col(root.conv-at-name + 1);
                         alignment: center;
                         IconButton {
                             glyph: Glyph.more;
@@ -9936,29 +9946,6 @@ export component AppWindow inherits Window {
                             focus-seq: root.menu-closed-seq;
                             focus-wanted: true;
                             pressed => { root.open-overflow-menu(); }
-                            focused(k) => { root.focus-id = k; }
-                        }
-                    }
-                    if root.header-id != "" && root.rtl: VerticalLayout {
-                        alignment: center;
-                        Avatar {
-                            size: 36px;
-                            letters: root.header-avatar-letters;
-                            hue: root.header-avatar-hue;
-                        }
-                    }
-                    if root.narrow && root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.back;
-                            rtl: root.rtl;
-                            ink: Palette.on-surface;
-                            label: root.back-label;
-                            focus-key: "back-to-list";
-                            pressed => {
-                                root.list-shown = true;
-                                root.left-conversation();
-                            }
                             focused(k) => { root.focus-id = k; }
                         }
                     }
@@ -12360,7 +12347,7 @@ export component AppWindow inherits Window {
         }
         // The overflow menu (section 6), under its button at the line's end.
         if root.menu-open: Rectangle {
-            x: root.rtl ? root.safe-area-insets.left + 8px
+            x: root.rtl ? root.pane-left + 8px
                 : root.width - self.width - root.safe-area-insets.right - 8px;
             y: root.safe-area-insets.top + 56px;
             width: max(200px, menu-items.preferred-width);
