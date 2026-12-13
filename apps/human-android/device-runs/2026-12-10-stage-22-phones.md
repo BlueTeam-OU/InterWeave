@@ -392,7 +392,14 @@ identity (pass, 69 s). The switch case passed (895 s).
   first identity's Chats read empty after a relaunch (8 s), and the
   overlays held what they held before the run: the first identity's
   entry only, `"peers": []`.
-- **Not run:** the A40. architect-cto's `01a2687f` puts the Pixel first.
+- **Not run: the A40.** architect-cto's `01a2687f` put the Pixel first,
+  and after this pass their `01a26f7c` sent the case to the A40 under the
+  same word and conditions, or, if the phone could not be reached, to be
+  carried by name. At about 13:05 UTC the A40 (`192.168.100.6`) answered
+  a ping, but its last adb port was closed and no TCP port from 30000 to
+  49999 was open: Wireless debugging was off or had moved, which only a
+  person at the phone can change. Its lease was free and was not taken.
+  The switch case is carried on the A40 by name.
 
 ## Still on no phone at this file's writing
 
@@ -406,7 +413,8 @@ is carried.
   host peer trusted under the first identity and one conversation under
   it, for the case's length. It failed in run 10 and, rebuilt on a plain
   text with no card and no contact, again in run 15. After PR #903's
-  changes it passed on the Pixel (run 17); it has never run on the A40.
+  changes it passed on the Pixel (run 17); it has never run on the A40,
+  which could not be reached after run 17 and carries it by name.
   From PR #885's
   review round 3 to `35a820b1e` it refused to run under an identity that
   already held a contact (Contacts' handles are positions, so it could
