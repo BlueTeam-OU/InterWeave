@@ -487,12 +487,12 @@ A relay-derived Kademlia address is usable only while its reservation is active 
 
 SPIKE-004 validates the exact AutoNAT/relay evidence transition and relay-address usability on the pinned rust-libp2p version.
 
-As built (plan §22, note of 2026-12-13), the provider's health reads the two strong classes from `ConnectivitySummary`, which composition hands it on every edge of that summary, so evidence that lapses returns a server-mode provider to `degraded`; the mode is not touched. Two limits of that build, each narrower than the text above:
+As built (plan §22, note of 2026-12-13), the provider's health reads the two strong classes from `ConnectivitySummary`, which composition hands it by two feeds: at once on each event that makes it announce connectivity, and again from the status it reads at the end of every discovery round. The second exists because the libp2p runtime queues its relay events under the base-capacity rule and can drop one when its outbox has no base room, so the edge alone would not be enough; with it, evidence that lapses returns a server-mode provider to `degraded` at the next round's read when no event said so, and the health composition publishes follows at the discovery manager's next drain. The mode is not touched. Two limits of that build, each narrower than the text above:
 
 - **The reason has no carrier.** `ProviderHealth` is a state with no reason field, so a server-mode provider with neither strong class reports `degraded` and `server_reachability_unverified` is shown nowhere. An operator tells this degradation from another by reading the connectivity summary beside it.
 - **"Advertised" is not read.** The relay class is the summary's count of active reservations. A reservation that is active while the address registry advertises no address for it counts as strong.
 
-The relay class is held over real sockets, gain and loss, in `crates/transport/composition/tests/kademlia_reachability.rs`. The AutoNAT class is held at unit level alone (`crates/discovery/kademlia/src/health.rs`): on one host a probe refuses loopback and private addresses as public, so no case there reaches `verified_public` over a socket.
+The relay class is held over real sockets, gain and loss, in `crates/transport/composition/tests/kademlia_reachability.rs`. The round's read is held there too, by `a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`, with a limit: its test hook withholds the whole event-driven announce, more than the outbox can drop, so it shows that the round's read moves the provider's health, not that a full outbox was met, and not in how many rounds. The AutoNAT class is held at unit level alone (`crates/discovery/kademlia/src/health.rs`): on one host a probe refuses loopback and private addresses as public, so no case there reaches `verified_public` over a socket.
 
 ### healthy
 

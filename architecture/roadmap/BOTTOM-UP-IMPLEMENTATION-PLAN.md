@@ -7160,14 +7160,27 @@ as passable: that stays the owner's.
 - *Server mode and Stage 11's evidence.* `health.rs` no longer caps
   server mode. It reads the two strong classes from
   `ConnectivitySummary`, `direct_inbound` verified public or one
-  active reservation, which composition hands the provider on every
-  edge of the summary, so a lapse returns the provider to `Degraded`.
-  The mode is not touched. Held over real sockets for the relay
-  class, gain and loss, by
+  active reservation, which composition hands the provider by two
+  feeds: at once on each event that runs its connectivity announce,
+  and again from the status `publish_state` reads at the end of every
+  discovery round. The round's read is there because the libp2p
+  runtime queues its relay events under the base-capacity rule
+  (`buffer_informational`) and can drop one when its outbox has no
+  base room. A lapse returns the provider to `Degraded` either way,
+  at the next round's read when no event said so; the published
+  health follows at the manager's next drain. The mode is not
+  touched. Held over real sockets for the relay class, gain and loss,
+  by
   `a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`,
   with
   `without_evidence_a_server_mode_kademlia_stays_degraded_where_a_client_is_healthy`
-  beside it (`crates/transport/composition/tests/kademlia_reachability.rs`).
+  beside it, and the round's read by
+  `a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`
+  (`crates/transport/composition/tests/kademlia_reachability.rs`).
+  That last case withholds the whole event-driven announce through a
+  test hook, more than the outbox can drop: it shows the round's read
+  moves the provider's health, not a full outbox, and not in how many
+  rounds.
 - *Limits carried by name.*
   - §14's reason `server_reachability_unverified` has no carrier:
     `ProviderHealth` has no reason field, so the state is `Degraded`
