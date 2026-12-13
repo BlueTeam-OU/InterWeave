@@ -3208,7 +3208,11 @@ impl View {
             && self.window.get_narrow()
             && self.window.get_list_shown()
         {
-            self.left_for_chats = self.shown.clone();
+            // A notification taken before this Back in the same take
+            // closed the conversation and recorded it, so `shown` is
+            // already clear: the first leaving's key stays
+            // (`a_front_notification_then_back_in_one_take_focuses_the_row`).
+            self.left_for_chats = self.shown.clone().or(self.left_for_chats.take());
             self.wake_after(Duration::ZERO);
         }
     }
@@ -3237,13 +3241,26 @@ impl View {
         if front && !self.window.get_narrow() && self.page == Page::Conversation {
             return false;
         }
-        // Read before `take_chats` clears `shown`.
+        // Read before `take_chats` clears `shown` and `left_for_chats`.
+        // A Back pressed before the notification was queued has hidden the
+        // pane already while its own take waits behind this one: that
+        // conversation is the one left, though no longer on screen
+        // (`a_front_notification_then_back_in_one_take_focuses_the_row`).
+        let back_waiting = self.page == Page::Conversation
+            && self.window.get_list_shown()
+            && self.shared.borrow().inputs.contains(&Input::Left);
         let left = self
             .on_screen()
+            .or_else(|| self.shown.as_ref().filter(|_| back_waiting))
             .filter(|_| front && self.window.get_narrow() && !covered)
             .cloned();
+        // A Back taken before this notification in the same take already
+        // left the conversation, which is no longer on screen: its
+        // placement stays (`back_then_a_front_notification_in_one_take_focuses_the_row`).
+        // The root's own Chats replaces it, as `take_chats` says.
+        let left_by_back = self.left_for_chats.take().filter(|_| front);
         let ended = self.take_chats(model, out);
-        self.left_for_chats = left;
+        self.left_for_chats = left.or(left_by_back);
         if self.left_for_chats.is_some() {
             self.wake_after(Duration::ZERO);
         }

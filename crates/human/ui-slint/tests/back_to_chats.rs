@@ -1198,3 +1198,43 @@ fn a_front_notification_queued_behind_the_identity_page_focuses_the_heading() {
     assert_on_heading(&view);
 }
 
+
+// --- Back and a notification in one take --------------------------------
+
+/// Back, then a notification of the identity in front, taken together in
+/// a narrow window: the person left the conversation for Chats, so focus
+/// goes to its row. Mutation: the notification's take clearing the Back's
+/// record -- focus stays on the bubble that went with the pane.
+#[test]
+fn back_then_a_front_notification_in_one_take_focuses_the_row() {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    let key = direct(&peers[2]);
+    view.render(&model);
+    open(&mut view, &mut model, &key);
+    tab_to(&view, "item:");
+    assert!(view.back());
+    view.show_front_chats();
+    let _ = turn(&mut view, &mut model);
+    assert_list_shown(&view);
+    assert_on_row(&view, &model, &key);
+}
+
+/// The notification, then Back, in one take. Mutations: Back's take
+/// overwriting the key the notification recorded with the `shown` it
+/// closed; the notification ignoring a Back whose pane is already hidden.
+#[test]
+fn a_front_notification_then_back_in_one_take_focuses_the_row() {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    let key = direct(&peers[2]);
+    view.render(&model);
+    open(&mut view, &mut model, &key);
+    tab_to(&view, "item:");
+    view.show_front_chats();
+    // Back hides the pane at once, ahead of the notification's take.
+    let _ = view.back();
+    let _ = turn(&mut view, &mut model);
+    assert_list_shown(&view);
+    assert_on_row(&view, &model, &key);
+}
