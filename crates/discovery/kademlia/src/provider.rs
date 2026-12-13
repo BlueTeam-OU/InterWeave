@@ -11,7 +11,7 @@ use interweave_kademlia_control_api::{
     KademliaCommand, KademliaEvent, KademliaMode, MAX_ROUTING_PEERS, OfferedAddress,
     OfferedAddresses, QueryClass, QueryFailure, RoutingView,
 };
-use interweave_transport_api::TransportIdentity;
+use interweave_transport_api::{ConnectivitySummary, TransportIdentity};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::budgets::QueryBudgets;
@@ -246,6 +246,9 @@ pub struct KademliaDiscovery {
     /// `bootstrap_refresh_interval`, the widest cadence at which a
     /// healthy provider provably runs queries.
     last_query_success_ms: Option<u64>,
+    /// The server reachability evidence from the latest connectivity
+    /// summary; `Unverified` until one is given (§14).
+    reachability: health::ServerReachability,
     last_reported_health: Option<ProviderHealth>,
     commands: VecDeque<KademliaCommand>,
     tracked: BTreeMap<TransportIdentity, Tracked>,
@@ -415,6 +418,7 @@ impl KademliaDiscovery {
             trusted: BTreeSet::new(),
             routing: BTreeSet::new(),
             last_query_success_ms: None,
+            reachability: health::ServerReachability::default(),
             last_reported_health: None,
             commands: VecDeque::new(),
             tracked: BTreeMap::new(),
@@ -463,6 +467,22 @@ impl KademliaDiscovery {
         // §9.3: a trust-policy revision invalidates saturation — the set
         // the exploration ran out of is not the set any more.
         self.no_progress_rounds = 0;
+    }
+
+    /// Replace the connectivity evidence with the runtime's latest
+    /// summary (`kademlia-integration.md` §14).
+    ///
+    /// The composition root gives every summary the transport produces.
+    /// Which of its members are a strong reachability class is
+    /// `health::ServerReachability::from_summary`'s to say, and the
+    /// result changes the health a server-mode provider reports and
+    /// nothing else: no command is queued and the configured mode is
+    /// untouched (`connectivity_evidence_moves_server_health_and_never_the_mode`),
+    /// because the mode is the operator's (ADR-0009). Each summary
+    /// replaces the last, so evidence that lapses returns the provider
+    /// to `Degraded`.
+    pub fn set_connectivity(&mut self, summary: &ConnectivitySummary) {
+        self.reachability = health::ServerReachability::from_summary(summary);
     }
 
     /// The routing view the health model consumes.
@@ -1000,6 +1020,7 @@ impl KademliaDiscovery {
             self.started,
             self.stopped,
             self.config.mode,
+            self.reachability,
             &self.routing_view(),
             self.recent_queries_succeeded(),
             self.saturation_conjuncts_hold(),
@@ -1724,6 +1745,106 @@ mod tests {
             }],
             "a trusted population makes health reachable, so the change is reported"
         );
+    }
+
+    fn connectivity(
+        direct_inbound: interweave_transport_api::DirectInboundState,
+        reservations: u16,
+    ) -> ConnectivitySummary {
+        ConnectivitySummary {
+            direct_inbound,
+            relay_inbound: interweave_transport_api::PathReadiness::Unavailable,
+            active_relay_reservations: reservations,
+            target_relay_reservations: 1,
+            active_relayed_peer_paths: 0,
+            hole_punch_inflight: 0,
+            preferred_path_policy: interweave_transport_api::PreferredPathPolicy::DirectFirst,
+            updated_at: 0,
+        }
+    }
+
+    /// A started provider in `mode` whose routing view is satisfied and
+    /// whose query answered at `now_ms`, its start's `SetMode` and its
+    /// first health report already taken.
+    fn satisfied(mode: KademliaMode, now_ms: u64) -> KademliaDiscovery {
+        let mut p = started(mode);
+        let (a, b) = (synthetic_peer(1), synthetic_peer(2));
+        trust(&mut p, &[&a, &b]);
+        p.ingest_driver_event(KademliaEvent::RoutingPeerAdded { peer: a }, now_ms);
+        p.ingest_driver_event(KademliaEvent::RoutingPeerAdded { peer: b }, now_ms);
+        let h = held(&mut p, 1, QueryClass::Exploration, now_ms);
+        p.ingest_driver_event(done(h, QueryClass::Exploration), now_ms);
+        let _ = p.drain_commands(usize::MAX);
+        let _ = p.drain_events(now_ms, usize::MAX);
+        p
+    }
+
+    fn health_changes(events: &[DiscoveryEvent]) -> Vec<ProviderHealth> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                DiscoveryEvent::HealthChanged { health, .. } => Some(*health),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn connectivity_evidence_moves_server_health_and_never_the_mode() {
+        use interweave_transport_api::DirectInboundState::{NotVerified, Unknown, VerifiedPublic};
+        let mut p = satisfied(KademliaMode::Server, 1_000);
+        assert_eq!(
+            p.health(),
+            ProviderHealth::Degraded,
+            "a satisfied server with no summary yet has no evidence"
+        );
+        p.set_connectivity(&connectivity(NotVerified, 0));
+        assert!(
+            health_changes(&p.drain_events(1_000, usize::MAX)).is_empty(),
+            "a summary with no strong class changes nothing"
+        );
+
+        for (class, strong) in [
+            ("relay", connectivity(Unknown, 1)),
+            ("direct", connectivity(VerifiedPublic, 0)),
+        ] {
+            p.set_connectivity(&strong);
+            assert_eq!(
+                health_changes(&p.drain_events(2_000, usize::MAX)),
+                vec![ProviderHealth::Healthy],
+                "the {class} strong class makes the satisfied server healthy, reported once"
+            );
+            assert!(
+                health_changes(&p.drain_events(2_001, usize::MAX)).is_empty(),
+                "and not again"
+            );
+            p.set_connectivity(&connectivity(Unknown, 0));
+            assert_eq!(
+                health_changes(&p.drain_events(3_000, usize::MAX)),
+                vec![ProviderHealth::Degraded],
+                "the {class} class lapsing returns the server to degraded"
+            );
+        }
+
+        assert!(
+            p.drain_commands(usize::MAX).is_empty(),
+            "no summary queued a command: no SetMode, nothing else"
+        );
+        assert_eq!(
+            p.config.mode,
+            KademliaMode::Server,
+            "the configured mode is unchanged"
+        );
+
+        // THE CLIENT, beside it: the same evidence moves nothing.
+        let mut c = satisfied(KademliaMode::Client, 1_000);
+        assert_eq!(c.health(), ProviderHealth::Healthy, "a satisfied client");
+        c.set_connectivity(&connectivity(VerifiedPublic, 1));
+        assert!(health_changes(&c.drain_events(2_000, usize::MAX)).is_empty());
+        c.set_connectivity(&connectivity(NotVerified, 0));
+        assert!(health_changes(&c.drain_events(3_000, usize::MAX)).is_empty());
+        assert!(c.drain_commands(usize::MAX).is_empty());
+        assert_eq!(c.config.mode, KademliaMode::Client);
     }
 
     #[test]

@@ -61,7 +61,10 @@ test-hooks = []
 interweave-transport-composition = { path = ".", features = ["test-hooks"] }
 # TEST-ONLY: the host's private address for tests between real peers
 # (ADR-0052 refuses a peer's loopback). Never a production dependency.
-interweave-test-support = { path = "../../../tests/support", features = ["silent-peer"] }
+# `e2e` for its relay -- the production relay server field in a bare
+# Swarm told its external address -- which a composed profile reserves
+# on in `tests/kademlia_reachability.rs`.
+interweave-test-support = { path = "../../../tests/support", features = ["silent-peer", "e2e"] }
 serde_json = { workspace = true }
 serde_norway = "0.9.42"
 tempfile = { workspace = true }

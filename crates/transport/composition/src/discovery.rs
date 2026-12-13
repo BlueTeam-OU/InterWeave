@@ -21,7 +21,7 @@ use interweave_discovery_kademlia::{KademliaDiscovery, KademliaProviderConfig};
 use interweave_discovery_mdns::MdnsDiscovery;
 use interweave_discovery_static::StaticBootstrapDiscovery;
 use interweave_kademlia_control_api::{KademliaCommand, RoutingView};
-use interweave_transport_api::{Health, TransportIdentity};
+use interweave_transport_api::{ConnectivitySummary, Health, TransportIdentity};
 use interweave_transport_libp2p::SwarmEvent;
 use interweave_transport_libp2p::runtime::kademlia_driver::network_hash;
 use interweave_transport_runtime::discovery::OverflowStats;
@@ -249,6 +249,17 @@ impl Discovery {
         self.learned
             .retain(|peer, _| before.decide(peer).is_allowed() || !trust.decide(peer).is_allowed());
         self.trust = trust;
+    }
+
+    /// Give Kademlia the transport's latest connectivity summary, the
+    /// reachability evidence its server-mode health reads
+    /// (`KademliaDiscovery::set_connectivity`). Health only: the manager
+    /// learns the change at the next round's drain, as it does a trust
+    /// change's.
+    pub(crate) fn set_connectivity(&mut self, summary: &ConnectivitySummary) {
+        if let Some(kademlia) = self.kademlia.as_mut() {
+            kademlia.set_connectivity(summary);
+        }
     }
 
     /// Replace the static-bootstrap provider's entries (ADR-0062: an

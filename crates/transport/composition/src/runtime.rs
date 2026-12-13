@@ -1191,6 +1191,13 @@ impl Driver {
     /// the profile configures offered to the book, then the round a tick
     /// runs (`a_configured_peer_is_not_unknown_before_the_first_tick`).
     async fn first_round(&mut self) {
+        // The summary the substrate starts with reaches Kademlia before
+        // any edge does, so its evidence is the substrate's word from the
+        // first round and not only the provider's default. Nothing is
+        // announced: an edge is a change, and none has happened.
+        if let Ok(status) = self.swarm.status(None).await {
+            self.discovery.set_connectivity(&status.connectivity);
+        }
         let now = (self.clock)();
         self.discovery.pump_configured_whole(now);
         self.discovery_round().await;
@@ -1423,6 +1430,12 @@ impl Driver {
             return;
         };
         let summary = status.connectivity;
+        // KADEMLIA'S REACHABILITY EVIDENCE IS FED HERE, before the
+        // unchanged check: this is the one funnel every summary edge
+        // passes (an AutoNAT verdict, its expiry, a reservation won or
+        // lost), and the provider takes each summary whole
+        // (`a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`).
+        self.discovery.set_connectivity(&summary);
         let unchanged = self.last_summary.as_ref().is_some_and(|last| {
             ConnectivitySummary {
                 updated_at: summary.updated_at,
