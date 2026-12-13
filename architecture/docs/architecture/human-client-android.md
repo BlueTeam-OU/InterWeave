@@ -31,7 +31,7 @@ The human app exposes two user-visible modes:
 
 ### Foreground-only
 
-Runtime is active while the app/service is intentionally running in foreground use. When stopped/background policy tears it down, endpoint `human` (the local alias of the identity's endpoint, here and below; its EndpointId is the derived one of ADR-0067) becomes offline and remote directs receive `no_route`.
+Runtime is active while the app/service is intentionally running in foreground use. When stopped/background policy tears it down, endpoint `human` (the local alias of the first identity's endpoint, here and below; the wire carries its derived EndpointId, ADR-0067, and not the alias) becomes offline and remote directs receive `no_route`.
 
 ### Stay reachable
 
