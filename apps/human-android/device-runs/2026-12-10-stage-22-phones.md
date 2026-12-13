@@ -355,12 +355,44 @@ Under architect-cto's `01a26b76`, each act read its list first.
 
   The overlays then held the first identity only and `"peers": []`.
 
-The switch case stays held until both causes are known: why the hidden
+The switch case was then held until both causes were known: why the hidden
 conversation stayed listed, and a Peers row handle that holds across a
-switch. (Both are answered in code on PR #903 and proved on the host
-only: a conversation hidden for the session leaves the windowed Chats
-list, and a Peers row's handle holds across a switch to an identity
-holding an older read and back. No phone has run the case since.)
+switch. PR #903 changed both in code, on the host: a conversation hidden
+for the session leaves the windowed Chats list (the second cause, the
+hide not applying, was a product defect), and a Peers row's handle
+holds across a switch to an identity holding an older read and back.
+The host tests do not rule out the first cause, a second delivery of the
+plain text; run 17 is the case on a phone after those changes.
+
+### Run 17, Pixel, 2026-12-13 about 12:37 UTC: the switch case passes
+
+`1d1198688`, PR #903's head after its third review round, under
+architect-cto's `01a26103` and `01a261c3` conditions; the APK installed
+with `install -r`, the phone holding the first identity only, no added
+identity and `"peers": []` before the run. A Create gave the added
+identity (pass, 69 s). The switch case passed (895 s).
+
+- **Reads.** Chats, Contacts and Trust, as the case prints them: the
+  first identity at the launch, each identity before the case acted,
+  and each identity after its removals, all read empty (`chats: {}`,
+  `contacts: {}`, `trusted: 0`); the first identity read once more at
+  the case's end, empty.
+- **What the pass shows.** Under each identity the case made a
+  conversation from the host's plain text, took the switch and back on
+  every acting screen, and then removed the conversation and the host's
+  trust by the handles it recorded before the switch, and the host's
+  Peers row once by its handle: each identity's Chats then read as
+  before, so the hidden conversation left the list on the phone and no
+  second delivery listed it again during the case. That the host cannot
+  deliver the text twice is not shown.
+- **The owner's clipboard.** The paste that adds the host overwrote it
+  (`kept=false` on API 37); the case's end cleared the host's address
+  from it.
+- **After the case.** The added identity was removed (pass, 55 s), the
+  first identity's Chats read empty after a relaunch (8 s), and the
+  overlays held what they held before the run: the first identity's
+  entry only, `"peers": []`.
+- **Not run:** the A40. architect-cto's `01a2687f` puts the Pixel first.
 
 ## Still on no phone at this file's writing
 
@@ -373,8 +405,9 @@ is carried.
   owner's word is given on both phones (architect-cto `01a26103`): the
   host peer trusted under the first identity and one conversation under
   it, for the case's length. It failed in run 10 and, rebuilt on a plain
-  text with no card and no contact, again in run 15; it is held on both
-  phones until the two causes under run 15 are settled. From PR #885's
+  text with no card and no contact, again in run 15. After PR #903's
+  changes it passed on the Pixel (run 17); it has never run on the A40.
+  From PR #885's
   review round 3 to `35a820b1e` it refused to run under an identity that
   already held a contact (Contacts' handles are positions, so it could
   not tell the host's contact from the owner's). Since `35a820b1e` it
