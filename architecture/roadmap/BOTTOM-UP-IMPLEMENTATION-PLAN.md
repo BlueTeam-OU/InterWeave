@@ -7160,15 +7160,15 @@ as passable: that stays the owner's.
 - *Server mode and Stage 11's evidence.* `health.rs` no longer caps
   server mode. It reads the two strong classes from
   `ConnectivitySummary`, `direct_inbound` verified public or one
-  active reservation, which composition hands the provider by two
-  feeds: at once on each event that runs its connectivity announce,
-  and again from the status `publish_state` reads at the end of every
+  active reservation, which composition hands the provider from one
+  place, the status `publish_state` reads, on two occasions: at the
+  end of each connectivity announce, and at the end of each
   discovery round. The round's read is there because the libp2p
   runtime queues its relay events under the base-capacity rule
   (`buffer_informational`) and can drop one when its outbox has no
   base room. A lapse returns the provider to `Degraded` either way,
-  at the next round's read when no event said so; the published
-  health follows at the manager's next drain. The mode is not
+  from the round's read when no event said so; the published health
+  follows it at a later drain of the discovery manager. The mode is not
   touched. Held over real sockets for the relay class, gain and loss,
   by
   `a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`,
