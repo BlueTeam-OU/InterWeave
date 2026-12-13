@@ -143,7 +143,7 @@ fn an_add_writes_the_entry_and_its_two_empty_sets() {
     let (mut back, changes) =
         EndpointOverlay::load_within(&p.overlay, &config(), &TrustBoundary::root()).expect("loads");
     assert!(changes.is_empty(), "{changes:?}");
-    assert!(back.read_added_keys(&p.paths).is_empty());
+    back.read_added_keys(&p.paths);
     assert_eq!(back, overlay);
     let composed = back.apply(&config());
     assert_eq!(composed.default_direct_endpoint, Some(id("a")));

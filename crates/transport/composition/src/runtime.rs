@@ -2910,12 +2910,10 @@ fn load_endpoint_overlay(
     }
     // The added entries' keys read as `ProfileConfig::load` reads the
     // authored entries', so the key-missing line covers both (ADR-0067 A
-    // 2026-12-13). A header that derives another id is NOT refused here:
-    // the add judged it, no start refused one before this line was
-    // written, and whether a start should is not ruled; the entry is
-    // left `NotRead`, which the line does not name.
+    // 2026-12-13). A header that derives another id loads key-missing,
+    // cause `mismatch`, and refuses nothing (`read_added_keys`).
     if let Some(paths) = &options.profile_paths {
-        let _not_ruled = overlay.read_added_keys(paths);
+        overlay.read_added_keys(paths);
     }
     Ok(overlay)
 }

@@ -1397,14 +1397,15 @@ impl EndpointOverlay {
     /// Read each added entry's key header as the loader reads an authored
     /// entry's ([`ProfileConfig::read_endpoint_keys`](crate::ProfileConfig::read_endpoint_keys)),
     /// which [`Self::apply`] then carries into the composed entries.
-    /// Returns the refusals, an entry whose header does not derive its id
-    /// being left `NotRead`.
-    #[must_use]
-    pub fn read_added_keys(&mut self, paths: &ProfilePaths) -> Vec<crate::ConfigError> {
-        self.added
-            .values_mut()
-            .filter_map(|entry| crate::load::read_entry_key(paths, entry))
-            .collect()
+    /// Refuses nothing: an entry whose header derives another id loads
+    /// key-missing, [`KeyMissing::Mismatch`](crate::KeyMissing::Mismatch),
+    /// where an authored entry's is refused at load.
+    pub fn read_added_keys(&mut self, paths: &ProfilePaths) {
+        for entry in self.added.values_mut() {
+            if crate::load::read_entry_key(paths, entry).is_some() {
+                entry.key_state = crate::EndpointKeyState::Missing(crate::KeyMissing::Mismatch);
+            }
+        }
     }
 
     /// Refuse an overlay whose own sets hold more than
@@ -1601,6 +1602,11 @@ impl EndpointOverlay {
             let detail = match why {
                 crate::KeyMissing::Absent => "the key file is absent".to_owned(),
                 crate::KeyMissing::Unreadable(e) => e.to_string(),
+                // read_entry_key answers a mismatch as a refusal, never as
+                // this state, so the add refuses it `key_mismatch` below.
+                crate::KeyMissing::Mismatch => {
+                    "the key file's header derives another id".to_owned()
+                }
             };
             return refused(AddRefusal::KeyMissing, detail);
         }

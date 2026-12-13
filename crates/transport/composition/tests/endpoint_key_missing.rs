@@ -168,6 +168,51 @@ async fn an_added_key_opened_after_the_add_is_warned_at_the_next_start() {
     assert!(lines[0].contains("alias=\"later\""), "{lines:?}");
 }
 
+/// An added entry whose key file is replaced, after the add, by one whose
+/// header derives another id loads key-missing with the line, cause
+/// `mismatch`, and the start goes on (architect-cto's ruling of
+/// 2026-12-13); a correct added key beside it -- the control, read by the
+/// same start -- is not named.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_added_key_replaced_after_the_add_is_warned_mismatch() {
+    let _ = logged();
+    let p = paths();
+    let (identity, _) = id();
+    let profile = authored(&p, &[]);
+    let runtime = ComposedRuntime::start(&identity, &profile, options(&p))
+        .await
+        .expect("composes");
+    let port = admin(&runtime).await;
+    let swapped = add_minted(&p, &port, "swapped").await;
+    let kept = add_minted(&p, &port, "kept").await;
+    drop(port);
+    runtime.stop().await.expect("stops");
+
+    // `kept`'s record under `swapped`'s name: a private regular file whose
+    // header derives `kept`.
+    let swapped_path = endpoint_key::key_path(&p.paths, &swapped);
+    std::fs::remove_file(&swapped_path).expect("removed");
+    std::fs::copy(endpoint_key::key_path(&p.paths, &kept), &swapped_path).expect("copied");
+    chmod(&p, &swapped, 0o600);
+
+    let runtime = ComposedRuntime::start(&identity, &profile, options(&p))
+        .await
+        .expect("the start stands");
+    runtime.stop().await.expect("stops");
+    let lines = lines_for(&swapped);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("cause=\"mismatch\""), "{lines:?}");
+    assert!(lines[0].contains("alias=\"swapped\""), "{lines:?}");
+    assert!(
+        !lines[0].contains(&format!("endpoint={}", kept.as_str())),
+        "not the id the header derives: {lines:?}"
+    );
+    assert!(
+        lines_for(&kept).is_empty(),
+        "the control: the correct key is read"
+    );
+}
+
 /// Everything the runtimes in this binary have logged so far, through
 /// ONE subscriber installed globally once (`trust_overlay.rs` says why).
 fn logged() -> String {

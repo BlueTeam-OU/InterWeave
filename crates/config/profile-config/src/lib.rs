@@ -1890,12 +1890,23 @@ pub enum KeyMissing {
     /// A file is there and its header could not be read: not private, too
     /// large, an I/O failure, or a record this build does not read.
     Unreadable(endpoint_key::KeyFileError),
+    /// An entry the overlay added whose key file's header derives another
+    /// id than its name's stem: the file was replaced after the add, which
+    /// judged the derivation. Loaded key-missing, not refused, since no
+    /// person wrote the overlay and none can correct it by editing a file
+    /// (architect-cto's ruling of 2026-12-13 on ADR-0067 A 2026-12-13);
+    /// `config.yaml`'s case is the header-mismatch refusal instead
+    /// (`EndpointKeyMismatch`), so only
+    /// [`EndpointOverlay::read_added_keys`](crate::endpoint_overlay::EndpointOverlay::read_added_keys)
+    /// sets it.
+    Mismatch,
 }
 
 impl KeyMissing {
     /// The cause the load's key-missing line names, one of a closed set
     /// (`ENDPOINTS.md` §Configured endpoint set, ADR-0067 A 2026-12-13):
-    /// `absent`, `not_private`, `unreadable` or `record`. Matched without
+    /// `absent`, `not_private`, `unreadable`, `record` or, for an added
+    /// entry alone, `mismatch`. Matched without
     /// a wildcard, so a new [`endpoint_key::KeyFileError`] is placed in
     /// the set by whoever adds it, not by default.
     #[must_use]
@@ -1906,6 +1917,7 @@ impl KeyMissing {
             Self::Unreadable(KeyFileError::NotPrivate) => "not_private",
             Self::Unreadable(KeyFileError::TooLarge | KeyFileError::Io(_)) => "unreadable",
             Self::Unreadable(KeyFileError::Record(_)) => "record",
+            Self::Mismatch => "mismatch",
         }
     }
 }
