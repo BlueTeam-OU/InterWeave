@@ -54,12 +54,6 @@ fn text(t: UiText) -> &'static str {
 
 fn view() -> View {
     i_slint_backend_testing::init_no_event_loop();
-    another_view()
-}
-
-/// A further window in a test that has made its first with [`view`]: the
-/// testing platform is set once a thread.
-fn another_view() -> View {
     let mut view = View::new(RuntimeHost::Daemon).expect("a window");
     view.set_clock(|| NOW, |_| 0);
     view.window().show().expect("shown");
@@ -2179,7 +2173,6 @@ fn one(view: &View, label: &str) -> ElementHandle {
 #[test]
 fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
     const NEAR: f32 = 0.5;
-    let mut first = Some(view());
     for rtl in [false, true] {
         for width in [360.0_f32, 1000.0] {
             let how = format!("rtl={rtl} width={width}");
@@ -2237,7 +2230,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
             };
 
             // A contact's page.
-            let mut view = first.take().unwrap_or_else(another_view);
+            let mut view = second_view();
             view.window()
                 .window()
                 .set_size(slint::LogicalSize::new(width, 720.0));
@@ -2262,7 +2255,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
             under(&one(&view, text(UiText::DeleteContact)), &button, "contact");
 
             // An identity's page, its overflow offering Add another.
-            let mut view = another_view();
+            let mut view = second_view();
             view.window()
                 .window()
                 .set_size(slint::LogicalSize::new(width, 720.0));

@@ -6219,10 +6219,10 @@ export component AppWindow inherits Window {
     // columns its controls take close up without one.
     property <bool> cards-bar-end: root.cards-page == CardsPage.contact
         || (root.cards-page == CardsPage.own-card && root.own-overflow-shown);
-    // The x of the shown pane's start edge, after the list and its 1px
-    // divider on a wide window: right to left, an overflow menu opens there,
-    // under its button at the mirrored bar's end (the panes themselves are
-    // not mirrored).
+    // The x of the shown pane's left edge, after the list and its 1px
+    // divider on a wide window: right to left it is the pane's end, where an
+    // overflow menu opens, under its button at the mirrored bar's end (the
+    // panes themselves are not mirrored).
     property <length> pane-left: root.safe-area-insets.left + root.list-width
         + (root.narrow ? 0px : 1px);
     // The conversation's app bar in reading order: Back on a narrow
@@ -8691,10 +8691,11 @@ export component AppWindow inherits Window {
                     }
                     // The card editor's overflow button's place, drawn only
                     // while the overflow holds an item or a change runs on
-                    // the page (identities F28, F31), at the bar's end. The
-                    // button itself is placed over it from after the page
-                    // (below), so Tab reaches it after the alias's Copy
-                    // (identities section 11).
+                    // the page (identities F28, F31; tests/cards.rs
+                    // `the_editors_overflow_offers_add_another_identity_with_one_held_alone`),
+                    // at the bar's end. The button itself is placed over it
+                    // from after the page (below), so Tab reaches it after
+                    // the alias's Copy (identities section 11).
                     if root.cards-page == CardsPage.own-card && root.own-overflow-shown: Rectangle {
                         row: 0;
                         col: root.rtl ? 0 : 2;

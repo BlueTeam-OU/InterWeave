@@ -5637,7 +5637,7 @@ fn opening_something_from_chats_moves_its_count() {
 }
 
 /// A right-to-left window draws each menu's button in another place, a
-/// conversation's as an element of its own (app.slint `if root.rtl`), the
+/// conversation's in its bar's mirrored column (app.slint `conv-col`), the
 /// Chats bar's as the same element mirrored: each moves the count as it
 /// does left to right (add-a-peer section 5.1). Mutation: either of those
 /// buttons setting its menu open itself fails here.
