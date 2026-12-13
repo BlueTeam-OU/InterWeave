@@ -7160,11 +7160,11 @@ as passable: that stays the owner's.
 - *Server mode and Stage 11's evidence.* `health.rs` no longer caps
   server mode. It reads the two strong classes from
   `ConnectivitySummary`, `direct_inbound` verified public or one
-  active reservation, which composition hands the provider from the
-  status `publish_state` reads, at the end of each connectivity
-  announce and after each round the driver's tick runs, and from
-  `first_round`'s own status read, before the first round and before
-  any announce. The read after a tick's round is there because the
+  active reservation, which composition hands the provider with each
+  state publish (`publish_state`, from the status that publish
+  reads), which also follows each round the driver's tick runs, and
+  from `first_round`'s own status read, before the first round and
+  before any publish. The read after a tick's round is there because the
   libp2p runtime queues its relay events under the base-capacity rule
   (`buffer_informational`) and can drop one when its outbox has no
   base room. A lapse returns the provider to `Degraded` either way,
