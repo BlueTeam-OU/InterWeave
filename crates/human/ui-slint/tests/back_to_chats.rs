@@ -9,7 +9,7 @@
 //! What is proved is the view's half: the focus id the window holds once
 //! the root's turn that took the Back has rendered. NOT proved here: that
 //! a device draws the ring (the Android build has no accessibility tree,
-//! item 24 asks a screenshot), TalkBack, and Escape on the desktop, which
+//! item 24 asks a screenshot), `TalkBack`, and Escape on the desktop, which
 //! does not close a conversation in a narrow window yet.
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
@@ -312,6 +312,20 @@ fn assert_in_the_middle(view: &View, model: &UiModel, key: &ConversationKey) {
     assert!(at > 0 && at + 1 < of, "control: row {at} of {of}");
 }
 
+/// The focused row's ring is drawn: keyboard mode, which only a Tab sets,
+/// is still on after the person left, so the row shows what a keyboard
+/// holder sees (item 24).
+fn assert_ring_on_row(view: &View, model: &UiModel, key: &ConversationKey) {
+    let (at, of) = row_place(view, model, key).expect("listed");
+    let row = list_row_element(view, at, of);
+    let ring = common::shown_ring(view.window()).expect("a ring is drawn");
+    let (r, b) = (common::Edges::of(&row), common::Edges::of(&ring));
+    assert!(
+        b.left <= r.right && b.right >= r.left && b.top <= r.bottom && b.bottom >= r.top,
+        "the drawn ring is the row's"
+    );
+}
+
 fn assert_on_row(view: &View, model: &UiModel, key: &ConversationKey) {
     let handle = row_handle(view, model, key).expect("control: the conversation has a row");
     assert_eq!(focus_id(view), format!("conversation:{handle}"));
@@ -377,14 +391,7 @@ fn the_back_arrow_pressed_with_enter_focuses_the_conversations_row_with_its_ring
     let _ = turn(&mut view, &mut model);
     assert_list_shown(&view);
     assert_on_row(&view, &model, &left);
-    let (at, of) = row_place(&view, &model, &left).expect("listed");
-    let row = list_row_element(&view, at, of);
-    let ring = common::shown_ring(view.window()).expect("a ring is drawn");
-    let (r, b) = (common::Edges::of(&row), common::Edges::of(&ring));
-    assert!(
-        b.left <= r.right && b.right >= r.left && b.top <= r.bottom && b.bottom >= r.top,
-        "the drawn ring is the row's"
-    );
+    assert_ring_on_row(&view, &model, &left);
 }
 
 // --- item 24, case 2 ---------------------------------------------------
@@ -407,6 +414,7 @@ fn back_with_focus_in_the_conversation_focuses_its_row_whichever_control_had_it(
         let _ = turn(&mut view, &mut model);
         assert_list_shown(&view);
         assert_on_row(&view, &model, &left);
+        assert_ring_on_row(&view, &model, &left);
     }
 }
 
@@ -433,6 +441,10 @@ fn back_with_no_control_focused_focuses_the_conversations_row() {
         let _ = turn(&mut view, &mut model);
         assert_list_shown(&view);
         assert_on_row(&view, &model, &left);
+        assert!(
+            common::shown_ring(view.window()).is_none(),
+            "no keyboard held focus, so no ring after a touch or a gesture"
+        );
     }
 }
 
@@ -609,6 +621,7 @@ fn show_chats_in_a_narrow_window_focuses_the_row_else_the_heading_and_a_wide_one
     let _ = turn(&mut view, &mut model);
     assert_list_shown(&view);
     assert_on_row(&view, &model, &left);
+    assert_ring_on_row(&view, &model, &left);
 
     // The row is gone: every message dismissed, focus on the header.
     let mut view = narrow();
@@ -1043,5 +1056,43 @@ fn a_front_notification_in_a_narrow_window_focuses_the_conversations_row() {
     view.show_front_chats();
     let _ = turn(&mut view, &mut model);
     assert_list_shown(&view);
+    assert_on_row(&view, &model, &key);
+    assert_ring_on_row(&view, &model, &key);
+}
+
+// --- item 24: a listed conversation whose page shows no item ------------
+
+/// A direct conversation Chats lists by the store's summary, whose page
+/// shows no item -- the facade set its one damaged received card aside --
+/// opened, then Back: its row, since the list still holds it (start-window
+/// section 6.1). Mutation: the heading chosen whenever the page is empty.
+#[test]
+fn a_listed_conversation_whose_page_shows_no_item_goes_back_to_its_row() {
+    let mut view = narrow();
+    let peers: Vec<_> = (0..5).map(|_| peer()).collect();
+    let mut model = UiModel::new();
+    model.started(Vec::new(), direct_summaries(&peers), None);
+    let key = direct(&peers[2]);
+    view.render(&model);
+    assert_in_the_middle(&view, &model, &key);
+    open(&mut view, &mut model, &key);
+    let mut asks = model.take_page_asks();
+    assert_eq!(asks.len(), 1, "one page asked: {asks:?}");
+    model.page_arrived(PageRows {
+        ask: asks.remove(0),
+        unread: Vec::new(),
+        kept: Vec::new(),
+        proposals: Vec::new(),
+        end: PageEnd::Exhausted,
+    });
+    let _ = turn(&mut view, &mut model);
+    assert!(model.messages(&key).is_empty(), "control: no item to show");
+    assert!(view.back());
+    let _ = turn(&mut view, &mut model);
+    assert_list_shown(&view);
+    assert!(
+        model.conversations().iter().any(|c| c.key == key),
+        "control: the list holds it"
+    );
     assert_on_row(&view, &model, &key);
 }

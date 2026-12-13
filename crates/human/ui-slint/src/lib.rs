@@ -1306,6 +1306,11 @@ pub struct View {
     /// stale `shown` is not mistaken for a conversation just left
     /// (`tests/back_to_chats.rs`).
     left_for_chats: Option<ConversationKey>,
+    /// The identity page going put focus on Chats' heading for a Chats
+    /// still queued, which `take_chats` then leaves to it
+    /// (`chats_after_a_discard_closes_what_r_covered`): the conversation
+    /// that Chats closes was covered by that page, not left.
+    heading_for_chats: Cell<bool>,
     focused: bool,
     /// What the right-hand pane shows.
     page: Page,
@@ -1818,6 +1823,7 @@ impl View {
             opened_from_chats: 0,
             shown: None,
             left_for_chats: None,
+            heading_for_chats: Cell::new(false),
             focused: false,
             page: Page::Conversation,
             trusted,
@@ -2413,6 +2419,7 @@ impl View {
                 let on_chats =
                     chats_queued || self.window.get_narrow() && self.window.get_list_shown();
                 let header = self.shown.is_some() && !on_chats;
+                self.heading_for_chats.set(chats_queued && !header);
                 self.focus_key_after_draw(if header { "h" } else { "heading" }.to_owned());
             }
         }
@@ -2809,9 +2816,6 @@ impl View {
             self.opened_from_chats += u64::from(opens_from_chats(&input));
             match input {
                 Input::Select(key) => {
-                    // A pick after a Back in the same take: that conversation
-                    // is on screen, nothing is left for Chats.
-                    self.left_for_chats = None;
                     // A conversation picked in the list beside the trust
                     // settings is shown in their place: the settings close,
                     // dropping a change still waiting, and only then is the
@@ -2895,16 +2899,8 @@ impl View {
                     }
                 }
                 Input::Undo(id) => out.push(ViewEvent::Undo(id)),
-                Input::Chats => {
-                    if self.take_chats(model, &mut out) {
-                        return out;
-                    }
-                }
-                Input::FrontChats => {
-                    // Wide, the open conversation is not what the
-                    // notification replaces: Chats is beside it already.
-                    let stays = !self.window.get_narrow() && self.page == Page::Conversation;
-                    if !stays && self.take_chats(model, &mut out) {
+                Input::Chats | Input::FrontChats => {
+                    if self.take_chats_asked(&input, model, &mut out) {
                         return out;
                     }
                 }
@@ -2919,22 +2915,7 @@ impl View {
                         self.shared.borrow_mut().inputs.push_front(Input::Left);
                         return out;
                     }
-                    // Back clears nothing of `shown`: the conversation left
-                    // is the one it still names, and the window is on its
-                    // list by now (`handle-back` shows the list first).
-                    if self.page == Page::Conversation
-                        && self.window.get_narrow()
-                        && self.window.get_list_shown()
-                    {
-                        self.left_for_chats = self.shown.clone();
-                        self.wake_after(Duration::ZERO);
-                    }
-                    if let Some(snack) = model.snackbar()
-                        && snack.conversation.is_some()
-                        && !out.contains(&ViewEvent::SnackbarClosed(snack.id))
-                    {
-                        out.push(ViewEvent::SnackbarClosed(snack.id));
-                    }
+                    self.take_left(model, &mut out);
                 }
                 Input::SnackClosed(id) => out.push(ViewEvent::SnackbarClosed(id)),
                 // Said only where the platform confirms nothing itself:
@@ -3188,15 +3169,53 @@ impl View {
         Some(FocusTarget::Item(*key))
     }
 
+    /// A Back was taken, no press before it waiting for the root: its
+    /// snackbar closes, and the conversation it left is kept for
+    /// [`Self::place_focus_after_leaving`]. Back clears nothing of
+    /// `shown`: the conversation left is the one it still names, and the
+    /// window is on its list by now (`handle-back` shows the list first).
+    fn take_left(&mut self, model: &UiModel, out: &mut Vec<ViewEvent>) {
+        if let Some(snack) = model.snackbar()
+            && snack.conversation.is_some()
+            && !out.contains(&ViewEvent::SnackbarClosed(snack.id))
+        {
+            out.push(ViewEvent::SnackbarClosed(snack.id));
+        }
+        if self.page == Page::Conversation
+            && self.window.get_narrow()
+            && self.window.get_list_shown()
+        {
+            self.left_for_chats = self.shown.clone();
+            self.wake_after(Duration::ZERO);
+        }
+    }
+
+    /// Take the root's Chats `input` ([`Input::Chats`], or a notification of
+    /// the identity in front, [`View::show_front_chats`]): as
+    /// [`Self::take_chats`], except that beside the list a notification
+    /// leaves the open conversation, which it does not replace.
+    fn take_chats_asked(
+        &mut self,
+        input: &Input,
+        model: &UiModel,
+        out: &mut Vec<ViewEvent>,
+    ) -> bool {
+        let stays = *input == Input::FrontChats
+            && !self.window.get_narrow()
+            && self.page == Page::Conversation;
+        !stays && self.take_chats(model, out)
+    }
+
     /// Take the root's Chats ([`View::show_chats`]) into `out`: true when
     /// the take ends here, as a page it closes hands the root its close.
     fn take_chats(&mut self, model: &UiModel, out: &mut Vec<ViewEvent>) -> bool {
         self.close_reader();
         // Read before `shown` is cleared: only a conversation on screen in a
         // narrow window was left; beside the list nothing is placed.
+        let covered = self.heading_for_chats.take();
         self.left_for_chats = self
             .on_screen()
-            .filter(|_| self.window.get_narrow())
+            .filter(|_| self.window.get_narrow() && !covered)
             .cloned();
         if self.left_for_chats.is_some() {
             self.wake_after(Duration::ZERO);
