@@ -63,7 +63,10 @@ pub const CANCELLED_CAP: usize = 65;
 /// are neither moved nor told; they stay in their conversations' unread
 /// counts as at a start. The memory is bounded (AGENTS.md section 6) and never
 /// evicts: a row is moved once per session, and forgetting one would move
-/// it a second time, taking a second card off the count. Once it is full a
+/// it a second time, taking a second card off the count. It is emptied whole
+/// only by the identity's Remove, once its rows are deleted and no page can
+/// meet them again (`FacadeSide::close_for_remove`,
+/// `a_start_after_a_remove_carries_no_set_aside_rows`). Once it is full a
 /// NEW row is not moved and not told: it stays counted as at a start, in
 /// its conversation's unread count, the safe state
 /// (`the_told_memory_is_bounded_and_never_forgets`).

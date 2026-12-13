@@ -86,7 +86,9 @@ pub(super) struct Summaries {
     /// while Hide and the hidden marks go on seeing a row the store holds
     /// (`a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide`,
     /// `tests/swipe.rs`). A key enters only for a conversation these
-    /// summaries list, so it is no larger than they are; a re-base starts
+    /// summaries list, so it is no larger than they are
+    /// (`a_card_set_aside_leaves_its_conversations_count`, below); a
+    /// re-base starts
     /// it empty, and the caller applies its set-aside rows again.
     set_aside: BTreeMap<ConversationKey, u64>,
 }
@@ -530,7 +532,8 @@ mod tests {
     /// and a conversation not listed is left alone; a card above the mark
     /// the counts were read at was never in them and takes nothing off.
     /// Mutations: the set-aside count not taken off the badge -- the count
-    /// stands; the mark ignored -- the card above it lowers the count.
+    /// stands; the mark ignored -- the card above it lowers the count; the
+    /// listed check removed -- the unlisted conversation is counted aside.
     #[test]
     fn a_card_set_aside_leaves_its_conversations_count() {
         let mut model = UiModel::new();
@@ -550,6 +553,13 @@ mod tests {
         assert!(
             model.conversations().iter().all(|s| s.key != direct(Q)),
             "an unlisted conversation is not made"
+        );
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .is_some_and(|w| !w.set_aside.contains_key(&direct(Q))),
+            "nor counted aside: a row of it arriving later would show 0"
         );
     }
 
