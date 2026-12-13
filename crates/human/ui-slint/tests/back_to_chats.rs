@@ -1198,7 +1198,6 @@ fn a_front_notification_queued_behind_the_identity_page_focuses_the_heading() {
     assert_on_heading(&view);
 }
 
-
 // --- Back and a notification in one take --------------------------------
 
 /// Back, then a notification of the identity in front, taken together in
