@@ -183,14 +183,16 @@ From the top:
   the same, and draws its ring as §7 says of keyboard focus. If the
   conversation has no row on Chats when the person comes back, focus
   goes to the "Conversations" title (§9). The conversation has no row,
-  for example, when the person left a channel while it was open and it
-  holds nothing unread or kept
-  (`design/2026-12-03-channel-join-leave.md` §7.3); when a channel not
-  joined was listed only because it held an unread post, and opening
-  the channel read that post
-  (`design/2026-12-03-channel-join-leave.md` §6.4); when every message
-  row of a direct conversation was dismissed while the conversation
-  was open (swipe spec §8); or when a direct conversation that the
+  for example, when a channel that is left (in this process or an
+  earlier one) or not joined holds nothing unread or kept any more: a
+  channel left while it was open, or one listed only because it held
+  an unread or kept post, whose last unread post opening the channel
+  read or whose kept post the person unkept
+  (`design/2026-12-03-channel-join-leave.md` §6.4, §7.3); when every
+  message row of a direct conversation was dismissed while the
+  conversation was open, and it holds no card set aside as damaged
+  (`design/2026-10-27-start-window.md` §6.1 keeps such a conversation
+  listed) (swipe spec §8); or when a direct conversation that the
   person opened with "Open conversation" on a contact's route row
   (`design/2026-10-21-contact-cards.md` §6.3) held no item then and
   still holds none. A joined channel always keeps its row, even when
@@ -720,8 +722,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row | tests |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
-    | a channel not joined, listed only because it held an unread post, opened (which reads the post), then Back | the "Conversations" title | keyboard; tests |
-    | every message row of a direct conversation dismissed, then Back | the "Conversations" title | keyboard; tests |
+    | a channel left earlier in this process, or not joined, listed only because it held an unread or kept post, reopened, its last unread post read by opening it or its kept post unkept, then Back (one run each way) | the "Conversations" title | keyboard; tests |
+    | every message row of a direct conversation dismissed, the conversation holding no card set aside as damaged (start-window §6.1), then Back | the "Conversations" title | keyboard; tests |
     | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
     | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |
     | on Android, a notification of the identity in front opened while the conversation is open, focus on a bubble | that conversation's row, else the "Conversations" title | keyboard, on the phone, raising the notification as channel join/leave F17's check does; the desktop has no system notification (identities §9) |
