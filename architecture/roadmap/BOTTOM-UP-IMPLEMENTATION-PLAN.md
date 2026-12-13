@@ -11856,8 +11856,9 @@ the tag waited for it on the owner's word of 2026-12-12.
 *Read by architect-cto after the tag, each a command's result and not
 a reading of the page alone:*
 
-- the tag: `tools/ci/release_verify_tag.sh v0.5.0` against bdb6095d0
-  passed, the signer the pin's `[tag] fingerprint`;
+- the tag:
+  `tools/ci/release_verify_tag.sh v0.5.0 bdb6095d0ca4e89161c90a091051bccb61cdd98f`
+  exited 0, the signer the pin's `[tag] fingerprint`;
 - the run, 49060862134: `release tag`, the archive's build, the
   archive run at glibc 2.35, the APK's build, `release apk signing`
   after the owner's approval of the `release` environment, and
@@ -11909,7 +11910,8 @@ plan and not this repository's, and which the release does not wait
 for; p2p-network-dev's build after the cut, which §22's note of
 2026-12-11 (ii) owes and which was not built at the tag: the
 Kademlia block of the status read, the seven fields of the withdrawn
-`Snapshot`, and a server-mode provider's health read from Stage 11's
-evidence (`kademlia-integration.md` §14), both before ADR-0034 rule
-7's gate is put as passable; and every item the close record above
+`Snapshot`, owed before ADR-0034 rule 7's gate is put as passable,
+and a server-mode provider's health read from Stage 11's evidence
+(`kademlia-integration.md` §14), whose sufficiency for the default is
+the owner's at the gate; and every item the close record above
 carries, unchanged.
