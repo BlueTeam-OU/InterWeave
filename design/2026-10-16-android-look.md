@@ -169,25 +169,28 @@ From the top:
   conversation one at a time). When the person leaves a conversation
   for Chats with the conversation's back arrow, Android's Back or, on
   the desktop, Escape, focus goes to that conversation's row on the
-  Chats list, scrolled into view. It is the row where the list shows
-  it now: a message that arrived in another
-  conversation meanwhile may have moved it. The person goes on from
-  the place they left, and a keyboard or switch user does not start
-  again from the top of the list (WCAG 2.4.3, focus order). This holds
-  whichever control in the conversation had focus, and when none had,
-  as after a touch on the back arrow or a Back gesture: the row takes
-  focus then too, and draws its ring as §7 says of keyboard focus.
-  Where the conversation has no row on Chats when the person comes
-  back, focus goes to the "Conversations" title (§9). That happens
-  when the conversation was listed only because of read rows that the
-  session bound dropped while it was open
-  (`design/2026-10-27-start-window.md` §7.1), and when it was opened
-  with no item and so was never listed. Every case, and its check, is
-  §11 item 24. Leaving by another way keeps its own target: Hide
-  conversation in the conversation's menu (swipe spec §10) and an
-  identity's Switch back (`design/2026-11-04-identities.md`). With the
-  list and the conversation side by side, Back leaves the app and no
-  conversation is closed (§8), so this rule never applies there.
+  Chats list, scrolled into view. Focus goes to the row where the list
+  shows it when the person comes back: while the conversation was
+  open, a message that arrived in another conversation may have moved
+  the row. The person goes on from where they were in the list, and a
+  person who uses a keyboard or switch access does not start again
+  from the top of the list (WCAG 2.4.3, focus order). The rule holds
+  whichever control in the conversation had focus. The rule also
+  holds when no control had focus, as after a touch on the back arrow
+  or a Back gesture: the row takes focus all the same, and draws its
+  ring as §7 says of keyboard focus. If the conversation has no row
+  on Chats when the person comes back, focus goes to the
+  "Conversations" title (§9). The conversation has no row in two
+  cases: it was listed only because of read rows, and the session
+  bound dropped those rows while the conversation was open
+  (`design/2026-10-27-start-window.md` §7.1); or the conversation was
+  opened with no item, and so was never listed. §11 item 24 gives
+  every case and its check. Other ways of leaving keep their own
+  targets: "Hide conversation" in the conversation's header (swipe
+  spec §10), and an identity's Switch back
+  (`design/2026-11-04-identities.md`). With the list and the
+  conversation side by side, Back leaves the app and no conversation
+  is closed (§8), so this rule never applies there.
 - **The list.** Each conversation is a Material list item, at least
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
@@ -687,23 +690,25 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
 24. **Back to Chats** (§5), in a narrow window: a phone-wide portrait
     window on the Pixel 9a, and a desktop window narrower than the
     two-pane width. Chats lists at least three conversations, so that
-    the row left is neither the first nor the last. "Keyboard" on the
-    phone means a hardware keyboard, the row's ring seen in a
-    screenshot; the Android build has no accessibility tree (§7), so no
-    tool reads focus there. "Tests" means a ui-slint view test that
-    asserts the focused item after the leaving. On main 2f318a135 no
-    code places focus after a narrow Back (rust-ui-dev-01, REPLY
-    01a26e31), so every row below is owed by the build.
+    the row of the conversation the person leaves is neither the first
+    nor the last. "Keyboard" on the phone means a hardware keyboard,
+    and the check there is the row's ring seen in a screenshot: the
+    Android build has no accessibility tree (§7), so no tool reads
+    focus there. "Tests" means a ui-slint view test that asserts the
+    focused item after the person leaves the conversation. On main
+    2f318a135, no code places focus after Back in a narrow window
+    (rust-ui-dev-01, REPLY 01a26e31), so every row below is owed by the
+    build.
 
     | Case | Focus goes to | Check |
     |---|---|---|
     | the back arrow pressed with Enter, focus on it | that conversation's row, its ring drawn | keyboard, on the phone and the desktop; tests |
     | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
-    | a touch on the back arrow, or a Back gesture, with no keyboard focus held | that conversation's row | tests |
-    | a message arrives in another conversation while this one is open and moves this one's row down the list | the row at its new place, scrolled into view | keyboard; tests |
-    | the conversation has no row on Chats any more (its only rows were read rows the session bound dropped, with the builder's small test bound) or never had one (opened with no item) | the "Conversations" title | tests |
-    | the snackbar's Undo had focus | that conversation's row: swipe spec §11 item 21's row for leaving the conversation | as there |
-    | a channel's "Leave failed" Try again had focus | that conversation's row: `design/2026-12-03-channel-join-leave.md` F16 | as there |
+    | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row | tests |
+    | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
+    | the conversation no longer has a row on Chats (its only rows were read rows, and the session bound dropped them; the builder's hook brings the bound within reach), or never had one (it was opened with no item) | the "Conversations" title | tests |
+    | the snackbar's Undo had focus | that conversation's row: the row for leaving the conversation in swipe spec §11 item 21 | the check given there |
+    | a channel's "Leave failed" Try again had focus | that conversation's row: `design/2026-12-03-channel-join-leave.md` F16 | the check given there |
     | Escape on the desktop | that conversation's row | blocked, not failed, while Escape does not close a conversation in a narrow window (channel join/leave F16) |
     | the list and the conversation side by side | cannot occur: Back leaves the app (§8, item 20) | — |
     | TalkBack | the same targets as above | a person's check, blocked until TalkBack reaches the app (item 19) |
