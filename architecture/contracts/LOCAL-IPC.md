@@ -209,18 +209,18 @@ Bridge-local reply tokens disappear on bridge restart, so the Claude path natura
 
 ## Direct command caller context
 
-IPC `direct.send` params (`send-params` 2.0.0) carry the remote destination, the caller's message identity and the payload:
+IPC `direct.send` params (`send-params` 3.0.0) carry the remote destination, the caller's message identity and the payload:
 
 ```json
 {
   "peer": "...",
-  "endpoint": "human",
+  "endpoint": "<derived EndpointId>",
   "message_id": "...",
   "payload": {"media_type": "text/plain", "bytes": "..."}
 }
 ```
 
-`endpoint` here is the **remote destination endpoint** and may be omitted to request the remote default endpoint. `message_id` is the caller's and REQUIRED (send-params 2.0.0): a retry after a lost response must carry the same identity or dedup cannot recognise it. There is no `source_endpoint` parameter. The daemon derives source from the caller's active lease.
+`endpoint` here is the **remote destination endpoint**, from major 3 its derived EndpointId and never a label ("Major 3 is the IPC of the derived EndpointId", below; A 2026-12-13: until that day this example still showed the label `human`, which `send-params` 3.0.0 does not admit), and may be omitted to request the remote default endpoint. `message_id` is the caller's and REQUIRED (from send-params 2.0.0): a retry after a lost response must carry the same identity or dedup cannot recognise it. There is no `source_endpoint` parameter. The daemon derives source from the caller's active lease.
 
 A client without an endpoint lease receives `EndpointNotRegistered` for direct send.
 
