@@ -559,7 +559,7 @@ Phase 9 therefore does not weaken the Kademlia trust separation established by A
 Reachability works entirely below endpoint routing:
 
 ```text
-(PeerId B, EndpointId human)
+(PeerId B, <EndpointId of B's endpoint whose alias is human>)
        |
        v
 ConnectionManager selects direct or relay path to PeerId B
