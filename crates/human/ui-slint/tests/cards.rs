@@ -2181,13 +2181,12 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
     const NEAR: f32 = 0.5;
     let mut first = Some(view());
     for rtl in [false, true] {
-        for width in [360_u32, 1000] {
+        for width in [360.0_f32, 1000.0] {
             let how = format!("rtl={rtl} width={width}");
-            let (start, end) = if width < 600 {
-                (12.0, width as f32 - 12.0)
-            } else {
-                (280.0 + 1.0 + 12.0, width as f32 - 12.0)
-            };
+            // The pane's start: after the list and its divider when wide.
+            let pane_left = if width < 600.0 { 0.0 } else { 280.0 + 1.0 };
+            // The bar's ends, inside the page's 12 px padding.
+            let (start, end) = (pane_left + 12.0, width - 12.0);
             // The bar's edge a control at its start, or its end, is on.
             let (start_at, end_at) = if rtl { (end, start) } else { (start, end) };
             let edge = |e: &common::Edges, at: f32| {
@@ -2232,7 +2231,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
                     button.right
                 );
                 assert!(
-                    item.left >= start.min(end) - 12.0 && item.right <= width as f32,
+                    item.left >= pane_left && item.right <= width,
                     "{how} {what}: the menu over the page, not the list"
                 );
             };
@@ -2241,7 +2240,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
             let mut view = first.take().unwrap_or_else(another_view);
             view.window()
                 .window()
-                .set_size(slint::PhysicalSize::new(width, 720));
+                .set_size(slint::LogicalSize::new(width, 720.0));
             view.window().set_rtl(rtl);
             let mut model = UiModel::new();
             model.contacts_listed(vec![contact("c1", "Ada", P)]);
@@ -2266,7 +2265,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
             let mut view = another_view();
             view.window()
                 .window()
-                .set_size(slint::PhysicalSize::new(width, 720));
+                .set_size(slint::LogicalSize::new(width, 720.0));
             view.window().set_rtl(rtl);
             let mut model = held_model(1);
             model.identity_shown(ada(
