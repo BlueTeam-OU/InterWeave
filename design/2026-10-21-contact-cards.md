@@ -1780,8 +1780,9 @@ while two or more are held, and an overflow button (⋮, accessible name
 `ContactOptions`) whose menu holds **Delete contact** (`DeleteContact`).
 The button has a name of its own, never `AppOptions` (the Chats ⋮) or
 `MoreOptions` (a conversation's ⋮): on a wide layout the Chats ⋮ is on
-screen beside it (§4), and on this page each route row has its own menu
-button, `RouteMenu` (the identities note's §10), so a screen-reader user
+screen beside it (§4), and on this page a route row can have a menu
+button of its own, `RouteMenu` (the identities note's §10, which says
+when the row has none), so a screen-reader user
 can tell this button, the Chats ⋮ and a route row's menu button apart
 (WCAG 2.4.6, the reason §4 gives).
 
@@ -1873,7 +1874,11 @@ dialog before it: the Undo is the way back. Snackbar
 values and provenance). The Undo is withdrawn — its snackbar closes —
 as soon as a route the deleted contact held comes under another contact
 of this identity (an Accept, or Details' Add as a contact), so it can
-never put one route under two contacts. The page closes to the list. Conversations stay;
+never put one route under two contacts. An Undo the store refuses
+changes nothing: the contact stays deleted, its snackbar closes, and
+the app's existing storage notice and refusal announcement apply, as
+for a refused Undo of Remove or of Move (the identities note's §10);
+focus goes as §9 item 1 says. The page closes to the list. Conversations stay;
 their titles return to the short PeerId. The proposals in the session
 are recomputed (§5.4.5).
 
@@ -2385,7 +2390,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     shows whole inside its button, each button at least 48 dp high;
     keyboard focus moves in this order: Copy PeerId, Open your contact
     {name} (when the row shows `CardSameName`), Decline, Accept
-    (in case S: Copy PeerId, Close).
+    (in case S: Copy PeerId, Close). Desktop screen reader: on the
+    wide layout, with a contact page open for a contact holding two
+    routes, the contact page's overflow is read as `ContactOptions`,
+    the Chats ⋮ beside it as `AppOptions`, and each route row's menu
+    button as `RouteMenu`; TalkBack blocked (§8).
 18. §8's contrast table measured, every row at or above its threshold,
     in both schemes.
 19. **One identity in front.** With two identities, `human` in front:
