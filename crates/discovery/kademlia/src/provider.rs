@@ -278,8 +278,12 @@ pub struct KademliaDiscovery {
     ///
     /// Counted rather than charged, because a drop nobody can observe
     /// is not a policy — the same reason §12 counts refused record
-    /// writes. Read by the §16 diagnostics snapshot when Stage 12
-    /// gives it a consumer.
+    /// writes. The §16 diagnostics snapshot exists now as the runtime
+    /// status read's Kademlia block (ADR-0009 A 2026-12-11), and this
+    /// count is not in it: that block is the DRIVER's, read in the Swarm
+    /// task, and this counter is the provider's. Nothing outside this
+    /// module reads it; `unscheduled_charges_are_bounded_and_the_surplus_is_counted`
+    /// does.
     implicit_uncharged: u64,
     /// The local self-lookup key, if the local identity is Ed25519.
     local_key: Option<[u8; 32]>,
