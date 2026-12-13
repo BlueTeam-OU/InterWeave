@@ -806,7 +806,7 @@ identity's trusted peers gone with nothing said. Reading it as
 inheriting was refused outright: it widens an identity to every peer
 the operator trusts.
 
-### Amendment 2026-12-13 — Stage 22's artefacts owed no raise of the profile format: the build before them refuses each by its own strict formats
+### Amendment 2026-12-13 — Stage 22's artefacts owed no raise of the profile format: the build before them refuses every member that reaches them
 
 Stage 22 (ADR-0061, ADR-0067) added the endpoint keys under
 `<state>/endpoint-keys/`, the `key:` member of an endpoint entry in
@@ -885,3 +885,14 @@ at the overlay (the lock was taken by then; the state was listed only
 after the starts that succeeded); the desktop client and
 `interweave-human` of `v0.4.0` on these trees, which load through the
 same `profile-config`; any build between the two tags.
+
+**The releases before `v0.4.0`** are at format 3 too (`v0.2.0`,
+`v0.3.0`) and were read, not run: at both tags the endpoint entry and
+the endpoint overlay are `deny_unknown_fields` over the members
+`v0.4.0` has, and `EndpointId` refuses the same leading byte, so the
+refusals above are theirs as well; their stores are at 10 and 13.
+`v0.1.0` is owed nothing (ADR-0065 A 2026-11-05).
+
+`v0.4.0` has no code that names `endpoint-keys` (grep at the tag): it
+refuses no key file, it never opens one. What it refuses is each member
+through which a key file would have an effect.
