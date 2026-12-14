@@ -5958,6 +5958,12 @@ export component AppWindow inherits Window {
     in-out property <bool> peers-snack-action-focused;
     // The pointer is on Peers' snackbar (add-a-peer section 5.7).
     in-out property <bool> peers-snack-pointer-on;
+    // The pointer is on the conversation's, a contact page's or the
+    // list's snackbar, or on a channel's: with focus outside the span to
+    // its action, a snackbar with an action stays while it is
+    // (message-swipe section 6).
+    in-out property <bool> snack-pointer-on;
+    in-out property <bool> chan-snack-pointer-on;
     // Chats' no-reach notice (section 5.6): a state, not news, so it has
     // no Close; its action opens Peers.
     in property <bool> no-reach-shown;
@@ -7440,6 +7446,7 @@ export component AppWindow inherits Window {
                     focus-seq: root.focus-seq;
                     rtl: root.rtl;
                     undo-pressed(id) => { root.undo(id); }
+                    changed pointer-on => { root.snack-pointer-on = self.pointer-on; }
                     dismissed(id) => { root.snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
                 }
@@ -9776,6 +9783,7 @@ export component AppWindow inherits Window {
                     focus-seq: root.focus-seq;
                     rtl: root.rtl;
                     undo-pressed(id) => { root.undo(id); }
+                    changed pointer-on => { root.snack-pointer-on = self.pointer-on; }
                     dismissed(id) => { root.snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
                 }
@@ -10969,6 +10977,7 @@ export component AppWindow inherits Window {
                     focus-seq: root.focus-seq;
                     rtl: root.rtl;
                     undo-pressed(id) => { root.undo(id); }
+                    changed pointer-on => { root.snack-pointer-on = self.pointer-on; }
                     dismissed(id) => { root.snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
                 }
@@ -10986,6 +10995,7 @@ export component AppWindow inherits Window {
                     action-focus-wanted: root.focus-target == "channel-snack-action";
                     rtl: root.rtl;
                     undo-pressed(id) => { root.chan-snack-pressed(id); }
+                    changed pointer-on => { root.chan-snack-pointer-on = self.pointer-on; }
                     dismissed(id) => { root.chan-snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
                 }
@@ -11651,6 +11661,7 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             rtl: root.rtl;
                             undo-pressed(id) => { root.undo(id); }
+                            changed pointer-on => { root.snack-pointer-on = self.pointer-on; }
                             dismissed(id) => { root.snack-closed(id); }
                             focused(k) => { root.focus-id = k; }
                         }

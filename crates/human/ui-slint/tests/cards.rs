@@ -2555,7 +2555,7 @@ fn an_accept_snackbar_waits_while_focus_is_in_its_span() {
     );
     view.render(&model);
     assert!(
-        !view.accept_clock_running(),
+        !view.snack_clock_running(),
         "its poll stops with it (#414 F5)"
     );
     assert!(
@@ -3080,6 +3080,64 @@ fn a_contacts_delete_and_photo_removal_show_their_undo_on_the_card_pages() {
         view.window().get_focus_id().as_str(),
         "contact-remove-photo"
     );
+}
+
+/// Message-swipe acceptance 24 on a contact's page: Remove photo's
+/// snackbar waits while focus is between the control its action left focus
+/// on and its Undo (the page's controls in the page's layout order), and
+/// the full time runs once focus is above it. Mutations: the page ranked
+/// as the conversation; the single-shot timer kept.
+#[test]
+fn a_contact_pages_snackbar_waits_on_the_way_to_its_undo() {
+    use interweave_human_ui_model::ContactChange;
+    let clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let mut view = view();
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = UiModel::new();
+    let ada = ContactView {
+        photo: Some(photo()),
+        photo_from_card: Some(true),
+        photo_at: Some(NOW),
+        ..contact("c1", "Ada", P)
+    };
+    model.contacts_listed(vec![ada.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, text(UiText::RemovePhoto));
+    let _ = intents(&mut view, &mut model);
+    model.contacts_listed(vec![ContactView {
+        photo: None,
+        photo_from_card: Some(false),
+        ..ada
+    }]);
+    model.contact_changed("c1".to_owned(), ContactChange::PhotoRemoved, 3);
+    let _ = intents(&mut view, &mut model);
+    assert!(shows(&view, text(UiText::ConfirmPhotoRemoved)));
+    // Where the action left focus, as the clock's first look finds it.
+    view.window().set_focus_id("contact-name".into());
+    let second = std::time::Duration::from_secs(1);
+    step(&clock, std::time::Duration::from_millis(100));
+    let _ = intents(&mut view, &mut model);
+    for inside in ["contact-name", "contact-save", "undo"] {
+        view.window().set_focus_id(inside.into());
+        for _ in 0..10 {
+            step(&clock, second);
+            let _ = intents(&mut view, &mut model);
+        }
+        assert!(model.snackbar().is_some(), "waits on {inside}");
+    }
+    view.window().set_focus_id("cards-title".into());
+    for _ in 0..5 {
+        step(&clock, second);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert!(model.snackbar().is_some(), "5 s above the page's control");
+    for _ in 0..2 {
+        step(&clock, second);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert!(model.snackbar().is_none(), "6 s after leaving the span");
 }
 
 /// #433 F6, contact-cards design 5.4.1 cases U and E as the row draws

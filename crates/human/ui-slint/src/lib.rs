@@ -55,6 +55,7 @@ mod reader;
 mod refusal;
 #[cfg(feature = "desktop")]
 mod scan_images;
+mod snack_wait;
 mod store_screen;
 mod swipe;
 #[cfg(feature = "ui-trace")]
@@ -609,10 +610,11 @@ struct Shared {
     haptic: Option<Rc<dyn Fn()>>,
     /// The model's snackbar as last rendered, drawn or not.
     snack: Option<SnackUp>,
-    /// An Accept's snackbar whose timeout waits on focus (#416).
-    accept_snack: Option<AcceptSnack>,
-    /// The conversation's rows in the reading order, which an Accept's
-    /// snackbar's span is judged in.
+    /// The clocks of the snackbars with an action, whose timeout waits on
+    /// focus and the pointer (`snack_wait`, #416).
+    waits: snack_wait::Waits,
+    /// The conversation's rows and the list's in the reading order, which
+    /// a snackbar's span is judged in.
     order: swipe::Order,
     /// The window, to take a snackbar off screen when an input that closes
     /// it is queued.
@@ -641,22 +643,6 @@ struct Shared {
     /// in view, whether the list shows its top and which way it last
     /// moved, and Contacts' Try again pressed.
     window_view: window_marks::WindowReports,
-}
-
-/// An Accept's snackbar's clock (contact-cards design section 5.4.2):
-/// its full timeout runs only while focus is outside the span from its
-/// confirmation row to its Undo, starting again in full each time focus
-/// leaves the span, and it closes by `cap` whatever focus does.
-struct AcceptSnack {
-    id: u64,
-    /// The confirmation row's handle as last drawn.
-    handle: Option<i32>,
-    /// The time up, from the platform's setting.
-    ms: u64,
-    /// When its timeout ends, while focus is outside the span.
-    deadline: Option<Instant>,
-    /// Two minutes after the Accept (message-swipe section 6's cap).
-    cap: Instant,
 }
 
 /// A snackbar, as the queue judges what closes it.
@@ -1413,8 +1399,8 @@ pub struct View {
     outcome_seen: Option<u64>,
     /// The snackbar whose timeout is running.
     snack_timed: Option<u64>,
-    /// Polls an Accept's snackbar's clock while it is up.
-    accept_timer: slint::Timer,
+    /// Polls the clock of the model's snackbar while it has one running.
+    snack_timer: slint::Timer,
     /// Rows whose Keep or Unkeep was raised by the row's own button and
     /// not answered yet: its outcome moves focus to the row wherever
     /// focus is (§7). Only rows still drawn are kept.
@@ -1877,7 +1863,7 @@ impl View {
             rendered_shown: None,
             outcome_seen: None,
             snack_timed: None,
-            accept_timer: slint::Timer::default(),
+            snack_timer: slint::Timer::default(),
             pressed: HashSet::new(),
             undo_closed_seen: None,
             #[cfg(feature = "ui-trace")]
@@ -3916,6 +3902,12 @@ impl View {
                 .filter(|(_, row)| !row.leaving)
                 .map(|(key, row)| (row.handle, key.clone()))
                 .collect();
+            shared.order.list = keys
+                .iter()
+                .zip(&rows)
+                .filter(|(_, row)| !row.leaving)
+                .map(|(_, row)| row.handle)
+                .collect();
             shared.swipes.retain(|k, _| !k.starts_with("c:"));
             for (key, row) in keys.iter().zip(&rows) {
                 if row.hide != generated::SwipeKind::None && !row.leaving {
@@ -4543,6 +4535,11 @@ impl View {
                 }
         });
         window.set_snack_shown(shown.is_some());
+        // The pointer's report goes with the snackbar it was on; a new
+        // one sets it again as the pointer moves.
+        if shown.is_none() {
+            window.set_snack_pointer_on(false);
+        }
         if let Some(s) = shown {
             window.set_snack_on_cards(s.contact.is_some());
             window.set_snack_on_list(s.conversation.is_none() && s.contact.is_none());
@@ -4556,44 +4553,59 @@ impl View {
         {
             // Its timeout: a later snackbar's replaces it, and a stale one
             // names an id the model no longer holds, which closes nothing.
+            // One with an action waits for the person on their way to it
+            // (message-swipe section 6, `snack_wait`); one without keeps
+            // its fixed time.
             self.snack_timed = Some(s.id);
+            window.set_snack_pointer_on(false);
             let (shared, id) = (Rc::clone(&self.shared), s.id);
             let ms = self.shared.borrow().touch.snackbar_ms;
-            if swipe::is_accept(s.confirms) && s.card.is_some() {
-                self.start_accept_clock(id, ms);
+            let accept = swipe::is_accept(s.confirms) && s.card.is_some();
+            if s.undo || accept {
+                let surface = if s.contact.is_some() {
+                    snack_wait::Surface::Contact
+                } else if s.conversation.is_some() {
+                    snack_wait::Surface::Conversation
+                } else {
+                    snack_wait::Surface::ChatList
+                };
+                // An Accept's span starts at its confirmation row, any
+                // other's at the control focus is on once the render's
+                // focus request has been applied.
+                let anchor = if accept {
+                    snack_wait::Anchor::Row(None)
+                } else {
+                    snack_wait::Anchor::Untaken
+                };
+                let wait = snack_wait::SnackWait::new(id, ms, (self.monotonic)(), anchor);
+                snack_wait::start(
+                    &self.shared,
+                    window,
+                    &self.snack_timer,
+                    &self.monotonic,
+                    snack_wait::Kind::Model,
+                    snack_wait::Running { wait, surface },
+                );
             } else {
                 slint::Timer::single_shot(Duration::from_millis(ms), move || {
                     enqueue(&shared, Input::SnackClosed(id));
                 });
             }
         }
-        // The Accept clock follows its snackbar: the row's handle as drawn
+        // The clock follows its snackbar: an Accept's row handle as drawn
         // now, and nothing once another snackbar or none is up.
         let row_handle = snack
             .as_ref()
             .and_then(|s| s.card)
             .and_then(|row| self.cards.drawn_rows.get(&row))
             .map(|(handle, _)| *handle);
-        let current = snack.as_ref().map(|s| s.id);
-        let stale = {
-            let mut shared = self.shared.borrow_mut();
-            match shared.accept_snack.as_mut() {
-                Some(a) if Some(a.id) == current => {
-                    a.handle = row_handle;
-                    false
-                }
-                Some(_) => {
-                    shared.accept_snack = None;
-                    true
-                }
-                // Closed by its own clock, or never started: no poll runs
-                // with nothing to time (#414 F5).
-                None => true,
-            }
-        };
-        if stale {
-            self.accept_timer.stop();
-        }
+        snack_wait::follow(
+            &self.shared,
+            &self.snack_timer,
+            snack_wait::Kind::Model,
+            snack.as_ref().map(|s| s.id),
+            |wait| wait.set_row(row_handle),
+        );
         window.set_hide_conversation_shown(
             self.on_screen()
                 .is_some_and(|key| model.conversation_hide_offered(key)),
@@ -4708,64 +4720,18 @@ impl View {
         input::arrived(at);
     }
 
-    /// Whether an Accept snackbar's clock is polling: for a test.
+    /// Whether the model's snackbar's clock is polling: for a test.
     #[doc(hidden)]
     #[must_use]
-    pub fn accept_clock_running(&self) -> bool {
-        self.accept_timer.running()
+    pub fn snack_clock_running(&self) -> bool {
+        self.snack_timer.running()
     }
 
-    /// Run Accept snackbar `id`'s clock (contact-cards design section
-    /// 5.4.2, #416): a poll that closes it once focus has spent its full
-    /// time up `ms` outside the span from the confirmation row to the
-    /// Undo, or two minutes after the Accept whatever focus does
-    /// (`an_accept_snackbar_waits_while_focus_is_in_its_span`).
-    fn start_accept_clock(&self, id: u64, ms: u64) {
-        let now = (self.monotonic)();
-        self.shared.borrow_mut().accept_snack = Some(AcceptSnack {
-            id,
-            handle: None,
-            ms,
-            deadline: None,
-            cap: now + Duration::from_millis(gesture::SNACKBAR_MAX_MS),
-        });
-        let (shared, window, monotonic) = (
-            Rc::clone(&self.shared),
-            swipe::weak(&self.window),
-            Rc::clone(&self.monotonic),
-        );
-        self.accept_timer.start(
-            slint::TimerMode::Repeated,
-            Duration::from_millis(100),
-            move || {
-                let Some(window) = window.upgrade() else {
-                    return;
-                };
-                let focus = window.get_focus_id();
-                let now = monotonic();
-                let closes = {
-                    let mut held = shared.borrow_mut();
-                    let s = &mut *held;
-                    let Some(a) = s.accept_snack.as_mut() else {
-                        return;
-                    };
-                    if swipe::in_accept_span(focus.as_str(), a.handle, &s.order) {
-                        a.deadline = None;
-                    } else if a.deadline.is_none() {
-                        a.deadline = Some(now + Duration::from_millis(a.ms));
-                    }
-                    let due = now >= a.cap || a.deadline.is_some_and(|d| now >= d);
-                    let id = a.id;
-                    if due {
-                        s.accept_snack = None;
-                    }
-                    due.then_some(id)
-                };
-                if let Some(id) = closes {
-                    enqueue(&shared, Input::SnackClosed(id));
-                }
-            },
-        );
+    /// Whether the channel snackbar's clock is polling: for a test.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn channel_snack_clock_running(&self) -> bool {
+        self.channels.wait_timer.running()
     }
 
     /// Move focus to `focus` once the rows it names are drawn: whether it

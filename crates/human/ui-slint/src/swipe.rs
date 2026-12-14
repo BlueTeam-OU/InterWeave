@@ -344,8 +344,8 @@ fn confirmation_words(confirms: Confirmation) -> &'static str {
     }
 }
 
-/// Whether a snackbar confirms a card's Accept: the one whose timeout
-/// waits while focus is between its confirmation row and the snackbar
+/// Whether a snackbar confirms a card's Accept: the one whose span starts
+/// at its confirmation row rather than at the control focus was on
 /// (contact-cards design section 5.4.2, #416).
 pub(crate) const fn is_accept(confirms: Confirmation) -> bool {
     matches!(
@@ -354,7 +354,8 @@ pub(crate) const fn is_accept(confirms: Confirmation) -> bool {
     )
 }
 
-/// The conversation's rows as drawn, for the reading order: its messages'
+/// The conversation's rows as drawn, for the reading order a snackbar's
+/// span is judged in (`crate::snack_wait`): its messages'
 /// handles in order, the message each card row follows (-1 before them
 /// all), by the card row's handle, and where each window mark a person can
 /// focus stands, by its focus key: its place (0 the top, 1 above a
@@ -364,195 +365,11 @@ pub(crate) struct Order {
     pub(crate) messages: Vec<i32>,
     pub(crate) card_after: Vec<i32>,
     pub(crate) marks: std::collections::HashMap<String, (i32, i32)>,
-}
-
-/// Whether focus id `focus` is in an Accept snackbar's waiting span
-/// (contact-cards design 5.4.2): from the confirmation row at
-/// `row_handle` to the snackbar in the reading order -- the row, a card
-/// row or a message after it, the composer, the snackbar's Undo. Card
-/// rows stand at their place in time among the messages, so a message
-/// drawn after the confirmation row is in the span and one before it is
-/// not (`a_message_after_the_confirmation_row_is_in_its_span`); a window
-/// mark -- a line, a gap's failure or limit row and its button -- by
-/// where it stands, after the row inside, before it outside
-/// (`a_window_mark_after_the_confirmation_row_is_in_its_span`).
-pub(crate) fn in_accept_span(focus: &str, row_handle: Option<i32>, order: &Order) -> bool {
-    if focus == "composer" || focus == "undo" {
-        return true;
-    }
-    let Some(row) = row_handle else {
-        return false;
-    };
-    if let Some(&(place, handle)) = order.marks.get(focus) {
-        return match place {
-            // Above everything: before the row.
-            0 => false,
-            // Above a message: inside when the message is.
-            1 => message_after_row(handle, row, order),
-            // Above a card row: inside when that card comes after the
-            // confirmation row; above the row itself it stands before it.
-            2 => handle > row,
-            _ => true,
-        };
-    }
-    // A key's handle comes first after its prefix; a link's adds its
-    // place after it.
-    let handle_after = |prefixes: &[&str]| {
-        prefixes
-            .iter()
-            .find_map(|prefix| focus.strip_prefix(prefix))
-            .and_then(|rest| rest.split(':').next()?.parse::<i32>().ok())
-    };
-    if let Some(handle) = handle_after(&[
-        "answer:",
-        "proposal-copy:",
-        "proposal-contact:",
-        "proposal-decline:",
-        "proposal-accept:",
-        "card-menu-accept:",
-        "card-menu-decline:",
-        "card-menu-copy:",
-    ]) {
-        return handle >= row;
-    }
-    // Every control of a message: its item, a link in it, and its
-    // menu's actions and Show source.
-    let Some(message) = handle_after(&["item:", "link:", "action:", "source:"]) else {
-        return false;
-    };
-    message_after_row(message, row, order)
-}
-
-/// Whether the message at `message` is drawn after the card row `row`.
-fn message_after_row(message: i32, row: i32, order: &Order) -> bool {
-    let Some(&follows) = usize::try_from(row)
-        .ok()
-        .and_then(|r| order.card_after.get(r))
-    else {
-        return false;
-    };
-    let first = if follows < 0 {
-        0
-    } else {
-        match order.messages.iter().position(|&m| m == follows) {
-            Some(at) => at + 1,
-            None => return false,
-        }
-    };
-    order.messages[first..].contains(&message)
+    /// The Chats list's conversations' handles in the order drawn.
+    pub(crate) list: Vec<i32>,
 }
 
 /// Keep `window` reachable from a callback without keeping it alive.
 pub(crate) fn weak(window: &AppWindow) -> slint::Weak<AppWindow> {
     window.as_weak()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Order, in_accept_span};
-
-    /// Contact-cards design 5.4.2: the span runs from the confirmation row
-    /// through every card row after it, a proposal's "Open your contact"
-    /// link included, whose key carries its note's place after the
-    /// handle. Mutation: the link's prefix missing, or its handle read
-    /// with the note's place attached.
-    #[test]
-    fn a_proposal_link_after_the_confirmation_row_is_in_its_span() {
-        let order = Order::default();
-        assert!(in_accept_span("proposal-contact:3:1", Some(2), &order));
-        assert!(in_accept_span("proposal-contact:2:0", Some(2), &order));
-        assert!(
-            !in_accept_span("proposal-contact:1:0", Some(2), &order),
-            "before it"
-        );
-        assert!(
-            in_accept_span("proposal-copy:3", Some(2), &order),
-            "control"
-        );
-        assert!(!in_accept_span("proposal-contact:3:1", None, &order));
-        // A card's menu items are the card's controls.
-        assert!(
-            in_accept_span("card-menu-accept:3", Some(2), &order),
-            "its menu"
-        );
-        assert!(in_accept_span("card-menu-copy:2", Some(2), &order));
-        assert!(
-            !in_accept_span("card-menu-decline:1", Some(2), &order),
-            "before it"
-        );
-    }
-
-    /// The span's "any message ... after it": the confirmation row drawn
-    /// after message 11, a message after it -- its item, a link in it, its
-    /// source -- is in the span, and one at or before 11 is not; a row
-    /// before every message has them all after it. Mutations: messages
-    /// never in the span; every message in it.
-    #[test]
-    fn a_message_after_the_confirmation_row_is_in_its_span() {
-        let order = Order {
-            messages: vec![10, 11, 12, 13],
-            card_after: vec![-1, 11],
-            ..Order::default()
-        };
-        assert!(in_accept_span("item:12", Some(1), &order));
-        assert!(in_accept_span("link:13:0", Some(1), &order));
-        assert!(in_accept_span("source:12", Some(1), &order));
-        // Its menu's actions too, as its Show source is.
-        assert!(
-            in_accept_span("action:12:0", Some(1), &order),
-            "a menu action"
-        );
-        assert!(
-            !in_accept_span("action:11:0", Some(1), &order),
-            "one before it"
-        );
-        assert!(
-            !in_accept_span("item:11", Some(1), &order),
-            "the one before it"
-        );
-        assert!(!in_accept_span("item:10", Some(1), &order));
-        assert!(
-            in_accept_span("item:10", Some(0), &order),
-            "all after a row before them"
-        );
-        assert!(!in_accept_span("item:12", None, &order));
-    }
-
-    /// A window mark after the confirmation row is in the Accept
-    /// snackbar's span, one before it is not: a line above a later
-    /// message, a gap's Try again above a later card, a mark at the end;
-    /// not the top's marks, a mark above the row itself, or one above an
-    /// earlier message (contact-cards 5.4.2 as ux-designer's REPLY
-    /// 01a18cfd reads it). Mutation: marks never in the span.
-    #[test]
-    fn a_window_mark_after_the_confirmation_row_is_in_its_span() {
-        let marks = [
-            ("earlier-unread:l1", (1, 12)),
-            ("mark-action:u2", (2, 2)),
-            ("read-not-shown:3:-1", (3, -1)),
-            ("earlier-unread:t", (0, -1)),
-            ("mark-action:l3", (2, 1)),
-            ("read-not-shown:1:11", (1, 11)),
-        ];
-        let order = Order {
-            messages: vec![10, 11, 12, 13],
-            card_after: vec![-1, 11, 11],
-            marks: marks.iter().map(|(k, at)| ((*k).to_owned(), *at)).collect(),
-        };
-        assert!(in_accept_span("earlier-unread:l1", Some(1), &order));
-        assert!(in_accept_span("mark-action:u2", Some(1), &order));
-        assert!(in_accept_span("read-not-shown:3:-1", Some(1), &order));
-        assert!(
-            !in_accept_span("earlier-unread:t", Some(1), &order),
-            "the top"
-        );
-        assert!(
-            !in_accept_span("mark-action:l3", Some(1), &order),
-            "above the row itself"
-        );
-        assert!(
-            !in_accept_span("read-not-shown:1:11", Some(1), &order),
-            "above an earlier message"
-        );
-    }
 }
