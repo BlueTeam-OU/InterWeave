@@ -5,11 +5,18 @@
 //! while the person is on their way to its action"; acceptance 24;
 //! `design/2026-12-03-channel-join-leave.md` acceptance 9f).
 //!
-//! A snackbar's *span* is the reading order from its *anchor* control,
-//! through the snackbar, to its action. Its timeout runs only while focus
-//! is outside the span and the pointer is off the snackbar, and starts
-//! again in full each time both become true. Whatever focus and pointer
-//! do, it closes [`gesture::SNACKBAR_MAX_MS`] after it appeared.
+//! A snackbar's *span* is the stretch of reading order between its
+//! *anchor* control and its action, both included, whichever of the two
+//! comes first (message-swipe section 6, ux-designer's ruling). Reading
+//! order is where Tab and a screen reader reach a control, which is its
+//! place in the Slint focus chain -- declaration order in app.slint --
+//! never where it is drawn, so each page places its snackbar's action at
+//! the snackbar instance's declaration place ([`Ranking::action`]) and a
+//! control declared after the snackbar stands after the action. Its
+//! timeout runs only while focus is outside the span and the pointer is
+//! off the snackbar, and starts again in full each time both become true.
+//! Whatever focus and pointer do, it closes [`gesture::SNACKBAR_MAX_MS`]
+//! after it appeared.
 //!
 //! The decisions here are plain functions of a focus key and a [`Ranking`]
 //! of the page's keys, independent of Slint; `lib.rs` polls them.
@@ -38,8 +45,10 @@ const POLL: Duration = Duration::from_millis(100);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Rank(u8, u32, u32);
 
-/// The snackbar's own action: later than every control of any page.
-pub(crate) const ACTION: Rank = Rank(u8::MAX, 0, 0);
+/// An action declared after every control of its page: Contact, Chats'
+/// list and Peers declare their snackbars last. A page whose snackbar is
+/// declared earlier overrides [`Ranking::action`].
+const LAST: Rank = Rank(u8::MAX, 0, 0);
 
 /// The focus keys of the snackbar actions with a clock: the
 /// conversation's Undo, the channel snackbar's action, an identity
@@ -60,6 +69,12 @@ pub(crate) trait Ranking {
     /// Where the control `key` stands on this page; `None` when it is not
     /// on it (another page's, or one that has left the screen).
     fn rank(&self, key: &str) -> Option<Rank>;
+    /// Where this page's snackbar action stands: the snackbar instance's
+    /// declaration place among the page's controls, which is after the
+    /// controls declared before it and before those declared after it.
+    fn action(&self) -> Rank {
+        LAST
+    }
     /// A control of a menu, which stands where its menu was opened but is
     /// gone as the menu closes: focus on one is never taken as an anchor,
     /// for a menu item that chose the action is still named by focus as the
@@ -84,8 +99,9 @@ pub(crate) enum Anchor {
     Row(Option<i32>),
 }
 
-/// Whether focus `focus` is in the span from `anchor`, taking the anchor
-/// from `focus` when it is not taken or its control has left the page.
+/// Whether focus `focus` is in the span between `anchor` and the page's
+/// action, both included whichever comes first, taking the anchor from
+/// `focus` when it is not taken or its control has left the page.
 ///
 /// A menu item's key as the first focus is neither in nor out: the menu
 /// that chose the action is closing, and the control focus goes to is not
@@ -111,10 +127,13 @@ pub(crate) fn in_span(anchor: &mut Anchor, focus: &str, page: &dyn Ranking) -> b
     let from = match anchor {
         Anchor::Key(key) => page.rank(key),
         Anchor::Row(Some(row)) => page.card_row(*row),
-        Anchor::Alone | Anchor::Row(None) | Anchor::Untaken => Some(ACTION),
+        Anchor::Alone | Anchor::Row(None) | Anchor::Untaken => Some(page.action()),
     };
     match (at, from) {
-        (Some(at), Some(from)) => at >= from,
+        (Some(at), Some(from)) => {
+            let action = page.action();
+            from.min(action) <= at && at <= from.max(action)
+        }
         _ => false,
     }
 }
@@ -292,6 +311,10 @@ pub(crate) fn start(
         };
         // Where an identity's snackbar is drawn now, which may move.
         let on_cards = window.get_id_snack_on_cards();
+        // What the focus chain depends on besides the data: the bars
+        // are declared in a mirrored order right to left, and the reader
+        // is another set of controls with its own snackbar instance.
+        let (rtl, reader_open) = (window.get_rtl(), window.get_reader_open());
         let now = monotonic();
         let closes = {
             let mut held = shared.borrow_mut();
@@ -300,23 +323,38 @@ pub(crate) fn start(
                 return;
             };
             let due = match r.surface {
-                Surface::Conversation => {
+                Surface::Conversation => r.wait.poll(
+                    now,
+                    focus.as_str(),
+                    pointer_on,
+                    &ConversationPage {
+                        order: &s.order,
+                        rtl,
+                        reader_open,
+                    },
+                ),
+                Surface::Contact => {
                     r.wait
-                        .poll(now, focus.as_str(), pointer_on, &ConversationPage(&s.order))
+                        .poll(now, focus.as_str(), pointer_on, &ContactPage { rtl })
                 }
-                Surface::Contact => r.wait.poll(now, focus.as_str(), pointer_on, &ContactPage),
                 Surface::Identity if on_cards => {
-                    r.wait.poll(now, focus.as_str(), pointer_on, &OwnPage)
+                    r.wait
+                        .poll(now, focus.as_str(), pointer_on, &OwnPage { rtl })
                 }
                 // An identity's snackbar off the card pages is Chats' pane's.
                 Surface::ChatList | Surface::Identity => {
                     r.wait
                         .poll(now, focus.as_str(), pointer_on, &ChatsList(&s.order))
                 }
-                Surface::Peers => {
-                    r.wait
-                        .poll(now, focus.as_str(), pointer_on, &PeersPage(&s.order))
-                }
+                Surface::Peers => r.wait.poll(
+                    now,
+                    focus.as_str(),
+                    pointer_on,
+                    &PeersPage {
+                        order: &s.order,
+                        rtl,
+                    },
+                ),
             };
             let id = r.wait.id;
             if due {
@@ -362,29 +400,51 @@ const MESSAGE_KEYS: &[&str] = &[
     "source:",
 ];
 
-/// The regions of a conversation, in reading order.
+/// The regions of a page, in reading order: the app bar, the page's head,
+/// its rows, what reads after them.
 const PANE: u8 = 0;
 const HEADER: u8 = 1;
 const ROWS: u8 = 2;
 const BELOW: u8 = 3;
 
-/// An open conversation: the Chats pane and app bar (a wide layout's),
-/// the header, the rows as [`Order`] has them drawn, the line or the
-/// composer, and the action. The overflow menu's items stand where the
-/// overflow button does.
-pub(crate) struct ConversationPage<'a>(pub(crate) &'a Order);
+/// An open conversation's own regions stand after the Chats pane's
+/// ([`ChatsList`]'s bands 1 to 3), which a wide layout declares before the
+/// conversation pane.
+const CONV_HEADER: u8 = 4;
+const CONV_ROWS: u8 = 5;
+const CONV_BELOW: u8 = 6;
+/// The reader's controls: declared after the conversation pane, in the
+/// same cell, with a snackbar instance of its own at their end.
+const CONV_READER: u8 = 7;
+
+/// An open conversation, in the order app.slint declares it: the Chats
+/// pane (a wide layout's, as [`ChatsList`] places it), the header, the
+/// notices, the rows as [`Order`] has them drawn, the model's and the
+/// channel's snackbar -- declared after the rows and before the line and
+/// composer, so the action stands there -- then the line or the composer
+/// and Send. With the reader open its bar, links and its own snackbar
+/// instance stand in their place. The overflow menu's items stand where
+/// the overflow button does.
+pub(crate) struct ConversationPage<'a> {
+    pub(crate) order: &'a Order,
+    /// Right to left: the header's and the reader's bars are declared in
+    /// the mirrored order, which is the order Tab walks them.
+    pub(crate) rtl: bool,
+    /// The reader is over the conversation.
+    pub(crate) reader_open: bool,
+}
 
 impl ConversationPage<'_> {
     /// Where the message at `handle` stands among the rows.
     fn message_place(&self, handle: i32) -> Option<u32> {
-        let at = self.0.messages.iter().position(|&m| m == handle)?;
+        let at = self.order.messages.iter().position(|&m| m == handle)?;
         Some(u32::try_from(at).ok()? * 2 + 2)
     }
 
     /// Where the card row at `handle` stands among the rows: after the
     /// message it follows, or before them all.
     fn card_place(&self, handle: i32) -> Option<u32> {
-        let follows = *self.0.card_after.get(usize::try_from(handle).ok()?)?;
+        let follows = *self.order.card_after.get(usize::try_from(handle).ok()?)?;
         if follows < 0 {
             return Some(1);
         }
@@ -395,50 +455,83 @@ impl ConversationPage<'_> {
     fn card_sub(handle: i32) -> Option<u32> {
         Some(u32::try_from(handle).ok()? * 2 + 2)
     }
+
+    /// Where a header control stands: Back, the title and the overflow
+    /// button are declared in that order, and right to left the overflow
+    /// button, the title, Back.
+    fn header_place(&self, at: u32) -> u32 {
+        if self.rtl { 2 - at } else { at }
+    }
+
+    /// Where a reader bar control stands: Back, Show source or Show
+    /// formatted, Copy; right to left, Copy, Show source, Back.
+    fn reader_bar_place(&self, at: u32) -> u32 {
+        if self.rtl { 2 - at } else { at }
+    }
 }
 
 impl Ranking for ConversationPage<'_> {
     fn rank(&self, key: &str) -> Option<Rank> {
         if is_action(key) {
-            return Some(ACTION);
+            return Some(self.action());
         }
-        if let Some(&(place, handle)) = self.0.marks.get(key) {
+        if let Some(&(place, handle)) = self.order.marks.get(key) {
             return match place {
-                0 => Some(Rank(ROWS, 0, 0)),
-                1 => Some(Rank(ROWS, self.message_place(handle)?, 0)),
+                0 => Some(Rank(CONV_ROWS, 0, 0)),
+                1 => Some(Rank(CONV_ROWS, self.message_place(handle)?, 0)),
                 2 => Some(Rank(
-                    ROWS,
+                    CONV_ROWS,
                     self.card_place(handle)?,
                     Self::card_sub(handle)? - 1,
                 )),
-                _ => Some(Rank(BELOW, 0, 0)),
+                _ => Some(Rank(CONV_BELOW, 0, 0)),
             };
         }
         if let Some(handle) = handle_after(key, CARD_KEYS) {
             return Some(Rank(
-                ROWS,
+                CONV_ROWS,
                 self.card_place(handle)?,
                 Self::card_sub(handle)?,
             ));
         }
         if let Some(handle) = handle_after(key, MESSAGE_KEYS) {
-            return Some(Rank(ROWS, self.message_place(handle)?, 1));
+            return Some(Rank(CONV_ROWS, self.message_place(handle)?, 1));
+        }
+        if let Some(rest) = key.strip_prefix("reader-link:") {
+            return Some(Rank(CONV_READER, 1, rest.parse().ok()?));
         }
         Some(match key {
-            "back-to-list" => Rank(HEADER, 0, 0),
-            "header-title" => Rank(HEADER, 1, 0),
+            "reader-back" => Rank(CONV_READER, 0, self.reader_bar_place(0)),
+            "reader-source" => Rank(CONV_READER, 0, 1),
+            "reader-copy" => Rank(CONV_READER, 0, self.reader_bar_place(2)),
+            "back-to-list" => Rank(CONV_HEADER, self.header_place(0), 0),
+            "header-title" => Rank(CONV_HEADER, 1, 0),
             "more-options" | "hide-conversation" | "share-card" | "details" | "leave-channel" => {
-                Rank(HEADER, 2, 0)
+                Rank(CONV_HEADER, self.header_place(2), 0)
             }
-            "pane-notice" | "migrated-details" | "unlock-details" => Rank(HEADER, 3, 0),
-            "channel-line" => Rank(BELOW, 1, 0),
-            "channel-line-button" => Rank(BELOW, 2, 0),
-            "identity-composer-try-again" => Rank(BELOW, 3, 0),
-            "composer" => Rank(BELOW, 4, 0),
-            "send" => Rank(BELOW, 5, 0),
-            _ if is_pane(key) => Rank(PANE, 0, 0),
+            // The notice cards, one slot each, below the header.
+            "notice" => Rank(CONV_HEADER, 3, 0),
+            "migrated-details" => Rank(CONV_HEADER, 4, 0),
+            "unlock-details" => Rank(CONV_HEADER, 5, 0),
+            "channel-line" => Rank(CONV_BELOW, 1, 0),
+            "channel-line-button" => Rank(CONV_BELOW, 2, 0),
+            "identity-composer-try-again" => Rank(CONV_BELOW, 3, 0),
+            "composer" => Rank(CONV_BELOW, 4, 0),
+            "send" => Rank(CONV_BELOW, 5, 0),
+            _ if is_pane(key) => return ChatsList(self.order).place(key),
             _ => return None,
         })
+    }
+
+    /// The snackbar instance's declaration place: over the reader, after
+    /// the reader's links; else after the rows and the end marks and
+    /// before the channel line and the composer.
+    fn action(&self) -> Rank {
+        if self.reader_open {
+            Rank(CONV_READER, 2, 0)
+        } else {
+            Rank(CONV_BELOW, 0, 1)
+        }
     }
 
     fn is_menu_item(&self, key: &str) -> bool {
@@ -448,34 +541,37 @@ impl Ranking for ConversationPage<'_> {
                 key,
                 "hide-conversation" | "share-card" | "details" | "leave-channel"
             )
+            || ChatsList(self.order).is_menu_item(key)
     }
 
     fn card_row(&self, handle: i32) -> Option<Rank> {
         Some(Rank(
-            ROWS,
+            CONV_ROWS,
             self.card_place(handle)?,
             Self::card_sub(handle)?,
         ))
     }
 }
 
-/// A control of the Chats pane or the app bar beside it.
+/// A control of the Chats pane or the app bar beside it, which a wide
+/// layout declares before the conversation.
 fn is_pane(key: &str) -> bool {
-    key == "conversations-heading"
-        || key == "rows-not-shown"
-        || key.starts_with("app-")
+    matches!(
+        key,
+        "conversations-heading" | "identity-switch" | "no-reach-peers" | "rows-not-shown"
+    ) || key.starts_with("app-")
         || key.starts_with("conversation:")
 }
 
-/// The Chats list: its heading and app menu button, the conversations as
-/// drawn, what reads after them, and the action.
+/// The Chats list: its heading, identity switch and app menu button, what
+/// reads after them, the conversations as drawn, and the snackbars, which
+/// are declared last.
 pub(crate) struct ChatsList<'a>(pub(crate) &'a Order);
 
-impl Ranking for ChatsList<'_> {
-    fn rank(&self, key: &str) -> Option<Rank> {
-        if is_action(key) {
-            return Some(ACTION);
-        }
+impl ChatsList<'_> {
+    /// Where a control of the pane stands, the action aside: the pane is
+    /// ranked the same beside an open conversation as on its own.
+    fn place(&self, key: &str) -> Option<Rank> {
         if let Some(handle) = handle_after(key, &["conversation:"]) {
             let at = self.0.list.iter().position(|&h| h == handle)?;
             return Some(Rank(ROWS, u32::try_from(at).ok()?, 0));
@@ -486,9 +582,22 @@ impl Ranking for ChatsList<'_> {
             "identity-switch" => Some(Rank(HEADER, 0, 1)),
             _ if key.starts_with("app-") => Some(Rank(HEADER, 1, 0)),
             "no-reach-peers" => Some(Rank(HEADER, 2, 0)),
+            // The narrow list's notices, in the order they are declared.
+            "notice" => Some(Rank(HEADER, 2, 1)),
+            "migrated-details" => Some(Rank(HEADER, 2, 2)),
+            "unlock-details" => Some(Rank(HEADER, 2, 3)),
             "rows-not-shown" => Some(Rank(BELOW, 0, 0)),
             _ => None,
         }
+    }
+}
+
+impl Ranking for ChatsList<'_> {
+    fn rank(&self, key: &str) -> Option<Rank> {
+        if is_action(key) {
+            return Some(self.action());
+        }
+        self.place(key)
     }
 
     fn is_menu_item(&self, key: &str) -> bool {
@@ -500,14 +609,20 @@ impl Ranking for ChatsList<'_> {
     }
 }
 
-/// A contact's page, in the order app.slint lays it out: its bar, the
-/// photo, name and save, then the routes.
-pub(crate) struct ContactPage;
+/// A contact's page, in the order app.slint declares it: its bar (Back,
+/// the title and the overflow button; right to left the title, the
+/// overflow button, then Back), the photo, name and save, then the routes,
+/// then the snackbar, declared last on the card pages.
+pub(crate) struct ContactPage {
+    /// Right to left: Back is declared after the title and the overflow
+    /// button.
+    pub(crate) rtl: bool,
+}
 
 impl Ranking for ContactPage {
     fn rank(&self, key: &str) -> Option<Rank> {
         if is_action(key) {
-            return Some(ACTION);
+            return Some(self.action());
         }
         let route = |prefix: &str, sub: u32| {
             handle_after(key, &[prefix])
@@ -515,9 +630,11 @@ impl Ranking for ContactPage {
                 .map(|h| Rank(ROWS, h, sub))
         };
         match key {
-            "close-cards" => Some(Rank(PANE, 0, 0)),
-            "cards-title" => Some(Rank(PANE, 1, 0)),
-            "contact-options" | "contact-delete" => Some(Rank(PANE, 2, 0)),
+            "close-cards" => Some(Rank(PANE, if self.rtl { 2 } else { 0 }, 0)),
+            "cards-title" => Some(Rank(PANE, u32::from(!self.rtl), 0)),
+            "contact-options" | "contact-delete" => {
+                Some(Rank(PANE, if self.rtl { 1 } else { 2 }, 0))
+            }
             "contact-remove-photo" => Some(Rank(HEADER, 0, 0)),
             "contact-name" => Some(Rank(HEADER, 1, 0)),
             "contact-save" => Some(Rank(HEADER, 2, 0)),
@@ -539,17 +656,30 @@ impl Ranking for ContactPage {
     }
 }
 
-/// An identity's own page, in the order app.slint lays it out: the app
-/// bar with its title and overflow button (the button is declared after
-/// the page but stands in the bar, as a contact's options button does),
-/// then the page's photo, name, key, share and alias controls. A dialog
-/// over the page is not on it.
-pub(crate) struct OwnPage;
+/// An identity's own page, in the order app.slint declares it: the app
+/// bar's Back and title, the page's photo, name, key, share and alias
+/// controls, the identity snackbar, and last the overflow button -- drawn
+/// in the bar but declared after the page and the snackbar, so Tab and a
+/// screen reader reach it after the alias's Copy and the Undo
+/// (identities section 11). A dialog over the page is not on it.
+pub(crate) struct OwnPage {
+    /// Right to left: Back is declared after the title.
+    pub(crate) rtl: bool,
+}
+
+/// What the page declares after its snackbar: the overflow button and
+/// its menu's items.
+const OWN_AFTER_BAND: u8 = 2;
 
 impl Ranking for OwnPage {
+    /// Declared after the alias's Copy and before the overflow button.
+    fn action(&self) -> Rank {
+        Rank(HEADER, u32::MAX, 0)
+    }
+
     fn rank(&self, key: &str) -> Option<Rank> {
         if is_action(key) {
-            return Some(ACTION);
+            return Some(self.action());
         }
         let numbered = |prefix: &str, place: u32| {
             handle_after(key, &[prefix])
@@ -557,11 +687,11 @@ impl Ranking for OwnPage {
                 .map(|i| Rank(HEADER, place, i))
         };
         match key {
-            "close-cards" => Some(Rank(PANE, 0, 0)),
-            "cards-title" => Some(Rank(PANE, 1, 0)),
-            "own-options" => Some(Rank(PANE, 2, 0)),
+            "close-cards" => Some(Rank(PANE, u32::from(self.rtl), 0)),
+            "cards-title" => Some(Rank(PANE, u32::from(!self.rtl), 0)),
+            "own-options" => Some(Rank(OWN_AFTER_BAND, 0, 0)),
             "own-add-another" | "own-make-default" | "own-turn-off" | "own-turn-on"
-            | "own-remove" => Some(Rank(PANE, 2, 1)),
+            | "own-remove" => Some(Rank(OWN_AFTER_BAND, 0, 1)),
             "page-not-in-front" => Some(Rank(HEADER, 0, 0)),
             "page-key-missing" => Some(Rank(HEADER, 1, 0)),
             "own-choose-photo" => Some(Rank(HEADER, 2, 0)),
@@ -597,10 +727,14 @@ impl Ranking for OwnPage {
     }
 }
 
-/// The Peers page, in the order app.slint lays it out: its bar, Show and
+/// The Peers page, in the order app.slint declares it: its bar, Show and
 /// the list's lines, the address rows as drawn, the add page, the trust
-/// blocks as drawn, Done, and the snackbar's action.
-pub(crate) struct PeersPage<'a>(pub(crate) &'a Order);
+/// blocks as drawn, Done, and the snackbar's action, declared last.
+pub(crate) struct PeersPage<'a> {
+    pub(crate) order: &'a Order,
+    /// Right to left: Close is declared after the title.
+    pub(crate) rtl: bool,
+}
 
 /// The regions of Peers after the bar.
 const PEERS_LIST: u8 = 2;
@@ -611,7 +745,7 @@ const PEERS_DONE: u8 = 5;
 impl Ranking for PeersPage<'_> {
     fn rank(&self, key: &str) -> Option<Rank> {
         if is_action(key) {
-            return Some(ACTION);
+            return Some(self.action());
         }
         let among = |order: &[i32], prefixes: &[&str], band: u8, width: u32| {
             let (prefix, sub) = prefixes
@@ -623,8 +757,8 @@ impl Ranking for PeersPage<'_> {
             Some(Rank(band, at * width + sub, 0))
         };
         match key {
-            "close-peers" => Some(Rank(PANE, 0, 0)),
-            "peers-title" => Some(Rank(PANE, 1, 0)),
+            "close-peers" => Some(Rank(PANE, u32::from(self.rtl), 0)),
+            "peers-title" => Some(Rank(PANE, u32::from(!self.rtl), 0)),
             "show-my-address" => Some(Rank(HEADER, 0, 0)),
             "show-warning" => Some(Rank(HEADER, 1, 0)),
             "show-copy" => Some(Rank(HEADER, 2, 0)),
@@ -647,14 +781,14 @@ impl Ranking for PeersPage<'_> {
             "add-note" => Some(Rank(PEERS_ADD, 7, 0)),
             "peers-done" => Some(Rank(PEERS_DONE, 0, 0)),
             _ => among(
-                &self.0.peer_rows,
+                &self.order.peer_rows,
                 &["row-trust:", "row-menu:", "row-copy:", "row-remove:"],
                 PEERS_LIST,
                 4,
             )
             .or_else(|| {
                 among(
-                    &self.0.peer_blocks,
+                    &self.order.peer_blocks,
                     &[
                         "block:",
                         "block-copy:",
@@ -683,18 +817,26 @@ impl Ranking for PeersPage<'_> {
 mod tests {
     use super::*;
 
-    /// A page whose controls are ranked by a table.
-    struct Table(&'static [(&'static str, u32)], &'static [&'static str]);
+    /// A page whose controls are ranked by a table, its snackbar's action
+    /// declared at the third field.
+    struct Table(
+        &'static [(&'static str, u32)],
+        &'static [&'static str],
+        Rank,
+    );
 
     impl Ranking for Table {
         fn rank(&self, key: &str) -> Option<Rank> {
             if is_action(key) {
-                return Some(ACTION);
+                return Some(self.action());
             }
             self.0
                 .iter()
                 .find(|(k, _)| *k == key)
                 .map(|(_, at)| Rank(ROWS, *at, 0))
+        }
+        fn action(&self) -> Rank {
+            self.2
         }
         fn is_menu_item(&self, key: &str) -> bool {
             self.1.contains(&key)
@@ -704,7 +846,50 @@ mod tests {
         }
     }
 
-    const PAGE: Table = Table(&[("a", 1), ("b", 2), ("c", 3), ("d", 4)], &["menu"]);
+    const PAGE: Table = Table(&[("a", 1), ("b", 2), ("c", 3), ("d", 4)], &["menu"], LAST);
+
+    /// The same page with its snackbar declared between `b` and `c`.
+    const MIDDLE: Table = Table(
+        &[("a", 1), ("b", 2), ("c", 3), ("d", 4)],
+        &["menu"],
+        Rank(ROWS, 2, 1),
+    );
+
+    /// The span is the stretch between the anchor and the action, both
+    /// included, whichever comes first: an anchor before the action spans
+    /// forward to it, one after it spans back to it, and a control beyond
+    /// the anchor on the far side is outside. Mutations: the old
+    /// `at >= from` rule (fails the anchor-after case and the far side);
+    /// the span's ends excluded.
+    #[test]
+    fn the_span_is_between_the_anchor_and_the_action_whichever_is_first() {
+        let spans = |anchor: &str| {
+            let mut taken = Anchor::Key(anchor.to_owned());
+            ["a", "b", "undo", "c", "d"]
+                .into_iter()
+                .filter(|k| in_span(&mut taken, k, &MIDDLE))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(spans("a"), ["a", "b", "undo"], "anchor before the action");
+        assert_eq!(spans("b"), ["b", "undo"], "the control just before it");
+        assert_eq!(spans("c"), ["undo", "c"], "anchor after the action");
+        assert_eq!(spans("d"), ["undo", "c", "d"], "further after it");
+        // The action itself as the anchor: the action alone.
+        assert_eq!(spans("undo"), ["undo"]);
+    }
+
+    /// Nothing focused as the snackbar appears, on a page whose action is
+    /// declared in the middle: the action alone, neither side's controls.
+    /// Mutation: an empty focus anchored at the page's start or end.
+    #[test]
+    fn nothing_focused_is_the_action_alone_in_the_middle_of_a_page() {
+        let mut anchor = Anchor::Untaken;
+        assert!(!in_span(&mut anchor, "", &MIDDLE));
+        assert_eq!(anchor, Anchor::Alone);
+        assert!(!in_span(&mut anchor, "b", &MIDDLE));
+        assert!(!in_span(&mut anchor, "c", &MIDDLE));
+        assert!(in_span(&mut anchor, "undo", &MIDDLE));
+    }
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
@@ -800,6 +985,14 @@ mod tests {
         assert!(in_span(&mut anchor, "undo", &PAGE));
     }
 
+    fn conversation_page(order: &Order) -> ConversationPage<'_> {
+        ConversationPage {
+            order,
+            rtl: false,
+            reader_open: false,
+        }
+    }
+
     fn conversation() -> Order {
         Order {
             messages: vec![10, 11, 12, 13],
@@ -811,7 +1004,7 @@ mod tests {
     /// The old Accept span, through the new ranking: whether `focus` is
     /// at or after the card row `row`.
     fn after_row(focus: &str, row: Option<i32>, order: &Order) -> bool {
-        in_span(&mut Anchor::Row(row), focus, &ConversationPage(order))
+        in_span(&mut Anchor::Row(row), focus, &conversation_page(order))
     }
 
     /// Contact-cards design 5.4.2: the span runs from the confirmation row
@@ -900,32 +1093,99 @@ mod tests {
         );
     }
 
-    /// A conversation's reading order, region by region: the pane, the
-    /// header's controls, the rows, the line and composer, the action.
-    /// Mutation: two regions swapped.
+    /// A conversation's reading order, region by region, in app.slint's
+    /// declaration order: the Chats pane, the header's controls, the
+    /// notices, the rows, the snackbar's action (declared after the rows
+    /// and before the line and the composer), the line and composer.
+    /// Mutations: two regions swapped; the action ranked after Send.
     #[test]
     fn a_conversation_is_ranked_in_its_reading_order() {
-        let order = conversation();
-        let page = ConversationPage(&order);
+        let order = Order {
+            list: vec![4],
+            marks: [("read-not-shown:3:-1".to_owned(), (3, -1))].into(),
+            ..conversation()
+        };
+        let page = conversation_page(&order);
         let keys = [
+            "conversations-heading",
+            "identity-switch",
+            "app-options",
+            "no-reach-peers",
             "conversation:4",
             "back-to-list",
             "header-title",
             "more-options",
+            "notice",
+            "migrated-details",
+            "unlock-details",
             "item:10",
             "item:11",
             "proposal-accept:1",
             "item:12",
+            "read-not-shown:3:-1",
+            "undo",
             "channel-line",
             "composer",
             "send",
+        ];
+        ascending(&page, &keys);
+        assert_eq!(page.rank("channel-snack-action"), page.rank("undo"));
+        assert_eq!(page.rank("item:99"), None, "a row no longer drawn");
+        assert_eq!(page.rank("conversation:9"), None, "a row not on the list");
+        assert_eq!(page.rank("peers-title"), None, "another page's");
+        assert!(page.is_menu_item("app-peers"), "the app menu's item");
+        assert!(!page.is_menu_item("app-options"));
+    }
+
+    /// The header and the reader's bar are declared mirrored right to left
+    /// (Back, title, overflow; Copy, Show source, Back) and Tab walks them
+    /// in that order. The reader's controls and its own snackbar instance
+    /// stand in the conversation's place while it is open. Mutations: the
+    /// mirror dropped; the reader's action ranked as the conversation's.
+    #[test]
+    fn a_conversations_header_and_reader_follow_the_tree() {
+        let order = conversation();
+        let page = |rtl, reader_open| ConversationPage {
+            order: &order,
+            rtl,
+            reader_open,
+        };
+        let header = ["back-to-list", "header-title", "more-options"];
+        ascending(&page(false, false), &header);
+        ascending(
+            &page(true, false),
+            &["more-options", "header-title", "back-to-list"],
+        );
+        let reader = [
+            "reader-back",
+            "reader-source",
+            "reader-link:0",
+            "reader-link:1",
             "undo",
         ];
-        let ranks: Vec<_> = keys.iter().map(|k| page.rank(k)).collect();
-        assert!(ranks.iter().all(Option::is_some), "{ranks:?}");
-        assert!(ranks.windows(2).all(|w| w[0] < w[1]), "{ranks:?}");
-        assert_eq!(page.rank("item:99"), None, "a row no longer drawn");
-        assert_eq!(page.rank("peers-title"), None, "another page's");
+        ascending(&page(false, true), &reader);
+        ascending(
+            &page(true, true),
+            &[
+                "reader-copy",
+                "reader-source",
+                "reader-back",
+                "reader-link:0",
+                "undo",
+            ],
+        );
+        assert_eq!(
+            page(false, true).rank("reader-copy").map(|r| r.0),
+            Some(CONV_READER)
+        );
+        assert!(
+            page(false, true).rank("undo") > page(false, true).rank("reader-link:9"),
+            "the reader's action is after its links"
+        );
+        assert!(
+            page(false, false).rank("undo") < page(false, false).rank("composer"),
+            "the conversation's is before the composer"
+        );
     }
 
     /// The Chats list and a contact's page, each in its drawn order.
@@ -948,6 +1208,17 @@ mod tests {
         let ranks: Vec<_> = keys.iter().map(|k| list.rank(k)).collect();
         assert!(ranks.iter().all(Option::is_some), "{ranks:?}");
         assert!(ranks.windows(2).all(|w| w[0] < w[1]), "{ranks:?}");
+        // The narrow list's notices, between the network line and the rows.
+        ascending(
+            &list,
+            &[
+                "no-reach-peers",
+                "notice",
+                "migrated-details",
+                "unlock-details",
+                "conversation:7",
+            ],
+        );
         let keys = [
             "close-cards",
             "cards-title",
@@ -960,9 +1231,17 @@ mod tests {
             "route-open:1",
             "undo",
         ];
-        let ranks: Vec<_> = keys.iter().map(|k| ContactPage.rank(k)).collect();
-        assert!(ranks.iter().all(Option::is_some), "{ranks:?}");
-        assert!(ranks.windows(2).all(|w| w[0] < w[1]), "{ranks:?}");
+        ascending(&ContactPage { rtl: false }, &keys);
+        // Right to left Back is declared after the title and the overflow.
+        ascending(
+            &ContactPage { rtl: true },
+            &[
+                "cards-title",
+                "contact-options",
+                "close-cards",
+                "contact-name",
+            ],
+        );
     }
 
     /// Whether `keys` are ranked, each later than the one before.
@@ -972,19 +1251,21 @@ mod tests {
         assert!(ranks.windows(2).all(|w| w[0] < w[1]), "{ranks:?}");
     }
 
-    /// An identity's own page in app.slint's order, the overflow button
-    /// in its bar; a dialog's controls and another page's are not on it;
-    /// Chats' pane has the switch between the title and the options.
-    /// Mutations: the dialog's keys ranked; two regions swapped.
+    /// An identity's own page in app.slint's declaration order: the bar's
+    /// Back and title, the page, the identity snackbar's action, then the
+    /// overflow button and its menu's items, which are declared after the
+    /// snackbar though drawn in the bar; a dialog's controls and another
+    /// page's are not on it; Chats' pane has the switch between the title
+    /// and the options. Mutations: own-options ranked in the bar; the
+    /// action ranked last; the dialog's keys ranked; two regions swapped.
     #[test]
     fn an_identitys_own_page_and_chats_pane_are_ranked_in_their_order() {
+        let own = OwnPage { rtl: false };
         ascending(
-            &OwnPage,
+            &own,
             &[
                 "close-cards",
                 "cards-title",
-                "own-options",
-                "own-turn-off",
                 "own-choose-photo",
                 "own-given",
                 "own-save",
@@ -996,7 +1277,13 @@ mod tests {
                 "own-share-done",
                 "page-alias-copy",
                 "identity-change-undo",
+                "own-options",
+                "own-turn-off",
             ],
+        );
+        ascending(
+            &OwnPage { rtl: true },
+            &["cards-title", "close-cards", "own-given"],
         );
         for off in [
             "id-remove-confirm",
@@ -1004,11 +1291,11 @@ mod tests {
             "item:3",
             "undo",
         ] {
-            let rank = OwnPage.rank(off);
+            let rank = own.rank(off);
             assert_eq!(rank.is_some(), off == "undo", "{off}");
         }
-        assert!(OwnPage.is_menu_item("own-remove"));
-        assert!(!OwnPage.is_menu_item("own-options"));
+        assert!(own.is_menu_item("own-remove"));
+        assert!(!own.is_menu_item("own-options"));
         let order = Order {
             list: vec![5, 2],
             ..Order::default()
@@ -1040,7 +1327,10 @@ mod tests {
             peer_blocks: vec![7, 3],
             ..Order::default()
         };
-        let page = PeersPage(&order);
+        let page = PeersPage {
+            order: &order,
+            rtl: false,
+        };
         ascending(
             &page,
             &[
@@ -1072,5 +1362,14 @@ mod tests {
         }
         assert!(page.is_menu_item("row-remove:4"));
         assert!(!page.is_menu_item("row-menu:4"));
+        // Right to left Close is declared after the title.
+        let mirrored = PeersPage {
+            order: &order,
+            rtl: true,
+        };
+        ascending(
+            &mirrored,
+            &["peers-title", "close-peers", "show-my-address"],
+        );
     }
 }

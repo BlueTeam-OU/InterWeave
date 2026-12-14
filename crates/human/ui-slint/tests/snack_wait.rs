@@ -336,6 +336,24 @@ fn an_anchor_whose_row_leaves_is_taken_again_where_focus_goes() {
     assert!(model.snackbar().is_none(), "the row before the new anchor");
 }
 
+/// Acceptance 24 (h): the composer is declared after the snackbar, so it
+/// is past the span: focus moved on from the Undo to it closes the
+/// snackbar 6 s later (no channel line is drawn in a direct conversation,
+/// the composer is the first control after the snackbar). Mutation: the
+/// action ranked after the composer (the old "later than everything").
+#[test]
+fn focus_moved_on_from_the_undo_to_the_composer_closes_it_six_seconds_later() {
+    let (mut view, mut model, clock, _) = dismissed_third();
+    view.window().set_focus_id("undo".into());
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.snackbar().is_some(), "on the Undo, held");
+    view.window().set_focus_id("composer".into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.snackbar().is_some(), "5 s of 6");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.snackbar().is_none(), "6 s after the composer");
+}
+
 /// A snackbar with no action keeps its fixed time: Copy's confirmation
 /// replaces the Dismiss's, and with the view's clock never stepped only
 /// the fixed timer can close it. Mutation: the clock used for every

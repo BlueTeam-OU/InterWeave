@@ -2540,18 +2540,15 @@ fn an_accept_snackbar_waits_while_focus_is_in_its_span() {
         model.snackbar().is_some(),
         "waits while focus is on the row"
     );
+    // The composer is declared after the snackbar, so it is past the
+    // span (design 5.4.2): the full time runs with focus on it.
     view.window().set_focus_id("composer".into());
-    step(&clock, std::time::Duration::from_secs(10));
-    let _ = intents(&mut view, &mut model);
-    assert!(model.snackbar().is_some(), "and on the composer");
-
-    view.window().set_focus_id("heading".into());
     step(&clock, std::time::Duration::from_millis(100));
     step(&clock, std::time::Duration::from_secs(7));
     let _ = intents(&mut view, &mut model);
     assert!(
         model.snackbar().is_none(),
-        "the full time ran outside the span"
+        "the full time ran with focus on the composer, outside the span"
     );
     view.render(&model);
     assert!(

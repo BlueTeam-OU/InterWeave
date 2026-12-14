@@ -983,11 +983,18 @@ fn the_leave_failed_snackbar_waits_on_the_way_to_try_again() {
     let (mut view, mut model, clock) = leave_failed();
     advance(&mut view, &mut model, &clock, 10);
     assert!(model.channel_snackbar().is_some(), "focus on the overflow");
-    for inside in ["composer", "channel-snack-action"] {
-        view.window().set_focus_id(inside.into());
-        advance(&mut view, &mut model, &clock, 10);
-        assert!(model.channel_snackbar().is_some(), "on {inside}");
-    }
+    view.window().set_focus_id("channel-snack-action".into());
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.channel_snackbar().is_some(), "on Try again");
+    // The line and the composer are declared after the snackbar: past
+    // the span, so focus on one runs the time (design ruling on #915).
+    view.window().set_focus_id("composer".into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some(), "5 s of 6 on composer");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "past the span");
+
+    let (mut view, mut model, clock) = leave_failed();
     view.window().set_focus_id("header-title".into());
     advance(&mut view, &mut model, &clock, 5);
     assert!(model.channel_snackbar().is_some(), "5 s above the overflow");

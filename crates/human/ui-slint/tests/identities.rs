@@ -2659,6 +2659,40 @@ fn a_turn_off_snackbar_waits_while_focus_is_on_its_disabled_undo() {
     assert!(!view.identity_snack_clock_running(), "its poll stops");
 }
 
+/// Acceptance 24 on an identity's page, reading order as app.slint
+/// declares it: the overflow button is declared after the page and the
+/// snackbar, so with focus on it as the Undo appears the span is the Undo
+/// and the button. Focus on either holds the snackbar. Mutations: the
+/// old `at >= from` rule with the button ranked in the bar (the Undo
+/// outside the span); the button ranked in the bar under the new rule.
+#[test]
+fn a_snackbar_waits_while_focus_is_on_the_overflow_button_or_the_undo_before_it() {
+    let (mut view, mut model, clock) = turned_off();
+    assert_eq!(focus_id(&view), "own-options", "control");
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "on the button, 10 s");
+    view.window().set_focus_id("identity-change-undo".into());
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "on the Undo, 10 s more");
+}
+
+/// The same snackbar closes 6 s after focus is on a page control before
+/// it (Shift+Tab on into the page) or on the bar's Back (Tab wrapped past
+/// the button). Mutations: the button ranked in the bar, which puts the
+/// page's controls inside the span; the wrap treated as in the span.
+#[test]
+fn a_snackbar_closes_when_focus_goes_into_the_page_or_wraps_to_back() {
+    for off in ["own-given", "close-cards"] {
+        let (mut view, mut model, clock) = turned_off();
+        view.window().set_focus_id(off.into());
+        assert!(wait(&mut view, &mut model, &clock, 5).is_empty(), "{off}");
+        assert!(view.window().get_id_snack_shown(), "{off}: 5 s of 6");
+        let taken = wait(&mut view, &mut model, &clock, 2);
+        assert!(closed_once(&taken), "{off}: 6 s later: {taken:?}");
+        assert!(!view.window().get_id_snack_shown(), "{off}");
+    }
+}
+
 /// Focus before the control the snackbar was left at: it closes 6 s
 /// later, through the identity press queue; back in the span before then,
 /// the 6 s start again in full; the pointer on it holds it. Mutations:
