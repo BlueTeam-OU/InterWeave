@@ -1131,6 +1131,10 @@ mod tests {
         ascending(&page, &keys);
         assert_eq!(page.rank("channel-snack-action"), page.rank("undo"));
         assert_eq!(page.rank("item:99"), None, "a row no longer drawn");
+        // The notice card reports "notice" (NoticeCard's default
+        // action-key), never the focus target's name.
+        assert_eq!(page.rank("pane-notice"), None);
+        assert_eq!(ChatsList(&order).rank("pane-notice"), None);
         assert_eq!(page.rank("conversation:9"), None, "a row not on the list");
         assert_eq!(page.rank("peers-title"), None, "another page's");
         assert!(page.is_menu_item("app-peers"), "the app menu's item");
