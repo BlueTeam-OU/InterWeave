@@ -351,8 +351,9 @@ fn with_nothing_focused_the_span_is_the_undo_alone() {
 /// while its anchor's control leaves): every way a row leaves in a
 /// conversation here opens a new snackbar, so that branch is held by the
 /// unit test `an_anchor_that_left_the_page_is_taken_again`
-/// (`snack_wait.rs`), not by this view test. Mutation: the new clock
-/// seeded with the old anchor's key.
+/// (`snack_wait.rs`), not by this view test. No mutation is named: the
+/// one tried, the new clock seeded with the old anchor's key, is reset to
+/// untaken by `in_span` as that row is gone, so it passes too.
 #[test]
 fn an_anchor_whose_row_leaves_is_taken_again_where_focus_goes() {
     let (mut view, mut model, clock, handles) = dismissed_third();
@@ -364,9 +365,9 @@ fn an_anchor_whose_row_leaves_is_taken_again_where_focus_goes() {
         format!("item:{}", handles[4]),
         "focus went to the next row"
     );
-    // Above the new anchor: outside; the old anchor's row is gone.
+    // A row still drawn above the new anchor: outside.
     view.window()
-        .set_focus_id(format!("item:{}", handles[3]).into());
+        .set_focus_id(format!("item:{}", handles[1]).into());
     advance(&mut view, &mut model, &clock, 8);
     assert!(model.snackbar().is_none(), "the row before the new anchor");
 }
