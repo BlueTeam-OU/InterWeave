@@ -469,16 +469,26 @@ From the top:
 - **Focus.** Every focusable control draws a 3 dp ring 2 dp outside its
   edge when it holds focus while the person uses the keyboard: a Tab
   or an arrow key shows the ring, and a touch or a pointer press hides
-  it. The ring stays hidden until the next Tab or arrow key. The
-  screens of `design/2026-10-19-android-identity.md` are the
-  exception: on them the ring is drawn as §8 of that note says,
-  whatever the last input was. A tap there does not hide the ring,
-  which stays drawn on the focused control, and that note's R2 and C3
-  open with the ring drawn on the focused control. Hiding the ring does
-  not move focus. A press, by touch or by pointer, moves focus onto
-  the pressed control if that control takes focus on a press (for
-  example, the composer's text field); otherwise the press itself does
-  not move focus. Where a press opens, closes or changes something,
+  it. The ring stays hidden until the next Tab or arrow key. These
+  rules for the ring hold on every screen, including the screens of
+  `design/2026-10-19-android-identity.md` (§8 there). Hiding the ring
+  does not move focus. A press, by touch or by pointer, moves focus
+  onto the pressed control if that control takes focus on a press;
+  otherwise the press itself does not move focus. A control takes
+  focus on a press if it holds text that the person can edit or
+  select, and only while it is enabled. Such a control is a text
+  field, whether editable or read-only (the composer, a name field, a
+  field that shows a PeerId). On Android, such a control takes focus
+  when the finger lifts, as Android's own text fields do. No other control
+  takes focus on a press: not a button, a menu item, a list row or a
+  bubble, whether enabled or disabled, and not a heading, a note or a
+  line of text that is a focus stop only so that the keyboard and the
+  screen reader reach it. This rule is the same as Android's touch
+  mode, in which a touch gives focus only to a view that is focusable
+  in touch mode, as Android's text fields are. It matches what a
+  person expects: a person who taps a field expects to type into it,
+  and a person who taps a title expects nothing to change. Where a
+  press opens, closes or changes something,
   the rule for what the press opens, closes or changes says where
   focus goes, as it does after any other input. A touch swipe does not
   move focus by itself (`design/2026-10-16-message-swipe.md` §7). The
@@ -715,6 +725,21 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     list, in a conversation, on the snackbar's Undo and on a notice
     banner's buttons, in the colour §7 gives its container, and the
     ring measures 3:1 or more against it.
+    A press moves focus only onto a text field (§7). This is checked
+    on the phone with a hardware keyboard and a finger, and on the
+    desktop with the keyboard and a mouse. In a conversation, Tab to a
+    bubble, then press the header title: no ring shows, and one Tab
+    draws the ring on the control after the bubble in Tab order, not
+    on the control after the title. Tab to a bubble, then press the
+    composer's field: no ring shows, and typed letters go into the
+    field. The check with the header title ends with a press, so its
+    result is read as message-swipe §11 item 21 reads a case that ends
+    with a touch: by the one Tab that item names. The result of the
+    check with the composer is read from the typed letters. A press on
+    a disabled button leaves focus where it was. The ui-slint view
+    tests check that a press on a disabled button leaves focus where
+    it was (message-swipe §11 item 21), with a disabled text button
+    pressed after a Tab to another control.
 14. The selected conversation on a wide screen shows its start bar as
     well as its fill.
 15. The snackbar is Material's (§7), sits above the composer, or 12 dp
