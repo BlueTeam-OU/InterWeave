@@ -2462,7 +2462,47 @@ fn a_queue_with_leavings_holds_at_most_six_times_the_cap_plus_eleven() {
     view.set_window_focused(false);
     view.show_chats();
     assert_eq!(view.queued_inputs(), 6 * INPUT_CAP + 3, "one Chats waits");
+    // A notification's Chats behind it shares its one place: it adds
+    // nothing, so the focus change after it replaces the last one.
+    view.show_front_chats();
+    view.set_window_focused(true);
+    assert_eq!(
+        view.queued_inputs(),
+        6 * INPUT_CAP + 3,
+        "one root Chats of either kind"
+    );
     assert!(view.queued_inputs() <= 6 * INPUT_CAP + 11);
+}
+
+/// A root Chats asked after a notification's, before a take, drops it and
+/// waits at the back of the queue, after a pick made in between: one
+/// waits, and the Chats closes what the pick opened (#909 F2, F5).
+/// Mutations: each kind coalesced apart -- two wait; the Chats put in the
+/// notification's place -- the pick, taken after it, leaves bob open.
+#[test]
+fn a_roots_chats_takes_a_waiting_notifications_place() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (alice, bob) = (peer(), peer());
+    model.received(received(1, &alice, "hi"));
+    model.received(received(2, &bob, "hello"));
+    open(&mut view, &mut model, &direct(&alice));
+    let queued = view.queued_inputs();
+    view.show_front_chats();
+    view.show_front_chats();
+    assert_eq!(view.queued_inputs(), queued + 1, "one notification waits");
+    view.select(direct(&bob));
+    let picked = view.queued_inputs();
+    view.show_chats();
+    assert_eq!(view.queued_inputs(), picked, "the Chats in its stead");
+    while !view.take_events(&model).is_empty() {}
+    view.render(&model);
+    assert!(view.window().get_list_shown(), "Chats");
+    assert_eq!(
+        view.window().get_header_title().as_str(),
+        text(UiText::NoConversation),
+        "closed after the pick, as Chats does"
+    );
 }
 
 /// The root's Chats is not a press: a full queue never refuses it, so a
