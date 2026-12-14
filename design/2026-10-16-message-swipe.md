@@ -255,10 +255,13 @@ happened.
   the snackbar: its back arrow (narrow layout), its title, then its
   overflow button, "More options" (look spec §6). A channel's "Leave
   failed" snackbar (channel-join-leave §7.3) leaves focus on that
-  overflow button (its F13), so its span is the overflow button, every
-  row, the snackbar and its Try again: it waits while focus is on any
-  of them, and its time runs with focus on the back arrow, the title,
-  or the composer after the snackbar.
+  overflow button (its F13), so its span runs from that button to its
+  Try again, with every control Tab reaches between them: a notice
+  under the app bar, start-window's rows at the top of the
+  conversation, and every row. It waits while focus is on any of
+  them, and its time runs with focus on the back arrow, the title, or
+  the control after the snackbar (the composer, or the line a channel
+  shows in its place).
   contact-cards §5.4.2's Accept follows this rule; its span starts at
   the confirmation row, where Accept puts focus. A snackbar with no
   action is outside this rule: add-a-peer §5.7 and
