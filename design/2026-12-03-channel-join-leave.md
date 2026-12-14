@@ -1099,8 +1099,8 @@ observable on the running build, on the desktop and on Android.
    `a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reached`
    shows the same count, read from the attempt the post's row holds.
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
-   timeout, 6 s after focus left the span from where the failure left
-   focus to Try again with the pointer off the snackbar, or at 2
+   timeout, 6 s after focus left the span between where the failure
+   left focus and Try again with the pointer off the snackbar, or at 2
    minutes while either stays (the swipe note §6); and when its Try again had focus, focus then goes to the
    conversation's overflow button. After it closes, Leave channel in
    the overflow opens the dialog as before.
