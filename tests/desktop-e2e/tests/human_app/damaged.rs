@@ -62,6 +62,10 @@ const DAMAGED_KEY: &str = "x'070707070707070707070707070707070707070707070707070
 /// `UnreadNotListed` with its class (`human-desktop`'s app.rs).
 const SET_ASIDE_LINE: &str = "unread messages could not be read again: Corrupt";
 
+/// The head of every line the client logs for the problem
+/// `UnreadNotListed`, whatever its class.
+const NOT_LISTED_LINE: &str = "unread messages could not be read again: ";
+
 /// The line the hooked client says once a relist's updates are handed to
 /// the window and every identity listed its summaries again
 /// (`apps/human-desktop/src/relist.rs`, `LISTED_AGAIN` after the
@@ -358,6 +362,165 @@ async fn page_to_top(
     panic!("paging to the top never reached {what}\n{}", client.log());
 }
 
+/// The open conversation's `EarlierUnread` line, reached as a keyboard
+/// reaches it: from the message field, focus moved back one key at a
+/// time, the tree read after each, until focus is on the line. The list
+/// exports only what is in view, and the line, above the oldest row, is
+/// out of view at the opening (measured) and comes into view as focus
+/// nears it: on one run only once focus was on it, on others already
+/// while focus was on the oldest row. Answers the line's name as first
+/// read, and whether focus was read on it; no key is pressed once it
+/// is, so focus stays there. Fails when the line never shows.
+async fn step_to_line(window: &Window<'_>, client: &App) -> (String, bool) {
+    let field = window
+        .until(
+            "the message field",
+            |e| e.role == "entry" && e.name == text(UiText::Composer),
+            || client.log(),
+        )
+        .await;
+    let (x, y, w, h) = window.extents(&field).await;
+    let pid = client.child.id();
+    tokio::task::block_in_place(|| {
+        Hand::new().click(pid, x + w / 2, y + h / 2);
+    });
+    // A row a stop or more, as in `page_to_top`. Bounded by keys, not by
+    // a clock: a read of the tree after each key costs about half a
+    // second here and more under load, past PATIENCE for a page of rows.
+    let mut tree = Vec::new();
+    let mut seen = None;
+    for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
+        tokio::task::block_in_place(|| {
+            std::thread::sleep(KEY_SETTLE);
+            Hand::new().shift_tab();
+        });
+        tree = window.read().await;
+        match tree.iter().find(|e| any_earlier_unread(e)) {
+            // In view with focus still on the oldest row (seen on some
+            // runs, not on others): one more key puts focus on it.
+            Some(line) => {
+                if seen.is_none() {
+                    seen = Some(line.name.clone());
+                }
+                if window.focused_now(line).await == Some(true) {
+                    return (line.name.clone(), true);
+                }
+            }
+            // Gone once seen: the page came before focus was read on it.
+            None => {
+                if let Some(name) = seen {
+                    return (name, false);
+                }
+            }
+        }
+    }
+    panic!(
+        "stepping back never reached the line\n{}\n{}",
+        describe(&tree),
+        client.log()
+    );
+}
+
+/// (a)'s and (d)'s page that holds the cards, brought by focus on A's
+/// line counting `count`: the line counts them before the page, and
+/// holds focus (the top edge, which loads the page above); the page
+/// takes them out of A's badge and the line, which goes, focus landing
+/// on the row that was just below it -- A's oldest text, `text 100` --
+/// as section 7 says for a line whose count reaches zero; `RowsNotShown`
+/// shows `count`; and the page shows no item for them: the list is still
+/// the [`PAGE`] texts, `text 100` first, and nothing names a card's
+/// contact or offers its Accept. Mutations (as run): (d)'s line expected
+/// to count 3 -- fails on the line, read as 2; the row below the line
+/// taken as `text 101` -- fails on focus (section 7); (a)'s card planted
+/// with no damage, so the page lists it, and the `RowsNotShown` wait
+/// dropped to reach the checks -- fails on "nothing shows a card", the
+/// proposal drawn with its Accept. The list's set size did not change
+/// in that run (a proposal is not one of the list's items), so the
+/// check on names is the one that catches a shown card.
+async fn the_cards_page(window: &Window<'_>, client: &App, count: u64) {
+    let a = peer(A);
+    let counted = fill(
+        text(UiText::EarlierUnread),
+        &[("count", &count.to_string())],
+    );
+    let (line, focused) = step_to_line(window, client).await;
+    assert_eq!(line, counted, "A's line counts the cards before the page");
+    assert!(focused, "focus is on the line when the page is asked for");
+    let shown = not_shown(count);
+    window
+        .until(&format!("{shown:?}"), |e| e.name == shown, || client.log())
+        .await;
+    until_badge(window, client, (&a, "Ada"), 0).await;
+    // Focus lands on the row once the line goes; a read until it has.
+    let oldest = message("text 100");
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let tree = loop {
+        let tree = window.read().await;
+        let focused = match tree.iter().find(|e| oldest(e)) {
+            Some(row) => window.focused_now(row).await == Some(true),
+            None => false,
+        };
+        if focused {
+            break tree;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "focus never landed on the row below the line (section 7)\n{}\n{}",
+            describe(&tree),
+            client.log()
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert!(
+        !tree.iter().any(any_earlier_unread),
+        "the line went with its last row ({counted:?}):\n{}",
+        describe(&tree)
+    );
+    let items: Vec<&Element> = tree
+        .iter()
+        .filter(|e| e.role == "list item" && e.name.contains(": "))
+        .collect();
+    assert!(
+        items.iter().all(|e| e.name.contains(": text ")),
+        "no item for a card: the conversation's items are its texts\n{}",
+        describe(&tree)
+    );
+    // The set each message's labels say they are in (as window.rs reads
+    // a page's size; Chats' rows say theirs on nodes of another role).
+    let sets: Vec<&String> = tree
+        .iter()
+        .filter(|e| e.role == "label")
+        .filter_map(|e| e.attributes.get("setsize"))
+        .collect();
+    assert!(
+        !sets.is_empty() && sets.iter().all(|n| **n == PAGE.to_string()),
+        "the page added no item: the list is still its {PAGE} texts\n{}",
+        describe(&tree)
+    );
+    assert_eq!(
+        tree.iter()
+            .find(|e| oldest(e))
+            .and_then(|e| e.attributes.get("posinset"))
+            .map(String::as_str),
+        Some("1"),
+        "text 100 is still the first item\n{}",
+        describe(&tree)
+    );
+    assert!(
+        !tree.iter().any(names_a_card),
+        "nothing shows a card\n{}",
+        describe(&tree)
+    );
+}
+
+/// What would show a planted card: an element naming its contact,
+/// "Pia" (`card`'s draft), or a proposal's Accept.
+fn names_a_card(e: &Element) -> bool {
+    e.name.contains("Pia")
+        || e.description.contains("Pia")
+        || (e.role == "button" && e.name == text(UiText::CardAccept))
+}
+
 /// Steps back between two reads of the tree while paging.
 const STEPS_PER_READ: usize = 8;
 /// What a key is given to land before the next.
@@ -423,9 +586,10 @@ async fn open(window: &Window<'_>, client: &App, row: &Element, newest: &str) {
 /// (a)'s steps on `client`, started over [`a_store`]: A's badge counts
 /// its card at the start and `RowsNotShown` does not show; opened at its
 /// page of kept texts, the card is past it, on the line (out of view
-/// above the page; A's badge repeats it); paged up, the card's page
-/// shows no item, A's badge and the line drop by 1, the line goes and
-/// `RowsNotShown` shows 1, nothing announced.
+/// above the page; A's badge repeats it); stepped back to the line, it
+/// counts 1; the card's page shows no item, A's badge and the line drop
+/// by 1, the line goes with focus on the row below it and `RowsNotShown`
+/// shows 1 ([`the_cards_page`]), nothing announced.
 async fn set_aside_in_a(world: &World, client: &App, window: &Window<'_>) {
     let a = peer(A);
     let row = until_badge(window, client, (&a, "Ada"), 1).await;
@@ -439,20 +603,7 @@ async fn set_aside_in_a(world: &World, client: &App, window: &Window<'_>) {
     until_badge(window, client, (&a, "Ada"), 1).await;
     until_rows(&world.a, "unread_inbound", 2, || client.log()).await;
     let mut heard = window.announcements().await;
-    let line_for_one = fill(text(UiText::EarlierUnread), &[("count", "1")]);
-    let one = not_shown(1);
-    page_to_top(window, client, "RowsNotShown 1", |tree| {
-        tree.iter().any(|e| e.name == one)
-    })
-    .await;
-    let row = until_badge(window, client, (&a, "Ada"), 0).await;
-    assert_eq!(badge(&row), 0, "the card is out of A's badge");
-    let tree = window.read().await;
-    assert!(
-        !tree.iter().any(any_earlier_unread),
-        "the line went with its last row ({line_for_one:?}):\n{}",
-        describe(&tree)
-    );
+    the_cards_page(window, client, 1).await;
     let said = heard.within(Duration::from_secs(1)).await;
     assert!(said.is_empty(), "the card set aside announced {said:?}");
     // Never shown, never read: the card is still stored unread, beside
@@ -541,8 +692,10 @@ async fn a_relist_keeps_a_set_aside_card_out_of_the_badge() {
 }
 
 /// 13b (d): two planted cards on one route, next to each other past the
-/// first page: the page that holds them takes 2 out of A's badge and the
-/// line, and `RowsNotShown` shows 2.
+/// first page: A's line counts 2 before the page; the page that holds
+/// them shows no item for them, takes 2 out of A's badge and the line,
+/// which goes with focus on the row below it, and `RowsNotShown` shows 2
+/// ([`the_cards_page`]).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_cards_on_one_route_leave_the_badge_together() {
     let _focus = display::exclusive().await;
@@ -556,18 +709,7 @@ async fn two_cards_on_one_route_leave_the_badge_together() {
     let row = until_badge(&window, &client, (&a, "Ada"), 2).await;
     open(&window, &client, &row, &format!("text {}", 100 + PAGE - 1)).await;
     until_badge(&window, &client, (&a, "Ada"), 2).await;
-    let two = not_shown(2);
-    page_to_top(&window, &client, "RowsNotShown 2", |tree| {
-        tree.iter().any(|e| e.name == two)
-    })
-    .await;
-    until_badge(&window, &client, (&a, "Ada"), 0).await;
-    let tree = window.read().await;
-    assert!(
-        !tree.iter().any(any_earlier_unread),
-        "the line went with both cards:\n{}",
-        describe(&tree)
-    );
+    the_cards_page(&window, &client, 2).await;
     assert!(client.terminate().success(), "{}", client.log());
 }
 
@@ -674,11 +816,16 @@ async fn a_conversation_of_one_set_aside_card_stays_listed_wide() {
 
 /// 13b (g), on the hooked client: B's route is damaged before the start,
 /// and with Chats shown B's peer -- the world's other daemon -- delivers
-/// its card live: committed unread, it is in no badge (B's stays 1).
-/// Listed again (SIGUSR2, as in (c)), B's badge rises by 1; opened, B's
-/// page takes the card out and `RowsNotShown` rises by 1, from none.
-/// Mutation (as run): SIGUSR2 doing nothing -- the hook's line never
-/// comes and the case fails before B's badge is read.
+/// its card live: committed unread, it is in no badge (B's stays 1) and
+/// no row shows it, only the problem `UnreadNotListed` reports it (its
+/// line in the client's log). Listed again (SIGUSR2, as in (c)), B's
+/// badge rises by 1; opened, B's page takes the card out and
+/// `RowsNotShown` rises by 1, from none, and B shows its text alone.
+/// Mutations (as run): SIGUSR2 doing nothing -- the hook's line never
+/// comes and the case fails before B's badge is read; the problem's log
+/// line waited for with a class never logged -- fails on that wait; B's
+/// route left undamaged -- the card is listed, and the case fails on
+/// B's badge, which counts it, before the checks on rows.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
 async fn a_card_delivered_on_a_damaged_route_counts_from_the_next_listing() {
@@ -708,10 +855,35 @@ async fn a_card_delivered_on_a_damaged_route_counts_from_the_next_listing() {
     tokio::time::sleep(Duration::from_secs(2)).await;
     let row = until_badge(&window, &client, (&b, "Bea"), 1).await;
     assert_eq!(badge(&row), 1, "the card arrived into no badge");
+    // Only the problem reports it: the card could not be judged on its
+    // damaged route, which the client logs as `UnreadNotListed` with its
+    // class -- the one trace it leaves, as in (e) -- and no row shows it:
+    // B's preview is still its text, and nothing names the card's
+    // contact or offers its Accept.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while !client.log().contains(NOT_LISTED_LINE) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the card's arrival was never reported as not listed\n{}",
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        row.description.contains("text 300")
+            && !row.description.contains(text(UiText::CardPreviewReceived)),
+        "B's row shows its text, not the card: {:?}",
+        row.description
+    );
     let tree = window.read().await;
     assert!(
         !tree.iter().any(any_not_shown),
         "nothing is set aside before B's page:\n{}",
+        describe(&tree)
+    );
+    assert!(
+        !tree.iter().any(names_a_card),
+        "nothing shows the card before the relist:\n{}",
         describe(&tree)
     );
 
@@ -722,6 +894,19 @@ async fn a_card_delivered_on_a_damaged_route_counts_from_the_next_listing() {
         .until("RowsNotShown 1", |e| e.name == not_shown(1), &log)
         .await;
     until_badge(&window, &client, (&b, "Bea"), 0).await;
+    let tree = window.read().await;
+    assert!(
+        tree.iter()
+            .filter(|e| e.role == "list item" && e.name.contains(": "))
+            .all(|e| e.name.contains(": text 300. ")),
+        "B's one item is its text:\n{}",
+        describe(&tree)
+    );
+    assert!(
+        !tree.iter().any(names_a_card),
+        "B opened shows no item for the card:\n{}",
+        describe(&tree)
+    );
     assert!(client.terminate().success(), "{}", client.log());
 }
 
