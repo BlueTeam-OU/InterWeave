@@ -425,7 +425,7 @@ Implement from the bottom up and make boundaries executable through tests. Do no
 GZCoord, which agent-fabric specifies and implements
 (`communication/gzcoord/`; this project's integration — the channel and
 how a message is carried — is `projects/interweave/integration/gzcoord/`
-there). The procedures are the `gzcoord-send` and `gzcoord-receive`
+in the operator repository, blueteam-fabric). The procedures are the `gzcoord-send` and `gzcoord-receive`
 skills every account has, and the inbox watch is armed as the
 session-start context says; none of it is restated here. What is this
 repository's:
