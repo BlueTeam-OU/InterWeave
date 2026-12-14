@@ -1542,6 +1542,7 @@ impl UiModel {
             channel: None,
         };
         let mut by: BTreeMap<ConversationKey, ConversationSummary> = BTreeMap::new();
+        let mut newest_hidden: BTreeSet<ConversationKey> = BTreeSet::new();
         // The windowed mode lists every conversation the store shows a row
         // of, held or not, but those hidden for the session, counted as the
         // store counts it: a held unread row is among the store's, so it is
@@ -1554,7 +1555,17 @@ impl UiModel {
                 if let Some(newest) = &stored.newest {
                     let last = newest.last();
                     let at = last.local_at;
-                    let mut summary = row(&stored.conversation, Some(last), at);
+                    // A row's preview and time are never a hidden message:
+                    // a hide that leaves the summary in place (another
+                    // read message, or a held proposal, remains) leaves
+                    // its newest the dismissed one, so the newest still
+                    // shown is chosen below instead
+                    // (`a_hidden_newest_message_is_not_the_windowed_rows_preview`).
+                    let hidden = self.items.get(&last.key).is_some_and(|i| i.hidden);
+                    let mut summary = row(&stored.conversation, (!hidden).then_some(last), at);
+                    if hidden {
+                        newest_hidden.insert(stored.conversation.clone());
+                    }
                     summary.unread =
                         usize::try_from(windowed.shown_unread_of(&stored.conversation))
                             .unwrap_or(usize::MAX);
@@ -1595,14 +1606,29 @@ impl UiModel {
         // A received card proposal is a row of its conversation the app can
         // show, so it lists the conversation, read or not, and an unread
         // one is counted (start-window §3). The windowed mode's summaries
-        // stand for it already, so only the listed mode adds it here.
-        if self.windowed.is_none() {
+        // stand for it already, so the listed mode adds it to the list and
+        // the counts here (`a_received_card_proposal_alone_lists_its_conversation_in_both_modes`);
+        // the windowed mode takes it as the row's last when the summary's
+        // newest was hidden
+        // (`a_received_proposal_keeps_its_conversation_listed_once_its_last_message_is_hidden`).
+        {
             for (proposal, was_read) in self.cards.held() {
                 let conversation = ConversationKey::Direct {
                     peer: proposal.peer.clone(),
                     endpoint: Some(proposal.endpoint.clone()),
                 };
                 let newest = summaries::NewestRow::card(proposal.row, proposal.received_at);
+                if self.windowed.is_some() {
+                    if newest_hidden.contains(&conversation)
+                        && let Some(summary) = by.get_mut(&conversation)
+                        && summary.last.as_ref().is_none_or(|l| {
+                            (proposal.received_at, newest.last().key) > (l.local_at, l.key)
+                        })
+                    {
+                        summary.last = Some(newest.last());
+                    }
+                    continue;
+                }
                 let summary = by.entry(conversation.clone()).or_insert_with(|| {
                     row(&conversation, Some(newest.last()), proposal.received_at)
                 });

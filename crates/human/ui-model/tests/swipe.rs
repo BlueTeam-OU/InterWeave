@@ -2211,7 +2211,9 @@ fn a_received_proposal_keeps_its_conversation_listed_once_its_last_message_is_hi
                 conversation: k.clone(),
                 unread: 2,
                 kept: 0,
-                newest: Some(NewestRow::card(row(3), 40)),
+                // The message is the store's newest row, so hiding it
+                // leaves a summary whose newest is a hidden message.
+                newest: Some(NewestRow::message(Table::Unread, row(1), 50, "hello")),
             }],
             None,
         );
@@ -2226,7 +2228,46 @@ fn a_received_proposal_keeps_its_conversation_listed_once_its_last_message_is_hi
             listed(&model).contains(&k),
             "read {proposal_read}: the proposal keeps it listed"
         );
+        // The row previews the proposal, the newest thing still shown,
+        // not the message just dismissed.
+        let last = model
+            .conversations()
+            .into_iter()
+            .find(|c| c.key == k)
+            .and_then(|c| c.last)
+            .expect("a preview");
+        assert!(last.card, "read {proposal_read}: the proposal is previewed");
+        assert_eq!(last.local_at, 40, "read {proposal_read}: and its time");
     }
+}
+
+/// A row's preview and time are never a hidden message: in the windowed
+/// mode a hide that leaves the summary in place (an older read message
+/// remains) previews the older one, not the dismissed newest. Mutation:
+/// `conversations` taking `last` from the summary's newest unchecked.
+#[test]
+fn a_hidden_newest_message_is_not_the_windowed_rows_preview() {
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    model.started(Vec::new(), vec![summary_of(&p, 2, 0, 2)], None);
+    let older = read(&mut model, &p, 1, 1);
+    let newer = read(&mut model, &p, 2, 2);
+    let preview = |m: &UiModel| {
+        m.conversations()
+            .into_iter()
+            .find(|c| c.key == k)
+            .and_then(|c| c.last)
+            .map(|l| (l.key, l.local_at))
+    };
+    assert_eq!(preview(&model), Some((newer, 2)), "control: the newer");
+    model.hide(newer);
+    assert!(listed(&model).contains(&k), "control: the older keeps it");
+    assert_eq!(
+        preview(&model),
+        Some((older, 1)),
+        "the older, not the hidden"
+    );
 }
 
 /// In the listed mode the list keeps a conversation that holds a received
