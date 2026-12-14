@@ -1136,3 +1136,39 @@ fn the_overflow_offers_no_leave_while_a_try_again_leave_runs() {
     open_overflow(&view);
     one_labelled(&view, en(UiText::LeaveChannel));
 }
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. The Join
+/// page's bar is the arrow then the title in both directions, the arrow
+/// standing at the right right to left. Mutation: the arrow declared after
+/// the title under `root.rtl` again.
+#[test]
+fn bar_tab_order_join_page_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = two("b");
+        view.window().set_rtl(rtl);
+        open_join(&mut view, &mut model);
+        settle();
+        let page = view.window().get_join_page();
+        let x = |label: &str| {
+            labelled(&view, label)
+                .last()
+                .expect("a control")
+                .absolute_position()
+                .x
+        };
+        assert_eq!(
+            x(page.close.as_str()) > x(page.title.as_str()),
+            rtl,
+            "placed mirrored"
+        );
+        common::tab_walk(view.window().window(), || focus_id(&view), settle, 8)
+    };
+    let (ltr, rtl) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(
+        &ltr,
+        &rtl,
+        &["join-back", "join-title", "join-as", "join-field"],
+    );
+}

@@ -1299,3 +1299,39 @@ fn the_area_ends_above_it_and_where_it_was_after() {
         );
     }
 }
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. R3's app
+/// bar is its arrow and a title that is no stop: the arrow first in the
+/// tree in both directions, standing at the right right to left.
+/// Mutation: the arrow declared after the title under `root.rtl` again.
+#[test]
+fn bar_tab_order_identity_app_bar_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut page = Page::new(at_r3());
+        page.view.window().set_rtl(rtl);
+        page.settle();
+        let data = identity_page(&page.flow);
+        let (back, title) = (text(UiText::AddClose).to_owned(), data.title.to_string());
+        let found = |label: &str| {
+            let found = ElementHandle::find_by_accessible_label(page.view.window(), label);
+            found.last().expect("a control").absolute_position().x
+        };
+        assert_eq!(found(&back) > found(&title), rtl, "placed mirrored");
+        let order = common::reading_order(page.view.window(), &[back.as_str(), title.as_str()]);
+        let walk = common::tab_walk(
+            page.view.window().window(),
+            || page.focus(),
+            || {
+                elapse(10);
+                elapse(10);
+            },
+            8,
+        );
+        (walk, order, back, title)
+    };
+    let ((ltr, ltr_order, back, title), (rtl, rtl_order, _, _)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["identity-back"]);
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [back, title]);
+}

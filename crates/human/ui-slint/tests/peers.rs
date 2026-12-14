@@ -50,7 +50,7 @@ fn text(t: UiText) -> &'static str {
 }
 
 fn view() -> View {
-    i_slint_backend_testing::init_no_event_loop();
+    common::init_platform_once();
     let view = View::new(RuntimeHost::Daemon).expect("a window");
     view.window().show().expect("shown");
     view
@@ -601,8 +601,8 @@ fn an_unknown_removal_focuses_the_snackbars_try_again() {
 /// The back arrow of the add page and of Show is `AddClose` (design
 /// sections 5.3, 5.4, acceptance 7): each goes back to Peers, so it never
 /// reads "Back to conversations", which the same arrow reads on Peers
-/// itself, where it does go there. The bar draws the arrow once per
-/// direction, so each direction is walked.
+/// itself, where it does go there. Each direction is walked: the arrow is
+/// placed at the start side of the bar in each.
 #[test]
 fn the_add_and_show_pages_back_arrow_names_no_conversations() {
     let mut view = view();
@@ -3957,4 +3957,62 @@ fn a_peers_snackbar_without_an_action_runs_no_clock_and_closes_at_ten_seconds() 
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1_000));
     let _ = intents(&mut view, &mut model);
     assert!(!view.window().get_peers_snack_shown(), "gone at 10 s");
+}
+
+/// Two short turns, as a focus move takes to be reported.
+fn bar_settle() {
+    for _ in 0..2 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. On
+/// Peers, Close comes first and the title next in both directions, the
+/// arrow standing at the right right to left. Mutation: Close declared
+/// after the title under `root.rtl` again.
+#[test]
+fn bar_tab_order_peers_is_the_same_right_to_left() {
+    let back = text(UiText::BackToConversations);
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        open_peers(&mut view, &mut model, &peer(), &[], &[]);
+        bar_settle();
+        let arrow = labelled(&view, back);
+        assert_eq!(arrow.len(), 1, "one arrow");
+        let title = labelled(&view, text(UiText::PeersTitle));
+        assert_eq!(
+            arrow[0].absolute_position().x > title.last().expect("a title").absolute_position().x,
+            rtl,
+            "placed mirrored"
+        );
+        let order = common::reading_order(view.window(), &[back, text(UiText::PeersTitle)]);
+        let walk = common::tab_walk(
+            view.window().window(),
+            || view.window().get_focus_id().to_string(),
+            bar_settle,
+            6,
+        );
+        // Nothing declared later takes the pointer from the placed arrow.
+        common::tap(view.window().window(), &arrow[0]);
+        let _ = intents(&mut view, &mut model);
+        assert!(
+            !view.window().get_peers_page(),
+            "a tap on the arrow closes Peers (rtl {rtl})"
+        );
+        (walk, order)
+    };
+    let ((ltr, ltr_order), (rtl, rtl_order)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["close-peers", "peers-title"]);
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [back, text(UiText::PeersTitle)]);
+    // The snackbar wait ranks by this walk, right to left too.
+    common::assert_ranking_follows(
+        interweave_human_ui_slint::rank_probe::Page::Peers,
+        &rtl,
+        &["close-peers", "peers-title"],
+    );
 }

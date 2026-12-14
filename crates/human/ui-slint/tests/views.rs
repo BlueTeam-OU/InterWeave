@@ -102,7 +102,7 @@ fn update(model: &mut UiModel, row: i64, id: &AppMessageId, status: OutboundStat
 }
 
 fn view() -> View {
-    i_slint_backend_testing::init_no_event_loop();
+    common::init_platform_once();
     let view = View::new(RuntimeHost::Daemon).expect("a window");
     view.window().show().expect("shown");
     view
@@ -6055,4 +6055,146 @@ fn the_busy_notice_waits_for_chats_on_a_page_without_one() {
     view.render(&model);
     settle();
     the(&view, text(UiText::IdStartBusy));
+}
+
+/// Two short turns, as a focus move takes to be reported.
+fn bar_settle() {
+    for _ in 0..2 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+/// The Tab walk of `view` from where focus stands.
+fn bar_walk(view: &View, steps: usize) -> common::TabWalk {
+    common::tab_walk(
+        view.window().window(),
+        || view.window().get_focus_id().to_string(),
+        bar_settle,
+        steps,
+    )
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. The
+/// Trust pane's bar holds the arrow and a title that is no stop, so its
+/// order is the tree's reading order. Mutation: the arrow declared after
+/// the title under `root.rtl` again (the title read before it).
+#[test]
+fn bar_tab_order_trust_pane_is_the_same_right_to_left() {
+    let back = text(UiText::BackToConversations);
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        trust_settings(&mut view, &mut model, &peer(), &[peer()]);
+        bar_settle();
+        let order = common::reading_order(view.window(), &[back, text(UiText::TrustHeading)]);
+        (bar_walk(&view, 6), order)
+    };
+    let ((ltr, ltr_order), (rtl, rtl_order)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["close-trust"]);
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [back, text(UiText::TrustHeading)]);
+}
+
+/// The trust dialog's two buttons: "Do not change" before the act in both
+/// directions, while right to left they stand mirrored. Mutation: the
+/// buttons declared in the other order under `root.rtl` again.
+#[test]
+fn bar_tab_order_trust_dialog_buttons_are_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        let (me, carol) = (peer(), peer());
+        trust_settings(&mut view, &mut model, &me, std::slice::from_ref(&carol));
+        removal_of(&view, &carol).invoke_accessible_default_action();
+        let _ = intents(&mut view, &mut model);
+        view.render(&model);
+        assert!(view.window().get_has_pending(), "asked");
+        bar_settle();
+        let cancel = labelled(&view, text(UiText::CancelChange));
+        let confirm = confirm_button(&view);
+        let (cancel_x, confirm_x) = (
+            cancel[0].absolute_position().x,
+            confirm.absolute_position().x,
+        );
+        assert_eq!(
+            cancel_x < confirm_x,
+            !rtl,
+            "placed mirrored: cancel {cancel_x}, confirm {confirm_x}"
+        );
+        // Two stops in a dialog that keeps Tab inside it cycle the same
+        // whichever is declared first: the tree's order is what is held.
+        let question = view.window().get_pending_text();
+        let tree = all(&view);
+        let cancel_at = tree
+            .iter()
+            .position(|e| e.accessible_label().as_deref() == Some(text(UiText::CancelChange)))
+            .expect("Do not change in the tree");
+        let confirm_at = tree
+            .iter()
+            .position(|e| {
+                e.accessible_description().as_deref() == Some(question.as_str())
+                    && e.accessible_label().as_deref() != Some(text(UiText::CancelChange))
+            })
+            .expect("the act in the tree");
+        assert!(
+            cancel_at < confirm_at,
+            "Do not change is read before the act"
+        );
+        bar_walk(&view, 3)
+    };
+    let (ltr, rtl) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["trust-cancel", "trust-confirm"]);
+}
+
+/// The conversation's header: Back (on a phone), the title, More options,
+/// the same Tab order in both directions while Back stands at the line's
+/// start and More at its end (look.rs'
+/// `the_conversation_bar_and_its_menu_mirror_right_to_left` holds the
+/// places). Mutation: More declared before the title under `root.rtl`
+/// again.
+#[test]
+fn bar_tab_order_conversation_header_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        let alice = peer();
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        view.window().set_rtl(rtl);
+        model.received(received(1, &alice, "hi"));
+        model.read(RowId::from_stored(1));
+        let _ = open(&mut view, &mut model, &direct(&alice));
+        bar_settle();
+        let back = the(&view, text(UiText::BackToConversations));
+        let more = the(&view, text(UiText::MoreOptions));
+        assert_eq!(
+            back.absolute_position().x > more.absolute_position().x,
+            rtl,
+            "placed mirrored"
+        );
+        let order = common::reading_order(
+            view.window(),
+            &[text(UiText::BackToConversations), text(UiText::MoreOptions)],
+        );
+        (bar_walk(&view, 8), order)
+    };
+    let ((ltr, ltr_order), (rtl, rtl_order)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(
+        &ltr,
+        &rtl,
+        &["back-to-list", "header-title", "more-options"],
+    );
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    // The snackbar wait ranks by this walk, right to left too.
+    let page = interweave_human_ui_slint::rank_probe::Page::Conversation { reader_open: false };
+    common::assert_ranking_follows(
+        page,
+        &rtl,
+        &["back-to-list", "header-title", "more-options"],
+    );
 }

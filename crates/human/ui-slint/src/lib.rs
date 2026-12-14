@@ -56,6 +56,10 @@ mod refusal;
 #[cfg(feature = "desktop")]
 mod scan_images;
 mod snack_wait;
+/// The snackbar waits' rankings held against a real window's Tab walk, for
+/// the tests (`snack_wait::probe`); test builds only.
+#[cfg(feature = "ui-trace")]
+pub use snack_wait::probe as rank_probe;
 mod store_screen;
 mod swipe;
 #[cfg(feature = "ui-trace")]

@@ -3379,32 +3379,41 @@ component IdentityScreen inherits FocusScope {
         padding-right: root.inset-right + 16px;
         spacing: 12px;
         // The app bar (section 3): the back arrow where Back stays in the
-        // app, at the start side, and the screen's title.
-        HorizontalLayout {
-            spacing: 8px;
-            if root.page.back-arrow && !root.rtl: VerticalLayout {
-                alignment: center;
-                IconButton {
-                    glyph: Glyph.back;
-                    rtl: root.rtl;
-                    ink: Palette.on-surface;
-                    active: root.page.back-active;
-                    label: root.page.back-label;
-                    focus-key: "identity-back";
-                    focus-seq: root.focus-seq;
-                    property <int> arrow: root.arrow-seq;
-                    changed arrow => { root.source(0, 0, 0, 0, self.absolute-position, self.width, self.height); }
-                    property <int> probe: root.probe-seq;
-                    changed probe => {
-                        root.offer(0, 0, 0, 0, true,
-                            self.absolute-position, self.width, self.height);
-                    }
-                    // The full list's arrow is segment 0's stop while it
-                    // shows; this one is hidden under it.
-                    focus-wanted: !root.page.review && root.want-seg == 0 && root.want-idx == 0;
-                    pressed => { root.typing = false; root.back(); }
-                    focused(k) => { root.took(k, 0, 0); }
+        // app, at the start side, and the screen's title. The arrow is
+        // declared once, before the title, and placed at the start side:
+        // Tab and the reading order are the same in both directions
+        // (section 11, the `bar_tab_order_*` tests).
+        Rectangle {
+            min-height: id-bar.min-height;
+            preferred-height: id-bar.preferred-height;
+            if root.page.back-arrow: IconButton {
+                x: root.rtl ? parent.width - self.width : 0px;
+                y: (parent.height - self.height) / 2;
+                glyph: Glyph.back;
+                rtl: root.rtl;
+                ink: Palette.on-surface;
+                active: root.page.back-active;
+                label: root.page.back-label;
+                focus-key: "identity-back";
+                focus-seq: root.focus-seq;
+                property <int> arrow: root.arrow-seq;
+                changed arrow => { root.source(0, 0, 0, 0, self.absolute-position, self.width, self.height); }
+                property <int> probe: root.probe-seq;
+                changed probe => {
+                    root.offer(0, 0, 0, 0, true,
+                        self.absolute-position, self.width, self.height);
                 }
+                // The full list's arrow is segment 0's stop while it
+                // shows; this one is hidden under it.
+                focus-wanted: !root.page.review && root.want-seg == 0 && root.want-idx == 0;
+                pressed => { root.typing = false; root.back(); }
+                focused(k) => { root.took(k, 0, 0); }
+            }
+        id-bar := HorizontalLayout {
+            spacing: 8px;
+            if root.page.back-arrow && !root.rtl: Rectangle {
+                width: 48px;
+                min-height: 48px;
             }
             if root.page.heading-key == "": Text {
                 horizontal-stretch: 1;
@@ -3446,30 +3455,11 @@ component IdentityScreen inherits FocusScope {
                     focused(k) => { root.took(k, 0, root.heading-idx()); }
                 }
             }
-            if root.page.back-arrow && root.rtl: VerticalLayout {
-                alignment: center;
-                IconButton {
-                    glyph: Glyph.back;
-                    rtl: root.rtl;
-                    ink: Palette.on-surface;
-                    active: root.page.back-active;
-                    label: root.page.back-label;
-                    focus-key: "identity-back";
-                    focus-seq: root.focus-seq;
-                    property <int> arrow: root.arrow-seq;
-                    changed arrow => { root.source(0, 0, 0, 0, self.absolute-position, self.width, self.height); }
-                    property <int> probe: root.probe-seq;
-                    changed probe => {
-                        root.offer(0, 0, 0, 0, true,
-                            self.absolute-position, self.width, self.height);
-                    }
-                    // The full list's arrow is segment 0's stop while it
-                    // shows; this one is hidden under it.
-                    focus-wanted: !root.page.review && root.want-seg == 0 && root.want-idx == 0;
-                    pressed => { root.typing = false; root.back(); }
-                    focused(k) => { root.took(k, 0, 0); }
-                }
+            if root.page.back-arrow && root.rtl: Rectangle {
+                width: 48px;
+                min-height: 48px;
             }
+        }
         }
         page-flick := Flickable {
             vertical-stretch: 1;
@@ -4100,29 +4090,36 @@ component IdentityScreen inherits FocusScope {
             padding-left: root.inset-left + 16px;
             padding-right: root.inset-right + 16px;
             spacing: 8px;
-            HorizontalLayout {
-                min-height: 64px;
-                spacing: 8px;
-                if !root.rtl: VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        glyph: Glyph.back;
-                        rtl: root.rtl;
-                        ink: Palette.on-surface;
-                        label: root.page.back-label;
-                        focus-key: "identity-back";
-                        focus-seq: root.focus-seq;
-                        property <int> arrow: root.arrow-seq;
-                        changed arrow => { root.source(0, 0, 1, 0, self.absolute-position, self.width, self.height); }
-                        property <int> probe: root.probe-seq;
-                        changed probe => {
-                            root.offer(0, 0, 1, 0, true,
-                                self.absolute-position, self.width, self.height);
-                        }
-                        focus-wanted: root.want-seg == 0;
-                        pressed => { root.typing = false; root.back(); }
-                        focused(k) => { root.took(k, 0, 0); }
+            // The arrow is declared once, before the title, and placed at
+            // the start side (the `bar_tab_order_*` tests).
+            Rectangle {
+                min-height: max(64px, review-row.min-height);
+                preferred-height: max(64px, review-row.preferred-height);
+                IconButton {
+                    x: root.rtl ? parent.width - self.width : 0px;
+                    y: (parent.height - self.height) / 2;
+                    glyph: Glyph.back;
+                    rtl: root.rtl;
+                    ink: Palette.on-surface;
+                    label: root.page.back-label;
+                    focus-key: "identity-back";
+                    focus-seq: root.focus-seq;
+                    property <int> arrow: root.arrow-seq;
+                    changed arrow => { root.source(0, 0, 1, 0, self.absolute-position, self.width, self.height); }
+                    property <int> probe: root.probe-seq;
+                    changed probe => {
+                        root.offer(0, 0, 1, 0, true,
+                            self.absolute-position, self.width, self.height);
                     }
+                    focus-wanted: root.want-seg == 0;
+                    pressed => { root.typing = false; root.back(); }
+                    focused(k) => { root.took(k, 0, 0); }
+                }
+            review-row := HorizontalLayout {
+                spacing: 8px;
+                if !root.rtl: Rectangle {
+                    width: 48px;
+                    min-height: 48px;
                 }
                 Text {
                     horizontal-stretch: 1;
@@ -4136,27 +4133,11 @@ component IdentityScreen inherits FocusScope {
                     accessible-role: text;
                     accessible-label: Drawn.spoken(self.text);
                 }
-                if root.rtl: VerticalLayout {
-                    alignment: center;
-                    IconButton {
-                        glyph: Glyph.back;
-                        rtl: root.rtl;
-                        ink: Palette.on-surface;
-                        label: root.page.back-label;
-                        focus-key: "identity-back";
-                        focus-seq: root.focus-seq;
-                        property <int> arrow: root.arrow-seq;
-                        changed arrow => { root.source(0, 0, 1, 0, self.absolute-position, self.width, self.height); }
-                        property <int> probe: root.probe-seq;
-                        changed probe => {
-                            root.offer(0, 0, 1, 0, true,
-                                self.absolute-position, self.width, self.height);
-                        }
-                        focus-wanted: root.want-seg == 0;
-                        pressed => { root.typing = false; root.back(); }
-                        focused(k) => { root.took(k, 0, 0); }
-                    }
+                if root.rtl: Rectangle {
+                    width: 48px;
+                    min-height: 48px;
                 }
+            }
             }
             list-flick := Flickable {
                 vertical-stretch: 1;
@@ -7496,21 +7477,29 @@ export component AppWindow inherits Window {
                 // The top app bar, as a conversation's (#304 F4 at 3b19110a):
                 // the back arrow at the line's start and the screen's title.
                 // A layout has no direction of its own, so right to left the
-                // arrow comes last.
-                HorizontalLayout {
-                    min-height: 64px;
+                // arrow is placed at the right and the layout keeps a spacer
+                // of its width; the arrow is declared once, before the title,
+                // so Tab reads the same order in both directions
+                // (the `bar_tab_order_*` tests).
+                Rectangle {
+                    min-height: max(64px, trust-bar.min-height);
+                    preferred-height: max(64px, trust-bar.preferred-height);
+                    IconButton {
+                        x: root.rtl ? parent.width - self.width : 0px;
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.back;
+                        rtl: root.rtl;
+                        ink: Palette.on-surface;
+                        label: root.back-label;
+                        focus-key: "close-trust";
+                        pressed => { root.close-settings(); }
+                        focused(k) => { root.focus-id = k; }
+                    }
+                trust-bar := HorizontalLayout {
                     spacing: 8px;
-                    if !root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.back;
-                            rtl: root.rtl;
-                            ink: Palette.on-surface;
-                            label: root.back-label;
-                            focus-key: "close-trust";
-                            pressed => { root.close-settings(); }
-                            focused(k) => { root.focus-id = k; }
-                        }
+                    if !root.rtl: Rectangle {
+                        width: 48px;
+                        min-height: 48px;
                     }
                     Text {
                         horizontal-stretch: 1;
@@ -7527,18 +7516,11 @@ export component AppWindow inherits Window {
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);
                     }
-                    if root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.back;
-                            rtl: root.rtl;
-                            ink: Palette.on-surface;
-                            label: root.back-label;
-                            focus-key: "close-trust";
-                            pressed => { root.close-settings(); }
-                            focused(k) => { root.focus-id = k; }
-                        }
+                    if root.rtl: Rectangle {
+                        width: 48px;
+                        min-height: 48px;
                     }
+                }
                 }
                 Text {
                     text: root.trust-explanation;
@@ -7824,22 +7806,33 @@ export component AppWindow inherits Window {
                     // The top app bar, as Trust's: the back arrow at the line's
                     // start and the screen's title, which takes focus when Peers
                     // opens. The add page's and Show's back arrow is their close.
-                    HorizontalLayout {
-                        min-height: 64px;
-                        spacing: 8px;
-                        if !root.rtl: VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                glyph: Glyph.back;
-                                rtl: root.rtl;
-                                ink: Palette.on-surface;
-                                label: root.peers-list-shown ? root.back-label : root.add-close-label;
-                                focus-key: "close-peers";
-                                pressed => {
-                                    if (root.peers-add-open) { root.peers-add-closed(); } else if (root.peers-show-open) { root.peers-show-closed(); } else { root.close-peers-page(); }
-                                }
-                                focused(k) => { root.focus-id = k; }
+                    //
+                    // The back arrow is declared once, before the title, so
+                    // Tab and the reading order are one in both directions
+                    // (identities section 11); a right-to-left window moves
+                    // its place and the spacer, never its place in the tree
+                    // (the `bar_tab_order_*` tests).
+                    Rectangle {
+                        min-height: max(64px, peers-bar.min-height);
+                        preferred-height: max(64px, peers-bar.preferred-height);
+                        IconButton {
+                            x: root.rtl ? parent.width - self.width : 0px;
+                            y: (parent.height - self.height) / 2;
+                            glyph: Glyph.back;
+                            rtl: root.rtl;
+                            ink: Palette.on-surface;
+                            label: root.peers-list-shown ? root.back-label : root.add-close-label;
+                            focus-key: "close-peers";
+                            pressed => {
+                                if (root.peers-add-open) { root.peers-add-closed(); } else if (root.peers-show-open) { root.peers-show-closed(); } else { root.close-peers-page(); }
                             }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                    peers-bar := HorizontalLayout {
+                        spacing: 8px;
+                        if !root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
                         }
                         VerticalLayout {
                             horizontal-stretch: 1;
@@ -7855,20 +7848,11 @@ export component AppWindow inherits Window {
                                 focused(k) => { root.focus-id = k; }
                             }
                         }
-                        if root.rtl: VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                glyph: Glyph.back;
-                                rtl: root.rtl;
-                                ink: Palette.on-surface;
-                                label: root.peers-list-shown ? root.back-label : root.add-close-label;
-                                focus-key: "close-peers";
-                                pressed => {
-                                    if (root.peers-add-open) { root.peers-add-closed(); } else if (root.peers-show-open) { root.peers-show-closed(); } else { root.close-peers-page(); }
-                                }
-                                focused(k) => { root.focus-id = k; }
-                            }
+                        if root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
                         }
+                    }
                     }
                     Flickable {
                         vertical-stretch: 1;
@@ -8616,106 +8600,110 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                 padding: 12px;
                 spacing: 8px;
-                cards-bar := HorizontalLayout {
-                    min-height: 64px;
-                    spacing: 8px;
-                    if !root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.back;
-                            rtl: root.rtl;
-                            ink: Palette.on-surface;
-                            label: root.cards-back;
-                            focus-key: "close-cards";
-                            focus-seq: root.focus-seq;
-                            focus-wanted: root.focus-target == "close-cards";
-                            pressed => { root.close-cards-page(); }
-                            focused(k) => { root.focus-id = k; }
+                // The back arrow and a contact's overflow are declared once
+                // each, around the title, and placed: Tab and the reading
+                // order are the left-to-right ones in both directions
+                // (the `bar_tab_order_*` tests); the layout keeps spacers of their
+                // width.
+                cards-bar := Rectangle {
+                    min-height: max(64px, cards-row.min-height);
+                    preferred-height: max(64px, cards-row.preferred-height);
+                    IconButton {
+                        x: root.rtl ? parent.width - self.width : 0px;
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.back;
+                        rtl: root.rtl;
+                        ink: Palette.on-surface;
+                        label: root.cards-back;
+                        focus-key: "close-cards";
+                        focus-seq: root.focus-seq;
+                        focus-wanted: root.focus-target == "close-cards";
+                        pressed => { root.close-cards-page(); }
+                        focused(k) => { root.focus-id = k; }
+                    }
+                    cards-row := HorizontalLayout {
+                        spacing: 8px;
+                        if !root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
+                        }
+                        // The page's title, a heading focus can rest on: where
+                        // Contacts and Your card put focus when opened from the menu
+                        // (contact-cards section 9, item 1).
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            FocusHeading {
+                                text: root.cards-page == CardsPage.contacts ? root.contacts-title
+                                    : root.cards-page == CardsPage.contact ? root.contact-title
+                                    : root.cards-page == CardsPage.identities ? root.identities-title
+                                    : root.cards-page == CardsPage.add-identity ? root.add-form.title
+                                    : root.own-card-title;
+                                // A contact's title as its row's (contact-cards
+                                // design 6.3): the name ellipsised, the mark whole.
+                                mark-before: root.cards-page == CardsPage.contact ? root.contact-title-before : "";
+                                mark-name: root.cards-page == CardsPage.contact ? root.contact-title-name : "";
+                                mark-after: root.cards-page == CardsPage.contact ? root.contact-title-after : "";
+                                wraps: root.cards-page == CardsPage.identities
+                                    || root.cards-page == CardsPage.add-identity;
+                                // An identity's page names whose it is.
+                                description: root.cards-page == CardsPage.own-card ? root.page-subtitle : "";
+                                font-size: Type.title-large;
+                                font-weight: 400;
+                                rtl: root.rtl;
+                                focus-key: "cards-title";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "cards-title";
+                                focused(k) => { root.focus-id = k; }
+                            }
+                            // An identity's page: its name under the title (N10).
+                            if root.cards-page == CardsPage.own-card && root.page-subtitle != "": Text {
+                                text: root.page-subtitle;
+                                font-size: Type.body-medium;
+                                color: Palette.on-surface-variant;
+                                wrap: word-wrap;
+                                min-width: 0px;
+                                min-height: self.preferred-height;
+                                horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                accessible-role: none;
+                            }
+                        }
+                        // The overflow button's place, drawn only while the
+                        // overflow holds an item or a change runs on the page
+                        // (identities F28, F31), at the bar's end. The button
+                        // itself is placed over it from after the page (below),
+                        // so Tab reaches it after the alias's Copy (identities
+                        // section 11).
+                        if root.cards-page == CardsPage.own-card && root.own-overflow-shown: Rectangle {
+                            width: 48px;
+                        }
+                        // A contact's overflow's place (contact-cards design
+                        // section 6.3): the button is placed over it below, in
+                        // the bar itself, so the contact page's reading order is
+                        // section 6.3's (identities section 11), the app bar --
+                        // back arrow, title, overflow -- before the page.
+                        if root.cards-page == CardsPage.contact: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
+                        }
+                        if root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
                         }
                     }
-                    // The page's title, a heading focus can rest on: where
-                    // Contacts and Your card put focus when opened from the menu
-                    // (contact-cards section 9, item 1).
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        FocusHeading {
-                            text: root.cards-page == CardsPage.contacts ? root.contacts-title
-                                : root.cards-page == CardsPage.contact ? root.contact-title
-                                : root.cards-page == CardsPage.identities ? root.identities-title
-                                : root.cards-page == CardsPage.add-identity ? root.add-form.title
-                                : root.own-card-title;
-                            // A contact's title as its row's (contact-cards
-                            // design 6.3): the name ellipsised, the mark whole.
-                            mark-before: root.cards-page == CardsPage.contact ? root.contact-title-before : "";
-                            mark-name: root.cards-page == CardsPage.contact ? root.contact-title-name : "";
-                            mark-after: root.cards-page == CardsPage.contact ? root.contact-title-after : "";
-                            wraps: root.cards-page == CardsPage.identities
-                                || root.cards-page == CardsPage.add-identity;
-                            // An identity's page names whose it is.
-                            description: root.cards-page == CardsPage.own-card ? root.page-subtitle : "";
-                            font-size: Type.title-large;
-                            font-weight: 400;
-                            rtl: root.rtl;
-                            focus-key: "cards-title";
-                            focus-seq: root.focus-seq;
-                            focus-wanted: root.focus-target == "cards-title";
-                            focused(k) => { root.focus-id = k; }
-                        }
-                        // An identity's page: its name under the title (N10).
-                        if root.cards-page == CardsPage.own-card && root.page-subtitle != "": Text {
-                            text: root.page-subtitle;
-                            font-size: Type.body-medium;
-                            color: Palette.on-surface-variant;
-                            wrap: word-wrap;
-                            min-width: 0px;
-                            min-height: self.preferred-height;
-                            horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
-                            accessible-role: none;
-                        }
-                    }
-                    // The card editor's overflow, drawn only while it
-                    // holds an item (identities F28), at the bar's end.
-                    // The overflow button's place, drawn only while the
-                    // overflow holds an item or a change runs on the page
-                    // (identities F28, F31), at the bar's end. The button
-                    // itself is placed over it from after the page (below),
-                    // so Tab reaches it after the alias's Copy (identities
-                    // section 11).
-                    if root.cards-page == CardsPage.own-card && root.own-overflow-shown: Rectangle {
-                        width: 48px;
-                    }
-                    // A contact's overflow (contact-cards design section
-                    // 6.3), at the bar's end where an identity's stands, but
-                    // in the bar itself: the contact page's reading order is
-                    // section 6.3's (identities section 11), the app bar --
-                    // back arrow, title, overflow -- before the page.
-                    if root.cards-page == CardsPage.contact: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.more;
-                            rtl: root.rtl;
-                            label: root.contact-options-label;
-                            focus-key: "contact-options";
-                            focus-seq: root.focus-seq;
-                            focus-wanted: root.focus-target == "contact-options";
-                            pressed => { root.contact-menu-open = true; }
-                            focused(k) => { root.focus-id = k; }
-                        }
-                    }
-                    if root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.back;
-                            rtl: root.rtl;
-                            ink: Palette.on-surface;
-                            label: root.cards-back;
-                            focus-key: "close-cards";
-                            focus-seq: root.focus-seq;
-                            focus-wanted: root.focus-target == "close-cards";
-                            pressed => { root.close-cards-page(); }
-                            focused(k) => { root.focus-id = k; }
-                        }
+                    if root.cards-page == CardsPage.contact: IconButton {
+                        // Where the layout's spacer stands: right to left it
+                        // sits beside the arrow, as an identity's overflow does.
+                        x: parent.width - self.width - (root.rtl ? 56px : 0px);
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.more;
+                        rtl: root.rtl;
+                        label: root.contact-options-label;
+                        focus-key: "contact-options";
+                        focus-seq: root.focus-seq;
+                        focus-wanted: root.focus-target == "contact-options";
+                        pressed => { root.contact-menu-open = true; }
+                        focused(k) => { root.focus-id = k; }
                     }
                 }
                 cards-flick := Flickable {
@@ -9880,101 +9868,96 @@ export component AppWindow inherits Window {
                 // avatar, the name over the connectivity line and, once known,
                 // the path line, and the overflow menu. The identifier is in
                 // Details, no longer on the screen itself.
-                if !root.bar-aside: HorizontalLayout {
-                    min-height: 64px;
-                    spacing: 8px;
+                if !root.bar-aside: Rectangle {
+                    min-height: max(64px, header-row.min-height);
+                    preferred-height: max(64px, header-row.preferred-height);
                     init => { root.bar-height = self.height; }
                     changed height => { root.bar-height = self.height; }
-                    // A layout has no direction of its own: right to left, the
-                    // children come in the mirrored order, so Back sits at the
-                    // line's start on the right and More at its end on the left
-                    // (section 7), where its menu opens.
-                    if root.narrow && !root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.back;
-                            rtl: root.rtl;
-                            ink: Palette.on-surface;
-                            label: root.back-label;
-                            focus-key: "back-to-list";
-                            pressed => {
-                                root.list-shown = true;
-                                root.left-conversation();
+                    // A layout has no direction of its own, so right to left
+                    // the controls are placed, not laid out in another order:
+                    // Back sits at the line's start on the right and More at
+                    // its end on the left (section 7), where its menu opens.
+                    // Each is declared once, in the left-to-right order (Back,
+                    // the title, More), which is Tab's and the reading order
+                    // in both directions (the `bar_tab_order_*` tests); the layout
+                    // keeps a spacer of each one's width and the avatar,
+                    // which is no stop, on its side.
+                    if root.narrow: IconButton {
+                        x: root.rtl ? parent.width - self.width : 0px;
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.back;
+                        rtl: root.rtl;
+                        ink: Palette.on-surface;
+                        label: root.back-label;
+                        focus-key: "back-to-list";
+                        pressed => {
+                            root.list-shown = true;
+                            root.left-conversation();
+                        }
+                        focused(k) => { root.focus-id = k; }
+                    }
+                    header-row := HorizontalLayout {
+                        spacing: 8px;
+                        if root.narrow && !root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
+                        }
+                        if root.header-id != "" && root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
+                        }
+                        if root.header-id != "" && !root.rtl: VerticalLayout {
+                            alignment: center;
+                            Avatar {
+                                size: 36px;
+                                letters: root.header-avatar-letters;
+                                hue: root.header-avatar-hue;
                             }
-                            focused(k) => { root.focus-id = k; }
                         }
-                    }
-                    if root.header-id != "" && !root.rtl: VerticalLayout {
-                        alignment: center;
-                        Avatar {
-                            size: 36px;
-                            letters: root.header-avatar-letters;
-                            hue: root.header-avatar-hue;
-                        }
-                    }
-                    if root.header-id != "" && root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.more;
-                            label: root.more-options-label;
-                            focus-key: "more-options";
-                            focus-seq: root.menu-closed-seq;
-                            focus-wanted: true;
-                            pressed => { root.open-overflow-menu(); }
-                            focused(k) => { root.focus-id = k; }
-                        }
-                    }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        FocusHeading {
-                            text: root.header-title;
-                            // The full PeerId or channel id, as a screen reader
-                            // reads it (U5a); shown in Details.
-                            description: root.header-id;
-                            font-size: Type.title-medium;
-                            font-weight: 500;
-                            rtl: root.rtl;
-                            focus-key: "header-title";
-                            focus-seq: root.focus-seq;
-                            focus-wanted: root.focus-target == "h";
-                            focused(k) => { root.focus-id = k; }
-                        }
-                    }
-                    if root.header-id != "" && !root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.more;
-                            label: root.more-options-label;
-                            focus-key: "more-options";
-                            focus-seq: root.menu-closed-seq;
-                            focus-wanted: true;
-                            pressed => { root.open-overflow-menu(); }
-                            focused(k) => { root.focus-id = k; }
-                        }
-                    }
-                    if root.header-id != "" && root.rtl: VerticalLayout {
-                        alignment: center;
-                        Avatar {
-                            size: 36px;
-                            letters: root.header-avatar-letters;
-                            hue: root.header-avatar-hue;
-                        }
-                    }
-                    if root.narrow && root.rtl: VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.back;
-                            rtl: root.rtl;
-                            ink: Palette.on-surface;
-                            label: root.back-label;
-                            focus-key: "back-to-list";
-                            pressed => {
-                                root.list-shown = true;
-                                root.left-conversation();
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            FocusHeading {
+                                text: root.header-title;
+                                // The full PeerId or channel id, as a screen reader
+                                // reads it (U5a); shown in Details.
+                                description: root.header-id;
+                                font-size: Type.title-medium;
+                                font-weight: 500;
+                                rtl: root.rtl;
+                                focus-key: "header-title";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "h";
+                                focused(k) => { root.focus-id = k; }
                             }
-                            focused(k) => { root.focus-id = k; }
                         }
+                        if root.header-id != "" && !root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
+                        }
+                        if root.header-id != "" && root.rtl: VerticalLayout {
+                            alignment: center;
+                            Avatar {
+                                size: 36px;
+                                letters: root.header-avatar-letters;
+                                hue: root.header-avatar-hue;
+                            }
+                        }
+                        if root.narrow && root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
+                        }
+                    }
+                    if root.header-id != "": IconButton {
+                        x: root.rtl ? 0px : parent.width - self.width;
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.more;
+                        label: root.more-options-label;
+                        focus-key: "more-options";
+                        focus-seq: root.menu-closed-seq;
+                        focus-wanted: true;
+                        pressed => { root.open-overflow-menu(); }
+                        focused(k) => { root.focus-id = k; }
                     }
                 }
                 if root.has-notice && !root.notice-aside: NoticeCard {
@@ -11258,91 +11241,78 @@ export component AppWindow inherits Window {
                         padding: 12px;
                         spacing: 8px;
                         // Back, the sender, Show source or Show formatted, and
-                        // Copy (section 5.1). Right to left the layout is
-                        // mirrored by hand, as the conversation's bar is.
-                        HorizontalLayout {
-                            min-height: 64px;
-                            spacing: 8px;
-                            if !root.rtl: VerticalLayout {
-                                alignment: center;
-                                IconButton {
-                                    glyph: Glyph.back;
-                                    rtl: root.rtl;
-                                    ink: Palette.on-surface;
-                                    label: root.back-label;
-                                    focus-key: "reader-back";
-                                    focus-seq: root.focus-seq;
-                                    focus-wanted: root.focus-target == "reader-back";
-                                    pressed => { root.reader-close(); }
-                                    focused(k) => { root.focus-id = k; }
+                        // Copy (section 5.1). Right to left the places are
+                        // mirrored, the tree is not: each button is declared
+                        // once in the left-to-right order (Back, the title,
+                        // Show source, Copy), which is Tab's and the reading
+                        // order in both directions (the `bar_tab_order_*` tests),
+                        // and the layout keeps spacers of the buttons' width.
+                        Rectangle {
+                            min-height: max(64px, reader-bar-row.min-height);
+                            preferred-height: max(64px, reader-bar-row.preferred-height);
+                            IconButton {
+                                x: root.rtl ? parent.width - self.width : 0px;
+                                y: (parent.height - self.height) / 2;
+                                glyph: Glyph.back;
+                                rtl: root.rtl;
+                                ink: Palette.on-surface;
+                                label: root.back-label;
+                                focus-key: "reader-back";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "reader-back";
+                                pressed => { root.reader-close(); }
+                                focused(k) => { root.focus-id = k; }
+                            }
+                            reader-bar-row := HorizontalLayout {
+                                spacing: 8px;
+                                if !root.rtl: Rectangle {
+                                    width: 48px;
+                                    min-height: 48px;
+                                }
+                                // Source and Copy, 48 px each and a gap.
+                                if root.rtl: Rectangle {
+                                    width: 104px;
+                                    min-height: 48px;
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    OneLine {
+                                        text: root.reader-title;
+                                        font-size: Type.title-medium;
+                                        font-weight: 500;
+                                        ink: Palette.on-surface;
+                                        horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                        accessible-role: text;
+                                        accessible-label: Drawn.spoken(self.text);
+                                    }
+                                }
+                                if !root.rtl: Rectangle {
+                                    width: 104px;
+                                    min-height: 48px;
+                                }
+                                if root.rtl: Rectangle {
+                                    width: 48px;
+                                    min-height: 48px;
                                 }
                             }
-                            if root.rtl: VerticalLayout {
-                                alignment: center;
-                                IconButton {
-                                    glyph: Glyph.copy;
-                                    label: root.copy-message-label;
-                                    focus-key: "reader-copy";
-                                    pressed => { root.copy-message(root.reader-handle); }
-                                    focused(k) => { root.focus-id = k; }
-                                }
+                            IconButton {
+                                x: root.rtl ? 56px : parent.width - 104px;
+                                y: (parent.height - self.height) / 2;
+                                glyph: Glyph.source;
+                                label: root.reader-as-source ? root.show-formatted-label : root.show-source-label;
+                                focus-key: "reader-source";
+                                pressed => { reader-scroll.switch(); }
+                                focused(k) => { root.focus-id = k; }
                             }
-                            if root.rtl: VerticalLayout {
-                                alignment: center;
-                                IconButton {
-                                    glyph: Glyph.source;
-                                    label: root.reader-as-source ? root.show-formatted-label : root.show-source-label;
-                                    focus-key: "reader-source";
-                                    pressed => { reader-scroll.switch(); }
-                                    focused(k) => { root.focus-id = k; }
-                                }
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                OneLine {
-                                    text: root.reader-title;
-                                    font-size: Type.title-medium;
-                                    font-weight: 500;
-                                    ink: Palette.on-surface;
-                                    horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
-                                    accessible-role: text;
-                                    accessible-label: Drawn.spoken(self.text);
-                                }
-                            }
-                            if !root.rtl: VerticalLayout {
-                                alignment: center;
-                                IconButton {
-                                    glyph: Glyph.source;
-                                    label: root.reader-as-source ? root.show-formatted-label : root.show-source-label;
-                                    focus-key: "reader-source";
-                                    pressed => { reader-scroll.switch(); }
-                                    focused(k) => { root.focus-id = k; }
-                                }
-                            }
-                            if !root.rtl: VerticalLayout {
-                                alignment: center;
-                                IconButton {
-                                    glyph: Glyph.copy;
-                                    label: root.copy-message-label;
-                                    focus-key: "reader-copy";
-                                    pressed => { root.copy-message(root.reader-handle); }
-                                    focused(k) => { root.focus-id = k; }
-                                }
-                            }
-                            if root.rtl: VerticalLayout {
-                                alignment: center;
-                                IconButton {
-                                    glyph: Glyph.back;
-                                    rtl: root.rtl;
-                                    ink: Palette.on-surface;
-                                    label: root.back-label;
-                                    focus-key: "reader-back";
-                                    focus-seq: root.focus-seq;
-                                    focus-wanted: root.focus-target == "reader-back";
-                                    pressed => { root.reader-close(); }
-                                    focused(k) => { root.focus-id = k; }
-                                }
+                            IconButton {
+                                x: root.rtl ? 0px : parent.width - self.width;
+                                y: (parent.height - self.height) / 2;
+                                glyph: Glyph.copy;
+                                label: root.copy-message-label;
+                                focus-key: "reader-copy";
+                                pressed => { root.copy-message(root.reader-handle); }
+                                focused(k) => { root.focus-id = k; }
                             }
                         }
                         if root.reader-opening-shown: LoadBar {
@@ -12701,11 +12671,18 @@ export component AppWindow inherits Window {
                         accessible-label: Drawn.spoken(self.text);
                     }
                     // At the line's end, "Do not change" before the act; right
-                    // to left both mirror, as a layout does not on its own.
-                    if !root.rtl: HorizontalLayout {
-                        spacing: 8px;
-                        alignment: end;
-                        ActionButton {
+                    // to left both mirror. Each button is declared once, in
+                    // this order, and placed: a layout does not mirror on its
+                    // own, and a second copy per direction would give the
+                    // other direction another Tab order
+                    // (the `bar_tab_order_*` tests).
+                    Rectangle {
+                        height: max(trust-cancel-button.min-height, trust-confirm-button.min-height);
+                        trust-cancel-button := ActionButton {
+                            x: root.rtl ? trust-confirm-button.width + 8px : parent.width - trust-confirm-button.width - 8px - self.width;
+                            y: 0px;
+                            width: self.min-width;
+                            height: parent.height;
                             text: root.cancel-label;
                             detail: root.pending-text;
                             text-button: true;
@@ -12717,7 +12694,11 @@ export component AppWindow inherits Window {
                             focused(k) => { root.focus-id = k; }
                             init => { self.focus(); }
                         }
-                        ActionButton {
+                        trust-confirm-button := ActionButton {
+                            x: root.rtl ? 0px : parent.width - self.width;
+                            y: 0px;
+                            width: self.min-width;
+                            height: parent.height;
                             text: root.confirm-label;
                             detail: root.pending-text;
                             text-button: true;
@@ -12727,33 +12708,6 @@ export component AppWindow inherits Window {
                             focus-wanted: root.focus-target == "trust-confirm";
                             pressed => { root.trust-confirm(); }
                             focused(k) => { root.focus-id = k; }
-                        }
-                    }
-                    if root.rtl: HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        ActionButton {
-                            text: root.confirm-label;
-                            detail: root.pending-text;
-                            text-button: true;
-                            target: 48px;
-                            focus-key: "trust-confirm";
-                            focus-seq: root.focus-seq;
-                            focus-wanted: root.focus-target == "trust-confirm";
-                            pressed => { root.trust-confirm(); }
-                            focused(k) => { root.focus-id = k; }
-                        }
-                        ActionButton {
-                            text: root.cancel-label;
-                            detail: root.pending-text;
-                            text-button: true;
-                            target: 48px;
-                            focus-key: "trust-cancel";
-                            focus-seq: root.focus-seq;
-                            focus-wanted: root.focus-target == "trust-cancel";
-                            pressed => { root.trust-cancel(); }
-                            focused(k) => { root.focus-id = k; }
-                            init => { self.focus(); }
                         }
                     }
                 }
@@ -12822,23 +12776,30 @@ export component AppWindow inherits Window {
                     spacing: 8px;
                     // The top bar: the back arrow at the line's start, then
                     // the title, which wraps rather than being cut.
-                    join-bar := HorizontalLayout {
-                        min-height: 64px;
+                    // The arrow is declared once, before the title, and placed
+                    // at the start side (the `bar_tab_order_*` tests).
+                    join-bar := Rectangle {
+                        min-height: max(64px, join-row.min-height);
+                        preferred-height: max(64px, join-row.preferred-height);
+                        IconButton {
+                            x: root.rtl ? parent.width - self.width : 0px;
+                            y: (parent.height - self.height) / 2;
+                            glyph: Glyph.back;
+                            rtl: root.rtl;
+                            ink: Palette.on-surface;
+                            label: root.join-page.close;
+                            active: root.join-page.closes;
+                            focus-key: "join-back";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "join-back";
+                            pressed => { root.join-close(); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                    join-row := HorizontalLayout {
                         spacing: 8px;
-                        if !root.rtl: VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                glyph: Glyph.back;
-                                rtl: root.rtl;
-                                ink: Palette.on-surface;
-                                label: root.join-page.close;
-                                active: root.join-page.closes;
-                                focus-key: "join-back";
-                                focus-seq: root.focus-seq;
-                                focus-wanted: root.focus-target == "join-back";
-                                pressed => { root.join-close(); }
-                                focused(k) => { root.focus-id = k; }
-                            }
+                        if !root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
                         }
                         VerticalLayout {
                             horizontal-stretch: 1;
@@ -12855,21 +12816,11 @@ export component AppWindow inherits Window {
                                 focused(k) => { root.focus-id = k; }
                             }
                         }
-                        if root.rtl: VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                glyph: Glyph.back;
-                                rtl: root.rtl;
-                                ink: Palette.on-surface;
-                                label: root.join-page.close;
-                                active: root.join-page.closes;
-                                focus-key: "join-back";
-                                focus-seq: root.focus-seq;
-                                focus-wanted: root.focus-target == "join-back";
-                                pressed => { root.join-close(); }
-                                focused(k) => { root.focus-id = k; }
-                            }
+                        if root.rtl: Rectangle {
+                            width: 48px;
+                            min-height: 48px;
                         }
+                    }
                     }
                     join-flick := Flickable {
                         vertical-stretch: 1;

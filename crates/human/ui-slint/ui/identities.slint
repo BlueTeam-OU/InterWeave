@@ -927,48 +927,64 @@ export component IdentitySwitcher inherits Rectangle {
     }
 }
 
-// The "As" line above Send (cards 5.7.2 N2): text, not a control -- a
-// conversation never changes identity -- at the line's end side, with the
-// 24 px avatar; or the state's text in its place, with Try again at its
-// end (identities 5.2). It wraps rather than truncates (section 12).
-export component ComposerAs inherits HorizontalLayout {
+// Try again is declared once, after the line's text, and placed at the
+// line's end side -- the right, or the left right to left -- with a spacer
+// of its width in the layout, so a screen reader reads the line and then its
+// Try again in both directions (the `bar_tab_order_*` tests).
+export component ComposerAs inherits Rectangle {
     in property <IdLook> look;
     in property <IdComposer> view;
     in property <bool> rtl;
     callback try-again();
     callback focused(string);
     callback keyboard-mode(bool);
-    alignment: root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
-    spacing: 8px;
-    if root.rtl && root.view.try-again != "": IdTextButton {
-        look: root.look;
-        label: root.view.try-again;
-        detail: root.view.line-said;
-        focus-key: "identity-composer-try-again";
-        enabled-action: root.view.try-enabled;
-        progress: root.view.try-progress;
-        pressed => { root.try-again(); }
-        focused(k) => { root.focused(k); }
-        keyboard-mode(on) => { root.keyboard-mode(on); }
+    min-height: as-row.min-height;
+    preferred-height: as-row.preferred-height;
+    // Try again's width, from its label as IdTextButton draws it (its
+    // 48 px target, 8 px each side, 40 px with the progress ring); the
+    // spacers keep it free in the layout.
+    property <length> try-width: max(48px, try-measure.preferred-width
+        + (root.view.try-progress ? 40px : 16px));
+    try-measure := Text {
+        text: root.view.try-again;
+        font-size: root.look.label-large;
+        font-weight: 500;
+        visible: false;
+        accessible-role: none;
     }
-    VerticalLayout {
-        alignment: center;
-        IdAvatar { look: root.look; }
+    as-row := HorizontalLayout {
+        spacing: 8px;
+        if root.rtl && root.view.try-again != "": Rectangle {
+            width: root.try-width;
+            min-height: 48px;
+        }
+        VerticalLayout {
+            alignment: center;
+            IdAvatar { look: root.look; }
+        }
+        Text {
+            text: root.view.line;
+            font-size: root.look.body-small;
+            color: root.look.on-surface-variant;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            horizontal-alignment: root.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+            accessible-role: text;
+            accessible-label: root.view.line-said;
+        }
+        if !root.rtl && root.view.try-again != "": Rectangle {
+            width: root.try-width;
+            min-height: 48px;
+        }
     }
-    Text {
-        text: root.view.line;
-        font-size: root.look.body-small;
-        color: root.look.on-surface-variant;
-        wrap: word-wrap;
-        min-height: self.preferred-height;
-        min-width: 0px;
-        horizontal-stretch: 1;
-        vertical-alignment: center;
-        horizontal-alignment: root.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
-        accessible-role: text;
-        accessible-label: root.view.line-said;
-    }
-    if !root.rtl && root.view.try-again != "": IdTextButton {
+    if root.view.try-again != "": IdTextButton {
+        x: root.rtl ? 0px : parent.width - self.width;
+        y: 0px;
+        width: root.try-width;
+        height: parent.height;
         look: root.look;
         label: root.view.try-again;
         detail: root.view.line-said;
