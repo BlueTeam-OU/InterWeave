@@ -18,6 +18,13 @@
 //! Whatever focus and pointer do, it closes [`gesture::SNACKBAR_MAX_MS`]
 //! after it appeared.
 //!
+//! Focus on an item of an open menu is focus on the control that opened it
+//! ([`Ranking::opener`]). An anchor that leaves the page is replaced at
+//! once, by the control focus goes to or by its nearest neighbour toward
+//! the action, and is the anchor again if it returns ([`in_span`]); a
+//! control scrolled out of view is still ranked, from the model's rows,
+//! and has not left.
+//!
 //! The decisions here are plain functions of a focus key and a [`Ranking`]
 //! of the page's keys, independent of Slint; `lib.rs` polls them.
 //! A snackbar with no action is not here: its fixed timer is untouched.
@@ -75,13 +82,86 @@ pub(crate) trait Ranking {
     fn action(&self) -> Rank {
         LAST
     }
-    /// A control of a menu, which stands where its menu was opened but is
-    /// gone as the menu closes: focus on one is never taken as an anchor,
-    /// for a menu item that chose the action is still named by focus as the
-    /// menu closes (`an_anchor_taken_as_a_menu_closes_waits_for_focus`).
-    fn is_menu_item(&self, key: &str) -> bool;
+    /// The key of the control whose menu holds the item `key`, `None` for
+    /// a key that is no menu item. Focus on an item counts as focus on
+    /// that control, in or out of a span by where it stands and an anchor
+    /// when it is the first focus (message-swipe section 6, "a menu opened
+    /// from a control in the span is in the span"). A key rather than a
+    /// rank so that the control can be asked [`Ranking::row`] too.
+    fn opener(&self, key: &str) -> Option<String>;
+    /// The row `key` is a control of, a menu item of that row's included,
+    /// as a label that is the same for each of the row's controls: what
+    /// tells that a control left with an anchor that left (`None` for a
+    /// control that is no row's).
+    fn row(&self, key: &str) -> Option<String>;
+    /// Keys of the page's controls that can neighbour an anchor, in no
+    /// order: a row stands for each of its controls, whose ranks tie. The
+    /// action is not listed.
+    fn controls(&self) -> Vec<String>;
     /// Where the card row at `handle` stands, for an Accept's snackbar.
     fn card_row(&self, handle: i32) -> Option<Rank>;
+}
+
+/// The control a span starts at, with what was seen of it at the last look.
+///
+/// Why a list of keys and no rank: a rank is a place among the rows as they
+/// are drawn, so it moves when a row is removed (`message_place` is an
+/// index) and says nothing about which control now stands there. When an
+/// anchor leaves, the control that replaces it has to be found among the
+/// page as it stood with the anchor in it, so each look keeps the keys of
+/// the controls from the anchor to the action, nearest the anchor first,
+/// and the row the anchor belongs to, to tell what left with it.
+#[derive(Debug, Clone)]
+pub(crate) struct Held {
+    key: String,
+    row: Option<String>,
+    /// Strictly between the anchor and the action at the last look, on the
+    /// action's side, nearest the anchor first.
+    toward: Vec<String>,
+}
+
+impl From<&str> for Held {
+    fn from(key: &str) -> Self {
+        Self {
+            key: key.to_owned(),
+            row: None,
+            toward: Vec::new(),
+        }
+    }
+}
+
+/// Equal by the control alone: the rest is what the last look saw.
+impl PartialEq for Held {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for Held {}
+
+impl Held {
+    /// Note the row and the controls toward the action as the page has
+    /// them now, the anchor being on it.
+    fn look(&mut self, page: &dyn Ranking) {
+        self.row = page.row(&self.key);
+        self.toward.clear();
+        let Some(at) = page.rank(&self.key) else {
+            return;
+        };
+        let action = page.action();
+        let (low, high) = (at.min(action), at.max(action));
+        let mut between: Vec<(Rank, String)> = page
+            .controls()
+            .into_iter()
+            .filter_map(|key| Some((page.rank(&key)?, key)))
+            .filter(|(rank, _)| low < *rank && *rank < high)
+            .collect();
+        between.sort();
+        if action < at {
+            between.reverse();
+        }
+        self.toward = between.into_iter().map(|(_, key)| key).collect();
+    }
 }
 
 /// What a snackbar's span starts at.
@@ -91,7 +171,7 @@ pub(crate) enum Anchor {
     /// once the render's focus request has been applied by the event loop.
     Untaken,
     /// The control with this focus key.
-    Key(String),
+    Key(Held),
     /// Nothing held focus as it appeared: the action alone.
     Alone,
     /// An Accept's confirmation row, by its handle as last drawn
@@ -101,34 +181,69 @@ pub(crate) enum Anchor {
 
 /// Whether focus `focus` is in the span between `anchor` and the page's
 /// action, both included whichever comes first, taking the anchor from
-/// `focus` when it is not taken or its control has left the page.
+/// `focus` when it is not taken.
 ///
-/// A menu item's key as the first focus is neither in nor out: the menu
-/// that chose the action is closing, and the control focus goes to is not
-/// known yet, so the clock holds (to its cap) until focus is on a control.
-pub(crate) fn in_span(anchor: &mut Anchor, focus: &str, page: &dyn Ranking) -> bool {
-    if let Anchor::Key(key) = anchor
-        && page.rank(key).is_none()
+/// Focus on a menu item is judged as focus on its opener
+/// ([`Ranking::opener`]), as the first focus too: the opener is then the
+/// anchor. Only a menu item whose opener is gone is neither in nor out,
+/// as the first focus: the menu that chose the action is closing, and the
+/// control focus goes to is not known yet, so the clock holds (to its
+/// cap) until focus is on a control.
+///
+/// An anchor whose control has left the page (it no longer ranks) is
+/// replaced at once, whatever the time: where focus was on a control that
+/// left with it the anchor is untaken, and the control focus goes to takes
+/// it; anywhere else it is the nearest control on the action's side that
+/// is still there, or the action alone when none is, so that the leaving
+/// moves no focus in or out of the span. `origin` keeps the control that
+/// left, which is the anchor again where it ranks again.
+pub(crate) fn in_span(
+    anchor: &mut Anchor,
+    origin: &mut Option<String>,
+    focus: &str,
+    page: &dyn Ranking,
+) -> bool {
+    let opener = page.opener(focus);
+    let seen = opener.as_deref().unwrap_or(focus);
+    if let Some(key) = origin.take_if(|key| page.rank(key).is_some()) {
+        *anchor = Anchor::Key(Held::from(key.as_str()));
+    }
+    if let Anchor::Key(held) = &*anchor
+        && page.rank(&held.key).is_none()
     {
-        *anchor = Anchor::Untaken;
+        let left_with = page.rank(seen).is_none()
+            && (seen == held.key || (held.row.is_some() && page.row(seen) == held.row));
+        let replacement = if left_with {
+            Anchor::Untaken
+        } else {
+            held.toward
+                .iter()
+                .find(|key| page.rank(key).is_some())
+                .map_or(Anchor::Alone, |key| Anchor::Key(Held::from(key.as_str())))
+        };
+        origin.get_or_insert_with(|| held.key.clone());
+        *anchor = replacement;
     }
     if *anchor == Anchor::Untaken {
         if focus.is_empty() {
             *anchor = Anchor::Alone;
-        } else if page.is_menu_item(focus) {
-            return true;
-        } else if page.rank(focus).is_some() {
-            *anchor = Anchor::Key(focus.to_owned());
+        } else if page.rank(seen).is_some() {
+            *anchor = Anchor::Key(Held::from(seen));
         } else {
-            return false;
+            // A menu item whose opener is gone is held: the menu that
+            // chose the action is closing.
+            return opener.is_some();
         }
     }
-    let at = page.rank(focus);
+    let at = page.rank(seen);
     let from = match anchor {
-        Anchor::Key(key) => page.rank(key),
+        Anchor::Key(held) => page.rank(&held.key),
         Anchor::Row(Some(row)) => page.card_row(*row),
         Anchor::Alone | Anchor::Row(None) | Anchor::Untaken => Some(page.action()),
     };
+    if let Anchor::Key(held) = anchor {
+        held.look(page);
+    }
     match (at, from) {
         (Some(at), Some(from)) => {
             let action = page.action();
@@ -150,6 +265,9 @@ pub(crate) struct SnackWait {
     /// pointer is off it.
     deadline: Option<Instant>,
     anchor: Anchor,
+    /// The anchor's control while it is off the page, for as long as this
+    /// snackbar shows: the anchor again where it returns.
+    origin: Option<String>,
 }
 
 impl SnackWait {
@@ -160,6 +278,7 @@ impl SnackWait {
             cap: appeared + Duration::from_millis(gesture::SNACKBAR_MAX_MS),
             deadline: None,
             anchor,
+            origin: None,
         }
     }
 
@@ -178,7 +297,7 @@ impl SnackWait {
         pointer_on: bool,
         page: &dyn Ranking,
     ) -> bool {
-        if in_span(&mut self.anchor, focus, page) || pointer_on {
+        if in_span(&mut self.anchor, &mut self.origin, focus, page) || pointer_on {
             self.deadline = None;
         } else if self.deadline.is_none() {
             self.deadline = Some(now + Duration::from_millis(self.ms));
@@ -546,14 +665,57 @@ impl Ranking for ConversationPage<'_> {
         }
     }
 
-    fn is_menu_item(&self, key: &str) -> bool {
-        handle_after(key, &["action:", "read-item:", "copy-item:", "source:"]).is_some()
-            || handle_after(key, &CARD_KEYS[5..]).is_some()
-            || matches!(
-                key,
-                "hide-conversation" | "share-card" | "details" | "leave-channel"
-            )
-            || ChatsList(self.order).is_menu_item(key)
+    fn opener(&self, key: &str) -> Option<String> {
+        if let Some(handle) = handle_after(key, &["action:", "read-item:", "copy-item:", "source:"])
+        {
+            return Some(format!("item:{handle}"));
+        }
+        // A card's controls all stand at its place.
+        if let Some(handle) = handle_after(key, &CARD_KEYS[5..]) {
+            return Some(format!("proposal-copy:{handle}"));
+        }
+        if matches!(
+            key,
+            "hide-conversation" | "share-card" | "details" | "leave-channel"
+        ) {
+            return Some("more-options".to_owned());
+        }
+        ChatsList(self.order).opener(key)
+    }
+
+    fn row(&self, key: &str) -> Option<String> {
+        if let Some(handle) = handle_after(key, MESSAGE_KEYS) {
+            return Some(format!("message:{handle}"));
+        }
+        if let Some(handle) = handle_after(key, CARD_KEYS) {
+            return Some(format!("card:{handle}"));
+        }
+        ChatsList(self.order).row(key)
+    }
+
+    fn controls(&self) -> Vec<String> {
+        let mut keys = ChatsList(self.order).controls();
+        keys.extend(
+            [
+                "back-to-list",
+                "header-title",
+                "more-options",
+                "channel-line",
+                "channel-line-button",
+                "identity-composer-try-again",
+                "composer",
+                "send",
+            ]
+            .map(str::to_owned),
+        );
+        if self.reader_shows() {
+            keys.extend(["reader-back", "reader-source", "reader-copy"].map(str::to_owned));
+        }
+        keys.extend(self.order.marks.keys().cloned());
+        keys.extend(self.order.messages.iter().map(|h| format!("item:{h}")));
+        // A card row stands for its controls, which all rank alike.
+        keys.extend((0..self.order.card_after.len()).map(|h| format!("proposal-copy:{h}")));
+        keys
     }
 
     fn card_row(&self, handle: i32) -> Option<Rank> {
@@ -612,8 +774,29 @@ impl Ranking for ChatsList<'_> {
         self.place(key)
     }
 
-    fn is_menu_item(&self, key: &str) -> bool {
-        key.starts_with("app-") && key != "app-options"
+    fn opener(&self, key: &str) -> Option<String> {
+        (key.starts_with("app-") && key != "app-options").then(|| "app-options".to_owned())
+    }
+
+    fn row(&self, key: &str) -> Option<String> {
+        handle_after(key, &["conversation:"]).map(|handle| format!("conversation:{handle}"))
+    }
+
+    fn controls(&self) -> Vec<String> {
+        let mut keys: Vec<String> = [
+            "conversations-heading",
+            "identity-switch",
+            "app-options",
+            "no-reach-peers",
+            "notice",
+            "migrated-details",
+            "unlock-details",
+            "rows-not-shown",
+        ]
+        .map(str::to_owned)
+        .into();
+        keys.extend(self.0.list.iter().map(|h| format!("conversation:{h}")));
+        keys
     }
 
     fn card_row(&self, _: i32) -> Option<Rank> {
@@ -657,10 +840,32 @@ impl Ranking for ContactPage {
         }
     }
 
-    fn is_menu_item(&self, key: &str) -> bool {
-        key == "contact-delete"
-            || key.starts_with("route-move:")
-            || key.starts_with("route-remove:")
+    fn opener(&self, key: &str) -> Option<String> {
+        if key == "contact-delete" {
+            return Some("contact-options".to_owned());
+        }
+        handle_after(key, &["route-move:", "route-remove:"])
+            .map(|handle| format!("route-menu:{handle}"))
+    }
+
+    // A route's keys rank by their handle whether it is drawn or not, so
+    // none of them leaves the page, and the page's other controls are
+    // fixed: no row to name, and no route among the neighbours.
+    fn row(&self, _: &str) -> Option<String> {
+        None
+    }
+
+    fn controls(&self) -> Vec<String> {
+        [
+            "close-cards",
+            "cards-title",
+            "contact-options",
+            "contact-remove-photo",
+            "contact-name",
+            "contact-save",
+        ]
+        .map(str::to_owned)
+        .into()
     }
 
     fn card_row(&self, _: i32) -> Option<Rank> {
@@ -727,11 +932,47 @@ impl Ranking for OwnPage {
         }
     }
 
-    fn is_menu_item(&self, key: &str) -> bool {
+    fn opener(&self, key: &str) -> Option<String> {
         matches!(
             key,
             "own-add-another" | "own-make-default" | "own-turn-off" | "own-turn-on" | "own-remove"
         )
+        .then(|| "own-options".to_owned())
+    }
+
+    // The page's keys rank whether their control is drawn or not (a
+    // numbered one by its number), so none leaves it.
+    fn row(&self, _: &str) -> Option<String> {
+        None
+    }
+
+    fn controls(&self) -> Vec<String> {
+        [
+            "close-cards",
+            "cards-title",
+            "page-not-in-front",
+            "page-key-missing",
+            "own-choose-photo",
+            "own-remove-photo",
+            "own-given",
+            "own-surname",
+            "own-save",
+            "own-key-fingerprint",
+            "own-key-replaced",
+            "own-key-path",
+            "own-key-try",
+            "own-key-replace",
+            "own-key-progress",
+            "own-key-failure",
+            "own-key-refused",
+            "own-key-after",
+            "own-share-done",
+            "page-alias-line",
+            "page-alias-copy",
+            "own-options",
+        ]
+        .map(str::to_owned)
+        .into()
     }
 
     fn card_row(&self, _: i32) -> Option<Rank> {
@@ -753,6 +994,19 @@ const PEERS_LIST: u8 = 2;
 const PEERS_ADD: u8 = 3;
 const PEERS_BLOCKS: u8 = 4;
 const PEERS_DONE: u8 = 5;
+
+/// The prefixes of an address row's controls, in the order Tab reaches them.
+const PEERS_ROW_KEYS: &[&str] = &["row-trust:", "row-menu:", "row-copy:", "row-remove:"];
+
+/// The prefixes of a trust block's controls, in the order Tab reaches them.
+const PEERS_BLOCK_KEYS: &[&str] = &[
+    "block:",
+    "block-copy:",
+    "block-trust:",
+    "block-later:",
+    "block-problem:",
+    "block-state:",
+];
 
 impl Ranking for PeersPage<'_> {
     fn rank(&self, key: &str) -> Option<Rank> {
@@ -792,32 +1046,58 @@ impl Ranking for PeersPage<'_> {
             "add-action" => Some(Rank(PEERS_ADD, 6, 0)),
             "add-note" => Some(Rank(PEERS_ADD, 7, 0)),
             "peers-done" => Some(Rank(PEERS_DONE, 0, 0)),
-            _ => among(
-                &self.order.peer_rows,
-                &["row-trust:", "row-menu:", "row-copy:", "row-remove:"],
-                PEERS_LIST,
-                4,
-            )
-            .or_else(|| {
-                among(
-                    &self.order.peer_blocks,
-                    &[
-                        "block:",
-                        "block-copy:",
-                        "block-trust:",
-                        "block-later:",
-                        "block-problem:",
-                        "block-state:",
-                    ],
-                    PEERS_BLOCKS,
-                    6,
-                )
-            }),
+            _ => among(&self.order.peer_rows, PEERS_ROW_KEYS, PEERS_LIST, 4)
+                .or_else(|| among(&self.order.peer_blocks, PEERS_BLOCK_KEYS, PEERS_BLOCKS, 6)),
         }
     }
 
-    fn is_menu_item(&self, key: &str) -> bool {
-        key.starts_with("row-copy:") || key.starts_with("row-remove:")
+    fn opener(&self, key: &str) -> Option<String> {
+        handle_after(key, &["row-copy:", "row-remove:"]).map(|handle| format!("row-menu:{handle}"))
+    }
+
+    fn row(&self, key: &str) -> Option<String> {
+        if let Some(handle) = handle_after(key, PEERS_ROW_KEYS) {
+            return Some(format!("row:{handle}"));
+        }
+        handle_after(key, PEERS_BLOCK_KEYS).map(|handle| format!("block:{handle}"))
+    }
+
+    fn controls(&self) -> Vec<String> {
+        let mut keys: Vec<String> = [
+            "close-peers",
+            "peers-title",
+            "show-my-address",
+            "show-warning",
+            "show-copy",
+            "show-copy-peer",
+            "show-problem",
+            "show-retry",
+            "peers-problem",
+            "peers-retry",
+            "add-address",
+            "add-address-note",
+            "trust-line",
+            "trust-retry",
+            "address-field",
+            "scan-code",
+            "open-image",
+            "paste-image",
+            "add-page-note",
+            "open-settings",
+            "add-action",
+            "add-note",
+            "peers-done",
+        ]
+        .map(str::to_owned)
+        .into();
+        keys.extend(
+            self.order
+                .peer_rows
+                .iter()
+                .map(|h| format!("row-trust:{h}")),
+        );
+        keys.extend(self.order.peer_blocks.iter().map(|h| format!("block:{h}")));
+        keys
     }
 
     fn card_row(&self, _: i32) -> Option<Rank> {
@@ -829,43 +1109,112 @@ impl Ranking for PeersPage<'_> {
 mod tests {
     use super::*;
 
-    /// A page whose controls are ranked by a table, its snackbar's action
-    /// declared at the third field.
-    struct Table(
-        &'static [(&'static str, u32)],
-        &'static [&'static str],
-        Rank,
-    );
+    /// [`in_span`] with no memory of an anchor that left, which a test of
+    /// one look does not need.
+    fn span(anchor: &mut Anchor, focus: &str, page: &dyn Ranking) -> bool {
+        in_span(anchor, &mut None, focus, page)
+    }
+
+    /// Menu items with the control that opens each.
+    type Items<'a> = &'a [(&'a str, &'a str)];
+
+    /// A page whose controls are ranked by a table: the controls with
+    /// their places, the menu items with the control that opens each (a
+    /// menu item has no place of its own), the controls that are one row's,
+    /// and where its snackbar's action is declared.
+    struct Table {
+        controls: &'static [(&'static str, u32)],
+        menus: &'static [(&'static str, &'static str)],
+        rows: &'static [(&'static str, &'static str)],
+        action: Rank,
+    }
 
     impl Ranking for Table {
         fn rank(&self, key: &str) -> Option<Rank> {
             if is_action(key) {
                 return Some(self.action());
             }
-            self.0
+            self.controls
                 .iter()
                 .find(|(k, _)| *k == key)
                 .map(|(_, at)| Rank(ROWS, *at, 0))
         }
         fn action(&self) -> Rank {
-            self.2
+            self.action
         }
-        fn is_menu_item(&self, key: &str) -> bool {
-            self.1.contains(&key)
+        fn opener(&self, key: &str) -> Option<String> {
+            let (_, opener) = self.menus.iter().find(|(item, _)| *item == key)?;
+            Some((*opener).to_owned())
+        }
+        fn row(&self, key: &str) -> Option<String> {
+            let (_, row) = self.rows.iter().find(|(k, _)| *k == key)?;
+            Some((*row).to_owned())
+        }
+        fn controls(&self) -> Vec<String> {
+            self.controls.iter().map(|(k, _)| (*k).to_owned()).collect()
         }
         fn card_row(&self, _: i32) -> Option<Rank> {
             None
         }
     }
 
-    const PAGE: Table = Table(&[("a", 1), ("b", 2), ("c", 3), ("d", 4)], &["menu"], LAST);
+    const MENUS: &[(&str, &str)] = &[
+        ("menu", "c"),
+        ("menu-a", "a"),
+        ("menu-b", "b"),
+        ("menu-gone", "ghost"),
+    ];
+
+    /// `b` and its link are one row, whose menu holds `menu-b`.
+    const ROW_B: &[(&str, &str)] = &[("b", "row-b"), ("b-link", "row-b")];
+
+    const PAGE: Table = Table {
+        controls: &[("a", 1), ("b", 2), ("b-link", 2), ("c", 3), ("d", 4)],
+        menus: MENUS,
+        rows: ROW_B,
+        action: LAST,
+    };
+
+    /// [`PAGE`] with `b`'s row removed.
+    const PAGE_NO_B: Table = Table {
+        controls: &[("a", 1), ("c", 3), ("d", 4)],
+        menus: MENUS,
+        rows: ROW_B,
+        action: LAST,
+    };
 
     /// The same page with its snackbar declared between `b` and `c`.
-    const MIDDLE: Table = Table(
-        &[("a", 1), ("b", 2), ("c", 3), ("d", 4)],
-        &["menu"],
-        Rank(ROWS, 2, 1),
-    );
+    const MIDDLE: Table = Table {
+        controls: PAGE.controls,
+        menus: MENUS,
+        rows: ROW_B,
+        action: Rank(ROWS, 2, 1),
+    };
+
+    /// A page whose snackbar is declared early, with two controls between
+    /// it and the last one, `d`.
+    const LATE: Table = Table {
+        controls: &[("a", 1), ("b", 2), ("c", 3), ("e", 4), ("d", 5)],
+        menus: &[],
+        rows: &[],
+        action: Rank(ROWS, 2, 1),
+    };
+
+    /// [`LATE`] with `d` removed.
+    const LATE_NO_D: Table = Table {
+        controls: &[("a", 1), ("b", 2), ("c", 3), ("e", 4)],
+        menus: &[],
+        rows: &[],
+        action: Rank(ROWS, 2, 1),
+    };
+
+    /// [`MIDDLE`] with `b`'s row removed.
+    const MIDDLE_NO_B: Table = Table {
+        controls: PAGE_NO_B.controls,
+        menus: MENUS,
+        rows: ROW_B,
+        action: Rank(ROWS, 2, 1),
+    };
 
     /// The span is the stretch between the anchor and the action, both
     /// included, whichever comes first: an anchor before the action spans
@@ -876,10 +1225,10 @@ mod tests {
     #[test]
     fn the_span_is_between_the_anchor_and_the_action_whichever_is_first() {
         let spans = |anchor: &str| {
-            let mut taken = Anchor::Key(anchor.to_owned());
+            let mut taken = Anchor::Key(anchor.into());
             ["a", "b", "undo", "c", "d"]
                 .into_iter()
-                .filter(|k| in_span(&mut taken, k, &MIDDLE))
+                .filter(|k| span(&mut taken, k, &MIDDLE))
                 .collect::<Vec<_>>()
         };
         assert_eq!(spans("a"), ["a", "b", "undo"], "anchor before the action");
@@ -896,11 +1245,11 @@ mod tests {
     #[test]
     fn nothing_focused_is_the_action_alone_in_the_middle_of_a_page() {
         let mut anchor = Anchor::Untaken;
-        assert!(!in_span(&mut anchor, "", &MIDDLE));
+        assert!(!span(&mut anchor, "", &MIDDLE));
         assert_eq!(anchor, Anchor::Alone);
-        assert!(!in_span(&mut anchor, "b", &MIDDLE));
-        assert!(!in_span(&mut anchor, "c", &MIDDLE));
-        assert!(in_span(&mut anchor, "undo", &MIDDLE));
+        assert!(!span(&mut anchor, "b", &MIDDLE));
+        assert!(!span(&mut anchor, "c", &MIDDLE));
+        assert!(span(&mut anchor, "undo", &MIDDLE));
     }
 
     fn secs(n: u64) -> Duration {
@@ -913,14 +1262,14 @@ mod tests {
     #[test]
     fn the_span_runs_from_the_anchor_to_the_action() {
         let mut anchor = Anchor::Untaken;
-        assert!(in_span(&mut anchor, "b", &PAGE));
+        assert!(span(&mut anchor, "b", &PAGE));
         assert_eq!(anchor, Anchor::Key("b".into()));
-        assert!(in_span(&mut anchor, "c", &PAGE));
-        assert!(in_span(&mut anchor, "b", &PAGE), "the anchor itself");
-        assert!(in_span(&mut anchor, "undo", &PAGE), "the action");
-        assert!(!in_span(&mut anchor, "a", &PAGE), "before the anchor");
-        assert!(!in_span(&mut anchor, "elsewhere", &PAGE), "off the page");
-        assert!(!in_span(&mut anchor, "", &PAGE), "nothing focused");
+        assert!(span(&mut anchor, "c", &PAGE));
+        assert!(span(&mut anchor, "b", &PAGE), "the anchor itself");
+        assert!(span(&mut anchor, "undo", &PAGE), "the action");
+        assert!(!span(&mut anchor, "a", &PAGE), "before the anchor");
+        assert!(!span(&mut anchor, "elsewhere", &PAGE), "off the page");
+        assert!(!span(&mut anchor, "", &PAGE), "nothing focused");
     }
 
     /// Nothing focused as it appears: the action alone. Mutation: an
@@ -928,35 +1277,245 @@ mod tests {
     #[test]
     fn nothing_focused_makes_the_action_the_span() {
         let mut anchor = Anchor::Untaken;
-        assert!(!in_span(&mut anchor, "", &PAGE));
+        assert!(!span(&mut anchor, "", &PAGE));
         assert_eq!(anchor, Anchor::Alone);
-        assert!(!in_span(&mut anchor, "d", &PAGE));
-        assert!(in_span(&mut anchor, "channel-snack-action", &PAGE));
+        assert!(!span(&mut anchor, "d", &PAGE));
+        assert!(span(&mut anchor, "channel-snack-action", &PAGE));
     }
 
-    /// An anchor whose control left the page is taken again from the
-    /// control focus is on. Mutation: the old key kept.
+    /// Rule 1a, an anchor that leaves the page with focus on a control
+    /// that left with it: the anchor itself, another control of its row, or
+    /// an item of a menu opened from either. It is taken again from the
+    /// next focus that ranks (`d`, not the control nearest to it, `c`).
+    /// Mutations: the anchor replaced by its neighbour whatever focus is
+    /// on; the row not remembered (fails `b-link`); the menu item not seen
+    /// through its opener (fails `menu-b`).
     #[test]
-    fn an_anchor_that_left_the_page_is_taken_again() {
-        let mut anchor = Anchor::Key("gone".into());
-        assert!(in_span(&mut anchor, "d", &PAGE));
-        assert_eq!(anchor, Anchor::Key("d".into()));
-        assert!(!in_span(&mut anchor, "c", &PAGE), "now before it");
-        // Focus on nothing the page has: not taken, and outside.
-        let mut anchor = Anchor::Key("gone".into());
-        assert!(!in_span(&mut anchor, "elsewhere", &PAGE));
-        assert_eq!(anchor, Anchor::Untaken);
+    fn focus_that_left_with_the_anchor_leaves_it_to_be_taken_from_the_next_focus() {
+        for gone in ["b", "b-link", "menu-b"] {
+            let mut anchor = Anchor::Key("b".into());
+            assert!(span(&mut anchor, "b", &PAGE), "control: {gone}");
+            span(&mut anchor, gone, &PAGE_NO_B);
+            assert_eq!(anchor, Anchor::Untaken, "{gone}");
+            assert!(span(&mut anchor, "d", &PAGE_NO_B), "{gone}");
+            assert_eq!(anchor, Anchor::Key("d".into()), "{gone}");
+        }
     }
 
-    /// A menu's item is never the anchor: held until focus is on a
-    /// control. Mutation: a menu item taken as the anchor.
+    /// Rule 1b, with focus anywhere else or nowhere: the anchor is the
+    /// nearest control on the action's side that is still there, and the
+    /// leaving by itself puts no focus in or out of the span. Mutations:
+    /// the anchor taken again from focus (the old rule: fails `a`, which
+    /// would become the anchor); the replacement the action alone (fails
+    /// `c`); the replacement the far end of the page.
     #[test]
-    fn an_anchor_taken_as_a_menu_closes_waits_for_focus() {
+    fn an_anchor_that_left_is_replaced_by_the_nearest_control_toward_the_action() {
+        for focus in ["a", "c", "d", "undo", "menu", "menu-a", "", "elsewhere"] {
+            let mut anchor = Anchor::Key("b".into());
+            let mut origin = None;
+            let was = in_span(&mut anchor, &mut origin, focus, &PAGE);
+            let now = in_span(&mut anchor, &mut origin, focus, &PAGE_NO_B);
+            assert_eq!(anchor, Anchor::Key("c".into()), "focus on {focus:?}");
+            assert_eq!(was, now, "focus on {focus:?}: neither in nor out");
+        }
+        // After the action, the nearest toward it is the one before.
+        let mut anchor = Anchor::Key("d".into());
+        let mut origin = None;
+        assert!(span(&mut anchor, "d", &LATE));
+        assert!(!in_span(&mut anchor, &mut origin, "b", &LATE_NO_D));
+        assert_eq!(anchor, Anchor::Key("e".into()), "not c, which is further");
+    }
+
+    /// The anchor that was the last control before the action leaves: the
+    /// span is the snackbar alone. Mutation: the anchor untaken.
+    #[test]
+    fn the_last_control_before_the_action_leaving_leaves_the_action_alone() {
+        let mut anchor = Anchor::Key("b".into());
+        let mut origin = None;
+        assert!(in_span(&mut anchor, &mut origin, "b", &MIDDLE));
+        assert!(!in_span(&mut anchor, &mut origin, "c", &MIDDLE_NO_B));
+        assert_eq!(anchor, Anchor::Alone);
+        assert!(!in_span(&mut anchor, &mut origin, "a", &MIDDLE_NO_B));
+        assert!(in_span(&mut anchor, &mut origin, "undo", &MIDDLE_NO_B));
+    }
+
+    /// The time: the leaving of the anchor neither starts nor stops it. A
+    /// deadline running with focus outside goes on from where it was (not
+    /// restarted by the replacement), and focus inside holds as long as it
+    /// did. Mutations: the anchor taken again from focus (focus on `a`
+    /// would become the span and clear the deadline); the deadline reset
+    /// as the anchor is replaced.
+    #[test]
+    fn the_anchor_leaving_neither_starts_nor_stops_the_time() {
+        let t0 = Instant::now();
+        let mut wait = SnackWait::new(1, 6_000, t0, Anchor::Key("b".into()));
+        assert!(!wait.poll(t0, "a", false, &PAGE), "outside from the start");
+        assert!(!wait.poll(t0 + secs(3), "a", false, &PAGE_NO_B));
+        assert!(!wait.poll(t0 + secs(5), "a", false, &PAGE_NO_B));
+        assert!(
+            wait.poll(t0 + secs(6), "a", false, &PAGE_NO_B),
+            "6 s in all"
+        );
+
+        let mut wait = SnackWait::new(1, 6_000, t0, Anchor::Key("b".into()));
+        assert!(!wait.poll(t0, "c", false, &PAGE), "inside");
+        assert!(!wait.poll(t0 + secs(40), "c", false, &PAGE_NO_B), "still");
+        assert!(!wait.poll(t0 + secs(41), "a", false, &PAGE_NO_B), "out now");
+        assert!(
+            wait.poll(t0 + secs(47), "a", false, &PAGE_NO_B),
+            "6 s later"
+        );
+    }
+
+    /// Rule 2: an anchor that comes back while the snackbar shows is the
+    /// anchor again, from where it was replaced by either rule, and `c`
+    /// (the replacement) after it is then in the span as `b` is.
+    /// Mutations: the original key not remembered; remembered only after
+    /// rule 1b.
+    #[test]
+    fn an_anchor_that_comes_back_is_the_anchor_again() {
+        for (focus, rule) in [("a", "1b"), ("b-link", "1a")] {
+            let mut anchor = Anchor::Key("b".into());
+            let mut origin = None;
+            in_span(&mut anchor, &mut origin, "a", &PAGE);
+            in_span(&mut anchor, &mut origin, focus, &PAGE_NO_B);
+            assert_ne!(anchor, Anchor::Key("b".into()), "control: left, {rule}");
+            assert!(
+                in_span(&mut anchor, &mut origin, "b", &PAGE),
+                "back, {rule}"
+            );
+            assert_eq!(anchor, Anchor::Key("b".into()), "{rule}");
+            assert!(!in_span(&mut anchor, &mut origin, "a", &PAGE), "{rule}");
+            assert_eq!(origin, None, "{rule}: kept no longer");
+        }
+    }
+
+    /// Rule 3: focus on a menu item is focus on the control that opened
+    /// its menu, in or out of the span by where that control stands, and
+    /// the opener as the first focus is the anchor. An item whose opener
+    /// is gone is held, taking no anchor, as the menu that chose the
+    /// action closes. Mutations: the item judged by its own key; the item
+    /// taken as the anchor; the hold dropped.
+    #[test]
+    fn a_menu_item_counts_as_focus_on_the_control_that_opened_its_menu() {
+        let mut anchor = Anchor::Key("b".into());
+        assert!(span(&mut anchor, "menu-b", &PAGE), "opened from the anchor");
+        assert!(span(&mut anchor, "menu", &PAGE), "opened after it");
+        assert!(!span(&mut anchor, "menu-a", &PAGE), "opened before it");
+
         let mut anchor = Anchor::Untaken;
-        assert!(in_span(&mut anchor, "menu", &PAGE), "held");
+        assert!(span(&mut anchor, "menu", &PAGE));
+        assert_eq!(anchor, Anchor::Key("c".into()), "the opener");
+
+        let mut anchor = Anchor::Untaken;
+        assert!(span(&mut anchor, "menu-gone", &PAGE), "held");
         assert_eq!(anchor, Anchor::Untaken);
-        assert!(in_span(&mut anchor, "c", &PAGE));
+        assert!(span(&mut anchor, "c", &PAGE));
         assert_eq!(anchor, Anchor::Key("c".into()));
+    }
+
+    /// A message row that leaves a conversation, through the page's own
+    /// ranking: messages 10 to 13, `item:11` the anchor. Focus on the
+    /// composer (after the Undo), a row further down or the header: the
+    /// next row is the anchor, and the span keeps its place. Focus on the
+    /// row's controls or its menu: untaken. The last row before the Undo
+    /// leaving: the Undo alone. Mutations: the row's keys not mapped to
+    /// the row (fails `link:11:0`); the message menu's opener left out
+    /// (fails `action:13:1`, which would be judged by its own key).
+    #[test]
+    fn a_message_row_that_leaves_a_conversation_is_replaced_by_the_next_row() {
+        let with = Order {
+            messages: vec![10, 11, 12, 13],
+            ..Order::default()
+        };
+        let without = Order {
+            messages: vec![10, 12, 13],
+            ..Order::default()
+        };
+        let start = |focus: &str| {
+            let mut anchor = Anchor::Key("item:11".into());
+            let mut origin = None;
+            in_span(&mut anchor, &mut origin, focus, &conversation_page(&with));
+            (anchor, origin)
+        };
+        let after = |focus: &str| {
+            let (mut anchor, mut origin) = start("item:11");
+            let inside = in_span(
+                &mut anchor,
+                &mut origin,
+                focus,
+                &conversation_page(&without),
+            );
+            (anchor, inside)
+        };
+        // Focus on the composer, a row further down, a header control.
+        for (focus, inside) in [
+            ("composer", false),
+            ("item:13", true),
+            ("header-title", false),
+        ] {
+            let (anchor, now) = after(focus);
+            assert_eq!(anchor, Anchor::Key("item:12".into()), "{focus}");
+            assert_eq!(now, inside, "{focus}");
+        }
+        // Focus on the row's link, or on its menu: taken from the next focus.
+        for focus in ["item:11", "link:11:0", "action:11:1", "source:11"] {
+            assert_eq!(after(focus).0, Anchor::Untaken, "{focus}");
+        }
+        // The row's menu opened from another row is that row's.
+        assert_eq!(after("action:13:1").0, Anchor::Key("item:12".into()));
+        assert!(after("action:13:1").1);
+        // The last row before the Undo, leaving: the Undo alone.
+        let last = Order {
+            messages: vec![10, 11],
+            ..Order::default()
+        };
+        let gone = Order {
+            messages: vec![10],
+            ..Order::default()
+        };
+        let mut anchor = Anchor::Key("item:11".into());
+        let mut origin = None;
+        in_span(
+            &mut anchor,
+            &mut origin,
+            "composer",
+            &conversation_page(&last),
+        );
+        in_span(
+            &mut anchor,
+            &mut origin,
+            "composer",
+            &conversation_page(&gone),
+        );
+        assert_eq!(anchor, Anchor::Alone);
+    }
+
+    /// Rows that leave together, the anchor's and the one after it (a
+    /// trim of the held window takes several): the replacement is the
+    /// nearest control that is still there. Mutation: the nearest one
+    /// taken whether it ranks or not.
+    #[test]
+    fn rows_that_leave_together_are_skipped_for_the_nearest_that_is_left() {
+        let with = Order {
+            messages: vec![10, 11, 12, 13],
+            ..Order::default()
+        };
+        let trimmed = Order {
+            messages: vec![10, 13],
+            ..Order::default()
+        };
+        let mut anchor = Anchor::Key("item:11".into());
+        let mut origin = None;
+        for (focus, order) in [("item:13", &with), ("item:13", &trimmed)] {
+            assert!(in_span(
+                &mut anchor,
+                &mut origin,
+                focus,
+                &conversation_page(order)
+            ));
+        }
+        assert_eq!(anchor, Anchor::Key("item:13".into()));
     }
 
     /// The clock: outside the span the full time runs from the moment
@@ -993,8 +1552,8 @@ mod tests {
     #[test]
     fn a_row_anchor_with_no_row_drawn_is_the_action_alone() {
         let mut anchor = Anchor::Row(None);
-        assert!(!in_span(&mut anchor, "c", &PAGE));
-        assert!(in_span(&mut anchor, "undo", &PAGE));
+        assert!(!span(&mut anchor, "c", &PAGE));
+        assert!(span(&mut anchor, "undo", &PAGE));
     }
 
     fn conversation_page(order: &Order) -> ConversationPage<'_> {
@@ -1017,7 +1576,7 @@ mod tests {
     /// The old Accept span, through the new ranking: whether `focus` is
     /// at or after the card row `row`.
     fn after_row(focus: &str, row: Option<i32>, order: &Order) -> bool {
-        in_span(&mut Anchor::Row(row), focus, &conversation_page(order))
+        span(&mut Anchor::Row(row), focus, &conversation_page(order))
     }
 
     /// Contact-cards design 5.4.2: the span runs from the confirmation row
@@ -1150,8 +1709,8 @@ mod tests {
         assert_eq!(ChatsList(&order).rank("pane-notice"), None);
         assert_eq!(page.rank("conversation:9"), None, "a row not on the list");
         assert_eq!(page.rank("peers-title"), None, "another page's");
-        assert!(page.is_menu_item("app-peers"), "the app menu's item");
-        assert!(!page.is_menu_item("app-options"));
+        assert_eq!(page.opener("app-peers").as_deref(), Some("app-options"));
+        assert_eq!(page.opener("app-options"), None);
     }
 
     /// The header and the reader's bar are declared mirrored right to left
@@ -1219,9 +1778,9 @@ mod tests {
             reader_open: true,
             channel: true,
         };
-        let mut anchor = Anchor::Key("more-options".to_owned());
-        assert!(in_span(&mut anchor, "more-options", &page));
-        assert!(!in_span(&mut anchor, "reader-back", &page));
+        let mut anchor = Anchor::Key("more-options".into());
+        assert!(span(&mut anchor, "more-options", &page));
+        assert!(!span(&mut anchor, "reader-back", &page));
         assert_eq!(page.action(), Rank(CONV_BELOW, 0, 1));
     }
 
@@ -1241,7 +1800,7 @@ mod tests {
             channel: true,
         };
         let mut anchor = Anchor::Untaken;
-        assert!(!in_span(&mut anchor, "reader-back", &page));
+        assert!(!span(&mut anchor, "reader-back", &page));
         assert_eq!(anchor, Anchor::Untaken);
     }
 
@@ -1351,8 +1910,8 @@ mod tests {
             let rank = own.rank(off);
             assert_eq!(rank.is_some(), off == "undo", "{off}");
         }
-        assert!(own.is_menu_item("own-remove"));
-        assert!(!own.is_menu_item("own-options"));
+        assert_eq!(own.opener("own-remove").as_deref(), Some("own-options"));
+        assert_eq!(own.opener("own-options"), None);
         let order = Order {
             list: vec![5, 2],
             ..Order::default()
@@ -1417,8 +1976,8 @@ mod tests {
         for off in ["row-menu:1", "block:1", "conversation:4", "identity-switch"] {
             assert_eq!(page.rank(off), None, "{off}");
         }
-        assert!(page.is_menu_item("row-remove:4"));
-        assert!(!page.is_menu_item("row-menu:4"));
+        assert_eq!(page.opener("row-remove:4").as_deref(), Some("row-menu:4"));
+        assert_eq!(page.opener("row-menu:4"), None);
         // Right to left Close is declared after the title.
         let mirrored = PeersPage {
             order: &order,
@@ -1428,5 +1987,103 @@ mod tests {
             &mirrored,
             &["peers-title", "close-peers", "show-my-address"],
         );
+    }
+
+    /// Every menu of app.slint, item by item: the control that opens it,
+    /// which is a control of the page, and where an item that ranks stands
+    /// as that control does. The app menu's items stand at its button, the
+    /// header's at "More options", a row's at its row, a card's at its
+    /// card, the identity's, the contact's and Peers' at their buttons.
+    /// Mutations: an item left out (its opener is `None`); an item mapped
+    /// to another page's opener.
+    #[test]
+    fn every_menu_item_maps_to_the_control_that_opens_its_menu() {
+        let order = Order {
+            messages: vec![10, 11],
+            card_after: vec![-1, 11, 11],
+            list: vec![4],
+            peer_rows: vec![4],
+            ..Order::default()
+        };
+        let conversation = conversation_page(&order);
+        let chats = ChatsList(&order);
+        let peers = PeersPage {
+            order: &order,
+            rtl: false,
+        };
+        let pages: [(&dyn Ranking, Items<'_>); 5] = [
+            (
+                &conversation,
+                &[
+                    ("action:11:0", "item:11"),
+                    ("action:11:3", "item:11"),
+                    ("read-item:11", "item:11"),
+                    ("copy-item:11", "item:11"),
+                    ("source:11", "item:11"),
+                    ("card-menu-accept:1", "proposal-copy:1"),
+                    ("card-menu-decline:1", "proposal-copy:1"),
+                    ("card-menu-copy:2", "proposal-copy:2"),
+                    ("hide-conversation", "more-options"),
+                    ("share-card", "more-options"),
+                    ("details", "more-options"),
+                    ("leave-channel", "more-options"),
+                    ("app-join", "app-options"),
+                    ("app-trust", "app-options"),
+                    ("app-peers", "app-options"),
+                    ("app-contacts", "app-options"),
+                    ("app-own-card", "app-options"),
+                ],
+            ),
+            (&chats, &[("app-peers", "app-options")]),
+            (
+                &ContactPage { rtl: false },
+                &[
+                    ("contact-delete", "contact-options"),
+                    ("route-move:2", "route-menu:2"),
+                    ("route-remove:2", "route-menu:2"),
+                ],
+            ),
+            (
+                &OwnPage { rtl: false },
+                &[
+                    ("own-add-another", "own-options"),
+                    ("own-make-default", "own-options"),
+                    ("own-turn-off", "own-options"),
+                    ("own-turn-on", "own-options"),
+                    ("own-remove", "own-options"),
+                ],
+            ),
+            (
+                &peers,
+                &[("row-copy:4", "row-menu:4"), ("row-remove:4", "row-menu:4")],
+            ),
+        ];
+        for (page, items) in pages {
+            for (item, opener) in items {
+                assert_eq!(page.opener(item).as_deref(), Some(*opener), "{item}");
+                let at = page.rank(opener);
+                assert!(at.is_some(), "{opener} is a control of its page");
+                // Where an item ranks at all, it ranks where its opener does,
+                // but for the items of an identity's, a route's or a peer's
+                // menu, which are declared after their button.
+                if let Some(own) = page.rank(item)
+                    && !["own-", "row-", "route-"]
+                        .iter()
+                        .any(|prefix| item.starts_with(prefix))
+                {
+                    assert_eq!(Some(own), at, "{item}");
+                }
+            }
+        }
+        // Controls that open nothing.
+        for key in [
+            "item:11",
+            "more-options",
+            "app-options",
+            "composer",
+            "link:11:0",
+        ] {
+            assert_eq!(conversation.opener(key), None, "{key}");
+        }
     }
 }
