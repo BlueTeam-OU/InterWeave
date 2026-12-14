@@ -1958,23 +1958,26 @@ access.
   instead clear focus from a button when it is touched. The tap hides
   the focus ring, as a touch does on every screen
   (`design/2026-10-16-android-look.md` §7), and the next Tab or arrow
-  key draws it again where focus then is. Why hidden: a touch shows no
-  focus highlight in any other Android app (the platform's touch
-  mode), nor on the app's other screens (look §7, from
-  `design/2026-10-19-android-review.md` F5), and a person brings that
-  habit here. The hypothesis, untested with people, is that after a
-  tap on t, a ring left on q, a key the person did not touch, reads as
-  a key chosen or stuck; a person seen hesitating over the ring, or
-  pressing q to clear it, would confirm it. What the ring says, what
-  Enter would press, matters once the person navigates, and
-  navigating draws it. On R2 and C3, a hardware Enter after a tapped
-  key presses no key, because the tap set typing (above); there the
-  one tap after which Enter presses a control with no ring drawn is a
-  chip that leaves no R2 position empty: focus is on `IdCheckWords`,
-  and Enter can only mean "check" (above). The other identity screens
-  have no typing mode: on them, as on every screen of the app, Enter
-  after a tap presses the control that holds focus, with no ring
-  drawn, because neither the tap nor hiding the ring moved focus
+  key draws it again where focus then is. Why hidden: in other
+  Android apps a touched button shows no focus highlight (the
+  platform's touch mode), nor does any control on the app's other
+  screens (look §7, from `design/2026-10-19-android-review.md` F5),
+  and a person brings that habit here. The hypothesis, untested with
+  people, is that after a tap on t, a ring left on q, a key the person
+  did not touch, reads as a key chosen or stuck; a person seen
+  hesitating over the ring, or pressing q to clear it, would confirm
+  it. What the ring says, what Enter would press, matters once the
+  person moves focus by keyboard, and the Tab or arrow key that moves
+  it draws the ring. Enter after a tap follows the mode the tap left
+  (above), with no ring drawn: after a tap that set typing on R2 or
+  C3, Enter presses no focused control and acts as typing's Enter
+  does; after any other tap, one that set navigating or left the mode
+  as it was, Enter presses the control that holds focus, as on every
+  screen of the app, because neither the tap nor hiding the ring moved
+  focus. A chip that leaves no R2 position empty is such a tap: focus
+  is then on `IdCheckWords`, and Enter can only mean "check" (above).
+  The other identity screens have no typing mode, so there Enter after
+  any tap presses the control that holds focus
   (look §7). Where a tap
   opens, closes or changes something, the rules below say where focus
   goes, as for any other input.
@@ -2771,7 +2774,14 @@ scale would also be a finding of the Android review
 (`design/2026-10-19-android-review.md`, S2).
 15. A hardware keyboard enters a word by its letters, with Enter on a
     single suggestion and on the whole-word chip ("car"). Focus follows
-    §8:
+    §8. A check below that names where focus is after a tap reads it
+    as `design/2026-10-16-message-swipe.md` §11 item 21 reads a case
+    that ends with a touch: the tap draws no ring (look §7), so one
+    Tab follows, and the ring then shows on the control after the one
+    named, in Tab order. The focus trace cannot stand in, because it
+    names a keypad key without saying which. Where the check taps a
+    key, the key tapped is not next, in Tab order, to the key named,
+    so the Tab after the wrong one shows on another key:
     - Tab from the app bar visits §8's order for R2 in portrait and in
       landscape, with the checksum banner shown and, by a test hook,
       with `IdStorageFailed` shown; for C3 with `IdCheckWrong`
@@ -3111,7 +3121,8 @@ scale would also be a finding of the Android review
       After taps on c, a and r, Enter takes the "car" chip. After a
       Tab to a key and a tap on another key, no ring shows, focus
       stays on the key the Tab reached, Enter does not press it, and
-      the next Tab draws the ring again.
+      the next Tab draws the ring on the key after the one the Tab
+      reached, not on the key after the tapped one.
       After taps on c, a, r and g, a tap on the delete key, then
       Enter, takes the "car" chip; a tap on the clear key, then
       Enter, does nothing. After taps on c, a and r and a tap on the

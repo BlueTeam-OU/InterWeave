@@ -730,9 +730,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     then press the header title: no ring shows, and one Tab draws it
     on the control after the bubble, not after the title. Tab to a
     bubble, then press the composer's field: no ring shows, and typed
-    letters go into the field. Each of these runs ends with a press, so
-    it is read as message-swipe §11 item 21 reads a case that ends
-    with a touch. A press on a disabled button leaves focus where it
+    letters go into the field. The header title run ends with a press,
+    so it is read as message-swipe §11 item 21 reads a case that ends
+    with a touch, by the one Tab it names; the composer run is read by
+    the typed letters. A press on a disabled button leaves focus where it
     was: the ui-slint view tests (message-swipe §11 item 21), for a
     disabled text button pressed after a Tab to another control.
 14. The selected conversation on a wide screen shows its start bar as
