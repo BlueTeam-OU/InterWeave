@@ -277,10 +277,10 @@ impl TabWalk {
             let tail = &line[start + 1..];
             let end = tail.iter().position(|s| *s == last);
             let again = tail.iter().position(|s| *s == first);
-            if let Some(end) = end {
-                if again.is_none_or(|again| end < again) {
-                    return line[start..=start + 1 + end].to_vec();
-                }
+            if let Some(end) = end
+                && again.is_none_or(|again| end < again)
+            {
+                return line[start..=start + 1 + end].to_vec();
             }
         }
         panic!("{expected:?} not walked in one pass: {line:?}");
