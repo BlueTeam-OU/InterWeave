@@ -2733,6 +2733,36 @@ fn focus_in_a_dialog_over_the_page_is_outside_the_span() {
     assert!(closed_once(&taken), "{taken:?}");
 }
 
+/// Acceptance 24, "a menu takes its opener's place", on the identity's
+/// page after Turn off: the overflow button's menu opens with focus on its
+/// first item, which counts as focus on the button, the anchor, so the
+/// snackbar is still shown 10 s later, and Escape puts focus back on the
+/// button with it still shown. Mutation: the menu items judged by their
+/// own keys, which stand after the button and so outside the span (the
+/// old rule: 6 s and it closes); or their opener mapped to a control
+/// before the button.
+#[test]
+fn a_menu_opened_from_the_overflow_button_takes_the_buttons_place() {
+    let (mut view, mut model, clock) = turned_off();
+    open_overflow(&view);
+    let on = focus_id(&view);
+    assert!(
+        on.starts_with("own-") && on != "own-options",
+        "control: focus is on an item of the menu: {on}"
+    );
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "10 s later");
+    press(&view, Key::Escape);
+    settle_focus();
+    assert_eq!(
+        focus_id(&view),
+        "own-options",
+        "control: back on the button"
+    );
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "and 10 s more");
+}
+
 /// The switch's snackbar, Switch back on Chats' pane: it waits while
 /// focus is between the switch the choice left it on and Switch back, and
 /// closes 6 s after focus is above the switch. Mutation: Switch back not

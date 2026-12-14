@@ -17,10 +17,16 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use i_slint_backend_testing::ElementHandle;
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
-use interweave_human_client_api::{Origin, Received};
+use interweave_human_client_api::{
+    ClientEvent, Destination, Origin, OutboundStatus, OutboundUpdate, Received,
+};
+use interweave_human_core::AppMessageId;
 use interweave_human_core::RowId;
-use interweave_human_ui_model::{ConversationKey, Intent, RuntimeHost, UiModel};
+use interweave_human_ui_model::{
+    ConversationKey, Intent, RuntimeHost, UiModel, UiText, placeholder_en,
+};
 use interweave_human_ui_slint::{View, ViewEvent};
 use interweave_profile_identity::ProfileIdentity;
 use interweave_transport_api::{EndpointId, TransportIdentity};
@@ -347,13 +353,13 @@ fn with_nothing_focused_the_span_is_the_undo_alone() {
 /// then. The anchor is the row Dismiss put focus on; a second Dismiss of
 /// that row replaces the snackbar (a new id, a fresh clock), whose anchor
 /// is taken from the focus the second Dismiss left, not from the old row.
-/// This does not reach the re-anchor branch (one snackbar staying up
-/// while its anchor's control leaves): every way a row leaves in a
-/// conversation here opens a new snackbar, so that branch is held by the
-/// unit test `an_anchor_that_left_the_page_is_taken_again`
-/// (`snack_wait.rs`), not by this view test. No mutation is named: the
-/// one tried, the new clock seeded with the old anchor's key, is reset to
-/// untaken by `in_span` as that row is gone, so it passes too.
+/// This does not reach the replacement of an anchor that leaves while the
+/// snackbar stays up: a Dismiss opens a new snackbar. A Cancel's answer
+/// that arrives after the snackbar was opened reaches it
+/// (`an_anchor_that_leaves_*`, below), and the unit tests of `snack_wait.rs`
+/// hold each rule. No mutation is named: the one tried, the new clock
+/// seeded with the old anchor's key, is replaced by `in_span` as that row
+/// is gone, so it passes too.
 #[test]
 fn an_anchor_whose_row_leaves_is_taken_again_where_focus_goes() {
     let (mut view, mut model, clock, handles) = dismissed_third();
@@ -388,6 +394,294 @@ fn focus_moved_on_from_the_undo_to_the_composer_closes_it_six_seconds_later() {
     assert!(model.snackbar().is_some(), "5 s of 6");
     advance(&mut view, &mut model, &clock, 2);
     assert!(model.snackbar().is_none(), "6 s after the composer");
+}
+
+/// Acceptance 24, "a menu takes its opener's place", in a conversation:
+/// the header's overflow button is before the rows, outside the span, and
+/// its open menu takes focus on an item that counts as the button. The
+/// snackbar closes 6 s after focus first left the span, with the menu open
+/// all that time. Mutation: the header's items' opener mapped to the Undo
+/// (the item judged in the span, held to two minutes).
+#[test]
+fn an_open_header_menu_counts_as_its_button_outside_the_span() {
+    let (mut view, mut model, clock, _) = dismissed_third();
+    view.window().set_focus_id("header-title".into());
+    advance(&mut view, &mut model, &clock, 1);
+    let label = placeholder_en::text(UiText::MoreOptions);
+    ElementHandle::find_by_accessible_label(view.window(), label)
+        .next()
+        .expect("the overflow button")
+        .invoke_accessible_default_action();
+    // The menu takes focus on its first item once it is in the window.
+    for _ in 0..12 {
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(35));
+        slint::platform::update_timers_and_animations();
+    }
+    let on = view.window().get_focus_id().to_string();
+    assert!(
+        [
+            "hide-conversation",
+            "share-card",
+            "details",
+            "leave-channel"
+        ]
+        .contains(&on.as_str()),
+        "control: focus is on an item of the open menu: {on}"
+    );
+    advance(&mut view, &mut model, &clock, 4);
+    assert!(model.snackbar().is_some(), "5 s after it left the span");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.snackbar().is_none(), "6 s after, the menu open");
+}
+
+/// Whether message row `index` of `count` is drawn inside the window.
+fn in_view(view: &View, index: usize, count: usize) -> bool {
+    let window = view.window().window();
+    let height = window.size().to_logical(window.scale_factor()).height;
+    i_slint_backend_testing::ElementQuery::from_root(view.window())
+        .find_all()
+        .into_iter()
+        .any(|e| {
+            e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::ListItem)
+                && e.accessible_item_selectable() != Some(true)
+                && e.accessible_item_index() == Some(index)
+                && e.accessible_item_count() == Some(count)
+                && e.absolute_position().y >= 0.0
+                && e.absolute_position().y + e.size().height <= height
+        })
+}
+
+/// Acceptance 24, "a scrolled-out anchor has not left": after a Dismiss in
+/// a long conversation the wheel scrolls the row focus landed on out of
+/// view. Ten seconds later the snackbar is still shown, the list has not
+/// been scrolled back and focus is still on the row. A row that left would
+/// leave focus on a control that is no longer ranked, and the time would
+/// run. What this does not pin: that a ranking read from the viewport
+/// would fail it (there is none to mutate: `ConversationPage` reads the
+/// model's rows only), so it is the observable of that, not a mutation
+/// test.
+#[test]
+fn a_scrolled_out_anchor_has_not_left() {
+    const MANY: i64 = 40;
+    let clock: Clock = Rc::new(Cell::new(Instant::now()));
+    let mut view = view();
+    let c = Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 600.0));
+    let mut model = UiModel::new();
+    let alice = peer();
+    for n in 1..=MANY {
+        read(&mut model, n, &alice, &format!("message number {n}"));
+    }
+    view.select(direct(&alice));
+    let _ = turn(&mut view, &mut model);
+    let handles: Vec<i32> = (0..40).map(|i| handle(&view, i)).collect();
+    dismiss(&mut view, &mut model, &handles, 30);
+    advance_ms(&mut view, &mut model, &clock, 100);
+    let anchor = format!("item:{}", handles[31]);
+    assert_eq!(view.window().get_focus_id().as_str(), anchor, "control");
+    // The dismissed row is gone: the anchor is the 31st of 39.
+    advance(&mut view, &mut model, &clock, 1);
+    assert!(in_view(&view, 30, 39), "control: the anchor's row is shown");
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(195.0, 300.0),
+            delta_x: 0.0,
+            delta_y: 100_000.0,
+        });
+    advance(&mut view, &mut model, &clock, 1);
+    assert!(!in_view(&view, 30, 39), "control: scrolled out of view");
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.snackbar().is_some(), "still shown 10 s later");
+    assert!(!in_view(&view, 30, 39), "the app has not scrolled it back");
+    assert_eq!(view.window().get_focus_id().as_str(), anchor, "focus too");
+}
+
+// --- An anchor that leaves the page (acceptance 24) -----------------------
+
+/// A message to `to`, pending, its text holding a link.
+fn pending(model: &mut UiModel, row: i64, to: &TransportIdentity, text: &str) {
+    model.sent(
+        RowId::from_stored(row),
+        &Destination::Direct {
+            peer: to.clone(),
+            endpoint: Some(human()),
+        },
+        HumanChatV2 {
+            v: 2,
+            kind: MessageKind::Text,
+            app_message_id: format!("{:032x}", u128::try_from(row).expect("positive")),
+            text: text.to_owned(),
+            reply_to: None,
+            sent_at_ms: None,
+            from_endpoint: None,
+        },
+        u64::try_from(row).expect("positive"),
+    );
+}
+
+const WIDTH: f32 = 360.0;
+const WINDOW: f32 = 400.0;
+
+/// An Android touch swipe: what the row's handler reports.
+fn swipe(view: &View, key: &str, dx: f32, steps: u32) {
+    let window = view.window();
+    for i in 1..=steps {
+        #[allow(clippy::cast_precision_loss)]
+        let f = i as f32 / steps as f32;
+        window.invoke_swipe_moved(
+            key.into(),
+            200.0,
+            300.0,
+            200.0 + dx * f,
+            300.0,
+            WIDTH,
+            WINDOW,
+        );
+    }
+    window.invoke_swipe_ended(key.into());
+}
+
+/// Rows 1, 2, 4 and 5 read and row 3 pending with a link in it, in a window
+/// that draws them all. The Cancel of row 3 is raised by a touch swipe, as
+/// the root does (`cancel_requested`), and not answered. Then row 2 is
+/// dismissed from its menu, which opens the snackbar under test after the
+/// Cancel was issued: focus lands on the pending row, which still stands
+/// (the slide-out holds it out, and the model keeps it until the facade
+/// answers), and the clock has taken it as the anchor.
+fn cancel_in_flight() -> (View, UiModel, Clock, Vec<i32>, Intent) {
+    let clock: Clock = Rc::new(Cell::new(Instant::now()));
+    let mut view = view();
+    let c = Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(900.0, 1200.0));
+    let mut model = UiModel::new();
+    let alice = peer();
+    read(&mut model, 1, &alice, "one");
+    read(&mut model, 2, &alice, "two");
+    pending(
+        &mut model,
+        3,
+        &alice,
+        "out, see [this](https://example.com/a)",
+    );
+    read(&mut model, 4, &alice, "four");
+    read(&mut model, 5, &alice, "five");
+    view.select(direct(&alice));
+    let _ = turn(&mut view, &mut model);
+    let handles: Vec<i32> = (0..5).map(|i| handle(&view, i)).collect();
+    swipe(&view, &format!("m:{}", handles[2]), -170.0, 8);
+    let intents = turn(&mut view, &mut model);
+    let Some(cancel @ Intent::Cancel(row)) = intents.first().cloned() else {
+        panic!("Cancel at commit: {intents:?}");
+    };
+    model.cancel_requested(row);
+    assert_eq!(
+        view.window().get_messages().row_count(),
+        5,
+        "control: the slid-out row is still one of the model's"
+    );
+    dismiss(&mut view, &mut model, &handles, 1);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("item:{}", handles[2]),
+        "control: focus is on the pending row, the anchor"
+    );
+    advance_ms(&mut view, &mut model, &clock, 100);
+    (view, model, clock, handles, cancel)
+}
+
+/// The facade answers the Cancel: it succeeded. The snackbar opened since
+/// stays (`UiModel::cancelled`), and the row leaves the page with focus
+/// moving to the next row if it was inside the row.
+fn cancel_answered(view: &mut View, model: &mut UiModel, clock: &Clock, cancel: &Intent) {
+    let Intent::Cancel(row) = cancel else {
+        panic!("a Cancel");
+    };
+    model.client_event(ClientEvent::Outbound(OutboundUpdate {
+        row: *row,
+        app_message_id: AppMessageId::parse(format!("{:032x}", 3)).expect("id"),
+        status: OutboundStatus::Cancelled {
+            may_have_reached: false,
+        },
+        last_code: None,
+    }));
+    model.cancelled(*row, true);
+    // The first render starts the row's space closing, the next ends it.
+    advance(view, model, clock, 2);
+    assert_eq!(
+        view.window().get_messages().row_count(),
+        3,
+        "control: the row left the page, the dismissed one with it"
+    );
+}
+
+/// Acceptance 24, "an anchor that leaves the page", with focus on the
+/// composer, which is after the Undo: the pending anchor row leaves as the
+/// Cancel is answered while the snackbar shows, which neither restarts nor
+/// stops the time: it closes 6 s after focus reached the composer (the
+/// answer takes 2 s of the view's clock to settle).
+/// Mutation: the anchor taken again from focus where it leaves (the
+/// composer becomes the anchor, its own span, and the snackbar is held to
+/// two minutes).
+#[test]
+fn an_anchor_that_leaves_with_focus_on_the_composer_leaves_the_time_running() {
+    let (mut view, mut model, clock, _, cancel) = cancel_in_flight();
+    view.window().set_focus_id("composer".into());
+    advance_ms(&mut view, &mut model, &clock, 100);
+    cancel_answered(&mut view, &mut model, &clock, &cancel);
+    advance(&mut view, &mut model, &clock, 3);
+    assert!(model.snackbar().is_some(), "5 s after the composer");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.snackbar().is_none(), "6 s after it");
+}
+
+/// With focus on the row after the anchor, the row leaving, the span is
+/// that row and the Undo: still shown 10 s after. Mutation: the
+/// replacement taken as the last control of the page rather than the
+/// nearest (the row focus is on would be before it).
+#[test]
+fn an_anchor_that_leaves_keeps_focus_on_a_row_further_down_in_the_span() {
+    let (mut view, mut model, clock, handles, cancel) = cancel_in_flight();
+    view.window()
+        .set_focus_id(format!("item:{}", handles[3]).into());
+    advance_ms(&mut view, &mut model, &clock, 100);
+    cancel_answered(&mut view, &mut model, &clock, &cancel);
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.snackbar().is_some(), "10 s after the row left");
+}
+
+/// With focus on the row's link, which leaves with the row, focus goes to
+/// the next row (message-swipe section 7, as the answer moves it), which
+/// takes the anchor: the snackbar is still shown 10 s later, and closes 6 s
+/// after focus is above that row. Mutation: the replacement taken as the
+/// action alone (the next row is outside the span, and it closes 6 s
+/// after).
+#[test]
+fn an_anchor_that_leaves_with_focus_on_its_link_gives_the_anchor_to_the_next_row() {
+    let (mut view, mut model, clock, handles, cancel) = cancel_in_flight();
+    let link = tab_to(&view, &format!("link:{}:", handles[2]));
+    advance_ms(&mut view, &mut model, &clock, 100);
+    cancel_answered(&mut view, &mut model, &clock, &cancel);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("item:{}", handles[3]),
+        "control: focus went to the next row from {link}"
+    );
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.snackbar().is_some(), "10 s after the row left");
+    // The next row is the anchor: the row before it is outside the span.
+    view.window()
+        .set_focus_id(format!("item:{}", handles[0]).into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.snackbar().is_some(), "5 s of 6");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.snackbar().is_none(), "6 s after it");
 }
 
 /// A snackbar with no action keeps its fixed time: Copy's confirmation
