@@ -298,13 +298,13 @@ From the top:
 - A conversation is listed only while the app holds one of its
   messages, with one exception: a channel that the identity in front
   has joined is listed before its first post arrives (channel join and
-  leave note §5.3). Such a row shows no time, so its description uses
-  a separate template (§9). Its second line is what the row shows in
-  the preview's place: `ChannelNoPostsYet`, or `ChannelNotJoinedNow`
-  when this connection refused the identity's stored join (join and
-  leave note §8). After a restart, any other
-  conversation whose messages were all read and not kept is not listed
-  at all.
+  leave note §5.3). Such a channel's row shows no time, so its
+  description uses a separate template (§9). That row's second line is
+  what the row shows in the preview's place: `ChannelNoPostsYet`, or
+  `ChannelNotJoinedNow` if the channel's stored join was refused when
+  the identity's session opened (join and leave note §8). After a
+  restart, any other conversation whose messages were all read and
+  not kept is not listed at all.
 - Every time on these screens is the local time the message reached
   this app (`local_at`), never the time a sender asserts
   (`sent_at_ms`), which a peer chooses. Day separators and the
@@ -593,7 +593,7 @@ that exist.
 | `TimePm` | {hour}:{minute} PM | the same, from noon: "1:05 PM", "12:30 PM" |
 | `ConversationDescription` (exists, new value) | {kind}, {unread}, {preview}, {time} | a list row's description as TalkBack reads it (§7), with unread messages. `{kind}` is `DirectConversation` or `ChannelConversation` as today, `{unread}` is `UnreadCount` ("{count} unread"), `{preview}` the subtitle as shown (with "You: " for one's own), `{time}` the list's time as spoken: the time of day for today, "Yesterday", and `DateFull` for any earlier day ("Saturday, 17 October 2026"), never the short row form (§5.2) |
 | `ConversationDescriptionRead` | {kind}, {preview}, {time} | the same, with nothing unread; `{time}` as in `ConversationDescription` |
-| `ConversationDescriptionNoTime` (new) | {kind}, {preview} | the same, for a row that shows no time: a channel listed before its first post arrives (§5.2). `{kind}` is `ChannelConversation`, and `{preview}` is the row's second line as shown: `ChannelNoPostsYet` ("Channel, No posts yet"), or `ChannelNotJoinedNow` for a refused stored join ("Channel, Not joined now"). Such a row holds no message, so it has nothing unread, and this template alone covers it. Each of the three templates is filled whole: an empty `{time}` or `{unread}` is never left in a template that names it, so the description never ends with a comma. The English is final (language-culture, 2026-12-14) |
+| `ConversationDescriptionNoTime` (new) | {kind}, {preview} | the same, for a row that shows no time: a channel listed before its first post arrives (§5.2). `{kind}` is `ChannelConversation`, and `{preview}` is the row's second line as shown: `ChannelNoPostsYet`, or `ChannelNotJoinedNow` for a channel whose stored join was refused. The two descriptions read "Channel, No posts yet" and "Channel, Not joined now". Such a row holds no message, so it has nothing unread, and this template alone covers it. Each of the three templates is filled whole: an empty `{time}` or `{unread}` is never left in a template that names it, so the description never ends with a comma. The English is final (language-culture, 2026-12-14) |
 | `Item` (exists, new value) | {author}: {body}. {status}, {time} | a message bubble's label, as TalkBack reads it (§7), on every platform: "You: See you at six. Kept, 01:18". `{time}` is the time of day that the bubble shows, whatever day the message is from. The day is read once, from the separator before that day's messages, not on every bubble |
 
 The weekday, month, date and time values are final (language-culture,
@@ -743,12 +743,13 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     templates), in two cases. (a) The row of a channel listed before
     its first post arrives is described by
     `ConversationDescriptionNoTime` with its placeholders filled: the
-    kind, then the row's second line, and nothing after it. Checked
-    twice: a joined channel, whose second line is `ChannelNoPostsYet`,
-    and a channel whose stored join this connection refused (join and
-    leave note §8), whose second line is `ChannelNotJoinedNow`. (b) A row
-    whose last message is from a day before yesterday reads its time
-    as `DateFull`, not as the row's short date (§9).
+    kind, then the row's second line, and nothing after that line.
+    This is checked on two rows: a joined channel, whose second line is
+    `ChannelNoPostsYet`, and a channel whose stored join was refused when
+    the session opened (join and leave note §8), whose second line is
+    `ChannelNotJoinedNow`. (b) A row whose last message is from any day
+    before yesterday reads its time as `DateFull`, not as the row's
+    short date (§9).
 20. With the list and a conversation side by side, Back leaves the app.
     Back in the app afterwards shows the same conversation selected,
     with its draft.
