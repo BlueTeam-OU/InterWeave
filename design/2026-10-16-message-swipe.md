@@ -153,8 +153,12 @@ happened.
 - At the bottom of the conversation, above the composer, never
   covering the composer. While network access is withheld no
   composer is drawn (look spec §6), and the snackbar sits where look
-  spec §7 puts it then: 12 dp above the bottom of the safe area. One at a time. A new swipe's snackbar replaces
-  the old one, and the old one's Undo goes with it. A Cancel's snackbar
+  spec §7 puts it then: 12 dp above the bottom of the safe area. Tab
+  and the screen reader reach it where it is drawn: after the last row,
+  and before the composer, or before the line a channel shows in its
+  place (channel-join-leave §6.4, §7.3, §8). One at a time. A new
+  swipe's snackbar replaces the old one, and the old one's Undo goes
+  with it. A Cancel's snackbar
   waits for the facade's answer (§8), and until then the old snackbar
   stays, with its Undo. The old snackbar is replaced only when the
   Cancel succeeds, and stays if the Cancel is refused. If the Cancel's
@@ -177,19 +181,34 @@ happened.
   that shows one; it is how a person who moves by keyboard or a screen
   reader gets more than 6 s on the desktop, which has no recommended
   timeout to read (rust-ui-dev-01's OBSERVATION 01a27180):
-  - its **span** is the reading order from the control the action put
-    focus on (§7), or, where the action moved none, the control holding
-    focus as the snackbar appears, through the snackbar and its action.
-    If that control leaves the screen while the snackbar shows, the
-    span starts at the control focus goes to then. Where nothing holds
-    focus as it appears, the span is the snackbar alone. A touch that
-    swiped a row moves focus only when focus was in that row (§7), so
-    a touch swipe's span starts wherever focus is after it (the
+  - its **anchor** is the control the action put focus on (§7), or,
+    where the action moved none, the control holding focus as the
+    snackbar appears. If the anchor leaves the screen while the
+    snackbar shows, the control that focus goes to then becomes the
+    anchor. A touch that swiped a row moves focus only when focus was
+    in that row
+    (§7), so a touch swipe's anchor is wherever focus is after it (the
     composer, for example);
+  - its **span** is the snackbar, its action, its anchor and every
+    control between the anchor and the action in the reading order,
+    from whichever of the two comes first to the other. The reading
+    order is the order in which Tab and the screen reader reach the
+    controls, not where they are drawn. In most cases the anchor comes
+    first, and the span runs from the anchor to the action. Where the
+    anchor comes after the action, the span runs from the action to
+    the anchor. For example, an identity's page draws its overflow
+    button in the app bar, but Tab reaches the button last on the page,
+    after the snackbar's Undo (identities §11). Turn off, chosen from that
+    overflow, leaves focus on the button (contact-cards §9, item 1),
+    so the span of Turn off's snackbar is the snackbar, its Undo and
+    the button. Where nothing
+    holds focus as the snackbar appears, the span is the snackbar
+    alone;
   - the time runs only while focus is outside the span (on a control
-    before its start, one after the snackbar, or off the page) and the
-    pointer is off the snackbar; each time both become true it starts
-    again, in full, and it stops as soon as either is no longer true.
+    before the span, one after it, or off the page) and the
+    pointer is off the snackbar; each time both become true, the time
+    starts from its full length, and it stops as soon as either is no
+    longer true.
     An action shown disabled that still takes focus (contact-cards
     §5.2, "While a change runs") is in the span;
   - the desktop window losing the system's focus changes nothing: the
@@ -200,18 +219,27 @@ happened.
     closes it as before.
 
   For example, on the desktop, Dismiss from a row's menu puts focus on
-  the next row (§7); the rows after it, the composer and the Undo are
-  the span, so the person can Tab to the Undo, or let Orca read on, at
-  their own pace for up to 2 minutes, while Shift+Tab above that row
-  starts the 6 s. contact-cards §5.4.2's Accept is this rule, its span
-  starting at the confirmation row where Accept puts focus. A
-  snackbar with no action is outside this rule: add-a-peer §5.7 and
+  the next row (§7); that row, the rows after it, the snackbar and its
+  Undo are the span. So the person can Tab to the Undo, or let Orca
+  read on, at their own pace for up to 2 minutes. Shift+Tab to a
+  control above that row starts the 6 s. Tab on from the Undo to the
+  composer, or to the line a channel shows in its place, also starts
+  the 6 s.
+  On an identity's page after Turn off, Shift+Tab from the overflow
+  button reaches the Undo, which is still in the span. Tab on from the
+  button to the next control that Tab reaches starts the 6 s.
+  Shift+Tab from the Undo to the control before it also starts the
+  6 s.
+  contact-cards §5.4.2's Accept follows this rule; its span starts at
+  the confirmation row, where Accept puts focus. A snackbar with no
+  action is outside this rule: add-a-peer §5.7 and
   android-identity §5's copy snackbar say how long those stay.
 
   Why: a keyboard walkthrough of the desktop conversation (by its
-  focus rules, not a run) gives at least one Tab stop per row after the
-  action's row, then the composer's field and Send, before the Undo:
-  a fixed 6 s ends before that on any long conversation. WCAG 2.2.1
+  focus rules, not a run) gives at least one Tab stop for each row
+  after the action's row, all before the Undo: in any long
+  conversation, a fixed 6 s ends before the person reaches the Undo.
+  WCAG 2.2.1
   (Timing Adjustable) asks that a limit can be turned off, adjusted or
   extended; the wait extends it while the person heads for the action,
   without asking them anything, up to 20 times the 6 s. A person who
@@ -957,6 +985,9 @@ passed.
       focus stays on that row;
     - Tab from there to the Undo, taking longer than 6 s, then Enter:
       the message is back, as Undo always restores it;
+    - Tab on from the Undo to the composer's field (in a channel that
+      was left, to the line that stands in its place): the snackbar
+      closes 6 s later;
     - Shift+Tab above the row focus landed on: the snackbar closes 6 s
       later; and Tab back into the span before those 6 s end keeps it
       shown, the 6 s starting again in full when focus next leaves;
@@ -968,12 +999,25 @@ passed.
     - with two identities held, both on, the added one the default: on
       the first identity's page, Turn off; while `ConfirmIdentityOff`
       shows, Turn on with its answer held (contact-cards §5.2, "While a
-      change runs"), and Tab to the Undo, shown disabled: the snackbar
-      is still shown 10 s later, as with focus on an enabled Undo;
+      change runs"), and Shift+Tab from the overflow button, where
+      focus stays (contact-cards §9, item 1), to the Undo, shown
+      disabled: the snackbar is still shown 10 s later, as with focus
+      on an enabled Undo;
     - the same on a contact's page (Remove photo), a channel's "Leave
       failed" snackbar (focus on Try again), and Peers (Remove): each
       waits while focus is between where its action left focus and its
       action;
+    - an anchor after the action, with two identities held, both on,
+      the added one the default: on the first identity's page, Turn off
+      chosen from the overflow by keyboard, focus staying on the
+      overflow button (contact-cards §9, item 1), which Tab reaches
+      after the Undo (identities §11): the snackbar is still shown 10 s
+      later; Shift+Tab to the Undo, then 10 s more: still shown; Tab
+      from the Undo to the overflow button again, then Tab on to the
+      next control that Tab reaches, outside the span: it closes 6 s
+      later. In a second
+      run, after the same Turn off, Shift+Tab to the Undo, then
+      Shift+Tab again to the control before it: it closes 6 s later;
     - on Android, with the accessibility timeout at its default and a
       hardware keyboard, Tab to the composer, then
       swipe Keep on a row above it by touch: focus stays in the
