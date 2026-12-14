@@ -961,8 +961,17 @@ const PEERS_ADD: u8 = 3;
 const PEERS_BLOCKS: u8 = 4;
 const PEERS_DONE: u8 = 5;
 
-/// The prefixes of an address row's controls, in the order Tab reaches them.
-const PEERS_ROW_KEYS: &[&str] = &["row-trust:", "row-menu:", "row-copy:", "row-remove:"];
+/// The prefixes of an address row's controls, in the order Tab reaches them:
+/// the row itself first, which is where Remove leaves focus on the row that
+/// remains (`PeersFocus::Row`); a row left out of this list is a control the
+/// page does not rank, and focus on it reads as outside every span.
+const PEERS_ROW_KEYS: &[&str] = &[
+    "row:",
+    "row-trust:",
+    "row-menu:",
+    "row-copy:",
+    "row-remove:",
+];
 
 /// The prefixes of a trust block's controls, in the order Tab reaches them.
 const PEERS_BLOCK_KEYS: &[&str] = &[
@@ -1012,7 +1021,7 @@ impl Ranking for PeersPage<'_> {
             "add-action" => Some(Rank(PEERS_ADD, 6, 0)),
             "add-note" => Some(Rank(PEERS_ADD, 7, 0)),
             "peers-done" => Some(Rank(PEERS_DONE, 0, 0)),
-            _ => among(&self.order.peer_rows, PEERS_ROW_KEYS, PEERS_LIST, 4)
+            _ => among(&self.order.peer_rows, PEERS_ROW_KEYS, PEERS_LIST, 5)
                 .or_else(|| among(&self.order.peer_blocks, PEERS_BLOCK_KEYS, PEERS_BLOCKS, 6)),
         }
     }
@@ -1093,6 +1102,36 @@ pub mod probe {
         Contact,
         /// The Peers page.
         Peers,
+    }
+
+    /// The keys of `walked`, the focus keys Tab visited on a populated
+    /// Peers page, that its ranking places nowhere: the drawn rows and
+    /// blocks are taken from the walk itself, handle by handle in the order
+    /// first met. A key here is a control focus can be on that the span
+    /// reads as outside every span, whatever the snackbar's anchor.
+    #[must_use]
+    pub fn unranked_on_peers<'a>(walked: &[&'a str]) -> Vec<&'a str> {
+        let handles = |prefixes: &[&str]| -> Vec<i32> {
+            let mut seen = Vec::new();
+            for key in walked {
+                if let Some(handle) = super::handle_after(key, prefixes)
+                    && !seen.contains(&handle)
+                {
+                    seen.push(handle);
+                }
+            }
+            seen
+        };
+        let order = Order {
+            peer_rows: handles(super::PEERS_ROW_KEYS),
+            peer_blocks: handles(super::PEERS_BLOCK_KEYS),
+            ..Order::default()
+        };
+        walked
+            .iter()
+            .copied()
+            .filter(|key| PeersPage { order: &order }.rank(key).is_none())
+            .collect()
     }
 
     /// Whether `walked`, focus keys in the order Tab visited them, rank
@@ -1963,10 +2002,12 @@ mod tests {
                 "show-my-address",
                 "peers-retry",
                 "add-address",
+                "row:9",
                 "row-trust:9",
                 "row-menu:9",
                 "row-copy:9",
                 "row-remove:9",
+                "row:4",
                 "row-trust:4",
                 "row-menu:4",
                 "address-field",

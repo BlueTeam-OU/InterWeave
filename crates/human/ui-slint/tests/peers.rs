@@ -3886,6 +3886,201 @@ fn removed() -> (View, UiModel, Clock) {
     (view, model, clock)
 }
 
+/// How the person came to the Remove.
+#[derive(Debug, Clone, Copy)]
+enum Visit {
+    /// The address was there as Peers opened.
+    Before,
+    /// The address was added in this visit of the page.
+    AfterAdd,
+    /// Peers was closed and opened again after both.
+    Reopened,
+}
+
+/// An added address removed from its row's menu with a configuration
+/// address left under it: Remove puts focus on that remaining row, and
+/// nothing else moves it (the snackbar's first look finds it there). The
+/// clock's first look is taken.
+fn removed_beside_a_configuration_row(visit: Visit) -> (View, UiModel, Clock) {
+    let clock: Clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let mut view = view();
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = UiModel::new();
+    let (me, t, a) = (peer(), peer(), peer());
+    let configured = PeerAddress {
+        origin: AddressOrigin::Configured,
+        ..added(&t)
+    };
+    let trusted = [t.clone(), a.clone()];
+    match visit {
+        Visit::Before => open_peers(
+            &mut view,
+            &mut model,
+            &me,
+            &trusted,
+            &[configured.clone(), added(&a)],
+        ),
+        Visit::AfterAdd => {
+            open_peers(
+                &mut view,
+                &mut model,
+                &me,
+                &trusted,
+                std::slice::from_ref(&configured),
+            );
+            press(&view, text(UiText::AddAddress));
+            assert!(intents(&mut view, &mut model).is_empty());
+            view.window().invoke_address_edited(at(&a).into());
+            press(&view, text(UiText::AddAction));
+            assert_eq!(
+                intents(&mut view, &mut model),
+                vec![Intent::AddAddresses(vec![at(&a)])]
+            );
+            model.addresses_added(
+                &[at(&a)],
+                Ok(AddressAnswer {
+                    outcome: AddressOutcome::Added {
+                        peer: Some(a.clone()),
+                    },
+                    list: Ok(AddressList {
+                        addresses: vec![configured.clone(), added(&a)],
+                    }),
+                }),
+            );
+            view.render(&model);
+        }
+        Visit::Reopened => {
+            open_peers(
+                &mut view,
+                &mut model,
+                &me,
+                &trusted,
+                &[configured.clone(), added(&a)],
+            );
+            press(&view, text(UiText::BackToConversations));
+            let _ = intents(&mut view, &mut model);
+            assert!(!view.window().get_peers_page(), "control: closed");
+            open_peers(
+                &mut view,
+                &mut model,
+                &me,
+                &trusted,
+                &[configured.clone(), added(&a)],
+            );
+        }
+    }
+    press(
+        &view,
+        &fill(text(UiText::PeerMenu), &[("peer", &short_peer(a.as_str()))]),
+    );
+    press(&view, text(UiText::RemoveAddress));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::RemoveAddress(at(&a))]
+    );
+    model.address_removed(
+        &at(&a),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList {
+                addresses: vec![configured],
+            }),
+        }),
+    );
+    view.render(&model);
+    assert!(view.window().get_peers_snack_shown(), "control: it shows");
+    assert!(
+        view.window().get_peers_snack_action_shown(),
+        "control: Undo"
+    );
+    // The focus the removal asked for lands before the anchor is read, and
+    // is left as it is.
+    for _ in 0..12 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(35));
+        slint::platform::update_timers_and_animations();
+        let _ = intents(&mut view, &mut model);
+    }
+    wait(&mut view, &mut model, &clock, 1);
+    (view, model, clock)
+}
+
+/// Acceptance 24 on Peers (Remove), as a person meets it: Remove leaves
+/// focus on the row that remains, the configuration address, which is in
+/// the span (the row stands before the Undo it is on its way to), so the
+/// snackbar is still up 10 s later whether the address was there as Peers
+/// opened, was added in the same visit, or Peers was reopened after
+/// both. Mutation: the peer row's own focus key (`row:<handle>`) left
+/// unranked -- the anchor never taken, the row read outside the span, and
+/// the snackbar closes 6 s after it appeared.
+#[test]
+fn a_remove_snackbar_waits_while_focus_is_on_the_row_that_remains() {
+    for visit in [Visit::Before, Visit::AfterAdd, Visit::Reopened] {
+        let (mut view, mut model, clock) = removed_beside_a_configuration_row(visit);
+        let focus = view.window().get_focus_id().to_string();
+        assert!(
+            focus.starts_with("row:"),
+            "control ({visit:?}): focus is on the remaining row, got {focus}"
+        );
+        assert!(
+            view.peers_snack_clock_running(),
+            "control ({visit:?}): on the clock"
+        );
+        wait(&mut view, &mut model, &clock, 10);
+        assert!(
+            view.window().get_peers_snack_shown(),
+            "{visit:?}: up 10 s later"
+        );
+    }
+}
+
+/// The rule behind `a_remove_snackbar_waits_while_focus_is_on_the_row_that_remains`:
+/// every stop Tab visits on a populated Peers page -- a configuration row,
+/// an added row needing trust -- is a control the snackbar's span ranks
+/// (a stop it does not rank reads as outside every span, so a snackbar
+/// whose anchor is there closes 6 s on). Mutation: `row:` left out of
+/// `PEERS_ROW_KEYS`.
+#[test]
+fn every_stop_tab_visits_on_a_populated_peers_page_is_ranked() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, t, u) = (peer(), peer(), peer());
+    let configured = PeerAddress {
+        origin: AddressOrigin::Configured,
+        ..added(&t)
+    };
+    open_peers(
+        &mut view,
+        &mut model,
+        &me,
+        std::slice::from_ref(&t),
+        &[configured, added(&u)],
+    );
+    bar_settle();
+    let walk = common::tab_walk(
+        view.window().window(),
+        || view.window().get_focus_id().to_string(),
+        bar_settle,
+        40,
+    );
+    let line = walk.line();
+    assert!(
+        line.iter().any(|k| k.starts_with("row:"))
+            && line.iter().any(|k| k.starts_with("row-menu:")),
+        "control: the walk reached the rows: {line:?}"
+    );
+    // The Chats pane beside the page in a window this wide is another
+    // page's: Tab walks on to it and round again.
+    let unranked: Vec<&str> = interweave_human_ui_slint::rank_probe::unranked_on_peers(&line)
+        .into_iter()
+        .filter(|key| !matches!(*key, "conversations-heading" | "app-options"))
+        .collect();
+    assert!(
+        unranked.is_empty(),
+        "unranked stops {unranked:?} in {line:?}"
+    );
+}
+
 /// Acceptance 24 on Peers (Remove): focus left where Remove put it, the
 /// snackbar is up 10 s later, and focus at its Undo is in the span too; it
 /// closes two minutes after it appeared. Mutations: the fixed
