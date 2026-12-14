@@ -12347,11 +12347,15 @@ export component AppWindow inherits Window {
             focused(k) => { root.focus-id = k; }
             keyboard-mode(on) => { FocusMode.keyboard = on; }
         }
-        // The overflow menu (section 6), under its button at the line's end.
+        // The overflow menu (section 6), under its button at the line's end:
+        // More is centred in the app bar, which is the pane's 12 px of
+        // padding down and as tall as `bar-height` measured it, so the
+        // menu hangs from More's bottom edge however tall the name makes
+        // the bar (look.rs, `the_conversation_bar_and_its_menu_mirror_right_to_left`).
         if root.menu-open: Rectangle {
             x: root.rtl ? root.pane-left + 8px
                 : root.width - self.width - root.safe-area-insets.right - 8px;
-            y: root.safe-area-insets.top + 56px;
+            y: root.safe-area-insets.top + 12px + (root.bar-height + 48px) / 2;
             width: max(200px, menu-items.preferred-width);
             height: menu-items.preferred-height;
             background: Palette.surface-container-high;

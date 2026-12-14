@@ -925,7 +925,10 @@ fn a_waiting_messages_age_wakes_the_root_when_it_next_reads_otherwise() {
 /// review r1 F3). On a wide window there is no Back, and the pane starts
 /// after the list, which is not mirrored: the menu opens over the pane,
 /// never over the list. Mutations: Back and More declared in the
-/// mirrored order right to left; the menu at the window's left edge.
+/// mirrored order right to left; the menu at the window's left edge; the
+/// menu at its old `y` of 56 px below the safe area, over More's lower
+/// edge (as run: fails at its first pass, left to right and narrow, the
+/// first item's top at 64 px against More's bottom at 68).
 #[test]
 fn the_conversation_bar_and_its_menu_mirror_right_to_left() {
     use slint::platform::{Key, WindowEvent};
@@ -993,6 +996,21 @@ fn the_conversation_bar_and_its_menu_mirror_right_to_left() {
                 menu.right,
                 more.left,
                 more.right
+            );
+            // Under, not over: the menu's first item -- Hide conversation
+            // in a direct conversation -- starts no higher than More's
+            // bottom edge (the cards bars' rule, cards.rs). Measured before
+            // the fix: its top at 64 px, More's bottom at 68.
+            let first_item = edges(text(UiText::HideConversation));
+            assert!(
+                first_item.top <= menu.top,
+                "{how}: Hide conversation is the menu's first item"
+            );
+            assert!(
+                first_item.top >= more.bottom - 0.5,
+                "{how}: the menu opens under More, not over it: first item top {}, More bottom {}",
+                first_item.top,
+                more.bottom
             );
             view.window().set_menu_open(false);
         }
