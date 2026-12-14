@@ -17,7 +17,10 @@
 //! `UnreadInStore` event does, which only the hooked client can be made
 //! to do: SIGUSR2 (`apps/human-desktop/src/relist.rs`), whose line on
 //! standard error the case waits for. Those two are ignored in the
-//! suite's run and run by CI's `desktop hooked cases` job.
+//! suite's run; a run that names the hooked client in
+//! `INTERWEAVE_HOOKED_DESKTOP` runs them, and CI's `desktop hooked cases`
+//! job does once its list (`.github/workflows/ci.yml`, devex-tooling's)
+//! names them.
 //!
 //! What this does NOT prove: (f), the window remade over a running
 //! process, which is Android's (a desktop window is not remade); that
