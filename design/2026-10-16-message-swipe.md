@@ -354,8 +354,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     inside that row when the row leaves (keyboard, switch access or
     TalkBack focus). It goes
     to the next row's first control, or the previous row's if it was
-    the last. A touch that swiped the row does not move focus, so
-    the list does not jump to bring a control into view.
+    the last. A touch that swiped the row does not by itself move
+    focus: focus moves only as above, so when it is elsewhere the list
+    does not jump to bring a control into view.
   - When the last row of a conversation goes and focus was inside it,
     focus goes to the conversation's header title (the conversation's
     name, at the top of its screen). It never goes
@@ -995,7 +996,10 @@ passed.
     means the same
     with TalkBack's focus, a person's check (item 12). "Tests" means the
     ui-model or app-core tests, with a store that refuses writes where
-    the case is a refusal.
+    the case is a refusal. "The ui-slint view tests" means the tests of
+    the built Slint view in `crates/human/ui-slint/tests/`, which read
+    the focused control from the view itself, with no device; "with a
+    slowed store" means they delay the Cancel's answer as item 19 says.
 
     | case | focus goes to | checked by |
     |---|---|---|
