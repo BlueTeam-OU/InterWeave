@@ -2152,7 +2152,8 @@ can, and the TalkBack rows of §14 are blocked until it does.
   a menu, a sheet's choice rows and a dialog's buttons, as the toolkit's
   menus already do, and do not leave them. The reading order is the
   logical one: a right-to-left window mirrors where the controls stand,
-  but their Tab order is not mirrored.
+  but their Tab order is not mirrored (look spec §7's RTL item, which
+  holds it for every screen of the app).
 - Enter and Space press the focused control. In a text field, Enter
   presses the form's primary (Create on the add form, Save on a card)
   and Space types a space.
