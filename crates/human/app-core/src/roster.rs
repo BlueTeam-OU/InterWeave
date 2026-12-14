@@ -1342,6 +1342,24 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.held.iter().position(|h| &h.endpoint == endpoint)
     }
 
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): every
+    /// identity's side does what a real `ClientEvent::UnreadInStore` does
+    /// ([`FacadeSide::relist_as_unread_in_store`]), each one's updates
+    /// routed to it, in the order turns run; an identity whose session a
+    /// Remove closed is skipped, as its turns are (`Self::order`). What
+    /// changes the counts marks the held list to be read again, as a
+    /// turn's updates do (`the_relist_hook_lists_every_held_identity_again`).
+    #[cfg(feature = "test-hooks")]
+    pub fn relist_as_unread_in_store(&mut self) -> Routed {
+        let mut routed = Vec::with_capacity(self.held.len());
+        for i in self.order() {
+            let updates = self.held[i].side.relist_as_unread_in_store();
+            self.stale |= !updates.is_empty();
+            routed.push((self.held[i].endpoint.clone(), updates));
+        }
+        routed
+    }
+
     /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`):
     /// Move's race for `identity`'s side, at `moment`
     /// ([`FacadeSide::race_move`]), its updates routed to `identity`.

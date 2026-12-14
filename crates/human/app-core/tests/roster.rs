@@ -23,7 +23,9 @@ use interweave_human_app_core::{
 };
 use interweave_human_client_api::{ClientEvent, Connectivity, SessionState};
 use interweave_human_store::identity_key::{self, FilesystemCustody};
-use interweave_human_store::{HumanStore, OwnCard, StoreOptions};
+use interweave_human_store::{
+    AppMessageId, HumanStore, InboundKind, InboundOrigin, NewInbound, OwnCard, StoreOptions,
+};
 use interweave_human_transport_client::{ClientConfig, TransportClient};
 use interweave_human_ui_model::{ConversationKey, HeldIdentity, IDENTITY_CAP, IdentityState};
 use interweave_local_client_api::{
@@ -34,8 +36,8 @@ use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork, FakeNo
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{
-    BroadcastMessageV1, ChannelId, DirectDestination, EndpointDirectoryV1, EndpointId, MessageId,
-    Payload, TransportError, TransportIdentity,
+    BroadcastMessageV1, ChannelId, DirectDestination, EndpointDirectoryV1, EndpointId, MediaType,
+    MessageId, Payload, TransportError, TransportIdentity,
 };
 
 const WALL: u64 = 1_786_600_000_000;
@@ -1516,4 +1518,72 @@ fn the_bound_holds_at_runtime_too() {
     ));
     assert_eq!(below.held().len(), IDENTITY_CAP);
     assert_eq!(below.take_held_more().len(), 1);
+}
+
+/// The test build's relist hook (`Roster::relist_as_unread_in_store`)
+/// runs on every held identity, in the order turns run, each one's
+/// summaries routed to it: the unread row of the second identity is in
+/// its listing alone. It marks the held list to be read again, as a
+/// turn's updates do: a row committed past the roster, which an idle
+/// turn does not read, is in the second's row count after it.
+/// Mutations (as run): the routing naming the front for every side's
+/// updates -- every update is routed to the front, and the order read off
+/// the routing fails; `stale` left unmarked -- the held list is not read
+/// again.
+#[tokio::test]
+async fn the_relist_hook_lists_every_held_identity_again() {
+    let (a, _b) = FakeNetwork::pair(node(&[human(), second(), third()]), node(&[human()]));
+    let spy = Spy::new(a);
+    let store = memory();
+    // A handle of the same open, to write behind the roster's back.
+    let mut rows = store.handle_speaking_as(second());
+    let mut roster = build(&spy, store, config(vec![second(), third()], None));
+    for (endpoint, started) in roster.start() {
+        assert!(started.is_ok(), "{endpoint:?} started");
+    }
+    roster.turn(0).await;
+    let _ = roster.held_if_changed();
+    let id = "000000000000000000000000000000c1";
+    rows.commit_unread_inbound(&NewInbound {
+        app_message_id: AppMessageId::parse(id.to_owned()).expect("an id"),
+        origin: InboundOrigin {
+            peer: peer(),
+            endpoint: Some(second()),
+            channel: None,
+        },
+        media_type: Some(
+            MediaType::parse("application/vnd.interweave-human-chat+json;v=2").expect("media"),
+        ),
+        payload: format!(r#"{{"v":2,"kind":"text","app_message_id":"{id}","text":"hi"}}"#)
+            .into_bytes(),
+        received_at: 1,
+        kind: InboundKind::Text,
+    })
+    .expect("committed");
+    roster.turn(1).await;
+    assert_eq!(roster.held_if_changed(), None, "an idle turn reads nothing");
+
+    let routed = roster.relist_as_unread_in_store();
+    let order: Vec<EndpointId> = routed.iter().map(|(e, _)| e.clone()).collect();
+    assert_eq!(order, roster.open_order());
+    assert_eq!(order, [human(), second(), third()]);
+    for (endpoint, updates) in &routed {
+        match updates.as_slice() {
+            [
+                Update::Client(ClientEvent::UnreadInStore { .. }),
+                Update::SummariesListed { summaries, .. },
+            ] => {
+                let unread: Vec<_> = summaries.iter().map(|s| s.unread).collect();
+                let listed = usize::from(*endpoint == second());
+                assert_eq!(unread.len(), listed, "{endpoint:?}: {unread:?}");
+                assert!(unread.iter().all(|&n| n == 1), "{endpoint:?}: {unread:?}");
+            }
+            other => panic!("{endpoint:?}: expected the event and the summaries: {other:?}"),
+        }
+    }
+    let held = roster
+        .held_if_changed()
+        .expect("the relist marks the held list to be read again");
+    let counts: Vec<u32> = held.iter().map(|h| h.unread).collect();
+    assert_eq!(counts, [0, 1, 0], "the second's row counted");
 }
