@@ -73,9 +73,11 @@ mkdir -p "$SANDBOX/plain/tools/gh"
 
 echo "fabric-root: InterWeave's rules, the operator's before the fabric's"
 # interweave_project_rules: AGENT_FABRIC_OPERATOR, else blueteam-fabric beside
-# the fabric (agent-fabric ADR-045), else the fabric's own projects/ (the
-# commit CI pins, from before the move); found nowhere, the operator's path
-# and status 1. Only the fabric was looked in, so every local run exited 2.
+# the fabric (agent-fabric ADR-045), else, only with neither there, the
+# fabric's own projects/ (the commit CI pins, from before the move). Only the
+# fabric was looked in, so every local run exited 2. An operator that is
+# there but lacks the file fails, never falling back to the pre-move copy
+# (review F1 on PR 918); a failure says where it looked.
 RF="$SANDBOX/rules/agent-fabric"; RO="$SANDBOX/rules/blueteam-fabric"; RX="$SANDBOX/rules/op"
 rel=projects/interweave/integration/gh/guards.json
 mkdir -p "$(dirname "$RF/$rel")" "$(dirname "$RO/$rel")" "$(dirname "$RX/$rel")"
@@ -84,10 +86,17 @@ mkdir -p "$(dirname "$RF/$rel")" "$(dirname "$RO/$rel")" "$(dirname "$RX/$rel")"
 rules() { (unset AGENT_FABRIC_OPERATOR; [[ -n "${1:-}" ]] && export AGENT_FABRIC_OPERATOR="$1"; . "$UNDER_TEST"; interweave_project_rules "$RF" guards.json; echo " rc=$?"); }
 [[ "$(rules "$RX")" == "$RX/$rel rc=0" ]] && pass "AGENT_FABRIC_OPERATOR wins" || fail "operator env" "$(rules "$RX")"
 [[ "$(rules)" == "$RO/$rel rc=0" ]] && pass "else blueteam-fabric beside the fabric" || fail "beside" "$(rules)"
+rm -f "$RX/$rel"
+[[ "$(rules "$RX")" == "$RX/$rel (AGENT_FABRIC_OPERATOR) rc=1" ]] \
+    && pass "a named operator without the file: status 1, not the fabric's copy" || fail "named operator lacks it" "$(rules "$RX")"
 rm -f "$RO/$rel"
-[[ "$(rules)" == "$RF/$rel rc=0" ]] && pass "else the fabric's own (a pinned pre-move commit)" || fail "fabric's own" "$(rules)"
+[[ "$(rules)" == "$RO/$rel (blueteam-fabric beside agent-fabric) rc=1" ]] \
+    && pass "an operator beside the fabric without the file: status 1, not the fabric's copy" || fail "beside lacks it" "$(rules)"
+rm -rf "$RO"
+[[ "$(rules)" == "$RF/$rel rc=0" ]] && pass "no operator at all: the fabric's own (a pinned pre-move commit)" || fail "fabric's own" "$(rules)"
 rm -f "$RF/$rel"
-[[ "$(rules)" == "$RO/$rel rc=1" ]] && pass "nowhere: the operator's path, status 1" || fail "nowhere" "$(rules)"
+[[ "$(rules)" == "$RF/$rel (agent-fabric's own; no blueteam-fabric at $RO) rc=1" ]] \
+    && pass "nowhere: both places named, status 1" || fail "nowhere" "$(rules)"
 
 echo "fabric-root: without the pinned Python, each module hand-over says how to install it"
 # Every forwarder that runs a tools/fabric/github module gets its Python from

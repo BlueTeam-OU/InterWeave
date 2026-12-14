@@ -130,9 +130,16 @@ hrun env AGENT_FABRIC_OPERATOR="$hstub/op" bash "$SCAN"
 hcheck "AGENT_FABRIC_OPERATOR's collisions.json is named before the fabric's" '[[ $hrc -eq 3 && "$hout" == "config=$hstub/op/projects/interweave/integration/gh/collisions.json "* ]]'
 hrun bash "$SCAN"
 hcheck "the operator clone beside the fabric is named before the fabric's" '[[ $hrc -eq 3 && "$hout" == "config=$hstub/blueteam-fabric/projects/interweave/integration/gh/collisions.json "* ]]'
+# An operator there without the file is a failure, never the fabric's copy (review F1 on PR 918).
+mkdir -p "$hstub/empty-op"
+hrun env AGENT_FABRIC_OPERATOR="$hstub/empty-op" bash "$SCAN"
+hcheck "a named operator without collisions.json: exit 2, naming it, though the fabric has a copy" '[[ $hrc -eq 2 && "$hout" == *"collisions.json not found at $hstub/empty-op/projects/interweave/integration/gh/collisions.json (AGENT_FABRIC_OPERATOR)"* ]]'
+rm -f "$hstub/blueteam-fabric/projects/interweave/integration/gh/collisions.json"
+hrun bash "$SCAN"
+hcheck "blueteam-fabric beside the fabric without collisions.json: exit 2, naming it, though the fabric has a copy" '[[ $hrc -eq 2 && "$hout" == *"collisions.json not found at $hstub/blueteam-fabric/projects/interweave/integration/gh/collisions.json (blueteam-fabric beside agent-fabric)"* ]]'
 rm -rf "$hstub/blueteam-fabric" "$hstub/fabric/projects"
 hrun bash "$SCAN"
-hcheck "rules in neither place: exit 2, naming the operator's path, not a missing agent-fabric" '[[ $hrc -eq 2 && "$hout" == *"collisions.json not found at $hstub/blueteam-fabric/projects/interweave/integration/gh/collisions.json"* && "$hout" != *"agent-fabric not found"* ]]'
+hcheck "no operator, no fabric copy: exit 2, naming both places, not a missing agent-fabric" '[[ $hrc -eq 2 && "$hout" == *"collisions.json not found at $hstub/fabric/projects/interweave/integration/gh/collisions.json (agent-fabric'"'"'s own; no blueteam-fabric at $hstub/blueteam-fabric)"* && "$hout" != *"agent-fabric not found"* ]]'
 hrun env AGENT_FABRIC_COLLISIONS_CONFIG=/x.json bash "$SCAN"
 hcheck "  and an explicit AGENT_FABRIC_COLLISIONS_CONFIG needs neither" '[[ $hrc -eq 3 && "$hout" == "config=/x.json "* ]]'
 hout="$(AGENT_FABRIC_ROOT="$hstub/none" bash "$SCAN" x 2>&1)"

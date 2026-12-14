@@ -40,12 +40,27 @@ interweave_project_rules() {  # interweave_project_rules <fabric root> <file in 
     # tree: the commit CI pins in .agent-fabric/fabric-ref is one, and it
     # has no blueteam-fabric beside it. Looking only in the fabric, every
     # local run exited 2 "agent-fabric not found" with the fabric right
-    # there. Prints the path found, else the operator's path and returns 1.
+    # there.
+    #
+    # The fabric's own copy is read only in that pinned layout: no
+    # AGENT_FABRIC_OPERATOR and no blueteam-fabric directory beside the
+    # fabric. An operator that is there, named or found, is the authority:
+    # a file it lacks is a failure, never a fallback to the pre-move copy
+    # (as agent-fabric's roots.py: a missing root is not a fallback to
+    # another tree). Prints the path found; else, returning 1, where it
+    # looked, for the caller's message.
     local rel="projects/interweave/integration/gh/$2"
-    local op="${AGENT_FABRIC_OPERATOR:-$(dirname -- "$1")/blueteam-fabric}"
-    if [[ -f "$op/$rel" ]]; then printf '%s' "$op/$rel"; return 0; fi
+    if [[ -n "${AGENT_FABRIC_OPERATOR:-}" ]]; then
+        if [[ -f "$AGENT_FABRIC_OPERATOR/$rel" ]]; then printf '%s' "$AGENT_FABRIC_OPERATOR/$rel"; return 0; fi
+        printf '%s (AGENT_FABRIC_OPERATOR)' "$AGENT_FABRIC_OPERATOR/$rel"; return 1
+    fi
+    local op; op="$(dirname -- "$1")/blueteam-fabric"
+    if [[ -d "$op" ]]; then
+        if [[ -f "$op/$rel" ]]; then printf '%s' "$op/$rel"; return 0; fi
+        printf '%s (blueteam-fabric beside agent-fabric)' "$op/$rel"; return 1
+    fi
     if [[ -f "$1/$rel" ]]; then printf '%s' "$1/$rel"; return 0; fi
-    printf '%s' "$op/$rel"; return 1
+    printf '%s (agent-fabric'"'"'s own; no blueteam-fabric at %s)' "$1/$rel" "$op"; return 1
 }
 
 interweave_fabric_python() {  # interweave_fabric_python <caller's name, for the message>

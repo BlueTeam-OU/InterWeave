@@ -45,8 +45,8 @@
 # help itself, and otherwise only locates the check, names this working
 # copy as --root (an explicit --root after it wins), and hands over. It
 # refuses with exit 2 when agent-fabric is not beside this working copy,
-# or InterWeave's rules are in neither place — nothing falls back to a
-# stale copy.
+# or InterWeave's rules are not where tools/gh/fabric-root.sh looks —
+# nothing falls back to a stale copy.
 #
 # Options:
 #   --root <dir>   check this repository instead of the one containing
@@ -76,7 +76,7 @@ target="$fabric/tools/fabric/github/guards_wired.py"
 # test's sandbox has none the fabric knows. An explicit AGENT_FABRIC_GUARDS_CONFIG wins.
 if [[ -z "${AGENT_FABRIC_GUARDS_CONFIG:-}" ]]; then
     rules="$(interweave_project_rules "$fabric" guards.json)" || {
-        echo "check_guards_are_wired: InterWeave's guards.json not found at $rules (the operator repository, blueteam-fabric, beside agent-fabric) nor in agent-fabric at $fabric; set AGENT_FABRIC_OPERATOR or AGENT_FABRIC_GUARDS_CONFIG, or update the clone. See AGENTS.md §9, agent-fabric beside the checkout." >&2
+        echo "check_guards_are_wired: InterWeave's guards.json not found at $rules; set AGENT_FABRIC_OPERATOR or AGENT_FABRIC_GUARDS_CONFIG, or update the clone. See AGENTS.md §9, agent-fabric beside the checkout." >&2
         exit 2
     }
     export AGENT_FABRIC_GUARDS_CONFIG="$rules"
