@@ -285,6 +285,10 @@ fn a_replacement_snackbar_keeps_the_pointer_report_of_a_resting_pointer() {
     advance(&mut view, &mut model, &clock, 3);
     // Dismiss another row: a new snackbar replaces the first.
     dismiss(&mut view, &mut model, &handles, 6);
+    // The new clock takes its anchor from the row Dismiss focused first,
+    // so that `header-title` is outside its span and only the pointer
+    // holds the snackbar.
+    advance_ms(&mut view, &mut model, &clock, 100);
     view.window().set_focus_id("header-title".into());
     advance(&mut view, &mut model, &clock, 1);
     assert!(
