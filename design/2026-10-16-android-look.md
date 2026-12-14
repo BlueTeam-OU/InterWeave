@@ -472,9 +472,11 @@ From the top:
   it. The ring stays hidden until the next Tab or arrow key. Hiding the
   ring does not move focus. A press, by touch or by pointer, moves
   focus onto the pressed control when that control takes focus when
-  pressed (for example, the composer's text field), and in every other
-  case does not move focus. A touch swipe does not move focus by itself
-  (`design/2026-10-16-message-swipe.md` §7). The ring sits on the
+  pressed (for example, the composer's text field); otherwise the
+  press itself does not move focus. A touch swipe does not move focus
+  by itself (`design/2026-10-16-message-swipe.md` §7). Where a press
+  opens, closes or changes something, the rule for that action says
+  where focus goes, as for any other input. The ring sits on the
   control's container, so its colour depends on that container: `primary` on the
   surfaces and bubbles, `focus-ring-on-inverse` on the snackbar,
   `focus-ring-on-notice` on a notice banner (§3, each 3:1 or more). Today the Chats list
