@@ -296,12 +296,13 @@ From the top:
   unseen (found on the Pixel 9a, 2026-10-16, running swipe spec §11
   item 17). A preview must not add a second way to do that.
 - A conversation is listed only while the app holds one of its
-  messages, with one exception: a channel the identity has joined is
-  listed before its first post (channel join and leave note §5.3).
-  That row's second line reads `ChannelNoPostsYet` and it shows no
-  time, so its description has a template of its own (§9). After a
-  restart, any other conversation whose messages were all read and not
-  kept is not listed at all.
+  messages, with one exception: a channel that the identity in front
+  has joined is listed before its first post arrives (channel join and
+  leave note §5.3). The second line of such a channel's row reads
+  `ChannelNoPostsYet`, and the row shows no time, so the row's
+  description uses a separate template (§9). After a restart, any other
+  conversation whose messages were all read and not kept is not listed
+  at all.
 - Every time on these screens is the local time the message reached
   this app (`local_at`), never the time a sender asserts
   (`sent_at_ms`), which a peer chooses. Day separators and the
@@ -590,7 +591,7 @@ that exist.
 | `TimePm` | {hour}:{minute} PM | the same, from noon: "1:05 PM", "12:30 PM" |
 | `ConversationDescription` (exists, new value) | {kind}, {unread}, {preview}, {time} | a list row's description as TalkBack reads it (§7), with unread messages. `{kind}` is `DirectConversation` or `ChannelConversation` as today, `{unread}` is `UnreadCount` ("{count} unread"), `{preview}` the subtitle as shown (with "You: " for one's own), `{time}` the list's time as spoken: the time of day for today, "Yesterday", and `DateFull` for any earlier day ("Saturday, 17 October 2026"), never the short row form (§5.2) |
 | `ConversationDescriptionRead` | {kind}, {preview}, {time} | the same, with nothing unread; `{time}` as in `ConversationDescription` |
-| `ConversationDescriptionNoTime` (new) | {kind}, {preview} | the same for a row that shows no time: a channel listed before its first post (§5.2). Its `{preview}` is the row's second line as shown, `ChannelNoPostsYet` ("Channel, No posts yet"). Such a row holds no message, so it has nothing unread, and this one template covers it. Each of the three templates is filled whole: an empty `{time}` or `{unread}` is never left in a template that names it, so the description never ends in a separator. The text is a placeholder; language-culture gives the final English |
+| `ConversationDescriptionNoTime` (new) | {kind}, {preview} | the same, for a row that shows no time: a channel listed before its first post arrives (§5.2). `{kind}` is `ChannelConversation`, and `{preview}` is the row's second line as shown, `ChannelNoPostsYet`: "Channel, No posts yet". Such a row holds no message, so it has nothing unread, and this template alone covers it. Each of the three templates is filled whole: an empty `{time}` or `{unread}` is never left in a template that names it, so the description never ends with a comma. The English is final (language-culture, 2026-12-14) |
 | `Item` (exists, new value) | {author}: {body}. {status}, {time} | a message bubble's label, as TalkBack reads it (§7), on every platform: "You: See you at six. Kept, 01:18". `{time}` is the time of day that the bubble shows, whatever day the message is from. The day is read once, from the separator before that day's messages, not on every bubble |
 
 The weekday, month, date and time values are final (language-culture,
@@ -734,14 +735,15 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     conversation row as name, kind, unread count, last message, time,
     the name once, and never the avatar: a person's
     check, as swipe spec §11 item 12, blocked until TalkBack reaches the
-    app. What the row's description holds is checked now, without
-    TalkBack, by a view test of the rendered row's description (as
+    app. The text of a row's description is checked now, without
+    TalkBack, by a view test of the rendered row (as
     `crates/human/ui-slint/tests/views.rs` checks the unread and read
-    templates): a channel listed before its first post reads
-    `ConversationDescriptionNoTime` filled, kind then `ChannelNoPostsYet`,
-    with nothing after it; and a row whose last message is from before
-    yesterday reads its time as `DateFull`, not the row's short date
-    (§9).
+    templates), in two cases. (a) The row of a channel listed before
+    its first post arrives is described by
+    `ConversationDescriptionNoTime` with its placeholders filled: the
+    kind, then `ChannelNoPostsYet`, and nothing after it. (b) A row
+    whose last message is from a day before yesterday reads its time
+    as `DateFull`, not as the row's short date (§9).
 20. With the list and a conversation side by side, Back leaves the app.
     Back in the app afterwards shows the same conversation selected,
     with its draft.
