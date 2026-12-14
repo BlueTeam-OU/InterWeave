@@ -173,10 +173,16 @@ ui_texts! {
     /// sections 7 and 9): `{kind}` is what the conversation is, `{unread}`
     /// its unread count's text, `{preview}` the last message as the list
     /// shows it, `{time}` the list's time. Three whole templates rather than
-    /// one with optional parts, so a translation can reorder each.
+    /// one with optional parts, so a translation can reorder each, and no
+    /// placeholder is ever filled with nothing.
     ConversationDescription => "{kind}, {unread}, {preview}, {time}",
     /// The same, with nothing unread.
     ConversationDescriptionRead => "{kind}, {preview}, {time}",
+    /// The same for a row with no message and so no time: only a channel
+    /// listed before any post (`only_a_channel_is_listed_with_no_message`),
+    /// whose `{preview}` is the words in the preview's place.
+    // PLACEHOLDER (en)
+    ConversationDescriptionNoTime => "{kind}, {preview}",
     /// The list's preview of one's own last message: `{message}` is the
     /// preview text. A template, not a prefix.
     OwnLastMessage => "You: {message}",

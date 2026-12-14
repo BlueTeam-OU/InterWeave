@@ -23,7 +23,7 @@ use interweave_human_core::RowId;
 use interweave_human_ui_model::{
     ChannelAct, ChannelsInput, ConversationKey, HeldIdentity, IdentityKey, IdentityState,
     JoinOutcome, LeaveCounts, LeaveEnding, LeaveTold, RuntimeHost, UiModel, UiText, drawn_channel,
-    placeholder_en,
+    fill, placeholder_en,
 };
 use interweave_human_ui_slint::{View, ViewEvent};
 use interweave_profile_identity::ProfileIdentity;
@@ -624,7 +624,18 @@ fn an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation() {
     let (preview, tag, description) = row_of(&view, "news");
     assert_eq!(preview, en(UiText::ChannelNoPostsYet));
     assert!(tag.is_empty());
-    assert!(description.contains(en(UiText::ChannelNoPostsYet)));
+    // No time, so no slot for one: never "Channel, No posts yet, ".
+    assert_eq!(
+        description,
+        fill(
+            en(UiText::ConversationDescriptionNoTime),
+            &[
+                ("kind", en(UiText::ChannelConversation)),
+                ("preview", en(UiText::ChannelNoPostsYet)),
+            ],
+        )
+    );
+    assert!(!description.trim_end().ends_with(','), "{description:?}");
     assert!(
         labelled(&view, en(UiText::ChannelNoPostsYet)).is_empty(),
         "no empty state before it is open"

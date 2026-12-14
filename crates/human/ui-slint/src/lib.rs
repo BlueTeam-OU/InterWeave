@@ -3762,8 +3762,16 @@ impl View {
                 };
                 // A count of zero is read aloud on every row and says
                 // nothing, so a row with nothing unread has its own
-                // template, without one.
-                let description = if summary.unread == 0 {
+                // template, without one; and a row with no message has no
+                // time, so its own template, without one, rather than a
+                // dangling ", " (tests/channels.rs
+                // `an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation`).
+                let description = if summary.last.is_none() {
+                    fill(
+                        placeholder_en::text(UiText::ConversationDescriptionNoTime),
+                        &[("kind", kind), ("preview", &said_preview)],
+                    )
+                } else if summary.unread == 0 {
                     fill(
                         placeholder_en::text(UiText::ConversationDescriptionRead),
                         &[("kind", kind), ("preview", &said_preview), ("time", &time)],
