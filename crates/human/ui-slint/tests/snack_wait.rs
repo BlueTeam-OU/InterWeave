@@ -339,11 +339,16 @@ fn with_nothing_focused_the_span_is_the_undo_alone() {
     }
 }
 
-/// (g): the anchor's control leaves the screen: the span starts where
-/// focus goes. The anchor is the row Dismiss put focus on; a second
-/// Dismiss of that row replaces the snackbar, and the clock of the new
-/// one takes the anchor from where focus is then, not from the old key.
-/// Mutation: the old anchor key kept after its row has gone.
+/// (g): a replacement snackbar takes its anchor from where focus is
+/// then. The anchor is the row Dismiss put focus on; a second Dismiss of
+/// that row replaces the snackbar (a new id, a fresh clock), whose anchor
+/// is taken from the focus the second Dismiss left, not from the old row.
+/// This does not reach the re-anchor branch (one snackbar staying up
+/// while its anchor's control leaves): every way a row leaves in a
+/// conversation here opens a new snackbar, so that branch is held by the
+/// unit test `an_anchor_that_left_the_page_is_taken_again`
+/// (`snack_wait.rs`), not by this view test. Mutation: the new clock
+/// seeded with the old anchor's key.
 #[test]
 fn an_anchor_whose_row_leaves_is_taken_again_where_focus_goes() {
     let (mut view, mut model, clock, handles) = dismissed_third();
