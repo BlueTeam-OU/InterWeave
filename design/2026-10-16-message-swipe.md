@@ -193,8 +193,8 @@ happened.
     span runs from the action to the anchor: an identity's page draws
     its overflow button in the app bar, but Tab reaches it last, after
     the snackbar's Undo (identities §11), so a Turn off chosen from
-    that overflow, which leaves focus on the button, has the Undo and
-    the button as its span. Where nothing holds focus as the snackbar
+    that overflow, which leaves focus on the button (contact-cards
+    §9, item 1), has the Undo and the button as its span. Where nothing holds focus as the snackbar
     appears, the span is the snackbar alone;
   - the time runs only while focus is outside the span (on a control
     before the span, one after it, or off the page) and the
@@ -214,10 +214,10 @@ happened.
   the span, so the person can Tab to the Undo, or let Orca read on, at
   their own pace for up to 2 minutes, while Shift+Tab above that row
   starts the 6 s. On an identity's page after Turn off, Shift+Tab from
-  the overflow button reaches the Undo, still in the span, while Tab
-  past the button, or Shift+Tab past the Undo, starts the 6 s.
-  contact-cards §5.4.2's Accept is this rule, its span
-  starting at the confirmation row where Accept puts focus. A
+  the overflow button reaches the Undo, still in the span, while Tab on
+  from the button to whatever Tab reaches next, or Shift+Tab from the
+  Undo to the control before it, starts the 6 s. contact-cards
+  §5.4.2's Accept is this rule, its span starting at the confirmation row where Accept puts focus. A
   snackbar with no action is outside this rule: add-a-peer §5.7 and
   android-identity §5's copy snackbar say how long those stay.
 
@@ -981,14 +981,16 @@ passed.
     - with two identities held, both on, the added one the default: on
       the first identity's page, Turn off; while `ConfirmIdentityOff`
       shows, Turn on with its answer held (contact-cards §5.2, "While a
-      change runs"), and Tab to the Undo, shown disabled: the snackbar
-      is still shown 10 s later, as with focus on an enabled Undo;
+      change runs"), and Shift+Tab from the overflow button, where
+      focus stays (contact-cards §9, item 1), to the Undo, shown
+      disabled: the snackbar is still shown 10 s later, as with focus on an enabled Undo;
     - an anchor after the action: on the first identity's page, Turn
       off chosen from the overflow by keyboard, focus left on the
-      overflow button: the snackbar is still shown 10 s later; Shift+Tab
-      to the Undo, then 10 s more: still shown; Tab on from the
-      overflow button, past the span: it closes 6 s later; and Shift+Tab
-      from the Undo to the control before it: it closes 6 s later;
+      overflow button (contact-cards §9, item 1), which Tab reaches
+      after the Undo (identities §11): the snackbar is still shown 10 s
+      later; Shift+Tab to the Undo, then 10 s more: still shown; back on
+      the overflow button, Tab on to the next control Tab reaches,
+      outside the span: it closes 6 s later; and Shift+Tab from the Undo to the control before it: it closes 6 s later;
     - the same on a contact's page (Remove photo), a channel's "Leave
       failed" snackbar (focus on Try again), and Peers (Remove): each
       waits while focus is between where its action left focus and its
