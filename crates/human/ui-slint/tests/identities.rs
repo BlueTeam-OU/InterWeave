@@ -2662,9 +2662,9 @@ fn a_turn_off_snackbar_waits_while_focus_is_on_its_disabled_undo() {
 /// Acceptance 24 on an identity's page, reading order as app.slint
 /// declares it: the overflow button is declared after the page and the
 /// snackbar, so with focus on it as the Undo appears the span is the Undo
-/// and the button. Focus on either holds the snackbar. Mutations: the
-/// old `at >= from` rule with the button ranked in the bar (the Undo
-/// outside the span); the button ranked in the bar under the new rule.
+/// and the button. Focus on either holds the snackbar. Mutation: the old
+/// `at >= from` rule (the Undo, declared before the button, outside the
+/// span).
 #[test]
 fn a_snackbar_waits_while_focus_is_on_the_overflow_button_or_the_undo_before_it() {
     let (mut view, mut model, clock) = turned_off();
