@@ -992,15 +992,15 @@ passed.
     the drawn focus indicator in a screenshot. A case that ends with a
     touch, such as a touch swipe, leaves no indicator to read: a touch
     hides the focus ring, so no ring is drawn after it
-    (`design/2026-10-16-android-look.md` §5, Android review F5). Focus
-    stays on its control, and the ring shows again at the next Tab. The
-    keyboard check of such a case is one Tab after the case's result
-    shows (for a Cancel, after its success shows its snackbar), and
-    the ring then shows on the next control in Tab order after the one
-    named in the "focus goes to" column. A result about scrolling is
-    read before that Tab, since the Tab scrolls to the control it
-    focuses. `uiautomator dump` cannot
-    read keyboard focus: on main 761d72b3 the Android build exposes the
+    (`design/2026-10-16-android-look.md` §5, Android review F5). The
+    touch itself does not move keyboard focus, and the ring shows again
+    at the next Tab. The keyboard check of such a case is one Tab after
+    the case's result shows (for a Cancel, after the snackbar of the
+    successful Cancel shows), and the ring then shows on the next
+    control in Tab order after the one named in the "focus goes to"
+    column. A result about scrolling is read before that Tab, because
+    the Tab scrolls the view to the newly focused control.
+    `uiautomator dump` cannot read keyboard focus: on main 761d72b3 the Android build exposes the
     Slint window as one `View` with no children, and nothing in the
     repository bridges Slint's accessibility tree to Android's (seen on
     the Pixel 9a, 2026-10-16). Once the bridge that item 12 needs exists,
