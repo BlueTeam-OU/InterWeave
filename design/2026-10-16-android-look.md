@@ -185,7 +185,14 @@ From the top:
   held keyboard focus as the person left, however they left (the back
   arrow by Enter, Android's Back by key or gesture, or a notification
   opened), and it is not drawn when no control held keyboard focus, as
-  after a touch in the app (Android review F5). If the conversation
+  after a touch in the app (Android review F5). A touch on the back
+  arrow, or a pointer press on it on the desktop, is itself a touch in
+  the app: the ring is not drawn after it, even when another control,
+  such as the snackbar's Undo, held keyboard focus until the press. The
+  press is the person's last input, and Android's touch mode hides
+  focus after a touch in the same way. Android's Back gesture is not a
+  touch in the app, since the system takes it, and the ring is drawn
+  after it as the list above says. If the conversation
   has no row on Chats when the person comes back, focus goes to the
   "Conversations" title (§9). Whether a direct conversation has a row
   is decided by `design/2026-10-27-start-window.md` §3's rule for what
@@ -747,6 +754,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | the back arrow pressed with Enter, focus on it | that conversation's row, its ring drawn | keyboard, on the phone and the desktop; tests |
     | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
     | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row, no ring drawn (§7, Android review F5) | tests; on the phone, a screenshot shows no ring |
+    | a touch on the back arrow, or a pointer press on it on the desktop, while another control (for example the snackbar's Undo) holds keyboard focus | that conversation's row, no ring drawn (§5) | tests; on the desktop, Tab to the Undo, then a click on the back arrow: no ring in a screenshot, and one Tab then rings the row after it; on the phone, the same with a hardware keyboard and a tap |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
     | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
