@@ -2141,9 +2141,12 @@ words (§5.7.2).
 ## 9. Acceptance
 
 Each item is observable in the running build on both clients unless it
-says otherwise. "Checked by keyboard" means hardware or `adb shell input
-keyevent` with uiautomator's `focused="true"` on Android, the keyboard
-on the desktop. "Two identities" means a profile with endpoints `human`
+says otherwise. "Checked by keyboard" is message-swipe §11 item 21's
+"Keyboard": focus placed with a hardware keyboard or `adb shell input
+keyevent` on Android, the keyboard on the desktop, and read from the
+drawn focus ring. A case that ends with a touch or a pointer press
+draws no ring (`design/2026-10-16-android-look.md` §7), so its check
+is that item's one Tab. "Two identities" means a profile with endpoints `human`
 and `work`, each with a card ("Anna Rossi" and "A. Rossi").
 
 1. **Focus**, every case in one table:
@@ -2193,8 +2196,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | own card row Accepted: Enter, Menu key or Shift+F10 on its bubble | stays on the bubble; no menu opens | keyboard |
    | Undo of Accept or Decline | the proposal row's Accept | keyboard |
    | case S Close | as Decline | keyboard |
-   | the proposal's menu opens (Menu key or Shift+F10 on a row control, long press, secondary click) | its first item | keyboard: Menu key and Shift+F10 from each of Copy PeerId, Open your contact (a warned row), Decline, Accept, and Close (case S); long press (Android) and secondary click (desktop) |
-   | the proposal's menu closes with nothing chosen (Escape, Back, outside) | the control where the key that opened it was pressed; after a long press or secondary click, Copy PeerId | keyboard: opened from Accept, Escape returns focus to Accept; after a secondary click, Escape puts focus on Copy PeerId |
+   | the proposal's menu opens (Menu key or Shift+F10 on a row control, long press, secondary click) | its first item | keyboard: Menu key and Shift+F10 from each of Copy PeerId, Open your contact (a warned row), Decline, Accept, and Close (case S); long press (Android) and secondary click (desktop): no ring is drawn, because the press hid it (look §7), and Enter then chooses the menu's first item, Accept (Close in case S): the confirmation row shows (case S: the row leaves, as Decline) |
+   | the proposal's menu closes with nothing chosen (Escape, Back, outside) | the control where the key that opened it was pressed; after a long press or secondary click, Copy PeerId | keyboard: opened from Accept, Escape returns focus to Accept; after a secondary click (desktop) or a long press (Android), Escape (desktop) or Back closes the menu with no ring drawn, because the press hid it (look §7), and one Tab then draws the ring on the control after Copy PeerId: Open your contact on a row showing `CardSameName`, else Decline, and Close in case S |
    | a menu item that leaves the row in place: Copy PeerId, or Accept refused by a degraded store | as the row above | keyboard: Shift+F10 on Decline, choose Copy PeerId, focus on Decline; with the store degraded, Shift+F10 on Accept, choose Accept, focus on Accept |
    | snackbar appears (except after Accept, above) | stays where it was; the snackbar is reached after the page's content, and it is last in the order except in two places: in a conversation, the composer, or the line a channel shows in the composer's place, comes after the snackbar (message-swipe §6); on an identity's page, the overflow button comes after the snackbar (identities §11) | keyboard |
    | Open your contact {name} on a row showing `CardSameName`, or a shares-a-device link | the contact page title; Back returns to the control that opened it | keyboard |
