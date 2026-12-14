@@ -197,11 +197,13 @@ happened.
       anchor itself, or another control of its row, such as a link),
       or in a menu opened from such a control: the control that the
       page's focus rule then moves focus to (§7 for a row);
-    - where focus was anywhere else, or nowhere: the nearest control
-      in the reading order (below) that is still on the page, on the
-      action's side of where the anchor stood. The span then keeps its place, without the
-      controls that left. Where the new anchor is the action itself,
-      the span is the snackbar and its action.
+    - where focus was anywhere else, or nowhere: the control that is
+      still on the page, on the action's side of where the anchor
+      stood, and nearest to the anchor's old position in the reading
+      order (the bullet on the span, below, defines the reading
+      order). The span then keeps its place, without the controls
+      that left. Where the new anchor is the action itself, the span
+      is the snackbar and its action.
       In this case the anchor's leaving, with nothing else, never
       starts or stops the time: focus outside the span stays outside,
       and focus inside stays inside;
