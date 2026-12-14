@@ -183,12 +183,24 @@ happened.
   timeout to read (rust-ui-dev-01's OBSERVATION 01a27180):
   - its **anchor** is the control the action put focus on (§7), or,
     where the action moved none, the control holding focus as the
-    snackbar appears. If the anchor leaves the screen while the
-    snackbar shows, the control that focus goes to then becomes the
-    anchor. A touch that swiped a row moves focus only when focus was
-    in that row
+    snackbar appears. A touch that swiped a row moves focus only when
+    focus was in that row
     (§7), so a touch swipe's anchor is wherever focus is after it (the
     composer, for example);
+  - **an anchor that leaves the page** while the snackbar shows
+    (removed from it, as a row a late Cancel's success removes, §8; a
+    control scrolled out of view has not left, and stays the anchor) is
+    replaced at once:
+    - where focus was on it, or in a menu opened from it, the control
+      the page's focus rule then moves focus to (§7) becomes the
+      anchor;
+    - where focus was anywhere else, or nowhere, the control that stood
+      next to it on the action's side becomes the anchor, so the span
+      keeps its place, less the control that left. Where that control
+      is the action itself, the span is the snackbar and its action.
+      So the anchor's leaving never starts or stops the time by itself:
+      focus outside the span stays outside, and focus inside stays
+      inside;
   - its **span** is the snackbar, its action, its anchor and every
     control between the anchor and the action in the reading order,
     from whichever of the two comes first to the other. The reading
@@ -210,7 +222,11 @@ happened.
     starts from its full length, and it stops as soon as either is no
     longer true.
     An action shown disabled that still takes focus (contact-cards
-    §5.2, "While a change runs") is in the span;
+    §5.2, "While a change runs") is in the span. Focus on an item of an
+    open menu counts as focus on the control that opened the menu, as
+    §7 says of a row's menu: a menu opened from a control in the span
+    is in the span, and one opened from a control outside it is
+    outside;
   - the desktop window losing the system's focus changes nothing: the
     focus inside the window is what counts;
   - whatever focus and the pointer do, it closes 2 minutes after it
@@ -230,6 +246,13 @@ happened.
   button to the next control that Tab reaches starts the 6 s.
   Shift+Tab from the Undo to the control before it also starts the
   6 s.
+  In a conversation, Tab reaches the app bar (its title and its
+  overflow button, "More options") before the rows, so before the
+  snackbar. A channel's "Leave failed" snackbar (channel-join-leave
+  §7.3) leaves focus on that overflow button (its F13), so its span is
+  the overflow button, every row, the snackbar and its Try again: it
+  waits while focus is anywhere in the conversation's app bar or rows,
+  and its time runs on the composer after it.
   contact-cards §5.4.2's Accept follows this rule; its span starts at
   the confirmation row, where Accept puts focus. A snackbar with no
   action is outside this rule: add-a-peer §5.7 and
@@ -1018,6 +1041,24 @@ passed.
       later. In a second
       run, after the same Turn off, Shift+Tab to the Undo, then
       Shift+Tab again to the control before it: it closes 6 s later;
+    - a menu takes its opener's place: on the identity's page, after
+      the same Turn off, Enter on the overflow button opens its menu
+      with focus on its first item, and the snackbar is still shown
+      10 s later; Escape puts focus back on the button, and it is still
+      shown. In the ten-row conversation, after the Dismiss, Shift+Tab
+      up to the app bar's overflow button and Enter: with its menu
+      open, the snackbar closes 6 s after focus first left the span;
+    - an anchor that leaves the page, by the ui-slint view tests alone
+      (no device run removes a row on cue), in the ten-row conversation
+      after the Dismiss, the view test removing the row focus landed
+      on, as a late Cancel's success would: with focus on the composer,
+      the snackbar closes 6 s after focus reached the composer, the
+      removal not restarting or holding the time; with focus on a row
+      further down, it is still shown 10 s after the removal; with
+      focus on the removed row, focus goes to the next row (§7) and it
+      is still shown 10 s later. On the desktop, the mouse wheel
+      scrolling that row out of view, focus not moved: still shown
+      10 s later;
     - on Android, with the accessibility timeout at its default and a
       hardware keyboard, Tab to the composer, then
       swipe Keep on a row above it by touch: focus stays in the
