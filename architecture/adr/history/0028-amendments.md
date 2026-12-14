@@ -877,8 +877,13 @@ refusal measured for `inbound`. The human store: `v0.5.0` writes
 `user_version` 18 into the same `human.sqlite`, and `v0.4.0`'s `migrate`
 refuses anything above its 13 ("newer than this build's 13; refusing to
 downgrade", `crates/human/store/src/schema.rs` at the tag). Android,
-where the first-run document is the app's and carries `key:`, and the
-platform refuses the older package over the newer.
+where the document is the app's: once the first identity's key is sealed
+it names that identity by `key:` (form 2,
+`crates/config/profile-config/src/provision.rs` at `v0.5.0`), the
+first-run form before it names no endpoint, which `v0.4.0` refuses for
+its Android endpoint `human` not being a configured one
+(`AndroidEndpointNotEnabled`), and the platform refuses the older
+package over the newer.
 
 **Not verified.** What a refused `v0.4.0` start wrote before it refused
 at the overlay (the lock was taken by then; the state was listed only
