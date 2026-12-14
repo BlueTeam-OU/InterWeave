@@ -796,8 +796,9 @@ snackbar Undo; right = nothing."
   row, as for a message (§7). It goes to the next conversation row, or
   the previous one if it was the last, or the Chats screen's
   "Conversations" heading (§7) if the hidden conversation was the only
-  row. A touch that
-  swiped the row leaves focus where it was. After Undo, it goes to the
+  row. A touch that swiped the row does not by itself move focus: focus
+  moves only when it is inside that row as the row leaves. When focus
+  is anywhere else, it stays where it was. After Undo, it goes to the
   restored row.
 - **Focus after the header's "Hide conversation"**, which returns to
   the list (the way a TalkBack user hides a conversation): focus goes
