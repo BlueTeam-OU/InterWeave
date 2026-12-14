@@ -647,7 +647,7 @@ async fn a_conversation_of_one_set_aside_card_stays_listed_wide() {
 /// Listed again (SIGUSR2, as in (c)), B's badge rises by 1; opened, B's
 /// page takes the card out and `RowsNotShown` rises by 1, from none.
 /// Mutation (as run): SIGUSR2 doing nothing -- the hook's line never
-/// comes and B's badge never rises.
+/// comes and the case fails before B's badge is read.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
 async fn a_card_delivered_on_a_damaged_route_counts_from_the_next_listing() {
