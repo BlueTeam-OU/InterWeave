@@ -538,10 +538,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     motion), and the row leaves the page. The Cancel's snackbar (either
     text, above) is shown only now, as §6's first bullet says.
   - **The hold ends** when the store refuses the Cancel, when another
-    action's result shows first, or when no answer has come by the
-    client's hold, whichever comes first. The row then springs back to
-    rest. The hold is at least 1.5 s, and the spring-back starts no
-    later than 2 s after the commit. The row is drawn in whatever state the facade reports by
+    action's result shows first, or when no answer has come in time,
+    whichever comes first. The row then springs back to rest. A refusal
+    or another result springs it back at once. With no answer, the row
+    springs back no sooner than 1.5 s and no later than 2 s after the
+    commit. The row is drawn in whatever state the facade reports by
     then. It is still pending in the transport, so it may already be
     Sending, or accepted by the remote transport. No mark is added.
     The spring-back itself is not announced: nothing has been done
@@ -989,11 +990,11 @@ passed.
     | Dismiss or Cancel from the menu, focus in the row | next row's first control; for Cancel, when it succeeds | keyboard, TalkBack |
     | the same, and the row was the last in the list | previous row's first control | keyboard, TalkBack |
     | the same, and it was the conversation's only row | the conversation's header title; the keyboard does not open | keyboard, TalkBack |
-    | a touch swipe Dismiss or Cancel, TalkBack off, focus elsewhere | stays where it was; the list does not scroll | keyboard (focus a control in another row first) |
-    | a touch swipe on the row that holds keyboard focus | as the three menu rows above | keyboard |
+    | a touch swipe Dismiss or Cancel, TalkBack off, focus elsewhere (for Cancel, when it succeeds) | stays where it was; the list does not scroll | keyboard (focus a control in another row first) |
+    | a touch swipe on the row that holds keyboard focus (for Cancel, when it succeeds) | as the three menu rows above | keyboard |
     | a swipe with TalkBack on | cannot occur: TalkBack takes one-finger swipes, so the person uses the menu | — |
-    | Cancel from the menu, until its answer | that row's first control | tests with a slowed store |
-    | a touch swipe Cancel, focus inside that row, until its answer | stays where it was, in the row slid out or sprung back | tests with a slowed store |
+    | Cancel from the menu, until its answer | that row's first control | the ui-slint view tests with a slowed store |
+    | a touch swipe Cancel, focus inside that row, until its answer | stays where it was, in the row slid out or sprung back | the ui-slint view tests with a slowed store |
     | Undo of Dismiss or Cancel | the restored row's first control | keyboard, TalkBack |
     | Keep or Unkeep from the menu | that row's first control | keyboard, TalkBack |
     | Keep or Unkeep by a touch swipe, focus inside that row | that row's first control | keyboard |
@@ -1009,8 +1010,8 @@ passed.
     | the same, focus elsewhere | stays where it was | tests |
     | Cancel refused | stays where it was: the row never left | tests |
     | Cancel refused after the person left the conversation | stays where it is; the refusal is only announced | tests |
-    | Cancel succeeds after the person left the conversation | stays where it is; the success is only announced | tests with a slowed store |
-    | Cancel from the menu, focus moved out of the row before the success | stays where it is | tests with a slowed store |
+    | Cancel succeeds after the person left the conversation | stays where it is; the success is only announced | the ui-slint view tests with a slowed store |
+    | a Cancel, from the menu or by a touch swipe, and focus moved out of or into the row before the success | as §7 judges it when the row leaves: the next row's first control (else the previous, else the header title) if focus is in the row then, else it stays where it is | the ui-slint view tests with a slowed store |
     | Unkeep refused | stays where it was | tests |
     | Undo of Keep refused | that row's first control | tests |
     | Undo of Unkeep refused | that row's first control | tests |
