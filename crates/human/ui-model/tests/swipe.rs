@@ -2229,6 +2229,30 @@ fn a_received_proposal_keeps_its_conversation_listed_once_its_last_message_is_hi
     }
 }
 
+/// In the listed mode the list keeps a conversation that holds a received
+/// card proposal (`conversations`), so Hide conversation is not offered
+/// there: it would leave the row where it was. Control: the same
+/// conversation without the proposal offers it. Mutation: the proposal
+/// check dropped from `conversation_hide_offered`.
+#[test]
+fn hide_conversation_is_not_offered_while_a_held_proposal_keeps_it_listed() {
+    for with_proposal in [true, false] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = UiModel::new();
+        read(&mut model, &p, 1, 1);
+        read(&mut model, &p, 2, 2);
+        if with_proposal {
+            model.card_received(proposal_from(&p, 3, 3));
+        }
+        assert_eq!(
+            model.conversation_hide_offered(&k),
+            !with_proposal,
+            "proposal {with_proposal}"
+        );
+    }
+}
+
 /// Item 24 (design/2026-10-16-android-look.md §11): after every message
 /// row of a direct conversation is dismissed while it is open and it still
 /// holds a received proposal, Back lands on that conversation's row, which

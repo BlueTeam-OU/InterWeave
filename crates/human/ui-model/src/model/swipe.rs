@@ -514,6 +514,20 @@ impl UiModel {
         {
             return false;
         }
+        // The listed mode lists a held received card proposal's
+        // conversation (`conversations`), so a hide would leave the row
+        // where it was. The windowed mode's summary counts the proposal
+        // among the store's rows, checked above.
+        if self.windowed.is_none()
+            && self.cards.held().any(|(p, _)| {
+                *key == ConversationKey::Direct {
+                    peer: p.peer.clone(),
+                    endpoint: Some(p.endpoint.clone()),
+                }
+            })
+        {
+            return false;
+        }
         let mut shown = self
             .items
             .values()
