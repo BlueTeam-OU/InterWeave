@@ -991,8 +991,9 @@ passed.
     keyboard or `adb shell input keyevent` (Tab, arrows) and read from
     the drawn focus indicator in a screenshot. A case that ends with a
     touch, such as a touch swipe, leaves no indicator to read: a touch
-    ends keyboard focus, so no ring is drawn after it
-    (`design/2026-10-16-android-look.md` §5, Android review F5). The
+    hides the focus ring, so no ring is drawn after it
+    (`design/2026-10-16-android-look.md` §5, Android review F5). Focus
+    stays on its control, and the ring shows again at the next Tab. The
     keyboard check of such a case is one Tab after the touch, and the
     ring then shows on the next control in Tab order after the one
     named in the "focus goes to" column. `uiautomator dump` cannot
