@@ -12,6 +12,10 @@
 #      CLONE — the defect this file exists for (every hand-over exited 2
 #      from .claude/worktrees/…); a forwarder run there reaches it
 #   4. outside a repository: two above the script, as before
+#   5. InterWeave's rules for a fabric tool: the operator's clone before
+#      the fabric's own copy — check_guards_are_wired.sh and
+#      scan_semantic_collisions.sh looked only in the fabric and exited 2
+#      on every local run once the rules moved (j440)
 #
 # Exit codes:
 #   0  all assertions passed
@@ -67,6 +71,33 @@ echo "fabric-root: outside a repository, two above the script"
 mkdir -p "$SANDBOX/plain/tools/gh"
 [[ "$(root_from "$SANDBOX/plain/tools/gh")" == "$SANDBOX/agent-fabric" ]] && pass "no repository: <dir>/../.. stands for the top level" || fail "no repo" "$(root_from "$SANDBOX/plain/tools/gh")"
 
+echo "fabric-root: InterWeave's rules, the operator's before the fabric's"
+# interweave_project_rules: AGENT_FABRIC_OPERATOR, else blueteam-fabric beside
+# the fabric (agent-fabric ADR-045), else, only with neither there, the
+# fabric's own projects/ (the commit CI pins, from before the move). Only the
+# fabric was looked in, so every local run exited 2. An operator that is
+# there but lacks the file fails, never falling back to the pre-move copy
+# (review F1 on PR 918); a failure says where it looked.
+RF="$SANDBOX/rules/agent-fabric"; RO="$SANDBOX/rules/blueteam-fabric"; RX="$SANDBOX/rules/op"
+rel=projects/interweave/integration/gh/guards.json
+mkdir -p "$(dirname "$RF/$rel")" "$(dirname "$RO/$rel")" "$(dirname "$RX/$rel")"
+: > "$RF/$rel"; : > "$RO/$rel"; : > "$RX/$rel"
+# shellcheck source=tools/gh/fabric-root.sh
+rules() { (unset AGENT_FABRIC_OPERATOR; [[ -n "${1:-}" ]] && export AGENT_FABRIC_OPERATOR="$1"; . "$UNDER_TEST"; interweave_project_rules "$RF" guards.json; echo " rc=$?"); }
+[[ "$(rules "$RX")" == "$RX/$rel rc=0" ]] && pass "AGENT_FABRIC_OPERATOR wins" || fail "operator env" "$(rules "$RX")"
+[[ "$(rules)" == "$RO/$rel rc=0" ]] && pass "else blueteam-fabric beside the fabric" || fail "beside" "$(rules)"
+rm -f "$RX/$rel"
+[[ "$(rules "$RX")" == "$RX/$rel (AGENT_FABRIC_OPERATOR) rc=1" ]] \
+    && pass "a named operator without the file: status 1, not the fabric's copy" || fail "named operator lacks it" "$(rules "$RX")"
+rm -f "$RO/$rel"
+[[ "$(rules)" == "$RO/$rel (blueteam-fabric beside agent-fabric) rc=1" ]] \
+    && pass "an operator beside the fabric without the file: status 1, not the fabric's copy" || fail "beside lacks it" "$(rules)"
+rm -rf "$RO"
+[[ "$(rules)" == "$RF/$rel rc=0" ]] && pass "no operator at all: the fabric's own (a pinned pre-move commit)" || fail "fabric's own" "$(rules)"
+rm -f "$RF/$rel"
+[[ "$(rules)" == "$RF/$rel (agent-fabric's own; no blueteam-fabric at $RO) rc=1" ]] \
+    && pass "nowhere: both places named, status 1" || fail "nowhere" "$(rules)"
+
 echo "fabric-root: without the pinned Python, each module hand-over says how to install it"
 # Every forwarder that runs a tools/fabric/github module gets its Python from
 # interweave_fabric_python. A fabric carrying each module and its rules, and
@@ -80,7 +111,7 @@ REPO="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 for case in tools/gh/actions-health.sh:2 tools/checks/run_suite.sh:127 tools/checks/check_guards_are_wired.sh:127 \
             tools/checks/check_workflows_lint.sh:127 tools/checks/scan_semantic_collisions.sh:127; do
     f="${case%%:*}"; want="${case##*:}"
-    out="$(AGENT_FABRIC_ROOT="$NOPY" AGENT_FABRIC_PYTHON="$SANDBOX/no-such-python" bash "$REPO/$f" x 2>&1 </dev/null)"; rc=$?
+    out="$(env -u AGENT_FABRIC_OPERATOR AGENT_FABRIC_ROOT="$NOPY" AGENT_FABRIC_PYTHON="$SANDBOX/no-such-python" bash "$REPO/$f" x 2>&1 </dev/null)"; rc=$?
     [[ $rc -eq $want && "$out" == *"pinned Python is not installed at $SANDBOX/no-such-python"* ]] \
         && pass "$f: exit $want, the install message" || fail "$f without the Python (want $want)" "rc=$rc $out"
 done

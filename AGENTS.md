@@ -360,7 +360,11 @@ shares its `.git` with; `AGENT_FABRIC_ROOT` overrides that path). Forwarders are
 on the fleet's pinned Python (`/usr/local/bin/fabric-python`,
 `AGENT_FABRIC_PYTHON` overrides it), so `cargo xtask checks` needs both.
 Their logic and pins live in the fabric: a fix or a pin bump goes there,
-never into the forwarder. In CI the tree-checks and tool-suites jobs
+never into the forwarder. InterWeave's rules for two of them
+(`guards.json`, `collisions.json`) are the operator's, in the
+blueteam-fabric clone beside agent-fabric (`AGENT_FABRIC_OPERATOR`
+overrides), or in a fabric commit from before they moved
+(`tools/gh/fabric-root.sh`). In CI the tree-checks and tool-suites jobs
 check agent-fabric out at `.agent-fabric/fabric-ref`.
 
 A clone with no fabric where those paths look is not a working
@@ -421,7 +425,7 @@ Implement from the bottom up and make boundaries executable through tests. Do no
 GZCoord, which agent-fabric specifies and implements
 (`communication/gzcoord/`; this project's integration — the channel and
 how a message is carried — is `projects/interweave/integration/gzcoord/`
-there). The procedures are the `gzcoord-send` and `gzcoord-receive`
+in the operator repository, blueteam-fabric). The procedures are the `gzcoord-send` and `gzcoord-receive`
 skills every account has, and the inbox watch is armed as the
 session-start context says; none of it is restated here. What is this
 repository's:
