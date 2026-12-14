@@ -1080,8 +1080,9 @@ impl Ranking for PeersPage<'_> {
     }
 }
 
-/// TEST BUILDS ONLY (the `ui-trace` feature, which no shipped build turns
-/// on): the pages' rankings held against the focus keys a window's Tab
+/// For test builds (the `ui-trace` feature, which
+/// `tools/checks/check_shipped_test_hooks.sh` keeps out of shipped
+/// builds): the pages' rankings held against the focus keys a window's Tab
 /// really visits, which a test of another crate's tree cannot reach
 /// through `pub(crate)` types. The ranking claims to be "the order
 /// app.slint declares", which is the order Tab walks; this is how the

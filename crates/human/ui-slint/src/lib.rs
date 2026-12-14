@@ -57,7 +57,8 @@ mod refusal;
 mod scan_images;
 mod snack_wait;
 /// The snackbar waits' rankings held against a real window's Tab walk, for
-/// the tests (`snack_wait::probe`); test builds only.
+/// the tests (`snack_wait::probe`); for test builds, which
+/// `tools/checks/check_shipped_test_hooks.sh` holds the shipped ones to.
 #[cfg(feature = "ui-trace")]
 pub use snack_wait::probe as rank_probe;
 mod store_screen;
@@ -3730,8 +3731,9 @@ impl View {
 
     /// Tell the view where the mouse pointer is, from the platform's own
     /// report (the desktop's winit hook, `on_window_focus`), in logical
-    /// pixels; `None` when it left the window. Only a position: nothing is
-    /// dispatched until a snackbar appears (`replay_pointer`).
+    /// pixels; `None` when it left the window. A position alone: a move
+    /// is dispatched when a snackbar appears (`replay_pointer`,
+    /// `a_snackbar_appearing_under_a_resting_pointer_holds`).
     pub fn set_pointer(&self, at: Option<slint::LogicalPosition>) {
         self.shared.borrow_mut().pointer.at = at;
     }
@@ -6709,7 +6711,8 @@ fn minimised_closes_show(
 
 /// Where the mouse pointer is, as the platform last reported it. `at` is
 /// in the window's logical pixels, `None` once the pointer left the window
-/// or none was ever seen (a phone's touch is never reported here). Slint
+/// or none was ever seen (a phone's touch is not reported here,
+/// `winit_events_say_where_the_pointer_is`). Slint
 /// sets a control's hover only from a pointer event, so a snackbar that
 /// appears under a resting pointer would never see it; the view replays
 /// `at` when one appears (`View::replay_pointer`). `pressed`: a mouse

@@ -92,9 +92,10 @@ impl Clock {
 
     /// The list's time for a message at `at_ms` as it is read aloud (look
     /// spec section 9, `ConversationDescription`): its clock time today,
-    /// `Yesterday`, else the whole date (`full_date`), never the short
-    /// form the row draws, which a weekday alone or "Oct 24" would leave
-    /// without its year.
+    /// `Yesterday`, else the whole date (`full_date`), not the short form
+    /// the row draws, which a weekday alone or "Oct 24" would leave
+    /// without its year
+    /// (`a_said_list_time_is_the_whole_date_before_yesterday`).
     pub(crate) fn said_list_time(&self, at_ms: u64) -> String {
         let local = self.local(at_ms);
         match local.day {

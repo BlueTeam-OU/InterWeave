@@ -173,7 +173,9 @@ ui_texts! {
     /// sections 7 and 9): `{kind}` is what the conversation is, `{unread}`
     /// its unread count's text, `{preview}` the last message as the list
     /// shows it, `{time}` the list's time as spoken: the clock time today,
-    /// `Yesterday`, else `DateFull`, never the short row form. Three whole
+    /// `Yesterday`, else `DateFull`, not the short row form
+    /// (`a_row_before_yesterday_reads_its_time_as_the_whole_date` in
+    /// `ui-slint`'s `tests/views.rs`). Three whole
     /// templates rather than
     /// one with optional parts, so a translation can reorder each, and no
     /// placeholder is ever filled with nothing.
@@ -245,7 +247,7 @@ ui_texts! {
     DateThisYear => "{month} {day}",
     /// The same, in another year: `{year}` the four-digit year.
     DateOtherYear => "{month} {day}, {year}",
-    /// A month's full name, in `DateFull` only.
+    /// A month's full name, in `DateFull`.
     JanuaryFull => "January",
     /// A month's full name.
     FebruaryFull => "February",

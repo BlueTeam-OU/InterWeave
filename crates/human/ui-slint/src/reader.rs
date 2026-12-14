@@ -108,8 +108,9 @@ pub(crate) fn sent(clock: &Clock, local_at: u64) -> (String, String) {
         placeholder_en::text(UiText::ReaderSent),
         &[("day", &day), ("time", &time)],
     );
-    // Spoken, a day before yesterday is the whole date, `DateFull`, never
-    // the short one drawn (long-message note, `ReaderSent`).
+    // Spoken, a day before yesterday is the whole date, `DateFull`, not
+    // the short one drawn (long-message note, `ReaderSent`;
+    // `tests::the_sent_line_names_a_date_where_the_list_names_a_weekday`).
     let said_day = match local.day {
         Day::Today | Day::Yesterday => day,
         Day::Weekday(_) | Day::Date { .. } => clock.full_date(local_at),
