@@ -27,7 +27,7 @@ use interweave_human_core::RowId;
 use interweave_human_ui_model::{
     ConversationKey, Intent, RuntimeHost, UiModel, UiText, placeholder_en,
 };
-use interweave_human_ui_slint::{View, ViewEvent};
+use interweave_human_ui_slint::{FocusMode, View, ViewEvent};
 use interweave_profile_identity::ProfileIdentity;
 use interweave_transport_api::{EndpointId, TransportIdentity};
 use slint::platform::{Key, WindowEvent};
@@ -303,6 +303,127 @@ fn a_replacement_snackbar_keeps_the_pointer_report_of_a_resting_pointer() {
     );
     advance(&mut view, &mut model, &clock, 10);
     assert!(model.snackbar().is_some(), "held under the pointer");
+}
+
+/// The middle of the snackbar as drawn after a Dismiss of row `at`, found
+/// in a window of its own so the test's window has had no snackbar yet.
+fn snack_spot() -> slint::LogicalPosition {
+    let (mut view, mut model, _clock, handles) = ten_rows();
+    dismiss(&mut view, &mut model, &handles, 2);
+    let bar = ElementHandle::find_by_element_type_name(view.window(), "Snackbar")
+        .next()
+        .expect("the snackbar is drawn");
+    let (at, size) = (bar.absolute_position(), bar.size());
+    slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
+
+/// The pointer as the platform reports it: to Slint, which sets hover, and
+/// to the view, which replays it when a snackbar appears.
+fn pointer_to(view: &View, at: Option<slint::LogicalPosition>) {
+    let window = view.window().window();
+    match at {
+        Some(position) => window.dispatch_event(WindowEvent::PointerMoved { position }),
+        None => window.dispatch_event(WindowEvent::PointerExited),
+    }
+    view.set_pointer(at);
+}
+
+/// Ten rows, the pointer resting on the spot where a Dismiss will draw its
+/// snackbar, and none drawn yet (the UX run's runs 1 and 2).
+fn pointer_rests_where_it_will_appear() -> (View, UiModel, Clock, Vec<i32>) {
+    let spot = snack_spot();
+    let (mut view, mut model, clock, handles) = ten_rows();
+    pointer_to(&view, Some(spot));
+    dismiss(&mut view, &mut model, &handles, 2);
+    advance_ms(&mut view, &mut model, &clock, 100);
+    (view, model, clock, handles)
+}
+
+/// A snackbar that appears under a pointer that has not moved since holds
+/// like one the pointer came to: Slint sets hover only from a pointer
+/// event, so the view replays the last position when one appears. Focus
+/// leaves the span with no pointer event, and the snackbar is still up
+/// well past 6 s, and closes 6 s after the pointer is moved off.
+/// Mutation: `replay_pointer` not called at the end of `render`.
+#[test]
+fn a_snackbar_appearing_under_a_resting_pointer_holds() {
+    let (mut view, mut model, clock, _) = pointer_rests_where_it_will_appear();
+    view.window().set_focus_id("header-title".into());
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(view.window().get_snack_pointer_on(), "reported on");
+    assert!(model.snackbar().is_some(), "held past 6 s by the pointer");
+    pointer_to(&view, Some(slint::LogicalPosition::new(1.0, 1.0)));
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.snackbar().is_some(), "5 s after it moved off");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.snackbar().is_none(), "6 s after it moved off");
+}
+
+/// The other direction: a pointer that left while no snackbar was drawn
+/// holds nothing of the next. Moved elsewhere in the window, and gone from
+/// the window, each after a first snackbar held and closed. Mutation: the
+/// position kept when the pointer exits (`set_pointer(None)` ignored).
+#[test]
+fn a_pointer_that_left_while_no_snackbar_was_up_holds_the_next_not() {
+    for leaves in [
+        Some(slint::LogicalPosition::new(1.0, 1.0)),
+        None::<slint::LogicalPosition>,
+    ] {
+        let (mut view, mut model, clock, handles) = pointer_rests_where_it_will_appear();
+        view.window().set_focus_id("header-title".into());
+        advance(&mut view, &mut model, &clock, 3);
+        assert!(view.window().get_snack_pointer_on(), "control: held");
+        // The first snackbar goes at its cap, with the pointer on it.
+        advance(&mut view, &mut model, &clock, 120);
+        assert!(model.snackbar().is_none(), "control: the cap");
+        assert!(!view.window().get_snack_pointer_on(), "reset with it");
+        pointer_to(&view, leaves);
+        dismiss(&mut view, &mut model, &handles, 6);
+        advance_ms(&mut view, &mut model, &clock, 100);
+        view.window().set_focus_id("header-title".into());
+        advance(&mut view, &mut model, &clock, 1);
+        assert!(!view.window().get_snack_pointer_on(), "{leaves:?}");
+        advance(&mut view, &mut model, &clock, 6);
+        assert!(model.snackbar().is_none(), "{leaves:?}: closed in 6 s");
+    }
+}
+
+/// With a button down the move is not replayed: it would be a drag's.
+/// Mutation: the pressed check dropped.
+#[test]
+fn no_move_is_replayed_while_a_button_is_down() {
+    let spot = snack_spot();
+    let (mut view, mut model, _clock, handles) = ten_rows();
+    pointer_to(&view, Some(spot));
+    view.set_pointer_pressed(true);
+    dismiss(&mut view, &mut model, &handles, 2);
+    assert!(!view.window().get_snack_pointer_on(), "nothing replayed");
+}
+
+/// A replayed move reaches Slint as any move does: no row's swipe starts
+/// or ends, nothing is dismissed or undone, and keyboard mode and focus
+/// stay. Mutation: the replay sent as a press.
+#[test]
+fn a_replayed_pointer_starts_no_swipe_and_changes_no_focus_mode() {
+    let spot = snack_spot();
+    let (mut view, mut model, _clock, handles) = ten_rows();
+    pointer_to(&view, Some(spot));
+    view.window().global::<FocusMode<'_>>().set_keyboard(true);
+    dismiss(&mut view, &mut model, &handles, 2);
+    let focus = view.window().get_focus_id();
+    let rows = view.window().get_messages().row_count();
+    // More snackbars, each replacing the last under the same pointer.
+    dismiss(&mut view, &mut model, &handles, 6);
+    assert!(view.window().get_snack_pointer_on(), "control: replayed");
+    assert!(
+        view.window().global::<FocusMode<'_>>().get_keyboard(),
+        "keyboard mode kept"
+    );
+    assert!(!focus.is_empty(), "control: a row held focus");
+    // Neither a swipe's dismiss nor a tap's Undo ran: the rows are what
+    // they were before the replacement, and its snackbar is up.
+    assert_eq!(view.window().get_messages().row_count(), rows);
+    assert!(model.snackbar().is_some(), "not dismissed by a swipe");
 }
 
 /// (e): the window losing the system's focus changes nothing: the clock
