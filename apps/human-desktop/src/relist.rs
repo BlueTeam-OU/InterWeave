@@ -24,8 +24,9 @@
 //! workspace test run builds carries none of it;
 //! `tools/checks/check_shipped_test_hooks.sh` fails a shipped build whose
 //! graph turns it on (desktop-e2e's
-//! `the_client_this_suite_starts_has_no_write_refusal_hook` sends that
-//! binary SIGUSR2 and expects its default action).
+//! `the_client_this_suite_starts_has_no_relist_hook`, in
+//! `tests/desktop-e2e/tests/human_app/lifecycle.rs`, sends that binary
+//! SIGUSR2 and expects its default action).
 
 use std::sync::mpsc;
 

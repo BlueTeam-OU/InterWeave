@@ -61,8 +61,9 @@ ui-trace = ["interweave-human-ui-slint/ui-trace", "dep:rustix"]
 # tools/checks/check_shipped_test_hooks.sh fails a shipped build whose
 # graph turns any `test-hooks` on. The module's unit tests are compiled
 # without it, in the lib's own test build alone (src/lib.rs), so no
-# binary a workspace test run builds carries the hook (desktop-e2e's
-# `the_client_this_suite_starts_has_no_write_refusal_hook`).
+# binary a workspace test run builds carries either hook (desktop-e2e's
+# `the_client_this_suite_starts_has_no_write_refusal_hook` for SIGUSR1
+# and `the_client_this_suite_starts_has_no_relist_hook` for SIGUSR2).
 # It also turns on app-core's `test-hooks`, whose Leave race and send
 # hold the environment names (`INTERWEAVE_TEST_LEAVE_RACE`,
 # `INTERWEAVE_TEST_SEND_HOLD_FILE`, app-core's src/test_hooks.rs), for

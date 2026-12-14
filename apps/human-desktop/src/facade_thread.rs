@@ -85,8 +85,10 @@ pub enum ToFacade {
         /// Where the dialog stands.
         moment: interweave_human_app_core::test_hooks::MoveMoment,
     },
-    /// TEST/DEBUG BUILDS ONLY: every held identity lists its conversation
-    /// summaries again, as a real `ClientEvent::UnreadInStore` makes it
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`; desktop-e2e's
+    /// `the_client_this_suite_starts_has_no_relist_hook`): every held
+    /// identity lists its conversation summaries again, as a real
+    /// `ClientEvent::UnreadInStore` makes it
     /// (`Facade::relist_as_unread_in_store`), sent by SIGUSR2
     /// (`src/relist.rs`).
     #[cfg(any(test, feature = "test-hooks"))]
@@ -556,7 +558,9 @@ impl FacadeThread {
             .is_ok()
     }
 
-    /// TEST/DEBUG BUILDS ONLY: what asks the facade to list every held
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`; desktop-e2e's
+    /// `the_client_this_suite_starts_has_no_relist_hook`): what asks the
+    /// facade to list every held
     /// identity's summaries again ([`ToFacade::Relist`]), for a thread
     /// other than the window's (SIGUSR2's watch, `src/relist.rs`); it
     /// answers false once the facade thread has ended. Its sender keeps
