@@ -20,7 +20,7 @@
       "$ref": "urn:interweave:schemas:endpoints:endpoint-id"
     },
     "refused": {
-      "$comment": "Present exactly when outcome is refused, checked in this order: id_not_derived (key is not `<EndpointId>.key`); alias_invalid (outside the alias grammar); key_missing (the key file absent or unreadable); key_mismatch (the file's header derives another id than the name's stem); exists (the id is an authored entry's, or an added one's with another alias or other kinds); alias_taken (another entry, authored or added, holds the alias); bound (authored and added entries would pass 64).",
+      "$comment": "Present exactly when outcome is refused, checked in this order: id_not_derived (key is not `<EndpointId>.key`); alias_invalid (outside the alias grammar); key_missing (the key file absent or unreadable); key_mismatch (the file's header derives another id than the name's stem, or names an id its own key does not derive); exists (the id is an authored entry's, or an added one's with another alias or other kinds); alias_taken (another entry, authored or added, holds the alias); bound (authored and added entries would pass 64).",
       "enum": [
         "id_not_derived",
         "alias_invalid",
