@@ -548,9 +548,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     the time given below. The row then springs back to rest. A refusal
     or another result springs it back at once. With no answer, the row
     starts to spring back no sooner than 1.5 s and no later than 2 s
-    after the commit. The row is drawn in whatever state the facade reports by
-    then. It is still pending in the transport, so it may already be
-    Sending, or accepted by the remote transport. No mark is added.
+    after the commit. The row is drawn in whatever state the facade
+    reports by then. It is still pending in the transport, so it may
+    already be Sending, or accepted by the remote transport. No mark is
+    added.
     The spring-back itself is not announced: nothing has been done
     yet, and the answer is announced when it comes. Only a person who
     swiped by touch sees the slide, and §8's first point (the row's
@@ -574,9 +575,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   - Left open: whether the sprung-back row offers Cancel again while
     the first Cancel waits, and what a second Cancel then shows. The
     client lets a second Cancel through, and counts the two as one
-    Cancel;
-    what the facade answers to it is not read. It is rust-ui-dev's to
-    report, and ux-designer's to specify once it is known.
+    Cancel; what the facade answers to the second Cancel is not read.
+    It is rust-ui-dev's to report, and ux-designer's to specify once it
+    is known.
 - **Undo of Cancel when the store refuses the restore** (storage
   degraded or full, RETENTION.md §4):
   - the row stays cancelled, and nothing is sent: a send never goes out
@@ -968,8 +969,9 @@ passed.
     that follows closes the space, and the Cancel's success is
     announced. In a second run, the success arrives within the 1.5 s:
     the space closes at the success, and the row does not spring back
-    first. In a third run, Dismiss from another row's menu before the
-    answer springs the held row back at once, before 1.5 s.
+    first. In a third run, Dismiss is chosen from another row's menu
+    before the Cancel's answer comes. The Cancel's row springs back at
+    once, before 1.5 s.
 20. With a store that refuses writes (in the app-core or ui-model tests,
     and on a device if a test build can make storage refuse):
     - a refused Cancel shows no snackbar, and the storage notice shows.
