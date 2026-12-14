@@ -60,19 +60,22 @@ pub const PROFILE_FORMAT_FILE: &str = "profile-format.json";
 /// 2026-10-21): a build before it would read the encrypted store as a
 /// corrupt file, so it refuses the profile by this marker instead.
 ///
-/// Stage 22 (ADR-0061, ADR-0067) left it at 3, by that reading. A build
-/// at 3 has no reader of the endpoint key files under
+/// Stage 22 (ADR-0061, ADR-0067) left it at 3, by that reading. The
+/// published builds before it, `v0.2.0` to `v0.4.0`, are at 3 too and
+/// have no reader of the endpoint key files under
 /// `<state>/endpoint-keys/`; what would give one an effect is the `key:`
 /// member of an endpoint entry, an EndpointId derived from a key, and the
 /// endpoint overlay's `inbound`, `outbound`, `added` and `advertise`
-/// members, and a build at 3 refuses each by its own strict formats, the
-/// human store's newer schema likewise. The `key:` member, a derived id
-/// and `inbound` were run (the rest read at the tag): the published
-/// `v0.4.0` daemon refused every profile the published `v0.5.0` daemon
-/// had served and changed, and started on a `config.yaml` rewritten
-/// by hand to an `id:` entry with no such overlay, where the unreferenced
-/// key file changes nothing (the run is in ADR-0028's history). What the
-/// unraised number costs is the wording: the refusal
+/// members, and each of those builds refuses every one by its own strict
+/// formats, the human store's newer schema likewise. The `key:` member, a
+/// derived id and `inbound` were run against `v0.4.0` (the rest, and the
+/// two earlier releases, read at their tags): the published `v0.4.0`
+/// daemon refused every profile the published `v0.5.0` daemon had served
+/// and changed, and started only on a `config.yaml` rewritten by hand to
+/// an `id:` entry naming a label (`id: claude`; the derived id was
+/// refused) with no Stage 22 endpoint overlay beside it, where the
+/// unreferenced key file changes nothing (the run is in ADR-0028's
+/// history). What the unraised number costs is the wording: the refusal
 /// names the member it does not know, not that a newer build wrote the
 /// profile.
 pub const PROFILE_FORMAT: u32 = 3;
