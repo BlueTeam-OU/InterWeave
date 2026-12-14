@@ -1958,12 +1958,24 @@ access.
   instead clear focus from a button when it is touched. The tap hides
   the focus ring, as a touch does on every screen
   (`design/2026-10-16-android-look.md` §7), and the next Tab or arrow
-  key draws it again where focus then is. Why hidden: after a tap on
-  t, a ring left on q, a key the person did not touch, reads as a key
-  chosen or stuck. What the ring says, what Enter would press, matters
-  once the person navigates, and navigating draws it; until then a
-  hardware Enter after a tapped key presses no key, because the tap
-  set typing (above). Where a tap
+  key draws it again where focus then is. Why hidden: a touch shows no
+  focus highlight in any other Android app (the platform's touch
+  mode), nor on the app's other screens (look §7, from
+  `design/2026-10-19-android-review.md` F5), and a person brings that
+  habit here. The hypothesis, untested with people, is that after a
+  tap on t, a ring left on q, a key the person did not touch, reads as
+  a key chosen or stuck; a person seen hesitating over the ring, or
+  pressing q to clear it, would confirm it. What the ring says, what
+  Enter would press, matters once the person navigates, and
+  navigating draws it. On R2 and C3, a hardware Enter after a tapped
+  key presses no key, because the tap set typing (above); there the
+  one tap after which Enter presses a control with no ring drawn is a
+  chip that leaves no R2 position empty: focus is on `IdCheckWords`,
+  and Enter can only mean "check" (above). The other identity screens
+  have no typing mode: on them, as on every screen of the app, Enter
+  after a tap presses the control that holds focus, with no ring
+  drawn, because neither the tap nor hiding the ring moved focus
+  (look §7). Where a tap
   opens, closes or changes something, the rules below say where focus
   goes, as for any other input.
 - When R2 or C3 opens, and after a chip fills a position, by any

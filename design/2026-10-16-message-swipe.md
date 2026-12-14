@@ -993,7 +993,7 @@ passed.
     the drawn focus indicator in a screenshot. A case that ends with a
     touch, such as a touch swipe, leaves no indicator to read: a touch
     hides the focus ring, so no ring is drawn after it
-    (`design/2026-10-16-android-look.md` §5, Android review F5). The
+    (`design/2026-10-16-android-look.md` §7, Android review F5). The
     touch itself does not move keyboard focus, and the ring shows again
     at the next Tab. The keyboard check of such a case is one Tab after
     the case's result shows (for a Cancel, after the snackbar of the
