@@ -469,17 +469,18 @@ From the top:
 - **Focus.** Every focusable control draws a 3 dp ring 2 dp outside its
   edge when it holds focus while the person uses the keyboard: a Tab
   or an arrow key shows the ring, and a touch or a pointer press hides
-  it. The ring stays hidden until the next Tab or arrow key. The
-  screens of `design/2026-10-19-android-identity.md` are the
-  exception: on each of them a tap keeps the ring drawn on the focused
-  control, as that note's §8 rules. Hiding the
-  ring does not move focus. A press, by touch or by pointer, moves
-  focus onto the pressed control when that control takes focus when
-  pressed (for example, the composer's text field); otherwise the
-  press itself does not move focus. A touch swipe does not move focus
-  by itself (`design/2026-10-16-message-swipe.md` §7). Where a press
-  opens, closes or changes something, the rule for that action says
-  where focus goes, as for any other input. The ring sits on the
+  it. The ring stays hidden until the next Tab or arrow key. On every
+  screen of `design/2026-10-19-android-identity.md`, a tap is the
+  exception: it does not hide the ring, which stays drawn on the
+  focused control, as §8 of that note requires. Hiding the ring does
+  not move focus. A press, by touch or by pointer, moves focus onto
+  the pressed control if that control takes focus on a press (for
+  example, the composer's text field); otherwise the press itself does
+  not move focus. Where a press opens, closes or changes something,
+  the rule for what the press opens, closes or changes says where
+  focus goes, as it does after any other input. A touch swipe does not
+  move focus by itself (`design/2026-10-16-message-swipe.md` §7). The
+  ring sits on the
   control's container, so its colour depends on that container: `primary` on the
   surfaces and bubbles, `focus-ring-on-inverse` on the snackbar,
   `focus-ring-on-notice` on a notice banner (§3, each 3:1 or more). Today the Chats list
