@@ -65,7 +65,7 @@ pub const PROFILE_FORMAT_FILE: &str = "profile-format.json";
 /// `v0.4.0`, are at 3 too (`v0.1.0` is at 3 as well and owed nothing,
 /// ADR-0065 A 2026-11-05) and have no reader of the endpoint key files
 /// under `<state>/endpoint-keys/`; what would give one an effect is the
-/// `key:` member of an endpoint entry, an EndpointId derived from a key,
+/// `key:` member of an endpoint entry, an `EndpointId` derived from a key,
 /// and the endpoint overlay's `inbound`, `outbound`, `added` and
 /// `advertise` members, and each of those builds refuses every one by its
 /// own strict formats, the human store's newer schema likewise. The `key:`
