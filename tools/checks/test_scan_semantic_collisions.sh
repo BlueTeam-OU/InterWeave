@@ -109,7 +109,7 @@ printf 'config=%s cache=%s' "${AGENT_FABRIC_COLLISIONS_CONFIG-<unset>}" "${AGENT
 exit 3
 STUB
 # shellcheck disable=SC2034 # read in hcheck's eval'd conditions
-hrun() { hout="$(env -u AGENT_FABRIC_COLLISIONS_CONFIG -u AGENT_FABRIC_TOOL_CACHE -u INTERWEAVE_TOOL_CACHE AGENT_FABRIC_ROOT="$hstub/fabric" "$@" 2>&1)"; hrc=$?; }
+hrun() { hout="$(env -u AGENT_FABRIC_COLLISIONS_CONFIG -u AGENT_FABRIC_OPERATOR -u AGENT_FABRIC_TOOL_CACHE -u INTERWEAVE_TOOL_CACHE AGENT_FABRIC_ROOT="$hstub/fabric" "$@" 2>&1)"; hrc=$?; }
 # shellcheck disable=SC2034 # read in hcheck's eval'd conditions
 hrepo="$( cd -- "$SCRIPT_DIR/../.." && pwd )"
 hrun bash "$SCAN" --root /elsewhere
@@ -120,6 +120,21 @@ hrun bash "$SCAN"
 hcheck "InterWeave's collisions.json is named" '[[ "$hout" == "config=$hstub/fabric/projects/interweave/integration/gh/collisions.json "* ]]'
 hrun env AGENT_FABRIC_COLLISIONS_CONFIG=/x.json bash "$SCAN"
 hcheck "an explicit AGENT_FABRIC_COLLISIONS_CONFIG wins" '[[ "$hout" == "config=/x.json "* ]]'
+# The rules are the operator's (blueteam-fabric beside the fabric, or
+# AGENT_FABRIC_OPERATOR); the fabric's own copy above is the layout of the
+# commit CI pins, from before they moved. Each place, and neither.
+mkdir -p "$hstub/blueteam-fabric/projects/interweave/integration/gh" "$hstub/op/projects/interweave/integration/gh"
+printf '{}' > "$hstub/blueteam-fabric/projects/interweave/integration/gh/collisions.json"
+printf '{}' > "$hstub/op/projects/interweave/integration/gh/collisions.json"
+hrun env AGENT_FABRIC_OPERATOR="$hstub/op" bash "$SCAN"
+hcheck "AGENT_FABRIC_OPERATOR's collisions.json is named before the fabric's" '[[ $hrc -eq 3 && "$hout" == "config=$hstub/op/projects/interweave/integration/gh/collisions.json "* ]]'
+hrun bash "$SCAN"
+hcheck "the operator clone beside the fabric is named before the fabric's" '[[ $hrc -eq 3 && "$hout" == "config=$hstub/blueteam-fabric/projects/interweave/integration/gh/collisions.json "* ]]'
+rm -rf "$hstub/blueteam-fabric" "$hstub/fabric/projects"
+hrun bash "$SCAN"
+hcheck "rules in neither place: exit 2, naming the operator's path, not a missing agent-fabric" '[[ $hrc -eq 2 && "$hout" == *"collisions.json not found at $hstub/blueteam-fabric/projects/interweave/integration/gh/collisions.json"* && "$hout" != *"agent-fabric not found"* ]]'
+hrun env AGENT_FABRIC_COLLISIONS_CONFIG=/x.json bash "$SCAN"
+hcheck "  and an explicit AGENT_FABRIC_COLLISIONS_CONFIG needs neither" '[[ $hrc -eq 3 && "$hout" == "config=/x.json "* ]]'
 hout="$(AGENT_FABRIC_ROOT="$hstub/none" bash "$SCAN" x 2>&1)"
 # shellcheck disable=SC2034 # read in hcheck's eval'd conditions
 hrc=$?

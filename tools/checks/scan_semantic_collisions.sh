@@ -32,13 +32,16 @@
 #
 # The scan lives in agent-fabric, the control plane checked out beside
 # this working copy: tools/fabric/github/semantic_collisions.py, the same for every
-# project, run with InterWeave's rules there
-# (projects/interweave/integration/gh/collisions.json), which this file names. InterWeave's own copy lived here until then; its
+# project, run with InterWeave's rules
+# (projects/interweave/integration/gh/collisions.json in the operator repository,
+# blueteam-fabric, beside it; tools/gh/fabric-root.sh says where else),
+# which this file names. InterWeave's own copy lived here until then; its
 # suite, test_scan_semantic_collisions.sh, was the port's oracle. This file prints this
 # help itself, and otherwise only locates the scan, names this working
 # copy as --root (an explicit --root after it wins), and hands over. It
-# refuses with exit 2 when agent-fabric is not beside this working copy
-# — nothing falls back to a stale copy.
+# refuses with exit 2 when agent-fabric is not beside this working copy,
+# or InterWeave's rules are in neither place — nothing falls back to a
+# stale copy.
 #
 # Options:
 #   --root <dir>   scan this repository instead of the one containing
@@ -48,7 +51,7 @@
 # Exit codes:
 #   0  no collisions
 #   1  one or more collisions found
-#   2  invocation problem (expected directories missing; or no agent-fabric)
+#   2  invocation problem (expected directories missing; or no agent-fabric, or no rules)
 # <<< help
 
 set -uo pipefail
@@ -60,13 +63,18 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/../gh/fabric-root.sh"
 fabric="$(interweave_fabric_root "$here")"
 target="$fabric/tools/fabric/github/semantic_collisions.py"
-rules="$fabric/projects/interweave/integration/gh/collisions.json"
-[[ -f "$target" && -f "$rules" ]] || {
-    echo "scan_semantic_collisions: agent-fabric not found at $fabric (expected beside this working copy, as projects/agent-fabric, carrying tools/fabric/github/semantic_collisions.py and InterWeave's collisions.json); set AGENT_FABRIC_ROOT or update it. See AGENTS.md §9, agent-fabric beside the checkout." >&2
+[[ -f "$target" ]] || {
+    echo "scan_semantic_collisions: agent-fabric not found at $fabric (expected beside this working copy, as projects/agent-fabric, carrying tools/fabric/github/semantic_collisions.py); set AGENT_FABRIC_ROOT or update it. See AGENTS.md §9, agent-fabric beside the checkout." >&2
     exit 2
 }
 # The rules are named rather than found from the working copy's remote: a
 # test's sandbox has none the fabric knows. An explicit AGENT_FABRIC_COLLISIONS_CONFIG wins.
-export AGENT_FABRIC_COLLISIONS_CONFIG="${AGENT_FABRIC_COLLISIONS_CONFIG:-$rules}"
+if [[ -z "${AGENT_FABRIC_COLLISIONS_CONFIG:-}" ]]; then
+    rules="$(interweave_project_rules "$fabric" collisions.json)" || {
+        echo "scan_semantic_collisions: InterWeave's collisions.json not found at $rules (the operator repository, blueteam-fabric, beside agent-fabric) nor in agent-fabric at $fabric; set AGENT_FABRIC_OPERATOR or AGENT_FABRIC_COLLISIONS_CONFIG, or update the clone. See AGENTS.md §9, agent-fabric beside the checkout." >&2
+        exit 2
+    }
+    export AGENT_FABRIC_COLLISIONS_CONFIG="$rules"
+fi
 py="$(interweave_fabric_python scan_semantic_collisions)" || exit 127
 exec "$py" "$target" --root "$(cd -- "$here/../.." && pwd)" "$@"
