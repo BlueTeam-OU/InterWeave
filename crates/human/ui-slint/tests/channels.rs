@@ -936,6 +936,127 @@ fn leave_failed_offers_try_again_on_its_snackbar() {
     assert_eq!(focus_id(&view), "channel-line-button", "F7");
 }
 
+type Clock = std::rc::Rc<std::cell::Cell<std::time::Instant>>;
+
+/// Step the view's monotonic clock by `ms`, fire the poll, and turn.
+fn advance_ms(view: &mut View, model: &mut UiModel, clock: &Clock, ms: u64) {
+    clock.set(clock.get() + Duration::from_millis(ms));
+    elapse(150);
+    turn(view, model);
+}
+
+fn advance(view: &mut View, model: &mut UiModel, clock: &Clock, secs: u64) {
+    for _ in 0..secs {
+        advance_ms(view, model, clock, 1_000);
+    }
+}
+
+/// A Leave the store refused: `LeaveFailed` with Try again, focus on the
+/// overflow button, the clock's first look taken.
+fn leave_failed() -> (View, UiModel, Clock) {
+    let clock: Clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let mut view = view();
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = one();
+    model.channels_listed(vec![(ch("x"), 1)], Vec::new());
+    open(&mut view, &mut model, "x");
+    open_leave(&mut view, &mut model, "x", LeaveCounts::default());
+    one_labelled(&view, en(UiText::LeaveAction)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    model.leave_ended(&ch("x"), &LeaveEnding::Failed);
+    turn(&mut view, &mut model);
+    assert!(view.window().get_chan_snack_shown(), "control: it shows");
+    assert_eq!(focus_id(&view), "more-options", "control: F13");
+    advance_ms(&mut view, &mut model, &clock, 100);
+    (view, model, clock)
+}
+
+/// Channel join-leave acceptance 9f: the Leave failed snackbar waits while
+/// focus is between the overflow button the failure left it on and Try
+/// again, closes 6 s after focus leaves that span with the pointer off,
+/// and at two minutes whatever focus and the pointer do. Mutations: the
+/// single-shot timer kept; the pointer ignored; the cap dropped; every
+/// control in the span.
+#[test]
+fn the_leave_failed_snackbar_waits_on_the_way_to_try_again() {
+    let (mut view, mut model, clock) = leave_failed();
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.channel_snackbar().is_some(), "focus on the overflow");
+    view.window().set_focus_id("channel-snack-action".into());
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.channel_snackbar().is_some(), "on Try again");
+    // The line and the composer are declared after the snackbar: past
+    // the span, so focus on one runs the time (design ruling on #915).
+    view.window().set_focus_id("composer".into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some(), "5 s of 6 on composer");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "past the span");
+
+    let (mut view, mut model, clock) = leave_failed();
+    view.window().set_focus_id("header-title".into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some(), "5 s above the overflow");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "6 s after leaving");
+    assert!(!view.channel_snack_clock_running(), "its poll stops");
+
+    let (mut view, mut model, clock) = leave_failed();
+    view.window().set_focus_id("header-title".into());
+    view.window().set_chan_snack_pointer_on(true);
+    advance(&mut view, &mut model, &clock, 30);
+    assert!(model.channel_snackbar().is_some(), "held by the pointer");
+    view.window().set_chan_snack_pointer_on(false);
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some());
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "6 s after it left");
+
+    let (mut view, mut model, clock) = leave_failed();
+    advance(&mut view, &mut model, &clock, 119);
+    assert!(
+        model.channel_snackbar().is_some(),
+        "waiting on the overflow"
+    );
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "two minutes");
+}
+
+/// The channel snackbar has no instance over the reader, so focus in the
+/// reader does not hold it: 6 s after focus goes there it closes.
+/// Mutation: the channel's clock ranked with the reader's action.
+#[test]
+fn focus_in_the_reader_does_not_hold_the_leave_failed_snackbar() {
+    let (mut view, mut model, clock) = leave_failed();
+    view.window().set_reader_open(true);
+    advance_ms(&mut view, &mut model, &clock, 100);
+    view.window().set_focus_id("reader-back".into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some(), "5 s of 6 in the reader");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "closed 6 s after");
+}
+
+/// A channel snackbar with no action (Joined) keeps its fixed time with the
+/// view's clock never stepped. Mutation: the clock used for it.
+#[test]
+fn a_channel_snackbar_without_try_again_closes_at_its_fixed_time() {
+    let (mut view, mut model, _) = leave_failed();
+    model.leave_ended(
+        &ch("x"),
+        &LeaveEnding::Done {
+            cancelled: Vec::new(),
+        },
+    );
+    turn(&mut view, &mut model);
+    assert!(view.window().get_chan_snack_action().is_empty());
+    assert!(!view.channel_snack_clock_running());
+    elapse(7_000);
+    turn(&mut view, &mut model);
+    assert!(model.channel_snackbar().is_none(), "closed at its time");
+}
+
 /// Whether `said` is in either of the window's two polite live regions.
 fn announced(view: &View, said: &str) -> bool {
     let w = view.window();

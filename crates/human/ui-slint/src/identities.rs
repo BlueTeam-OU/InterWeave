@@ -18,7 +18,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use interweave_human_ui_model::{
     IdentityFocus, IdentityIntent, IdentityKey, PageItem, RuntimeHost, Said, SendControl,
@@ -30,7 +30,7 @@ use crate::generated::{
     AppWindow, IdComposer, IdListRow, IdListView, IdRow, IdSwitch, IdSwitcherView, IdTransition,
     RemoveDialogShown, ReplaceDialogShown,
 };
-use crate::{Input, Shared, View, enqueue};
+use crate::{Input, Shared, View, enqueue, snack_wait};
 
 /// The overflow's item keys (app.slint's `OverflowEntry.key`), also the
 /// item's focus key after "own-".
@@ -131,6 +131,9 @@ pub(crate) struct IdentityViews {
     focus_seen: Option<u64>,
     /// The switch's snackbar whose time runs, by id.
     snack_timed: Option<u64>,
+    /// Polls the clock of an identity snackbar with an action
+    /// (`snack_wait`).
+    pub(crate) wait_timer: slint::Timer,
     /// The switch's snackbar last announced, by id.
     snack_announced: Option<u64>,
     /// The model's own snackbar as last seen, by id.
@@ -355,6 +358,7 @@ impl IdentityViews {
             composer,
             focus_seen: None,
             snack_timed: None,
+            wait_timer: slint::Timer::default(),
             snack_announced: None,
             model_snack_seen: None,
             send_held: false,
@@ -722,6 +726,7 @@ impl IdentityViews {
         model: &UiModel,
         shared: &Rc<RefCell<Shared>>,
         host: RuntimeHost,
+        monotonic: &Rc<dyn Fn() -> Instant>,
     ) -> Rendered {
         let ids = model.identities();
         let mut focus = None;
@@ -901,7 +906,7 @@ impl IdentityViews {
         }
         self.send_held = held;
 
-        let mut said = self.render_snack(window, model, shared);
+        let mut said = self.render_snack(window, model, shared, monotonic);
 
         // A notification of another identity opening: its transition over
         // the window, said once as it appears (identities §12, WCAG
@@ -963,6 +968,7 @@ impl IdentityViews {
         window: &AppWindow,
         model: &UiModel,
         shared: &Rc<RefCell<Shared>>,
+        monotonic: &Rc<dyn Fn() -> Instant>,
     ) -> Option<String> {
         let ids = model.identities();
         // The switch's snackbar: one at a time with the model's own. A
@@ -1018,7 +1024,7 @@ impl IdentityViews {
             snack = None;
         }
         let mut said = None;
-        if let Some((id, text, _, _)) = &snack {
+        if let Some((id, text, action, _)) = &snack {
             let id = *id;
             if snack_new {
                 // Announced once, as it opens (identities §6.2 step 4).
@@ -1032,10 +1038,53 @@ impl IdentityViews {
                 self.snack_timed = Some(id);
                 let (presses, shared) = (Rc::clone(&self.presses), Rc::clone(shared));
                 let ms = shared.borrow().touch.snackbar_ms;
-                slint::Timer::single_shot(Duration::from_millis(ms), move || {
-                    press(&presses, &shared, IdentityIntent::SnackbarClosed(id));
-                });
+                if action.is_empty() {
+                    // No action to be on the way to: the fixed time.
+                    slint::Timer::single_shot(Duration::from_millis(ms), move || {
+                        press(&presses, &shared, IdentityIntent::SnackbarClosed(id));
+                    });
+                } else {
+                    // Its time waits while focus is between the control it
+                    // was left on and its action (message-swipe section 6,
+                    // `snack_wait`); the pointer's report stands as it is,
+                    // for the instance it is on may be the one it was on.
+                    let wait = snack_wait::SnackWait::new(
+                        id,
+                        ms,
+                        monotonic(),
+                        snack_wait::Anchor::Untaken,
+                    );
+                    let closing = Rc::clone(&shared);
+                    snack_wait::start(
+                        &shared,
+                        window,
+                        &self.wait_timer,
+                        monotonic,
+                        snack_wait::Kind::Identity,
+                        snack_wait::Running {
+                            wait,
+                            surface: snack_wait::Surface::Identity,
+                        },
+                        // Closed through the identity press queue, as the
+                        // window's own close is.
+                        Box::new(move |id| {
+                            press(&presses, &closing, IdentityIntent::SnackbarClosed(id));
+                        }),
+                    );
+                }
             }
+        }
+        // The clock follows its snackbar: another or none dropped, and the
+        // pointer's report goes with the snackbar it was on.
+        snack_wait::follow(
+            shared,
+            &self.wait_timer,
+            snack_wait::Kind::Identity,
+            snack.as_ref().map(|s| s.0),
+            |_| {},
+        );
+        if snack.is_none() {
+            window.set_id_snack_pointer_on(false);
         }
         window.set_id_snack_shown(snack.is_some());
         if let Some((id, text, action, enabled)) = snack {

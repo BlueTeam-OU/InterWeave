@@ -213,7 +213,8 @@ is a green PR that merges.
 applies every gate of the repository's git rules before it arms, posts the basis as a comment and
 prints the watcher line; `--dry-run` says what it would refuse and
 `--help` has each gate. Which changed files are a security boundary is
-agent-fabric's `projects/interweave/integration/gh/arm.json`; where a
+the operator repository's (blueteam-fabric)
+`projects/interweave/integration/gh/arm.json`; where a
 change touches the subject in a file the paths miss, pass `--boundary`
 and propose the path to fabric-coordinator. `--no-boundary "<why>"` lifts
 the boundary gate only with `--waiver <message-id>`: architect-cto's

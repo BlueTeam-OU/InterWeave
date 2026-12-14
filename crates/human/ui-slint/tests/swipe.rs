@@ -90,9 +90,22 @@ fn pending(model: &mut UiModel, row: i64, to: &TransportIdentity, text: &str) {
     );
 }
 
+thread_local! {
+    /// The view's monotonic clock, which [`elapse`] steps with Slint's.
+    static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// Let `ms` pass for the view's timers and its monotonic clock alike: the
+/// real time, which a test that sleeps lets pass, and what was elapsed.
+fn elapse(ms: u64) {
+    CLOCK.with(|c| c.set(c.get() + Duration::from_millis(ms)));
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+}
+
 fn view() -> View {
     i_slint_backend_testing::init_no_event_loop();
-    let view = View::new(RuntimeHost::Embedded).expect("a window");
+    let mut view = View::new(RuntimeHost::Embedded).expect("a window");
+    view.set_monotonic(|| std::time::Instant::now() + CLOCK.with(Cell::get));
     view.window().show().expect("shown");
     view
 }
@@ -523,10 +536,14 @@ fn the_snackbar_closes_after_its_time() {
     model.kept(*item, RowId::from_stored(10));
     view.render(&model);
     assert!(view.window().get_snack_shown());
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(5_000));
+    // Nothing focused: its span is the Undo alone, so its 6 s run from the
+    // clock's first look.
+    view.window().set_focus_id("".into());
+    elapse(100);
+    elapse(5_000);
     let _ = turn(&mut view, &mut model);
     assert!(view.window().get_snack_shown(), "up for 6 s");
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1_100));
+    elapse(1_100);
     let _ = turn(&mut view, &mut model);
     assert!(!view.window().get_snack_shown(), "then closed");
     assert!(model.snackbar().is_none());
@@ -864,9 +881,7 @@ fn picking_the_shown_conversation_keeps_its_undo() {
 /// 5551078222 on #291, its first risk).
 #[test]
 fn a_timed_out_snackbar_leaves_the_screen_at_once() {
-    closing_leaves_the_screen_at_once(|_| {
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(6_100));
-    });
+    closing_leaves_the_screen_at_once(|_| elapse(121_000));
 }
 
 /// The app leaves the foreground before the root takes the closing: as
@@ -1427,9 +1442,11 @@ fn retry_from_the_menu_focuses_the_rows_bubble() {
 
 // --- focus when the snackbar closes under its Undo (§7; §11 item 21) -------
 
-/// Let the snackbar's time run out, and turn.
+/// Let the snackbar close by its two-minute cap, which closes it whatever
+/// focus and the pointer do -- with focus on its Undo, as these tests have
+/// it, its 6 s no longer runs -- and turn.
 fn time_out(view: &mut View, model: &mut UiModel) {
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(6_100));
+    elapse(121_000);
     let _ = turn(view, model);
 }
 

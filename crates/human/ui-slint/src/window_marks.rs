@@ -307,8 +307,8 @@ impl View {
         let marks = self.marks.now.clone();
         let rows: Vec<MarkRow> = marks.iter().map(|mark| self.mark_row(mark)).collect();
         self.focus_below_a_mark_gone(&rows);
-        // Where each focusable mark stands, for the Accept snackbar's span
-        // (`swipe::in_accept_span`).
+        // Where each focusable mark stands, for a snackbar's span
+        // (`snack_wait::ConversationPage`).
         self.shared.borrow_mut().order.marks = rows
             .iter()
             .filter(|r| !r.focus_key.is_empty())

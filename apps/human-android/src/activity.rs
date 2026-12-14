@@ -90,10 +90,15 @@ impl Surface for AndroidSurface {
         self.0.borrow_mut().front_changed(left)
     }
 
-    // A notification of the identity in front: its Chats, whatever page
-    // the person was on (`ModelSide::open_notification`).
     fn show_chats(&mut self) {
         self.0.borrow().show_chats();
+    }
+
+    // A notification of the identity in front: its Chats; a page closes,
+    // and a conversation beside the list stays
+    // (`ModelSide::open_notification`).
+    fn show_front_chats(&mut self) {
+        self.0.borrow().show_front_chats();
     }
 
     // The add form's presses, which the model side turns into the acts

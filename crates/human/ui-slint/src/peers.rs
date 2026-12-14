@@ -364,6 +364,8 @@ pub(crate) struct PeerLists {
     /// The snackbar last drawn, by the model's count, and the one timed.
     snack_seen: u64,
     snack_timed: u64,
+    /// Polls the clock of a snackbar with an action (`snack_wait`).
+    pub(crate) wait_timer: slint::Timer,
     /// The lines Show's code was last drawn for, and whether a code holds
     /// them: drawn again only when they change.
     show_drawn: Option<(Vec<String>, bool)>,
@@ -533,6 +535,7 @@ impl PeerLists {
             add_waiting: false,
             snack_seen: 0,
             snack_timed: 0,
+            wait_timer: slint::Timer::default(),
             show_drawn: None,
             show_guard: None,
             camera: None,
@@ -912,11 +915,16 @@ impl View {
                 }
             })
             .collect();
-        self.shared.borrow_mut().peer_rows = drawn
-            .iter()
-            .zip(&rows)
-            .map(|(d, r)| (d.handle, (r.address.clone(), r.peer.clone())))
-            .collect();
+        {
+            let mut shared = self.shared.borrow_mut();
+            shared.peer_rows = drawn
+                .iter()
+                .zip(&rows)
+                .map(|(d, r)| (d.handle, (r.address.clone(), r.peer.clone())))
+                .collect();
+            // The reading order a snackbar's span is judged in.
+            shared.order.peer_rows = drawn.iter().map(|d| d.handle).collect();
+        }
         update_by_key(
             &*self.peer_lists.rows,
             &mut self.peer_lists.row_keys,
@@ -1234,11 +1242,15 @@ impl View {
             })
             .collect();
         self.peer_lists.quiet_state = quiet;
-        self.shared.borrow_mut().blocks = drawn
-            .iter()
-            .zip(&block_keys)
-            .map(|(d, p)| (d.handle, p.clone()))
-            .collect();
+        {
+            let mut shared = self.shared.borrow_mut();
+            shared.blocks = drawn
+                .iter()
+                .zip(&block_keys)
+                .map(|(d, p)| (d.handle, p.clone()))
+                .collect();
+            shared.order.peer_blocks = drawn.iter().map(|d| d.handle).collect();
+        }
         update_by_key(
             &*self.peer_lists.blocks,
             &mut self.peer_lists.block_keys,
@@ -1249,7 +1261,9 @@ impl View {
     }
 
     /// Peers' snackbar and its timeout, a later one replacing it: its text
-    /// once, for the announcement, when it is new and Peers is on show.
+    /// once, for the announcement, when it is new and Peers is on show. One
+    /// with an action runs the clock of `snack_wait`; one without keeps its
+    /// fixed time (add-a-peer section 5.7).
     fn render_peers_snack(&mut self, peers: &Peers, on_page: bool) -> Option<String> {
         let window = &self.window;
         let (snack, snacks) = peers.snack();
@@ -1261,12 +1275,22 @@ impl View {
             .any(|i| matches!(i, Input::PeersSnackClosed(id) if *id == snacks));
         let shown = on_page && snack.is_some() && !closing;
         window.set_peers_snack_shown(shown);
-        // The pointer's report goes with the snackbar it was on; a new
-        // one sets it again as the pointer moves.
+        // The pointer's report goes with the snackbar it was on, and only
+        // then: a replacement may reuse the same Slint instance, whose
+        // hover does not change, so a newly created instance syncs the
+        // report in its `init` (app.slint).
         if !shown {
             window.set_peers_snack_pointer_on(false);
         }
         window.set_peers_snack_id(i32::try_from(snacks).unwrap_or(i32::MAX));
+        // The clock follows its snackbar: another or none dropped.
+        crate::snack_wait::follow(
+            &self.shared,
+            &self.peer_lists.wait_timer,
+            crate::snack_wait::Kind::Peers,
+            snack.map(|_| snacks),
+            |_| {},
+        );
         let said_snack = snack.map(snack_text);
         if let Some(s) = snack {
             window.set_peers_snack_text(snack_text(s).into());
@@ -1288,7 +1312,30 @@ impl View {
                 window.set_peers_snack_action_focused(false);
                 let shared = Rc::clone(&self.shared);
                 let ms = self.shared.borrow().touch.snackbar_ms;
-                if superseded_snack(s) {
+                if action.is_some() {
+                    // Its time waits while focus is between the control it
+                    // was left on and its action (message-swipe section 6,
+                    // `snack_wait`); the pointer's report stands as it is,
+                    // for the instance it is on may be the one it was on.
+                    let wait = crate::snack_wait::SnackWait::new(
+                        snacks,
+                        ms,
+                        (self.monotonic)(),
+                        crate::snack_wait::Anchor::Untaken,
+                    );
+                    crate::snack_wait::start(
+                        &self.shared,
+                        window,
+                        &self.peer_lists.wait_timer,
+                        &self.monotonic,
+                        crate::snack_wait::Kind::Peers,
+                        crate::snack_wait::Running {
+                            wait,
+                            surface: crate::snack_wait::Surface::Peers,
+                        },
+                        crate::snack_wait::enqueue_closer(&self.shared, Input::PeersSnackClosed),
+                    );
+                } else if superseded_snack(s) {
                     let up = Duration::from_millis(ms.max(NO_ACTION_MIN_MS));
                     close_when_free(slint::ComponentHandle::as_weak(window), shared, snacks, up);
                 } else {
