@@ -826,3 +826,226 @@ fn a_snackbar_without_an_action_closes_at_its_fixed_time() {
     let _ = turn(&mut view, &mut model);
     assert!(model.snackbar().is_none(), "then closed");
 }
+
+// --- The windowed start, the wheel and real focus (acceptance 24) ---------
+
+/// A few frames' worth of the toolkit's work: the testing backend draws
+/// nothing, so each frame's layout is forced by reading where the
+/// elements stand, as a draw would.
+fn settle(view: &View) {
+    for _ in 0..4 {
+        slint::platform::update_timers_and_animations();
+        for element in i_slint_backend_testing::ElementQuery::from_root(view.window()).find_all() {
+            let _ = element.absolute_position();
+        }
+    }
+}
+
+/// The root's part in the windowed mode: the view's window reports
+/// applied, then the model drawn.
+fn apply(view: &mut View, model: &mut UiModel) {
+    settle(view);
+    for event in view.take_window_events() {
+        model.window_event(event);
+    }
+    view.render(model);
+}
+
+/// A `turn` that also carries the window's reports, as the shipped root
+/// does.
+fn turn_windowed(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
+    let out = turn(view, model);
+    apply(view, model);
+    out
+}
+
+/// `secs` one-second steps, windowed.
+fn advance_windowed(view: &mut View, model: &mut UiModel, clock: &Clock, secs: u64) {
+    for _ in 0..secs {
+        clock.set(clock.get() + Duration::from_millis(1_000));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(150));
+        slint::platform::update_timers_and_animations();
+        let _ = turn_windowed(view, model);
+    }
+}
+
+/// `n` read rows from one peer in a model that started windowed, as the
+/// shipped app's does (the rows arrive as a page), opened in a 390 x 600
+/// window; the rows' handles, oldest first.
+fn windowed_read(n: i64) -> (View, UiModel, Clock, Vec<i32>) {
+    use interweave_human_ui_model as m;
+    let clock: Clock = Rc::new(Cell::new(Instant::now()));
+    let mut view = view();
+    let c = Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 600.0));
+    let alice = peer();
+    let mut model = UiModel::new();
+    model.started(
+        Vec::new(),
+        vec![m::StoredSummary {
+            conversation: direct(&alice),
+            unread: u64::try_from(n).expect("positive"),
+            kept: 0,
+            newest: Some(m::NewestRow {
+                table: m::Table::Unread,
+                row: RowId::from_stored(n),
+                received_at: u64::try_from(n).expect("positive"),
+                preview: m::preview::cut("newest"),
+                card: false,
+            }),
+        }],
+        Some(RowId::from_stored(i64::MAX)),
+    );
+    view.select(direct(&alice));
+    let _ = view.take_events(&model);
+    view.render(&model);
+    apply(&mut view, &mut model);
+    let mut asks = model.take_page_asks();
+    assert_eq!(asks.len(), 1, "control: the first page is asked: {asks:?}");
+    let unread = (1..=n)
+        .map(|r| m::ListedInbound {
+            row: RowId::from_stored(r),
+            origin: Origin::Direct {
+                peer: alice.clone(),
+                endpoint: human(),
+            },
+            envelope: HumanChatV2 {
+                v: 2,
+                kind: MessageKind::Text,
+                app_message_id: format!("{:032x}", u128::try_from(r).expect("positive") + 1_000),
+                text: format!("message number {r}"),
+                reply_to: None,
+                sent_at_ms: None,
+                from_endpoint: None,
+            },
+            received_at: u64::try_from(r).expect("positive"),
+        })
+        .collect();
+    model.page_arrived(m::PageRows {
+        ask: asks.remove(0),
+        unread,
+        kept: Vec::new(),
+        proposals: Vec::new(),
+        end: m::PageEnd::Exhausted,
+    });
+    // Read, as a person reading down a conversation leaves them: a read
+    // message offers Dismiss.
+    for r in 1..=n {
+        model.read(RowId::from_stored(r));
+    }
+    let _ = turn_windowed(&mut view, &mut model);
+    let count = view.window().get_messages().row_count();
+    assert_eq!(count, usize::try_from(n).expect("small"), "control: rows");
+    let handles = (0..count).map(|i| handle(&view, i)).collect();
+    (view, model, clock, handles)
+}
+
+/// One notch of a wheel, as a platform reports it, over the list.
+fn notch(view: &View, delta_y: f32) {
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(195.0, 300.0),
+            delta_x: 0.0,
+            delta_y,
+        });
+    slint::platform::update_timers_and_animations();
+}
+
+/// The message rows as laid out: index, count, top and height.
+fn drawn_rows(view: &View) -> String {
+    let rows: Vec<String> = i_slint_backend_testing::ElementQuery::from_root(view.window())
+        .find_all()
+        .into_iter()
+        .filter(|e| {
+            e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::ListItem)
+                && e.accessible_item_selectable() != Some(true)
+        })
+        .map(|e| {
+            format!(
+                "{:?}/{:?}@{:.0}+{:.0}",
+                e.accessible_item_index(),
+                e.accessible_item_count(),
+                e.absolute_position().y,
+                e.size().height
+            )
+        })
+        .collect();
+    rows.join(" ")
+}
+
+/// 40 read rows (the shipped, windowed model), focus taken to one in view
+/// by Tab (a dismissed row's neighbour that focus lands on is such a row:
+/// `a_dismiss_snackbar_waits_while_focus_stays_where_dismiss_put_it`);
+/// then `notches` notches of `delta_y` over the list, the pointer off it,
+/// ten seconds on. Returns whether that row is still in view and where
+/// the next Tab lands.
+fn wheel_then_tab(notches: usize, delta_y: f32) -> (bool, String) {
+    let (mut view, mut model, clock, handles) = windowed_read(40);
+    // The windowed list opens at its newest end, rows 34 to 39 in view; Tab
+    // takes focus to the 38th.
+    tab_to(&view, &format!("item:{}", handles[37]));
+    advance_windowed(&mut view, &mut model, &clock, 1);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("item:{}", handles[37]),
+        "control"
+    );
+    assert!(
+        in_view(&view, 37, 40),
+        "control: the focused row is in view before the wheel; drawn: {}",
+        drawn_rows(&view)
+    );
+    for _ in 0..notches {
+        notch(&view, delta_y);
+        let _ = turn_windowed(&mut view, &mut model);
+    }
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::PointerExited);
+    advance_windowed(&mut view, &mut model, &clock, 10);
+    let shown = in_view(&view, 37, 40);
+    key(&view, Key::Tab);
+    (shown, view.window().get_focus_id().to_string())
+}
+
+/// Control for the test below: a wheel that leaves the anchor's row in
+/// view leaves focus on it, so the next Tab goes on from it.
+#[test]
+fn a_wheel_that_keeps_the_focused_row_in_view_leaves_focus_on_it() {
+    let (shown, landed) = wheel_then_tab(0, 0.0);
+    assert!(shown, "control: the row is still in view");
+    assert!(
+        landed.starts_with("item:") || landed.starts_with("action:"),
+        "Tab went on from the anchor's row, got {landed}"
+    );
+}
+
+/// F2 of the UX run: the wheel scrolling the anchor's row out of view
+/// leaves the keyboard focus on it (message-swipe section 6, "a control
+/// scrolled out of view stays the anchor"; acceptance 24). Read as Slint
+/// holds it, not as `focus-id` says: `focus-id` is written as a control
+/// GAINS focus, so only where the next Tab lands shows focus lost. The
+/// model is the shipped one (started windowed), the notches small and
+/// many, the pointer then off the list.
+///
+/// FAILS, and is ignored, because the toolkit does it: i-slint-core
+/// 1.18.1 `window.rs` drops the focus item at the start of every pointer
+/// event (line 846) and key event (line 1306) while it is clipped out of
+/// view, a row scrolled out of a Flickable included, though the same
+/// crate lets Tab walk onto such a row (`is_visible_or_clipped_by_flickable`,
+/// line 1608). The row's element is alive; no code of ours drops it.
+/// Un-ignore when the decision on the span's rule or the toolkit is made.
+#[test]
+#[ignore = "Slint 1.18.1 drops focus from a control clipped out of view at the next input event (window.rs:846, :1306); a decision for the designer"]
+fn the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it() {
+    let (shown, landed) = wheel_then_tab(8, 120.0);
+    assert!(!shown, "control: the wheel took its row out of view");
+    assert!(
+        landed.starts_with("item:") || landed.starts_with("action:"),
+        "Tab went on from the anchor's row, got {landed}"
+    );
+}
