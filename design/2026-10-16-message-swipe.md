@@ -547,8 +547,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     the Cancel, another action's result shows, or no answer has come by
     the time given below. The row then springs back to rest. A refusal
     or another result springs it back at once. With no answer, the row
-    springs back no sooner than 1.5 s and no later than 2 s after the
-    commit. The row is drawn in whatever state the facade reports by
+    starts to spring back no sooner than 1.5 s and no later than 2 s
+    after the commit. The row is drawn in whatever state the facade reports by
     then. It is still pending in the transport, so it may already be
     Sending, or accepted by the remote transport. No mark is added.
     The spring-back itself is not announced: nothing has been done
@@ -573,7 +573,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     or a refusal is only announced (§6's first bullet).
   - Left open: whether the sprung-back row offers Cancel again while
     the first Cancel waits, and what a second Cancel then shows. The
-    client lets a second Cancel through and counts it as the first;
+    client lets a second Cancel through, and counts the two as one
+    Cancel;
     what the facade answers to it is not read. It is rust-ui-dev's to
     report, and ux-designer's to specify once it is known.
 - **Undo of Cancel when the store refuses the restore** (storage
@@ -967,7 +968,8 @@ passed.
     that follows closes the space, and the Cancel's success is
     announced. In a second run, the success arrives within the 1.5 s:
     the space closes at the success, and the row does not spring back
-    first.
+    first. In a third run, Dismiss from another row's menu before the
+    answer springs the held row back at once, before 1.5 s.
 20. With a store that refuses writes (in the app-core or ui-model tests,
     and on a device if a test build can make storage refuse):
     - a refused Cancel shows no snackbar, and the storage notice shows.
