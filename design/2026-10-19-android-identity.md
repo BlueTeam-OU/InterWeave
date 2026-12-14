@@ -1967,20 +1967,21 @@ access.
   with people, is this: after a tap on the key t, a ring left on the
   key q, which the person did not touch, looks as if q were chosen or
   stuck. A person seen hesitating over the ring, or pressing q to
-  remove the ring, would confirm the hypothesis. The ring shows what
-  Enter would press, and the person needs to know that only once they
-  move focus by keyboard; the Tab or arrow key that moves focus also
-  draws the ring.
+  remove the ring, would confirm the hypothesis. Wherever Enter
+  presses the focused control (on every screen of this note, except
+  on R2 and C3 while the screen is typing), the ring shows what Enter would press, and the person
+  needs to know that only once they move focus by keyboard; the Tab
+  or arrow key that moves focus also draws the ring.
   After a tap, Enter follows the mode that the tap left the screen in
-  (above), and no ring is drawn. After a tap that set typing on R2 or
-  C3, Enter presses no focused control and acts as Enter does in
-  typing mode. After any other tap (a tap that set navigating, or a
-  tap that did not change the mode), Enter presses the control that
-  holds focus, as on every screen of the app, because neither the tap
-  nor hiding the ring moved focus. A tap on a chip that leaves no R2
-  position empty is one of these other taps, because that tap sets
-  navigating: focus is then on `IdCheckWords`, and Enter can only
-  mean "check" (above). The other identity screens have no typing
+  (above), and no ring is drawn. If the screen is typing after the tap
+  on R2 or C3, whether the tap set typing or left the screen typing,
+  Enter presses no focused control and acts as Enter does in typing
+  mode. If the screen is navigating after the tap, whether the tap
+  set navigating or left the screen navigating, Enter presses the
+  control that holds focus, as on every screen of the app, because
+  neither the tap nor hiding the ring moved focus. A tap on a chip
+  that leaves no R2 position empty sets navigating: focus is then on
+  `IdCheckWords`, and Enter can only mean "check" (above). The other identity screens have no typing
   mode, so on them Enter after any tap presses the control that holds
   focus (look §7). Where a tap
   opens, closes or changes something, the rules below say where focus
@@ -2782,9 +2783,15 @@ scale would also be a finding of the Android review
     read as `design/2026-10-16-message-swipe.md` §11 item 21 reads a
     case that ends with a touch. The tap leaves no ring drawn (look
     §7), so the check presses Tab once, and the ring then shows on the
-    control that comes after the named control in Tab order. The focus
-    trace cannot replace this Tab, because the trace names a keypad
-    key without saying which key. If a check taps a key, the tapped
+    control that comes after the named control in Tab order. That Tab
+    is the last input of its run: a Tab sets navigating and moves
+    focus, so a check whose steps go on after the tap (an Enter, a
+    Shift+Tab) is two runs, one that ends at the tap and is read by
+    the Tab, and one that takes the further steps with no Tab before
+    them. A host test reads focus from the model or the focus trace
+    instead, and needs the Tab only where the named control is a
+    keypad key: the focus trace cannot replace the Tab there, because
+    it names a keypad key without saying which key. If a check taps a key, the tapped
     key is not next to the named key in Tab order, so that, if focus
     were wrongly on the tapped key, the Tab would draw the ring on a
     different key from the one the check expects. The checks:
