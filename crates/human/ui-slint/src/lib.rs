@@ -3818,10 +3818,19 @@ impl View {
                     ConversationKey::Channel(_) => UiText::ChannelConversation,
                 });
                 let (preview, tag) = self.channel_preview(summary);
-                let time = summary
+                // Drawn short in the narrow time column, read whole: a
+                // weekday or "Oct 24" alone is no date to a listener
+                // (tests/views.rs
+                // `a_row_before_yesterday_reads_its_time_as_the_whole_date`).
+                let (time, said_time) = summary
                     .last
                     .as_ref()
-                    .map(|l| self.clock.list_time(l.local_at))
+                    .map(|l| {
+                        (
+                            self.clock.list_time(l.local_at),
+                            self.clock.said_list_time(l.local_at),
+                        )
+                    })
                     .unwrap_or_default();
                 // A channel's tag is said where it is drawn, after the
                 // preview: in words, never seen alone (tests/channels.rs
@@ -3844,7 +3853,11 @@ impl View {
                 } else if summary.unread == 0 {
                     fill(
                         placeholder_en::text(UiText::ConversationDescriptionRead),
-                        &[("kind", kind), ("preview", &said_preview), ("time", &time)],
+                        &[
+                            ("kind", kind),
+                            ("preview", &said_preview),
+                            ("time", &said_time),
+                        ],
                     )
                 } else {
                     let count = summary.unread.to_string();
@@ -3858,7 +3871,7 @@ impl View {
                             ("kind", kind),
                             ("unread", &unread),
                             ("preview", &said_preview),
-                            ("time", &time),
+                            ("time", &said_time),
                         ],
                     )
                 };

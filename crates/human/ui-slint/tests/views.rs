@@ -1899,6 +1899,53 @@ fn an_image_without_alt_text_is_named_without_an_empty_alt() {
     }
 }
 
+/// Look spec acceptance 19 (b): a row whose last message is from a day
+/// before yesterday reads its time as `DateFull` in its description, never
+/// the short form the row draws -- a weekday within the week, a short date
+/// before it. Mutation: the description filled with `list_time` -- it
+/// reads "Thursday" and "Jan 1".
+#[test]
+fn a_row_before_yesterday_reads_its_time_as_the_whole_date() {
+    const DAY: u64 = 86_400_000;
+    let alice = peer();
+    let kind = text(UiText::DirectConversation);
+    let own = interweave_human_ui_model::fill(text(UiText::OwnLastMessage), &[("message", "hi")]);
+    // The message reaches this app at 1 ms: Thursday, 1 January 1970, UTC.
+    // Seen from the Sunday after, the row draws "Thursday"; a month on,
+    // "Jan 1". Both are read whole.
+    for (now, drawn) in [(3 * DAY + 60_000, "Thursday"), (31 * DAY, "Jan 1")] {
+        let mut view = view();
+        view.set_clock(move || now, |_| 0);
+        let mut model = UiModel::new();
+        sent(&mut model, 1, &alice, "hi");
+        view.render(&model);
+        let read = interweave_human_ui_model::fill(
+            text(UiText::ConversationDescriptionRead),
+            &[
+                ("kind", kind),
+                ("preview", &own),
+                ("time", "Thursday, 1 January 1970"),
+            ],
+        );
+        let descriptions: Vec<String> = all(&view)
+            .iter()
+            .filter_map(ElementHandle::accessible_description)
+            .map(|d| d.to_string())
+            .collect();
+        assert!(
+            descriptions.contains(&read),
+            "{drawn}: read whole, in {descriptions:?}"
+        );
+        // The control: the row still draws the short form.
+        let row = view
+            .window()
+            .get_conversations()
+            .row_data(0)
+            .expect("a row");
+        assert_eq!(row.time.as_str(), drawn);
+    }
+}
+
 /// A conversation with nothing unread says what it is and no count; once
 /// a message is unread, the count joins it.
 #[test]

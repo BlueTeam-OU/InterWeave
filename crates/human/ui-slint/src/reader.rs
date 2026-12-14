@@ -108,9 +108,17 @@ pub(crate) fn sent(clock: &Clock, local_at: u64) -> (String, String) {
         placeholder_en::text(UiText::ReaderSent),
         &[("day", &day), ("time", &time)],
     );
-    // The full date's own form is the look spec's `DateFull`, which the
-    // build does not have yet: spoken as shown until it does.
-    (shown.clone(), shown)
+    // Spoken, a day before yesterday is the whole date, `DateFull`, never
+    // the short one drawn (long-message note, `ReaderSent`).
+    let said_day = match local.day {
+        Day::Today | Day::Yesterday => day,
+        Day::Weekday(_) | Day::Date { .. } => clock.full_date(local_at),
+    };
+    let said = fill(
+        placeholder_en::text(UiText::ReaderSent),
+        &[("day", &said_day), ("time", &time)],
+    );
+    (shown, said)
 }
 
 /// The text, in bytes, one [`Formatting::step`] measures at most, a line
@@ -286,5 +294,12 @@ mod tests {
         assert_eq!(sent(&clock, now - 2 * DAY).0, "Oct 15, 14:30");
         assert_eq!(sent(&clock, now).0, "Today, 14:30");
         assert_eq!(sent(&clock, now - DAY).0, "Yesterday, 14:30");
+        // Spoken, the date is whole; today and yesterday as drawn.
+        assert_eq!(
+            sent(&clock, now - 2 * DAY).1,
+            "Thursday, 15 October 2026, 14:30"
+        );
+        assert_eq!(sent(&clock, now).1, "Today, 14:30");
+        assert_eq!(sent(&clock, now - DAY).1, "Yesterday, 14:30");
     }
 }

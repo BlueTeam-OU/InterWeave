@@ -649,6 +649,34 @@ fn an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation() {
     assert_eq!(row_of(&view, "news").0, "post 1");
 }
 
+/// Look spec acceptance 19 (a), the second row: a channel whose stored
+/// join the session refused, with no post, is described by
+/// `ConversationDescriptionNoTime` with `ChannelNotJoinedNow` in the
+/// preview's place, and nothing after it: "Channel, Not joined now".
+/// Mutation: the no-time branch taken out -- the description ends ", ".
+#[test]
+fn a_refused_channel_with_no_post_reads_not_joined_now_and_no_time() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.channels_listed(vec![(ch("x"), 1)], Vec::new());
+    model.channels_refused(vec![ch("x")]);
+    turn(&mut view, &mut model);
+    let (preview, tag, description) = row_of(&view, "x");
+    assert_eq!(preview, en(UiText::ChannelNotJoinedNow));
+    assert!(tag.is_empty());
+    assert_eq!(
+        description,
+        fill(
+            en(UiText::ConversationDescriptionNoTime),
+            &[
+                ("kind", en(UiText::ChannelConversation)),
+                ("preview", en(UiText::ChannelNotJoinedNow)),
+            ],
+        )
+    );
+    assert_eq!(description, "Channel, Not joined now");
+}
+
 /// Design §8, F8 and F9: a stored join the session refused reads
 /// `ChannelNotJoinedNow` on its row; its conversation shows
 /// `ChannelNotJoinedLine`, its reason filled, and Try again in the
