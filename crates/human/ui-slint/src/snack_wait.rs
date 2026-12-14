@@ -1225,6 +1225,26 @@ mod tests {
         assert_eq!(page.action(), Rank(CONV_BELOW, 0, 1));
     }
 
+    /// A channel snackbar that appears while the reader is open takes no
+    /// anchor there: the reader's keys rank nowhere for it, so its time
+    /// runs and the anchor waits for a control of the conversation.
+    /// Mutation: the channel page's `reader-*` keys ranked as the reader's
+    /// (the anchor taken at `reader-back`, which would hold the hidden
+    /// snackbar and, once the reader closes, the composer and Send too).
+    #[test]
+    fn a_channel_snackbar_first_seen_in_the_reader_takes_no_anchor_there() {
+        let order = conversation();
+        let page = ConversationPage {
+            order: &order,
+            rtl: false,
+            reader_open: true,
+            channel: true,
+        };
+        let mut anchor = Anchor::Untaken;
+        assert!(!in_span(&mut anchor, "reader-back", &page));
+        assert_eq!(anchor, Anchor::Untaken);
+    }
+
     /// The Chats list and a contact's page, each in its drawn order.
     #[test]
     fn the_list_and_a_contact_page_are_ranked_in_their_order() {
