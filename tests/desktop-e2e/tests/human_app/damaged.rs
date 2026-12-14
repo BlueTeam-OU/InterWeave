@@ -364,16 +364,19 @@ async fn page_to_top(
 
 /// The open conversation's `EarlierUnread` line, reached as a keyboard
 /// reaches it: from the message field, focus moved back one key at a
-/// time, the tree read after each, until focus is on the line. The list
-/// exports only what is in view, and the line, above the oldest row, is
-/// out of view at the opening (measured) and comes into view as focus
-/// nears it: on one run only once focus was on it, on others already
-/// while focus was on the oldest row. Answers the line's name as first
-/// read, and whether focus reached it: read on it, or -- when the page
-/// came too fast for that read -- the line gone after a key pressed with
-/// focus read on the oldest row, the one stop below it. No key is
-/// pressed once focus is on it. Fails when the line never shows.
-async fn step_to_line(window: &Window<'_>, client: &App) -> (String, bool) {
+/// time, the tree read after each, until the line is in the tree. The
+/// list exports only what is in view, and the line, above the oldest
+/// row, is out of view at the opening (measured) and comes into view
+/// with the key that puts focus on the oldest row or on the line itself
+/// (both seen, 2026-12-14). No key is pressed once it shows: its row at
+/// the top edge in view asks for the page above, which can come and
+/// take the line before the next key would reach it, and a key pressed
+/// then moves focus off the row section 7 puts it on (seen: to "More
+/// options"). Where focus was when the page came is not answered: on
+/// one run every read of focus, on the line and the rows below it,
+/// answered false for three seconds after the key (2026-12-14). Answers
+/// the line's name as first read. Fails when the line never shows.
+async fn step_to_line(window: &Window<'_>, client: &App) -> String {
     let field = window
         .until(
             "the message field",
@@ -390,39 +393,14 @@ async fn step_to_line(window: &Window<'_>, client: &App) -> (String, bool) {
     // a clock: a read of the tree after each key costs about half a
     // second here and more under load, past PATIENCE for a page of rows.
     let mut tree = Vec::new();
-    let mut seen = None;
-    let mut on_oldest = false;
     for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
         tokio::task::block_in_place(|| {
             std::thread::sleep(KEY_SETTLE);
             Hand::new().shift_tab();
         });
         tree = window.read().await;
-        match tree.iter().find(|e| any_earlier_unread(e)) {
-            // In view with focus still on the oldest row (seen on some
-            // runs, not on others): one more key puts focus on it.
-            Some(line) => {
-                if seen.is_none() {
-                    seen = Some(line.name.clone());
-                }
-                if window.focused_now(line).await == Some(true) {
-                    return (line.name.clone(), true);
-                }
-                let oldest = tree.iter().find(|e| message("text 100")(e));
-                on_oldest = match oldest {
-                    Some(row) => window.focused_now(row).await == Some(true),
-                    None => false,
-                };
-            }
-            // Gone once seen: the page came before focus could be read on
-            // the line (seen on one run in five). The line is the one stop
-            // above the oldest row, so when the read before this key had
-            // focus there, this key put focus on the line.
-            None => {
-                if let Some(name) = seen {
-                    return (name, on_oldest);
-                }
-            }
+        if let Some(line) = tree.iter().find(|e| any_earlier_unread(e)) {
+            return line.name.clone();
         }
     }
     panic!(
@@ -432,17 +410,20 @@ async fn step_to_line(window: &Window<'_>, client: &App) -> (String, bool) {
     );
 }
 
-/// (a)'s and (d)'s page that holds the cards, brought by focus on A's
-/// line counting `count`: the line counts them before the page, and
-/// holds focus (the top edge, which loads the page above); the page
-/// takes them out of A's badge and the line, which goes, focus landing
-/// on the row that was just below it -- A's oldest text, `text 100` --
-/// as section 7 says for a line whose count reaches zero; `RowsNotShown`
-/// shows `count`; and the page shows no item for them: the list is still
-/// the [`PAGE`] texts, `text 100` first, and nothing names a card's
-/// contact or offers its Accept. Mutations (as run): (d)'s line expected
-/// to count 3 -- fails on the line, read as 2; the row below the line
-/// taken as `text 101` -- fails on focus (section 7); (a)'s card planted
+/// (a)'s and (d)'s page that holds the cards, brought by stepping back
+/// until A's line counting `count` shows: the line counts them before
+/// the page; the page takes them out of A's badge and the line, which
+/// goes, focus landing on A's oldest text, `text 100` -- section 7's
+/// focus table puts it there both ways the walk can leave it: on the
+/// line when its count reaches zero (the row that was just below it),
+/// or on the oldest row at the very top when a row of the top edge goes
+/// (stays on it); which of the two a run takes is the race
+/// [`step_to_line`] names. `RowsNotShown` shows `count`; and the page
+/// shows no item for them: the list is still the [`PAGE`] texts, `text
+/// 100` first, and nothing names a card's contact or offers its Accept.
+/// Mutations (as run): (d)'s line expected to count 3 -- fails on the
+/// line, read as 2; the row focus lands on taken as `text 101` -- fails
+/// on focus (section 7); (a)'s card planted
 /// with no damage, so the page lists it, and the `RowsNotShown` wait
 /// dropped to reach the checks -- fails on "nothing shows a card", the
 /// proposal drawn with its Accept. The list's set size did not change
@@ -454,9 +435,8 @@ async fn the_cards_page(window: &Window<'_>, client: &App, count: u64) {
         text(UiText::EarlierUnread),
         &[("count", &count.to_string())],
     );
-    let (line, focused) = step_to_line(window, client).await;
+    let line = step_to_line(window, client).await;
     assert_eq!(line, counted, "A's line counts the cards before the page");
-    assert!(focused, "focus is on the line when the page is asked for");
     let shown = not_shown(count);
     window
         .until(&format!("{shown:?}"), |e| e.name == shown, || client.log())
