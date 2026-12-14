@@ -29,6 +29,10 @@ mod refuse_writes;
 // built (src/move_race.rs).
 #[cfg(all(unix, any(test, feature = "test-hooks")))]
 mod move_race;
+// TEST/DEBUG BUILDS ONLY: SIGUSR2's relist hook, built as the refusal
+// hook above is (src/relist.rs); window.rs arms it under the feature alone.
+#[cfg(all(unix, any(test, feature = "test-hooks")))]
+mod relist;
 #[cfg(unix)]
 mod signals;
 #[cfg(unix)]

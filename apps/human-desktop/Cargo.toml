@@ -53,7 +53,10 @@ rustix = { workspace = true, features = ["time"], optional = true }
 # a release command line that gains a feature flag.
 ui-trace = ["interweave-human-ui-slint/ui-trace", "dep:rustix"]
 # TEST/DEBUG BUILDS ONLY: SIGUSR1 makes the open store refuse every write
-# (src/refuse_writes.rs), for the migration notice's acceptance item 9.
+# (src/refuse_writes.rs), for the migration notice's acceptance item 9;
+# SIGUSR2 makes every held identity list its conversation summaries
+# again, as the client's `UnreadInStore` does (src/relist.rs), for the
+# start window's acceptance 13b (c) and (g).
 # Built by the tester's own command; off by default, and
 # tools/checks/check_shipped_test_hooks.sh fails a shipped build whose
 # graph turns any `test-hooks` on. The module's unit tests are compiled

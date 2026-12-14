@@ -85,6 +85,12 @@ pub enum ToFacade {
         /// Where the dialog stands.
         moment: interweave_human_app_core::test_hooks::MoveMoment,
     },
+    /// TEST/DEBUG BUILDS ONLY: every held identity lists its conversation
+    /// summaries again, as a real `ClientEvent::UnreadInStore` makes it
+    /// (`Facade::relist_as_unread_in_store`), sent by SIGUSR2
+    /// (`src/relist.rs`).
+    #[cfg(any(test, feature = "test-hooks"))]
+    Relist,
     /// Close the session and stop. The lease is released; the daemon is
     /// not asked to stop (ADR-0040).
     Close,
@@ -406,6 +412,14 @@ impl FacadeThread {
                                         routed(answer);
                                     }
                                 }
+                                // Said once the updates are handed to the
+                                // window: what a tester waits on before it
+                                // reads what they changed.
+                                #[cfg(any(test, feature = "test-hooks"))]
+                                Some(ToFacade::Relist) => {
+                                    routed(side.relist_as_unread_in_store());
+                                    eprintln!("{}", crate::relist::LISTED_AGAIN);
+                                }
                                 Some(ToFacade::Close) | None => {
                                     closing = true;
                                     break;
@@ -540,6 +554,19 @@ impl FacadeThread {
         self.to_facade
             .send(ToFacade::MoveRace { identity, moment })
             .is_ok()
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: what asks the facade to list every held
+    /// identity's summaries again ([`ToFacade::Relist`]), for a thread
+    /// other than the window's (SIGUSR2's watch, `src/relist.rs`); it
+    /// answers false once the facade thread has ended. Its sender keeps
+    /// the command channel open, so a handle dropped without
+    /// [`close`](Self::close) no longer ends the thread by dropping it;
+    /// the window always closes (src/window.rs).
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn relister(&self) -> impl Fn() -> bool + Send + 'static {
+        let to_facade = self.to_facade.clone();
+        move || to_facade.send(ToFacade::Relist).is_ok()
     }
 
     /// The identities held, in held order, and the one in front at start:
