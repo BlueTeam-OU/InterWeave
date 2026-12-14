@@ -469,12 +469,9 @@ From the top:
 - **Focus.** Every focusable control draws a 3 dp ring 2 dp outside its
   edge when it holds focus while the person uses the keyboard: a Tab
   or an arrow key shows the ring, and a touch or a pointer press hides
-  it. The ring stays hidden until the next Tab or arrow key. The
-  screens of `design/2026-10-19-android-identity.md` are the
-  exception: on them the ring is drawn as §8 of that note says,
-  whatever the last input was. A tap there does not hide the ring,
-  which stays drawn on the focused control, and that note's R2 and C3
-  open with the ring drawn on the focused control. Hiding the ring does
+  it. The ring stays hidden until the next Tab or arrow key. This holds
+  on every screen, those of `design/2026-10-19-android-identity.md`
+  included (§8 there). Hiding the ring does
   not move focus. A press, by touch or by pointer, moves focus onto
   the pressed control if that control takes focus on a press (for
   example, the composer's text field); otherwise the press itself does

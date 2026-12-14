@@ -1942,22 +1942,28 @@ access.
     R2 position empty sets navigating, with focus on `IdCheckWords`
     (below). No word is left to type, so the next Enter can only mean
     "check".
-  - R2 and C3 open as typing. Either way the focus ring is drawn on
-    the focused control, so the person sees what Enter would press
-    once they move.
+  - R2 and C3 open as typing. Whether the focus ring is drawn does
+    not depend on the mode: it follows
+    `design/2026-10-16-android-look.md` §7, as on every other screen
+    (A tap, below).
 - The full list (§4 item 4): when it opens, focus is on the current
   position's row; Tab goes app bar arrow, then rows 1 to 24. When it
   closes with nothing changed, focus returns to `IdReviewWords`; when
   a row is chosen, to the keypad's first enabled key (the delete key
   when the word put back leaves no letter enabled), in typing mode;
   when a font change closes it, to the grid's current position.
-- A tap does not move focus. Focus stays on the control that held it and
-  the focus ring stays drawn there, so a person who goes back to the
-  keyboard continues from where they were and sees what Enter would
-  press once they navigate. This is the app's own rule: Android's
-  View system would instead clear focus from a button when it is
-  touched, and
-  the app draws its own focus. Where a tap
+- A tap does not move focus. Focus stays on the control that held it,
+  so a person who goes back to the keyboard continues from where they
+  were. This is the app's own rule: Android's View system would
+  instead clear focus from a button when it is touched. The tap hides
+  the focus ring, as a touch does on every screen
+  (`design/2026-10-16-android-look.md` §7), and the next Tab or arrow
+  key draws it again where focus then is. Why hidden: after a tap on
+  t, a ring left on q, a key the person did not touch, reads as a key
+  chosen or stuck. What the ring says, what Enter would press, matters
+  once the person navigates, and navigating draws it; until then a
+  hardware Enter after a tapped key presses no key, because the tap
+  set typing (above). Where a tap
   opens, closes or changes something, the rules below say where focus
   goes, as for any other input.
 - When R2 or C3 opens, and after a chip fills a position, by any
@@ -3082,15 +3088,18 @@ scale would also be a finding of the Android review
       key, and Enter does nothing. After typing "ab",
       Enter does nothing and Space does nothing, and after each the
       next Enter still does nothing. After "car", Enter takes the
-      "car" chip, and Space then does nothing. While typing, the focus
-      ring shows on the focused control.
+      "car" chip, and Space then does nothing. The focus ring follows
+      look §7 while typing: on an R2 opened by a tap, typed letters
+      draw no ring; after a Tab, the ring shows on the focused control
+      while letters are typed.
     - After a Tab to a key, and after an arrow to a key, Enter and
       Space each press that key, and a second Enter presses it again.
     - On a newly opened R2, a tap on t leaves focus on q, the key that
       held it, now disabled, and Enter and Space then do nothing.
       After taps on c, a and r, Enter takes the "car" chip. After a
-      Tab to a key and a tap on another key, Enter does not press the
-      focused key.
+      Tab to a key and a tap on another key, no ring shows, focus
+      stays on the key the Tab reached, Enter does not press it, and
+      the next Tab draws the ring again.
       After taps on c, a, r and g, a tap on the delete key, then
       Enter, takes the "car" chip; a tap on the clear key, then
       Enter, does nothing. After taps on c, a and r and a tap on the
