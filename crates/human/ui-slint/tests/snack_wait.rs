@@ -25,9 +25,9 @@ use interweave_human_client_api::{
 use interweave_human_core::AppMessageId;
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
-    ConversationKey, Intent, RuntimeHost, UiModel, UiText, placeholder_en,
+    ConversationKey, IdentityKey, Intent, RuntimeHost, UiModel, UiText, placeholder_en,
 };
-use interweave_human_ui_slint::{FocusMode, View, ViewEvent};
+use interweave_human_ui_slint::{CardsPage, FocusMode, View, ViewEvent};
 use interweave_profile_identity::ProfileIdentity;
 use interweave_transport_api::{EndpointId, TransportIdentity};
 use slint::platform::{Key, WindowEvent};
@@ -357,6 +357,135 @@ fn a_snackbar_appearing_under_a_resting_pointer_holds() {
     assert!(model.snackbar().is_some(), "5 s after it moved off");
     advance(&mut view, &mut model, &clock, 2);
     assert!(model.snackbar().is_none(), "6 s after it moved off");
+}
+
+/// The middle of the snackbar as the reader's site draws it.
+fn snack_spot_in_reader() -> slint::LogicalPosition {
+    let (mut view, mut model, _clock, handles) = ten_rows();
+    dismiss(&mut view, &mut model, &handles, 2);
+    view.window().set_reader_open(true);
+    let _ = turn(&mut view, &mut model);
+    let bar = ElementHandle::find_by_element_type_name(view.window(), "Snackbar")
+        .next()
+        .expect("the snackbar is drawn over the reader");
+    let (at, size) = (bar.absolute_position(), bar.size());
+    slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
+
+/// A card page open over Chats, a change's snackbar (Make default done)
+/// drawn on it; the model and window around it.
+fn change_snackbar_on_a_card_page() -> (View, UiModel) {
+    use interweave_human_ui_model::{DefaultEnding, HeldIdentity, IdentityIntent, IdentityState};
+    let key = |tag: &str| IdentityKey::new(endpoint_id(tag).as_str());
+    let held = |default: &str| -> Vec<HeldIdentity> {
+        ["a", "b"]
+            .iter()
+            .enumerate()
+            .map(|(i, tag)| HeldIdentity {
+                key: key(tag),
+                card_name: Some(format!("Name {tag}")),
+                alias: format!("alias-{tag}"),
+                state: IdentityState::Ready,
+                is_first: i == 0,
+                is_default: *tag == default,
+                unread: 0,
+                not_sent: false,
+                key_problem: None,
+            })
+            .collect()
+    };
+    let mut model = UiModel::new();
+    model
+        .identities_mut()
+        .held_changed(held("a"))
+        .expect("held");
+    model.identities_mut().start(None);
+    model.identities_mut().set_changes(true);
+    let mut view = view();
+    let _ = turn(&mut view, &mut model);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenIdentities, false);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    let _ = turn(&mut view, &mut model);
+    let _ = turn(&mut view, &mut model);
+    model
+        .identities_mut()
+        .act(IdentityIntent::MakeDefault(key("b")), false);
+    let _ = turn(&mut view, &mut model);
+    model
+        .identities_mut()
+        .held_changed(held("b"))
+        .expect("held");
+    model
+        .identities_mut()
+        .default_ended(&key("b"), DefaultEnding::Done);
+    let _ = turn(&mut view, &mut model);
+    assert!(view.window().get_id_snack_shown(), "control: it is up");
+    assert!(
+        view.window().get_id_snack_on_cards(),
+        "control: on the page"
+    );
+    (view, model)
+}
+
+/// The identity snackbar keeps its id and moves from the card page to
+/// Chats' pane (the page closes), which draws it at the other Slint site:
+/// the new instance reports the pointer off, so a rest under it is
+/// replayed again.
+fn identity_snackbar_to_chats(view: &mut View, model: &mut UiModel) {
+    view.window().set_cards_page(CardsPage::None);
+    let _ = turn(view, model);
+    assert!(view.window().get_id_snack_shown(), "control: still up");
+    assert!(!view.window().get_id_snack_on_cards(), "control: on Chats");
+}
+
+fn identity_snack_centre(view: &View) -> slint::LogicalPosition {
+    let bar = ElementHandle::find_by_element_type_name(view.window(), "Snackbar")
+        .next()
+        .expect("the identity snackbar is drawn");
+    let (at, size) = (bar.absolute_position(), bar.size());
+    slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
+
+/// A snackbar that Slint re-creates at another site while its id stays
+/// still waits under a pointer that has not moved: the conversation's
+/// moving into the reader, and the identity's moving from a card page to
+/// Chats. Each site's instance starts with the pointer report off, and the
+/// replay is what sets it, so the render's key for the slot must change
+/// with the site. Mutation: `replay_pointer`'s tuple without the reader
+/// and the card-page flags.
+#[test]
+fn a_snackbar_site_change_under_a_resting_pointer_still_waits() {
+    let spot = snack_spot_in_reader();
+    let (mut view, mut model, clock, handles) = ten_rows();
+    pointer_to(&view, Some(spot));
+    dismiss(&mut view, &mut model, &handles, 2);
+    advance_ms(&mut view, &mut model, &clock, 100);
+    view.window().set_reader_open(true);
+    advance_ms(&mut view, &mut model, &clock, 100);
+    view.window().set_focus_id("header-title".into());
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(
+        view.window().get_snack_pointer_on(),
+        "the reader's instance reports the pointer"
+    );
+    assert!(model.snackbar().is_some(), "held past 6 s over the reader");
+
+    let spot = {
+        let (mut view, mut model) = change_snackbar_on_a_card_page();
+        identity_snackbar_to_chats(&mut view, &mut model);
+        identity_snack_centre(&view)
+    };
+    let (mut view, mut model) = change_snackbar_on_a_card_page();
+    pointer_to(&view, Some(spot));
+    identity_snackbar_to_chats(&mut view, &mut model);
+    assert!(
+        view.window().get_id_snack_pointer_on(),
+        "Chats' instance reports the pointer"
+    );
 }
 
 /// The other direction: a pointer that left while no snackbar was drawn

@@ -544,9 +544,15 @@ struct Shared {
     pointer: PointerState,
     /// The snackbars drawn at the last render, one slot per Slint
     /// instance site (conversation, channel, identity, Peers) as
-    /// `(id, on the card pages, on the list)`; a change is an instance
-    /// created or replaced.
-    snacks_drawn: [Option<(i32, bool, bool)>; 4],
+    /// `(id, a flag, a flag, a flag)`; a change is an instance created or
+    /// replaced. Slint draws one slot's snackbar at several sites that
+    /// differ in a window flag, and a flag change creates a new instance
+    /// with its pointer report reset, so each flag that picks a site is in
+    /// the key: the conversation's `on the card pages, on the list,
+    /// reader open`, the channel's `reader open`, the identity's `on the
+    /// card pages`. Covered by
+    /// `a_snackbar_site_change_under_a_resting_pointer_still_waits`.
+    snacks_drawn: [Option<(i32, bool, bool, bool)>; 4],
     refused: u64,
     conversations: HashMap<i32, ConversationKey>,
     items: HashMap<i32, Pressable>,
@@ -3755,14 +3761,15 @@ impl View {
                     w.get_snack_id(),
                     w.get_snack_on_cards(),
                     w.get_snack_on_list(),
+                    w.get_reader_open(),
                 )
             }),
             w.get_chan_snack_shown()
-                .then(|| (w.get_chan_snack_id(), false, false)),
+                .then(|| (w.get_chan_snack_id(), false, false, w.get_reader_open())),
             w.get_id_snack_shown()
-                .then(|| (w.get_id_snack_id(), false, false)),
+                .then(|| (w.get_id_snack_id(), w.get_id_snack_on_cards(), false, false)),
             w.get_peers_snack_shown()
-                .then(|| (w.get_peers_snack_id(), false, false)),
+                .then(|| (w.get_peers_snack_id(), false, false, false)),
         ];
         let at = {
             let mut shared = self.shared.borrow_mut();
