@@ -2919,9 +2919,11 @@ fn load_endpoint_overlay(
     Ok(overlay)
 }
 
-/// The load's key-missing line (`ENDPOINTS.md` §Configured endpoint set,
-/// ADR-0067 A 2026-12-13): one `warn` per composed entry in the
-/// key-missing state, `config.yaml`'s and the overlay's added alike,
+/// The key-missing line, written where the start composes the endpoint
+/// set, `config.yaml`'s entries with the overlay's applied (`ENDPOINTS.md`
+/// §Configured endpoint set, ADR-0067 A 2026-12-13): one `warn` per
+/// composed entry in the key-missing state, `config.yaml`'s and the
+/// overlay's added alike,
 /// with its `EndpointId`, its alias and the cause's class. Nothing read
 /// from the file and no path: the cause is [`interweave_profile_config::KeyMissing::cause`]'s
 /// closed set. It refuses nothing; the entry keeps its lease and routes.
