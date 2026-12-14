@@ -28,8 +28,14 @@
 //! changes no count from none, so (b) shows only that no count changed;
 //! the empty conversation's `ShareCardOffer` in (e), which the desktop
 //! does not draw (no such string exists in `ui-model`'s labels), so (e)
-//! checks only that C opens with no item and its badge at 0; a screen
-//! reader's own speech (announcements are read off the bus).
+//! checks only that C opens with no item and its badge at 0; (a)'s and
+//! (d)'s "focus as section 7's row for a count reaching zero" whenever
+//! the key that shows the line leaves focus on the oldest row, not on
+//! the line -- a race [`step_to_line`] names; on those runs the line
+//! goes with nothing focused on it and only focus staying on `text 100`
+//! is checked, so the rule itself stands on `crates/human/ui-slint/tests/
+//! window.rs`' `focus_on_the_line_at_zero_goes_to_the_row_below`; a
+//! screen reader's own speech (announcements are read off the bus).
 
 use std::time::Duration;
 
@@ -413,12 +419,12 @@ async fn step_to_line(window: &Window<'_>, client: &App) -> String {
 /// (a)'s and (d)'s page that holds the cards, brought by stepping back
 /// until A's line counting `count` shows: the line counts them before
 /// the page; the page takes them out of A's badge and the line, which
-/// goes, focus landing on A's oldest text, `text 100` -- section 7's
-/// focus table puts it there both ways the walk can leave it: on the
-/// line when its count reaches zero (the row that was just below it),
-/// or on the oldest row at the very top when a row of the top edge goes
-/// (stays on it); which of the two a run takes is the race
-/// [`step_to_line`] names. `RowsNotShown` shows `count`; and the page
+/// goes, focus landing on A's oldest text, `text 100`: with focus on
+/// the line, section 7's row for a count reaching zero puts it on the
+/// row that was just below; with focus already on `text 100`, the line
+/// goes with nothing focused on it and focus stays. Which of the two a
+/// run takes is the race [`step_to_line`] names; the module header says
+/// what the second leaves unchecked. `RowsNotShown` shows `count`; and the page
 /// shows no item for them: the list is still the [`PAGE`] texts, `text
 /// 100` first, and nothing names a card's contact or offers its Accept.
 /// Mutations (as run): (d)'s line expected to count 3 -- fails on the
