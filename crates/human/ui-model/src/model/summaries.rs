@@ -620,12 +620,12 @@ mod tests {
         assert_eq!(now.unread, 1, "an own row is never unread");
     }
 
-    /// In the windowed mode a card someone sent counts in the badge and is
-    /// the preview, as a card (contact-cards §5.4.5); resolved unread, it
-    /// leaves the count. A model given a whole listing keeps cards out of
-    /// both, as it always has. Mutation: the card's arrival not counted.
+    /// A card someone sent counts in the badge and is the preview, as a
+    /// card (contact-cards §5.4.5, start-window §3); read, it leaves the
+    /// count. A model given a whole listing counts and previews it alike,
+    /// from the proposal it holds. Mutation: the card's arrival not counted.
     #[test]
-    fn a_card_counts_in_the_badge_in_the_windowed_mode_only() {
+    fn a_card_counts_in_the_badge_in_both_modes() {
         let mut model = UiModel::new();
         model.started(Vec::new(), Vec::new(), None);
         model.window_input(crate::model::window::WindowInput::Opened(direct(P)));
@@ -643,10 +643,11 @@ mod tests {
 
         let mut listed_mode = UiModel::new();
         listed_mode.card_arrived(card(3, P, 40));
-        assert!(
-            listed_mode.conversations().is_empty(),
-            "the listed mode lists no card"
-        );
+        let held = listed(&listed_mode, P);
+        assert_eq!(held.unread, 1, "the listed mode counts it too, once");
+        assert!(held.last.as_ref().unwrap().card);
+        listed_mode.read(RowId::from_stored(3));
+        assert_eq!(listed(&listed_mode, P).unread, 0, "read, it leaves it");
     }
 
     /// A card the store already counts, handed over with a page or a

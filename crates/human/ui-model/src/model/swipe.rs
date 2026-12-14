@@ -558,11 +558,21 @@ impl UiModel {
         // The last shown message of a conversation the store holds nothing
         // unread or kept of takes the conversation off the list with it, as
         // in a model that lists only what it holds; the summary would
-        // otherwise go on listing it.
-        let nothing_left = !self
-            .items
-            .values()
-            .any(|i| i.conversation == conversation && !i.hidden);
+        // otherwise go on listing it. A received card proposal the model
+        // holds, read or not, is a row of the conversation the app can show
+        // and keeps it listed (start-window §3), so it is something left.
+        let proposal_left = self.cards.held().any(|(p, _)| {
+            conversation
+                == ConversationKey::Direct {
+                    peer: p.peer.clone(),
+                    endpoint: Some(p.endpoint.clone()),
+                }
+        });
+        let nothing_left = !proposal_left
+            && !self
+                .items
+                .values()
+                .any(|i| i.conversation == conversation && !i.hidden);
         if nothing_left
             && let Some(windowed) = self.windowed.as_mut()
             && windowed.unread_of(&conversation) == 0
