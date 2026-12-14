@@ -600,9 +600,9 @@ last bullet's.
   shows.
   **The posts the Leave cancelled** are treated as the posts of a
   single Cancel are (STATE.md, A 2026-12-05). Each is gone from the
-  conversation at once, as a cancelled post is gone at once after a
-  Cancel (the swipe note §5:
-  "slides out, then the space closes"), whether or not it may have
+  conversation at once, as a cancelled post is gone at once when its
+  Cancel succeeds (the swipe note §5: "the space closes when the
+  Cancel succeeds"), whether or not it may have
   reached the channel. A Cancel says "may have reached" in its
   snackbar, not on the post (the swipe note §8). The Leave says so in
   its dialog, before the act (`LeavePendingMayHaveReached`,
