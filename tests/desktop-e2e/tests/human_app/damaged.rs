@@ -369,8 +369,10 @@ async fn page_to_top(
 /// out of view at the opening (measured) and comes into view as focus
 /// nears it: on one run only once focus was on it, on others already
 /// while focus was on the oldest row. Answers the line's name as first
-/// read, and whether focus was read on it; no key is pressed once it
-/// is, so focus stays there. Fails when the line never shows.
+/// read, and whether focus reached it: read on it, or -- when the page
+/// came too fast for that read -- the line gone after a key pressed with
+/// focus read on the oldest row, the one stop below it. No key is
+/// pressed once focus is on it. Fails when the line never shows.
 async fn step_to_line(window: &Window<'_>, client: &App) -> (String, bool) {
     let field = window
         .until(
@@ -389,6 +391,7 @@ async fn step_to_line(window: &Window<'_>, client: &App) -> (String, bool) {
     // second here and more under load, past PATIENCE for a page of rows.
     let mut tree = Vec::new();
     let mut seen = None;
+    let mut on_oldest = false;
     for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
         tokio::task::block_in_place(|| {
             std::thread::sleep(KEY_SETTLE);
@@ -405,11 +408,19 @@ async fn step_to_line(window: &Window<'_>, client: &App) -> (String, bool) {
                 if window.focused_now(line).await == Some(true) {
                     return (line.name.clone(), true);
                 }
+                let oldest = tree.iter().find(|e| message("text 100")(e));
+                on_oldest = match oldest {
+                    Some(row) => window.focused_now(row).await == Some(true),
+                    None => false,
+                };
             }
-            // Gone once seen: the page came before focus was read on it.
+            // Gone once seen: the page came before focus could be read on
+            // the line (seen on one run in five). The line is the one stop
+            // above the oldest row, so when the read before this key had
+            // focus there, this key put focus on the line.
             None => {
                 if let Some(name) = seen {
-                    return (name, false);
+                    return (name, on_oldest);
                 }
             }
         }
