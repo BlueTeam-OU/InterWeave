@@ -1050,6 +1050,13 @@ component TapArea inherits TouchArea {
 // not count toward its parent's size, so the ring moves no layout. A
 // container that clips keeps five px of padding around its controls, or
 // the ring is cut there.
+//
+// A repeated stop in a list whose rows sit less than 5 px apart, and
+// whose next row paints within 5 px of the focused row's edge, raises
+// itself while it holds focus (`z: self.has-focus ? 1 : 0` on the
+// repeated element, per instance, so Tab and reading order stay those
+// of declaration): the row after it is drawn later and would cover the
+// ring's lower side (`tests/list_ring_drawn.rs` reads the drawn frame).
 component FocusRing inherits Rectangle {
     in property <bool> shown;
     // On the notice banner, whose background is light in both schemes.
@@ -3748,6 +3755,9 @@ component IdentityScreen inherits FocusScope {
                 if root.page.grid.length > 0 && !root.large-text: GridLayout {
                     spacing: 4px;
                     for slot[i] in root.page.grid: IdentityStop {
+                        // Above its neighbours while focused: they sit 4 px
+                        // away and draw their borders over its ring's 5 px.
+                        z: self.has-focus ? 1 : 0;
                         row: floor(i / 4);
                         col: mod(i, 4);
                         min-height: 48px;
@@ -3883,9 +3893,18 @@ component IdentityScreen inherits FocusScope {
                 property <int> per-row: self.alphabetical ? 7 : 10;
                 property <length> key-width: (self.width - (self.per-row - 1) * 4px) / self.per-row;
                 for row in (self.alphabetical ? root.page.alpha-rows : root.page.rows): HorizontalLayout {
+                    // The row holding the focused key is drawn above the rows
+                    // after it, and the key above its row's: keys are filled
+                    // and 4 px apart each way, so a neighbour would paint
+                    // over the focused key's ring. Keys are numbered in
+                    // reading order, so a row's are first to last.
+                    z: root.at-seg == 3 && row.keys.length > 0
+                        && root.at-idx >= row.keys[0].index
+                        && root.at-idx <= row.keys[row.keys.length - 1].index ? 1 : 0;
                     spacing: 4px;
                     alignment: center;
                     for key in row.keys: IdentityStop {
+                        z: self.has-focus ? 1 : 0;
                         width: keypad.key-width;
                         height: 48px;
                         label: key.letter;
@@ -4146,6 +4165,9 @@ component IdentityScreen inherits FocusScope {
                     spacing: 4px;
                     alignment: start;
                     for slot[i] in root.page.grid: IdentityStop {
+                        // Above its neighbours while focused: they sit 4 px
+                        // away and draw their borders over its ring's 5 px.
+                        z: self.has-focus ? 1 : 0;
                         min-height: max(48px, row-word.preferred-height + 16px);
                         label: slot.number + (slot.word != "" ? " " + slot.word : "");
                         focus-seq: root.focus-seq;
@@ -7190,6 +7212,9 @@ export component AppWindow inherits Window {
                     padding: 5px;
                     alignment: start;
                 for row[index] in root.conversations: conversation := FocusScope {
+                    // Above the rows after it while focused: they sit with no
+                    // gap and paint opaque fills over the ring's lower 5 px.
+                    z: self.has-focus ? 1 : 0;
                     focus-gained(reason) => {
                         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
                         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -10190,6 +10215,10 @@ export component AppWindow inherits Window {
                     }
                 }
                 for row[index] in root.messages: row-box := Rectangle {
+                    // Above the rows after it while its message is focused:
+                    // within a run the next bubble starts 2 px below, and
+                    // its fill would cover the ring's lower 5 px.
+                    z: item.has-focus ? 1 : 0;
 
                     // Clipped only while it closes: a clipped row is skipped when
                     // focus moves to rows outside the window, so a long list
