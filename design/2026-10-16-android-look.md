@@ -185,9 +185,9 @@ From the top:
   ring was drawn as the person left, however they left (the back
   arrow by Enter, Android's Back in any form, or a notification
   opened), and it is not drawn when no ring was drawn, as after a
-  touch in the app, which hides the ring (Android review F5). There is one exception
-  to "however they left": a press on the back arrow that the app itself
-  receives, by a finger or by a mouse or trackpad, on the phone or on
+  touch in the app, because a touch hides the ring (Android review
+  F5). There is one exception to "however they left": a press on the
+  back arrow that the app itself receives, by a finger or by a mouse or trackpad, on the phone or on
   the desktop, counts as a touch in the app, so the ring is not drawn
   after it, even when another control, such as the snackbar's Undo,
   showed its ring until the press. The press is the person's most
@@ -469,8 +469,9 @@ From the top:
 - **Focus.** Every focusable control draws a 3 dp ring 2 dp outside its
   edge when it holds focus while the person uses the keyboard: a Tab
   or an arrow key shows the ring, and a touch or a pointer press hides
-  it without moving focus, until the next Tab or arrow key. The ring sits on the control's
-  container, so its colour depends on that container: `primary` on the
+  it and does not move focus. The ring stays hidden until the next Tab
+  or arrow key. The ring sits on the control's container, so its
+  colour depends on that container: `primary` on the
   surfaces and bubbles, `focus-ring-on-inverse` on the snackbar,
   `focus-ring-on-notice` on a notice banner (§3, each 3:1 or more). Today the Chats list
   draws none and a conversation's buttons only thicken a grey border
@@ -766,8 +767,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
     | a touch on the back arrow, or a Back gesture, while no ring is drawn | that conversation's row, no ring drawn (§7, Android review F5) | tests; on the phone, a screenshot shows no ring |
     | a press on the back arrow by a finger, a mouse or a trackpad, while another control shows its ring: the snackbar's Undo of a Keep, reached by Tab, so that the conversation stays listed | that conversation's row, no ring drawn (§5) | tests; on the desktop, Tab to the Undo, then a click on the back arrow: no ring in a screenshot, and then one Tab draws the ring on the row after that conversation's row; on the phone, the same with a hardware keyboard and a tap |
-    | Tab to a bubble, then a touch elsewhere in the conversation that moves no focus (a touch swipe Keep on another row), then Android's Back gesture or a notification opened | that conversation's row, no ring drawn (§5, §7) | tests; on the phone, a screenshot shows no ring, and then one Tab draws the ring on the row after that conversation's row |
     | a screen reader's activate on the back arrow, with the same setup | that conversation's row, its ring drawn (§5) | tests, by the arrow's accessible action while the Undo shows its ring; no person's check: on the desktop, Orca moves keyboard focus to the arrow before it activates the arrow, so an Orca activate is the case of the first row (the back arrow pressed with Enter), and an Orca flat-review click is a pointer press, the case of the row before this one; on the phone, TalkBack is blocked until the build has an accessibility tree (§7) |
+    | Tab to a bubble, then a touch elsewhere in the conversation that does not move focus (a touch swipe Keep on another row), then Android's Back gesture or a notification opened | that conversation's row, no ring drawn (§5, §7) | tests; on the phone, a screenshot shows no ring, and then one Tab draws the ring on the row after that conversation's row |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
     | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
