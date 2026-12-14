@@ -155,7 +155,8 @@ happened.
   composer is drawn (look spec §6), and the snackbar sits where look
   spec §7 puts it then: 12 dp above the bottom of the safe area. Tab
   and the screen reader reach it where it is drawn: after the last row,
-  before the channel line and the composer. One at a time. A new swipe's snackbar replaces
+  before the composer, or the line a channel shows in its place
+  (channel-join-leave §6.4, §7.3, §8). One at a time. A new swipe's snackbar replaces
   the old one, and the old one's Undo goes with it. A Cancel's snackbar
   waits for the facade's answer (§8), and until then the old snackbar
   stays, with its Undo. The old snackbar is replaced only when the
@@ -215,7 +216,7 @@ happened.
   the next row (§7); the rows after it and the Undo are the span, so
   the person can Tab to the Undo, or let Orca read on, at their own
   pace for up to 2 minutes, while Shift+Tab above that row, or Tab on
-  from the Undo to the channel line or the composer, starts the 6 s. On an identity's page after Turn off, Shift+Tab from
+  from the Undo to the composer, or the line in its place, starts the 6 s. On an identity's page after Turn off, Shift+Tab from
   the overflow button reaches the Undo, still in the span, while Tab on
   from the button to whatever Tab reaches next, or Shift+Tab from the
   Undo to the control before it, starts the 6 s. contact-cards
@@ -971,8 +972,9 @@ passed.
       focus stays on that row;
     - Tab from there to the Undo, taking longer than 6 s, then Enter:
       the message is back, as Undo always restores it;
-    - Tab on from the Undo to the composer (the channel line first, in a
-      channel): the snackbar closes 6 s later;
+    - Tab on from the Undo to the composer's field (in a channel that
+      was left, to the line that stands in its place): the snackbar
+      closes 6 s later;
     - Shift+Tab above the row focus landed on: the snackbar closes 6 s
       later; and Tab back into the span before those 6 s end keeps it
       shown, the 6 s starting again in full when focus next leaves;

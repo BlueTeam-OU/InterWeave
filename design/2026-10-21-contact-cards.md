@@ -1195,7 +1195,8 @@ while the Accept's snackbar is open:
   to the Undo that the hint names (within the cap below); it starts, in full (message-swipe §6's
   6 s, or the platform's longer recommendation), when focus leaves that
   span (to something before the row, past the snackbar to the
-  channel line or the composer, which Tab reaches after it, or out of
+  composer, or the line a channel shows in its place, which Tab
+  reaches after it, or out of
   the conversation's content) while the pointer is off the snackbar, as message-swipe §6
   has it; and it stops again if focus comes back into the span or the
   pointer onto the snackbar. A
@@ -2077,8 +2078,9 @@ row (§9 item 1's focus table), and the screen reader reads that row:
 `CardAccepted` or `CardUpdated`, and `CardPhotoNotUsed` or
 `CardPhotoNotUsedRemoved` when one shows. So the person hears the result once, and does not hear it again
 as "Contact saved" or "Contact updated". The snackbar with its Undo is
-shown without an announcement and is reached last in the reading order
-(language-culture-en's observation 01a16df9, 2026-10-24); the transition of §5.7.5 announces `SwitchingTo`; the
+shown without an announcement and is reached after the conversation's
+last message, before the composer (message-swipe §6;
+language-culture-en's observation 01a16df9, 2026-10-24); the transition of §5.7.5 announces `SwitchingTo`; the
 sheet's Share announces nothing extra (focus moves, and the row
 appears with "Sending"). Nothing that arrives for an identity not in
 front is announced in the app: its notification is the platform's.
@@ -2193,7 +2195,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | the proposal's menu opens (Menu key or Shift+F10 on a row control, long press, secondary click) | its first item | keyboard: Menu key and Shift+F10 from each of Copy PeerId, Open your contact (a warned row), Decline, Accept, and Close (case S); long press (Android) and secondary click (desktop) |
    | the proposal's menu closes with nothing chosen (Escape, Back, outside) | the control where the key that opened it was pressed; after a long press or secondary click, Copy PeerId | keyboard: opened from Accept, Escape returns focus to Accept; after a secondary click, Escape puts focus on Copy PeerId |
    | a menu item that leaves the row in place: Copy PeerId, or Accept refused by a degraded store | as the row above | keyboard: Shift+F10 on Decline, choose Copy PeerId, focus on Decline; with the store degraded, Shift+F10 on Accept, choose Accept, focus on Accept |
-   | snackbar appears (except after Accept, above) | stays where it was; the snackbar is reached after the page's content, and last in order except in a conversation, where the channel line and the composer drawn below it follow it (message-swipe §6), and on an identity's page, where the overflow button follows it (identities §11) | keyboard |
+   | snackbar appears (except after Accept, above) | stays where it was; the snackbar is reached after the page's content, and last in order except in a conversation, where the composer drawn below it, or the line a channel shows in its place, follows it (message-swipe §6), and on an identity's page, where the overflow button follows it (identities §11) | keyboard |
    | Open your contact {name} on a row showing `CardSameName`, or a shares-a-device link | the contact page title; Back returns to the control that opened it | keyboard |
    | contact deleted | the Contacts list's first row, else its empty text | keyboard |
    | Undo of Delete contact | the restored contact's row on the Contacts list; when the list is not the page shown (the snackbar stays on screen when the person opens a contact page, §6.2), the title of the page shown, and the page shown does not change; when the Undo is withdrawn while it has focus, or refused when pressed, the title of the page shown, as the identities note's §11, F16, gives for the Undo of Remove and the Undo of Move | keyboard: delete a contact, then Undo on the Contacts list: focus on the restored row, at its place in the sort; delete a contact, open another contact's page from the list, then Undo there: that page stays, focus on its title; on the Contacts list, Undo pressed with the store degraded: focus on the list's title. A withdrawal while Undo has focus is not checked: the events that withdraw it (an Accept, or Details' Add as a contact) happen in a conversation, and leaving the Contacts list and the contact pages closes the snackbar first |
