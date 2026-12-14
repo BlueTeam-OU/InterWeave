@@ -153,7 +153,9 @@ happened.
 - At the bottom of the conversation, above the composer, never
   covering the composer. While network access is withheld no
   composer is drawn (look spec §6), and the snackbar sits where look
-  spec §7 puts it then: 12 dp above the bottom of the safe area. One at a time. A new swipe's snackbar replaces
+  spec §7 puts it then: 12 dp above the bottom of the safe area. Tab
+  and the screen reader reach it where it is drawn: after the last row,
+  before the channel line and the composer. One at a time. A new swipe's snackbar replaces
   the old one, and the old one's Undo goes with it. A Cancel's snackbar
   waits for the facade's answer (§8), and until then the old snackbar
   stays, with its Undo. The old snackbar is replaced only when the
@@ -210,10 +212,10 @@ happened.
     closes it as before.
 
   For example, on the desktop, Dismiss from a row's menu puts focus on
-  the next row (§7); the rows after it, the composer and the Undo are
-  the span, so the person can Tab to the Undo, or let Orca read on, at
-  their own pace for up to 2 minutes, while Shift+Tab above that row
-  starts the 6 s. On an identity's page after Turn off, Shift+Tab from
+  the next row (§7); the rows after it and the Undo are the span, so
+  the person can Tab to the Undo, or let Orca read on, at their own
+  pace for up to 2 minutes, while Shift+Tab above that row, or Tab on
+  from the Undo to the channel line or the composer, starts the 6 s. On an identity's page after Turn off, Shift+Tab from
   the overflow button reaches the Undo, still in the span, while Tab on
   from the button to whatever Tab reaches next, or Shift+Tab from the
   Undo to the control before it, starts the 6 s. contact-cards
@@ -223,8 +225,7 @@ happened.
 
   Why: a keyboard walkthrough of the desktop conversation (by its
   focus rules, not a run) gives at least one Tab stop per row after the
-  action's row, then the composer's field and Send, before the Undo:
-  a fixed 6 s ends before that on any long conversation. WCAG 2.2.1
+  action's row before the Undo: a fixed 6 s ends before that on any long conversation. WCAG 2.2.1
   (Timing Adjustable) asks that a limit can be turned off, adjusted or
   extended; the wait extends it while the person heads for the action,
   without asking them anything, up to 20 times the 6 s. A person who
@@ -970,6 +971,8 @@ passed.
       focus stays on that row;
     - Tab from there to the Undo, taking longer than 6 s, then Enter:
       the message is back, as Undo always restores it;
+    - Tab on from the Undo to the composer (the channel line first, in a
+      channel): the snackbar closes 6 s later;
     - Shift+Tab above the row focus landed on: the snackbar closes 6 s
       later; and Tab back into the span before those 6 s end keeps it
       shown, the 6 s starting again in full when focus next leaves;
