@@ -1369,7 +1369,10 @@ mod tests {
 
     /// Rule 2: an anchor that comes back while the snackbar shows is the
     /// anchor again, from where it was replaced by either rule, and `c`
-    /// (the replacement) after it is then in the span as `b` is.
+    /// (the replacement) after it is then in the span as `b` is. Focus
+    /// is on `c`, then `a`, as `b` comes back, so only the remembered key
+    /// can make `b` the anchor again: under rule 1a `c` took the anchor
+    /// from focus, and `a` is outside the span.
     /// Mutations: the original key not remembered; remembered only after
     /// rule 1b.
     #[test]
@@ -1380,11 +1383,14 @@ mod tests {
             in_span(&mut anchor, &mut origin, "a", &PAGE);
             in_span(&mut anchor, &mut origin, focus, &PAGE_NO_B);
             assert_ne!(anchor, Anchor::Key("b".into()), "control: left, {rule}");
+            assert!(in_span(&mut anchor, &mut origin, "c", &PAGE_NO_B), "{rule}");
+            assert_eq!(anchor, Anchor::Key("c".into()), "control: c, {rule}");
             assert!(
-                in_span(&mut anchor, &mut origin, "b", &PAGE),
-                "back, {rule}"
+                !in_span(&mut anchor, &mut origin, "a", &PAGE),
+                "back, focus outside, {rule}"
             );
-            assert_eq!(anchor, Anchor::Key("b".into()), "{rule}");
+            assert_eq!(anchor, Anchor::Key("b".into()), "back, {rule}");
+            assert!(in_span(&mut anchor, &mut origin, "b", &PAGE), "{rule}");
             assert!(!in_span(&mut anchor, &mut origin, "a", &PAGE), "{rule}");
             assert_eq!(origin, None, "{rule}: kept no longer");
         }
@@ -1419,9 +1425,10 @@ mod tests {
     /// composer (after the Undo), a row further down or the header: the
     /// next row is the anchor, and the span keeps its place. Focus on the
     /// row's controls or its menu: untaken. The last row before the Undo
-    /// leaving: the Undo alone. Mutations: the row's keys not mapped to
-    /// the row (fails `link:11:0`); the message menu's opener left out
-    /// (fails `action:13:1`, which would be judged by its own key).
+    /// leaving: the Undo alone. Mutation: the row's keys not mapped to
+    /// the row (fails `link:11:0`). A message menu's item ranks as its
+    /// row does, so its opener is held by
+    /// `every_menu_item_maps_to_the_control_that_opens_its_menu`, not here.
     #[test]
     fn a_message_row_that_leaves_a_conversation_is_replaced_by_the_next_row() {
         let with = Order {
