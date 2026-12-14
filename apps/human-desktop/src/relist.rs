@@ -333,8 +333,10 @@ mod tests {
     /// counted, and the line said is [`LISTED_AGAIN`]. Mutations (as
     /// run): [`super::hand_on`], which the facade thread's `Relist` arm
     /// calls, without its `routed` call -- nothing comes back and the test
-    /// fails at its deadline (as does the failure case beside it);
-    /// `FacadeThread::relister` sending nothing -- the same.
+    /// fails at its deadline, while the failure case beside it, its line
+    /// still said, fails at once on its `UnreadNotListed` assertion;
+    /// `FacadeThread::relister` sending nothing -- both fail at their
+    /// deadline.
     #[test]
     fn a_relist_comes_back_to_the_window_as_the_summaries_listed_again() {
         fn report(line: &str) {
