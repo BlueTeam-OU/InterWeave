@@ -989,7 +989,13 @@ passed.
       nothing.
 21. **Focus, every case.** "Keyboard" means focus placed with a hardware
     keyboard or `adb shell input keyevent` (Tab, arrows) and read from
-    the drawn focus indicator in a screenshot. `uiautomator dump` cannot
+    the drawn focus indicator in a screenshot. A case that ends with a
+    touch, such as a touch swipe, leaves no indicator to read: a press
+    ends keyboard focus, so no ring is drawn after it
+    (`design/2026-10-16-android-look.md` §5, Android review F5). Its
+    keyboard check is one Tab after the touch, and the ring then shows
+    on the control that follows, in Tab order, the one named in the
+    "focus goes to" column. `uiautomator dump` cannot
     read it: on main 761d72b3 the Android build exposes the Slint window
     as one `View` with no children, and nothing in the repository
     bridges Slint's accessibility tree to Android's (seen on the Pixel
