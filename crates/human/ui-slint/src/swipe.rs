@@ -367,6 +367,10 @@ pub(crate) struct Order {
     pub(crate) marks: std::collections::HashMap<String, (i32, i32)>,
     /// The Chats list's conversations' handles in the order drawn.
     pub(crate) list: Vec<i32>,
+    /// Peers' address rows' handles in the order drawn.
+    pub(crate) peer_rows: Vec<i32>,
+    /// Peers' trust blocks' handles in the order drawn.
+    pub(crate) peer_blocks: Vec<i32>,
 }
 
 /// Keep `window` reachable from a callback without keeping it alive.

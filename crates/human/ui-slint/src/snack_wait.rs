@@ -23,7 +23,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use interweave_human_ui_model::ChannelsInput;
 use slint::ComponentHandle as _;
 
 use crate::generated::AppWindow;
@@ -42,10 +41,18 @@ pub(crate) struct Rank(u8, u32, u32);
 /// The snackbar's own action: later than every control of any page.
 pub(crate) const ACTION: Rank = Rank(u8::MAX, 0, 0);
 
-/// The focus keys of the two snackbar actions with a clock: the
-/// conversation's Undo and the channel snackbar's action.
+/// The focus keys of the snackbar actions with a clock: the
+/// conversation's Undo, the channel snackbar's action, an identity
+/// change's Undo and a switch's Switch back, and Peers' Undo or Try again.
 fn is_action(key: &str) -> bool {
-    matches!(key, "undo" | "channel-snack-action")
+    matches!(
+        key,
+        "undo"
+            | "channel-snack-action"
+            | "identity-change-undo"
+            | "identity-switch-back"
+            | "peers-snack-action"
+    )
 }
 
 /// The order a page's controls are read in.
@@ -171,6 +178,12 @@ pub(crate) enum Surface {
     ChatList,
     /// A contact's page.
     Contact,
+    /// An identity snackbar's page: an identity's own page where its
+    /// snackbar is drawn on a card page (`id-snack-on-cards`), else
+    /// Chats' pane.
+    Identity,
+    /// The Peers page.
+    Peers,
 }
 
 /// A snackbar's clock with the page it runs on.
@@ -180,13 +193,17 @@ pub(crate) struct Running {
     pub(crate) surface: Surface,
 }
 
-/// The two snackbar kinds with a clock, each its own poll.
+/// The snackbar kinds with a clock, each its own poll.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     /// The model's snackbar: a conversation's, a contact page's, the list's.
     Model,
     /// A channel's, with Try again.
     Channel,
+    /// An identity's, with Switch back or an Undo.
+    Identity,
+    /// Peers', with Undo or Try again.
+    Peers,
 }
 
 /// The clocks running, one per kind.
@@ -194,6 +211,8 @@ pub(crate) enum Kind {
 pub(crate) struct Waits {
     pub(crate) model: Option<Running>,
     pub(crate) channel: Option<Running>,
+    pub(crate) identity: Option<Running>,
+    pub(crate) peers: Option<Running>,
 }
 
 impl Waits {
@@ -201,8 +220,20 @@ impl Waits {
         match kind {
             Kind::Model => &mut self.model,
             Kind::Channel => &mut self.channel,
+            Kind::Identity => &mut self.identity,
+            Kind::Peers => &mut self.peers,
         }
     }
+}
+
+/// How a due snackbar is closed, by its id: each kind's own path.
+pub(crate) type Closer = Box<dyn Fn(u64)>;
+
+/// A closer that queues `input` for the snackbar's id on the view's input
+/// queue: every kind but the identity's, which closes by its press queue.
+pub(crate) fn enqueue_closer(shared: &Rc<RefCell<Shared>>, input: fn(u64) -> Input) -> Closer {
+    let shared = Rc::clone(shared);
+    Box::new(move |id| enqueue(&shared, input(id)))
 }
 
 /// Keep `kind`'s clock to snackbar `current`: the clock of another
@@ -236,7 +267,7 @@ pub(crate) fn follow(
 }
 
 /// Run `running`'s clock: a poll of `timer` that closes the snackbar as
-/// by its timeout once [`SnackWait::poll`] says it is due.
+/// by its timeout, through `close`, once [`SnackWait::poll`] says it is due.
 pub(crate) fn start(
     shared: &Rc<RefCell<Shared>>,
     window: &AppWindow,
@@ -244,6 +275,7 @@ pub(crate) fn start(
     monotonic: &Rc<dyn Fn() -> Instant>,
     kind: Kind,
     running: Running,
+    close: Closer,
 ) {
     *shared.borrow_mut().waits.of(kind) = Some(running);
     let (shared, window, monotonic) = (Rc::clone(shared), window.as_weak(), Rc::clone(monotonic));
@@ -255,7 +287,11 @@ pub(crate) fn start(
         let pointer_on = match kind {
             Kind::Model => window.get_snack_pointer_on(),
             Kind::Channel => window.get_chan_snack_pointer_on(),
+            Kind::Identity => window.get_id_snack_pointer_on(),
+            Kind::Peers => window.get_peers_snack_pointer_on(),
         };
+        // Where an identity's snackbar is drawn now, which may move.
+        let on_cards = window.get_id_snack_on_cards();
         let now = monotonic();
         let closes = {
             let mut held = shared.borrow_mut();
@@ -268,11 +304,19 @@ pub(crate) fn start(
                     r.wait
                         .poll(now, focus.as_str(), pointer_on, &ConversationPage(&s.order))
                 }
-                Surface::ChatList => {
+                Surface::Contact => r.wait.poll(now, focus.as_str(), pointer_on, &ContactPage),
+                Surface::Identity if on_cards => {
+                    r.wait.poll(now, focus.as_str(), pointer_on, &OwnPage)
+                }
+                // An identity's snackbar off the card pages is Chats' pane's.
+                Surface::ChatList | Surface::Identity => {
                     r.wait
                         .poll(now, focus.as_str(), pointer_on, &ChatsList(&s.order))
                 }
-                Surface::Contact => r.wait.poll(now, focus.as_str(), pointer_on, &ContactPage),
+                Surface::Peers => {
+                    r.wait
+                        .poll(now, focus.as_str(), pointer_on, &PeersPage(&s.order))
+                }
             };
             let id = r.wait.id;
             if due {
@@ -281,13 +325,7 @@ pub(crate) fn start(
             due.then_some(id)
         };
         if let Some(id) = closes {
-            enqueue(
-                &shared,
-                match kind {
-                    Kind::Model => Input::SnackClosed(id),
-                    Kind::Channel => Input::Channels(ChannelsInput::SnackbarClosed(id)),
-                },
-            );
+            close(id);
         }
     });
 }
@@ -444,7 +482,10 @@ impl Ranking for ChatsList<'_> {
         }
         match key {
             "conversations-heading" => Some(Rank(HEADER, 0, 0)),
+            // Between the title and the app's options (cards 5.7.1).
+            "identity-switch" => Some(Rank(HEADER, 0, 1)),
             _ if key.starts_with("app-") => Some(Rank(HEADER, 1, 0)),
+            "no-reach-peers" => Some(Rank(HEADER, 2, 0)),
             "rows-not-shown" => Some(Rank(BELOW, 0, 0)),
             _ => None,
         }
@@ -491,6 +532,146 @@ impl Ranking for ContactPage {
         key == "contact-delete"
             || key.starts_with("route-move:")
             || key.starts_with("route-remove:")
+    }
+
+    fn card_row(&self, _: i32) -> Option<Rank> {
+        None
+    }
+}
+
+/// An identity's own page, in the order app.slint lays it out: the app
+/// bar with its title and overflow button (the button is declared after
+/// the page but stands in the bar, as a contact's options button does),
+/// then the page's photo, name, key, share and alias controls. A dialog
+/// over the page is not on it.
+pub(crate) struct OwnPage;
+
+impl Ranking for OwnPage {
+    fn rank(&self, key: &str) -> Option<Rank> {
+        if is_action(key) {
+            return Some(ACTION);
+        }
+        let numbered = |prefix: &str, place: u32| {
+            handle_after(key, &[prefix])
+                .and_then(|i| u32::try_from(i).ok())
+                .map(|i| Rank(HEADER, place, i))
+        };
+        match key {
+            "close-cards" => Some(Rank(PANE, 0, 0)),
+            "cards-title" => Some(Rank(PANE, 1, 0)),
+            "own-options" => Some(Rank(PANE, 2, 0)),
+            "own-add-another" | "own-make-default" | "own-turn-off" | "own-turn-on"
+            | "own-remove" => Some(Rank(PANE, 2, 1)),
+            "page-not-in-front" => Some(Rank(HEADER, 0, 0)),
+            "page-key-missing" => Some(Rank(HEADER, 1, 0)),
+            "own-choose-photo" => Some(Rank(HEADER, 2, 0)),
+            "own-remove-photo" => Some(Rank(HEADER, 3, 0)),
+            "own-given" => Some(Rank(HEADER, 4, 0)),
+            "own-surname" => Some(Rank(HEADER, 5, 0)),
+            "own-save" => Some(Rank(HEADER, 6, 0)),
+            "own-key-fingerprint" => Some(Rank(HEADER, 7, 0)),
+            "own-key-replaced" => Some(Rank(HEADER, 8, 0)),
+            "own-key-path" => Some(Rank(HEADER, 9, 0)),
+            "own-key-try" => Some(Rank(HEADER, 11, 0)),
+            "own-key-replace" => Some(Rank(HEADER, 12, 0)),
+            "own-key-progress" => Some(Rank(HEADER, 13, 0)),
+            "own-key-failure" => Some(Rank(HEADER, 14, 0)),
+            "own-key-refused" => Some(Rank(HEADER, 15, 0)),
+            "own-key-after" => Some(Rank(HEADER, 16, 0)),
+            "own-share-done" => Some(Rank(HEADER, 18, 0)),
+            "page-alias-line" => Some(Rank(HEADER, 19, 0)),
+            "page-alias-copy" => Some(Rank(HEADER, 20, 0)),
+            _ => numbered("own-key-before:", 10).or_else(|| numbered("own-share-row:", 17)),
+        }
+    }
+
+    fn is_menu_item(&self, key: &str) -> bool {
+        matches!(
+            key,
+            "own-add-another" | "own-make-default" | "own-turn-off" | "own-turn-on" | "own-remove"
+        )
+    }
+
+    fn card_row(&self, _: i32) -> Option<Rank> {
+        None
+    }
+}
+
+/// The Peers page, in the order app.slint lays it out: its bar, Show and
+/// the list's lines, the address rows as drawn, the add page, the trust
+/// blocks as drawn, Done, and the snackbar's action.
+pub(crate) struct PeersPage<'a>(pub(crate) &'a Order);
+
+/// The regions of Peers after the bar.
+const PEERS_LIST: u8 = 2;
+const PEERS_ADD: u8 = 3;
+const PEERS_BLOCKS: u8 = 4;
+const PEERS_DONE: u8 = 5;
+
+impl Ranking for PeersPage<'_> {
+    fn rank(&self, key: &str) -> Option<Rank> {
+        if is_action(key) {
+            return Some(ACTION);
+        }
+        let among = |order: &[i32], prefixes: &[&str], band: u8, width: u32| {
+            let (prefix, sub) = prefixes
+                .iter()
+                .zip(0u32..)
+                .find(|(p, _)| key.starts_with(**p))?;
+            let handle = handle_after(key, &[*prefix])?;
+            let at = u32::try_from(order.iter().position(|&h| h == handle)?).ok()?;
+            Some(Rank(band, at * width + sub, 0))
+        };
+        match key {
+            "close-peers" => Some(Rank(PANE, 0, 0)),
+            "peers-title" => Some(Rank(PANE, 1, 0)),
+            "show-my-address" => Some(Rank(HEADER, 0, 0)),
+            "show-warning" => Some(Rank(HEADER, 1, 0)),
+            "show-copy" => Some(Rank(HEADER, 2, 0)),
+            "show-copy-peer" => Some(Rank(HEADER, 3, 0)),
+            "show-problem" => Some(Rank(HEADER, 4, 0)),
+            "show-retry" => Some(Rank(HEADER, 5, 0)),
+            "peers-problem" => Some(Rank(HEADER, 6, 0)),
+            "peers-retry" => Some(Rank(HEADER, 7, 0)),
+            "add-address" => Some(Rank(HEADER, 8, 0)),
+            "add-address-note" => Some(Rank(HEADER, 9, 0)),
+            "trust-line" => Some(Rank(HEADER, 10, 0)),
+            "trust-retry" => Some(Rank(HEADER, 11, 0)),
+            "address-field" => Some(Rank(PEERS_ADD, 0, 0)),
+            "scan-code" => Some(Rank(PEERS_ADD, 1, 0)),
+            "open-image" => Some(Rank(PEERS_ADD, 2, 0)),
+            "paste-image" => Some(Rank(PEERS_ADD, 3, 0)),
+            "add-page-note" => Some(Rank(PEERS_ADD, 4, 0)),
+            "open-settings" => Some(Rank(PEERS_ADD, 5, 0)),
+            "add-action" => Some(Rank(PEERS_ADD, 6, 0)),
+            "add-note" => Some(Rank(PEERS_ADD, 7, 0)),
+            "peers-done" => Some(Rank(PEERS_DONE, 0, 0)),
+            _ => among(
+                &self.0.peer_rows,
+                &["row-trust:", "row-menu:", "row-copy:", "row-remove:"],
+                PEERS_LIST,
+                4,
+            )
+            .or_else(|| {
+                among(
+                    &self.0.peer_blocks,
+                    &[
+                        "block:",
+                        "block-copy:",
+                        "block-trust:",
+                        "block-later:",
+                        "block-problem:",
+                        "block-state:",
+                    ],
+                    PEERS_BLOCKS,
+                    6,
+                )
+            }),
+        }
+    }
+
+    fn is_menu_item(&self, key: &str) -> bool {
+        key.starts_with("row-copy:") || key.starts_with("row-remove:")
     }
 
     fn card_row(&self, _: i32) -> Option<Rank> {
@@ -782,5 +963,114 @@ mod tests {
         let ranks: Vec<_> = keys.iter().map(|k| ContactPage.rank(k)).collect();
         assert!(ranks.iter().all(Option::is_some), "{ranks:?}");
         assert!(ranks.windows(2).all(|w| w[0] < w[1]), "{ranks:?}");
+    }
+
+    /// Whether `keys` are ranked, each later than the one before.
+    fn ascending(page: &dyn Ranking, keys: &[&str]) {
+        let ranks: Vec<_> = keys.iter().map(|k| page.rank(k)).collect();
+        assert!(ranks.iter().all(Option::is_some), "{ranks:?}");
+        assert!(ranks.windows(2).all(|w| w[0] < w[1]), "{ranks:?}");
+    }
+
+    /// An identity's own page in app.slint's order, the overflow button
+    /// in its bar; a dialog's controls and another page's are not on it;
+    /// Chats' pane has the switch between the title and the options.
+    /// Mutations: the dialog's keys ranked; two regions swapped.
+    #[test]
+    fn an_identitys_own_page_and_chats_pane_are_ranked_in_their_order() {
+        ascending(
+            &OwnPage,
+            &[
+                "close-cards",
+                "cards-title",
+                "own-options",
+                "own-turn-off",
+                "own-choose-photo",
+                "own-given",
+                "own-save",
+                "own-key-fingerprint",
+                "own-key-before:0",
+                "own-key-before:1",
+                "own-key-try",
+                "own-share-row:0",
+                "own-share-done",
+                "page-alias-copy",
+                "identity-change-undo",
+            ],
+        );
+        for off in [
+            "id-remove-confirm",
+            "identity-dialog-keep",
+            "item:3",
+            "undo",
+        ] {
+            let rank = OwnPage.rank(off);
+            assert_eq!(rank.is_some(), off == "undo", "{off}");
+        }
+        assert!(OwnPage.is_menu_item("own-remove"));
+        assert!(!OwnPage.is_menu_item("own-options"));
+        let order = Order {
+            list: vec![5, 2],
+            ..Order::default()
+        };
+        ascending(
+            &ChatsList(&order),
+            &[
+                "conversations-heading",
+                "identity-switch",
+                "app-options",
+                "no-reach-peers",
+                "conversation:5",
+                "conversation:2",
+                "rows-not-shown",
+                "identity-switch-back",
+            ],
+        );
+    }
+
+    /// Peers in app.slint's order, its rows and blocks as drawn, a row's
+    /// Trust, menu, then the menu's items; a handle no longer drawn, a
+    /// dialog's control and another page's keys are not on it.
+    /// Mutations: rows ranked by handle instead of drawn place; the
+    /// blocks before the add page.
+    #[test]
+    fn peers_is_ranked_in_its_order_with_rows_and_blocks_as_drawn() {
+        let order = Order {
+            peer_rows: vec![9, 4],
+            peer_blocks: vec![7, 3],
+            ..Order::default()
+        };
+        let page = PeersPage(&order);
+        ascending(
+            &page,
+            &[
+                "close-peers",
+                "peers-title",
+                "show-my-address",
+                "peers-retry",
+                "add-address",
+                "row-trust:9",
+                "row-menu:9",
+                "row-copy:9",
+                "row-remove:9",
+                "row-trust:4",
+                "row-menu:4",
+                "address-field",
+                "add-action",
+                "add-note",
+                "block:7",
+                "block-trust:7",
+                "block-later:7",
+                "block-state:7",
+                "block:3",
+                "peers-done",
+                "peers-snack-action",
+            ],
+        );
+        for off in ["row-menu:1", "block:1", "conversation:4", "identity-switch"] {
+            assert_eq!(page.rank(off), None, "{off}");
+        }
+        assert!(page.is_menu_item("row-remove:4"));
+        assert!(!page.is_menu_item("row-menu:4"));
     }
 }

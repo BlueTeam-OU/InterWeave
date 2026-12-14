@@ -3820,3 +3820,141 @@ fn a_row_handle_acts_nowhere_between_a_switch_and_its_render() {
         "nothing under an identity that read no row: {events:?}"
     );
 }
+
+// --- The wait of a snackbar with an action (message-swipe section 6) -----
+//
+// Acceptance 24: Peers' snackbar with Undo or Try again runs its time
+// only while focus is outside the span to its action and the pointer is
+// off it, and closes at two minutes whatever happens. NOT proved here:
+// that a platform reports the pointer on the snackbar (the test writes
+// `peers-snack-pointer-on`).
+
+type Clock = std::rc::Rc<std::cell::Cell<std::time::Instant>>;
+
+/// Step the view's monotonic clock `secs` one-second steps, the root's
+/// loop after each.
+fn wait(view: &mut View, model: &mut UiModel, clock: &Clock, secs: u64) {
+    for _ in 0..secs {
+        clock.set(clock.get() + std::time::Duration::from_secs(1));
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(150));
+        slint::platform::update_timers_and_animations();
+        let _ = intents(view, model);
+    }
+}
+
+/// An added address removed from its row's menu: its snackbar offers
+/// Undo, focus on Add an address, the clock's first look taken.
+fn removed() -> (View, UiModel, Clock) {
+    let clock: Clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let mut view = view();
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = UiModel::new();
+    let (me, a) = (peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a)]);
+    press(
+        &view,
+        &fill(text(UiText::PeerMenu), &[("peer", &short_peer(a.as_str()))]),
+    );
+    press(&view, text(UiText::RemoveAddress));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::RemoveAddress(at(&a))]
+    );
+    model.address_removed(
+        &at(&a),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList::default()),
+        }),
+    );
+    view.render(&model);
+    assert!(view.window().get_peers_snack_shown(), "control: it shows");
+    assert!(
+        view.window().get_peers_snack_action_shown(),
+        "control: Undo"
+    );
+    // Whatever focus the removal asked for lands before the anchor is read.
+    for _ in 0..12 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(35));
+        slint::platform::update_timers_and_animations();
+        let _ = intents(&mut view, &mut model);
+    }
+    view.window().set_focus_id("add-address".into());
+    wait(&mut view, &mut model, &clock, 1);
+    assert!(view.peers_snack_clock_running(), "control: on the clock");
+    (view, model, clock)
+}
+
+/// Acceptance 24 on Peers (Remove): focus left where Remove put it, the
+/// snackbar is up 10 s later, and focus at its Undo is in the span too; it
+/// closes two minutes after it appeared. Mutations: the fixed
+/// single-shot timer kept; the cap dropped; the Undo's key unranked.
+#[test]
+fn a_remove_snackbar_waits_while_focus_stays_and_closes_at_two_minutes() {
+    let (mut view, mut model, clock) = removed();
+    wait(&mut view, &mut model, &clock, 10);
+    assert!(view.window().get_peers_snack_shown(), "up 10 s later");
+    view.window().set_focus_id("peers-snack-action".into());
+    wait(&mut view, &mut model, &clock, 50);
+    assert!(view.window().get_peers_snack_shown(), "on its Undo");
+    wait(&mut view, &mut model, &clock, 60);
+    assert!(
+        !view.window().get_peers_snack_shown(),
+        "two minutes after it appeared"
+    );
+    assert!(!view.peers_snack_clock_running(), "its poll stops");
+}
+
+/// Focus moved before the control Remove left it on: the snackbar closes
+/// 6 s later; coming back into the span before then starts the 6 s again
+/// in full; the pointer on it holds it. Mutations: the pointer ignored;
+/// every control ranked in the span; the deadline never cleared.
+#[test]
+fn a_remove_snackbar_closes_six_seconds_after_focus_moves_before_its_anchor() {
+    let (mut view, mut model, clock) = removed();
+    view.window().set_focus_id("peers-title".into());
+    wait(&mut view, &mut model, &clock, 5);
+    assert!(view.window().get_peers_snack_shown(), "5 s of 6");
+    view.window().set_focus_id("peers-done".into());
+    wait(&mut view, &mut model, &clock, 20);
+    view.window().set_focus_id("peers-title".into());
+    wait(&mut view, &mut model, &clock, 5);
+    assert!(view.window().get_peers_snack_shown(), "5 s of the new 6");
+    view.window().set_peers_snack_pointer_on(true);
+    wait(&mut view, &mut model, &clock, 30);
+    assert!(view.window().get_peers_snack_shown(), "held by the pointer");
+    view.window().set_peers_snack_pointer_on(false);
+    wait(&mut view, &mut model, &clock, 5);
+    assert!(view.window().get_peers_snack_shown(), "5 s since it left");
+    wait(&mut view, &mut model, &clock, 2);
+    assert!(
+        !view.window().get_peers_snack_shown(),
+        "6 s after the pointer left"
+    );
+}
+
+/// A snackbar with no action keeps its fixed time and runs no clock: the
+/// superseded removal's, whose view clock is never stepped. Mutation:
+/// every Peers snackbar given the clock.
+#[test]
+fn a_peers_snackbar_without_an_action_runs_no_clock_and_closes_at_ten_seconds() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a) = (peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a)]);
+    let _ = model.peers_input(interweave_human_ui_model::PeersInput::Remove(at(&a)));
+    model.address_removed(&at(&a), superseded(&[added(&a)]));
+    view.render(&model);
+    assert!(view.window().get_peers_snack_shown());
+    assert!(!view.window().get_peers_snack_action_shown(), "no action");
+    assert!(!view.peers_snack_clock_running(), "no clock");
+    for ms in [6_100, 3_000] {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(ms));
+        let _ = intents(&mut view, &mut model);
+        assert!(view.window().get_peers_snack_shown(), "{ms}");
+    }
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1_000));
+    let _ = intents(&mut view, &mut model);
+    assert!(!view.window().get_peers_snack_shown(), "gone at 10 s");
+}

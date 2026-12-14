@@ -3647,9 +3647,13 @@ impl View {
             focus: identity_focus,
             page_focus,
             appears,
-        } = self
-            .identities
-            .render(&self.window, model, &self.shared, self.host);
+        } = self.identities.render(
+            &self.window,
+            model,
+            &self.shared,
+            self.host,
+            &self.monotonic,
+        );
         if let Some(target) = identity_focus {
             self.focus_key(target.to_owned());
         }
@@ -4585,6 +4589,7 @@ impl View {
                     &self.monotonic,
                     snack_wait::Kind::Model,
                     snack_wait::Running { wait, surface },
+                    snack_wait::enqueue_closer(&self.shared, Input::SnackClosed),
                 );
             } else {
                 slint::Timer::single_shot(Duration::from_millis(ms), move || {
@@ -4732,6 +4737,20 @@ impl View {
     #[must_use]
     pub fn channel_snack_clock_running(&self) -> bool {
         self.channels.wait_timer.running()
+    }
+
+    /// Whether an identity snackbar's clock is polling: for a test.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn identity_snack_clock_running(&self) -> bool {
+        self.identities.wait_timer.running()
+    }
+
+    /// Whether Peers' snackbar's clock is polling: for a test.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn peers_snack_clock_running(&self) -> bool {
+        self.peer_lists.wait_timer.running()
     }
 
     /// Move focus to `focus` once the rows it names are drawn: whether it

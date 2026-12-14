@@ -404,6 +404,9 @@ impl View {
                         wait,
                         surface: snack_wait::Surface::Conversation,
                     },
+                    snack_wait::enqueue_closer(&self.shared, |id| {
+                        Input::Channels(ChannelsInput::SnackbarClosed(id))
+                    }),
                 );
             } else {
                 slint::Timer::single_shot(Duration::from_millis(ms), move || {
