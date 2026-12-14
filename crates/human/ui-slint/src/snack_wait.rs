@@ -331,6 +331,7 @@ pub(crate) fn start(
                         order: &s.order,
                         rtl,
                         reader_open,
+                        channel: kind == Kind::Channel,
                     },
                 ),
                 Surface::Contact => {
@@ -432,9 +433,17 @@ pub(crate) struct ConversationPage<'a> {
     pub(crate) rtl: bool,
     /// The reader is over the conversation.
     pub(crate) reader_open: bool,
+    /// The channel's snackbar, whose one instance is drawn only while
+    /// the reader is closed: for it the reader is not there, so its
+    /// action stays below the rows and the reader's keys rank nowhere.
+    pub(crate) channel: bool,
 }
 
 impl ConversationPage<'_> {
+    fn reader_shows(&self) -> bool {
+        self.reader_open && !self.channel
+    }
+
     /// Where the message at `handle` stands among the rows.
     fn message_place(&self, handle: i32) -> Option<u32> {
         let at = self.order.messages.iter().position(|&m| m == handle)?;
@@ -497,6 +506,9 @@ impl Ranking for ConversationPage<'_> {
         if let Some(handle) = handle_after(key, MESSAGE_KEYS) {
             return Some(Rank(CONV_ROWS, self.message_place(handle)?, 1));
         }
+        if self.channel && key.starts_with("reader-") {
+            return None;
+        }
         if let Some(rest) = key.strip_prefix("reader-link:") {
             return Some(Rank(CONV_READER, 1, rest.parse().ok()?));
         }
@@ -527,7 +539,7 @@ impl Ranking for ConversationPage<'_> {
     /// the reader's links; else after the rows and the end marks and
     /// before the channel line and the composer.
     fn action(&self) -> Rank {
-        if self.reader_open {
+        if self.reader_shows() {
             Rank(CONV_READER, 2, 0)
         } else {
             Rank(CONV_BELOW, 0, 1)
@@ -990,6 +1002,7 @@ mod tests {
             order,
             rtl: false,
             reader_open: false,
+            channel: false,
         }
     }
 
@@ -1153,6 +1166,7 @@ mod tests {
             order: &order,
             rtl,
             reader_open,
+            channel: false,
         };
         let header = ["back-to-list", "header-title", "more-options"];
         ascending(&page(false, false), &header);
@@ -1190,6 +1204,25 @@ mod tests {
             page(false, false).rank("undo") < page(false, false).rank("composer"),
             "the conversation's is before the composer"
         );
+    }
+
+    /// The channel's snackbar has no instance over the reader, so with
+    /// the reader open focus in it is outside the span and the time runs.
+    /// Mutation: the channel's page ranked as the model's, with the
+    /// reader's action.
+    #[test]
+    fn a_channel_snackbar_does_not_wait_on_focus_in_the_reader() {
+        let order = conversation();
+        let page = ConversationPage {
+            order: &order,
+            rtl: false,
+            reader_open: true,
+            channel: true,
+        };
+        let mut anchor = Anchor::Key("more-options".to_owned());
+        assert!(in_span(&mut anchor, "more-options", &page));
+        assert!(!in_span(&mut anchor, "reader-back", &page));
+        assert_eq!(page.action(), Rank(CONV_BELOW, 0, 1));
     }
 
     /// The Chats list and a contact's page, each in its drawn order.

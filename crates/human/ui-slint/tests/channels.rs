@@ -1023,6 +1023,21 @@ fn the_leave_failed_snackbar_waits_on_the_way_to_try_again() {
     assert!(model.channel_snackbar().is_none(), "two minutes");
 }
 
+/// The channel snackbar has no instance over the reader, so focus in the
+/// reader does not hold it: 6 s after focus goes there it closes.
+/// Mutation: the channel's clock ranked with the reader's action.
+#[test]
+fn focus_in_the_reader_does_not_hold_the_leave_failed_snackbar() {
+    let (mut view, mut model, clock) = leave_failed();
+    view.window().set_reader_open(true);
+    advance_ms(&mut view, &mut model, &clock, 100);
+    view.window().set_focus_id("reader-back".into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some(), "5 s of 6 in the reader");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "closed 6 s after");
+}
+
 /// A channel snackbar with no action (Joined) keeps its fixed time with the
 /// view's clock never stepped. Mutation: the clock used for it.
 #[test]
