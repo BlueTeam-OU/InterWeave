@@ -473,9 +473,21 @@ From the top:
   on every screen, those of `design/2026-10-19-android-identity.md`
   included (§8 there). Hiding the ring does
   not move focus. A press, by touch or by pointer, moves focus onto
-  the pressed control if that control takes focus on a press (for
-  example, the composer's text field); otherwise the press itself does
-  not move focus. Where a press opens, closes or changes something,
+  the pressed control if that control takes focus on a press;
+  otherwise the press itself does not move focus. A control takes
+  focus on a press when it holds text that the person can edit or
+  select: a text field, whether editable or read-only (the composer, a
+  name field, a field that shows a PeerId), and only while it is
+  enabled. On Android it takes focus when the finger lifts, as
+  Android's own text fields do. No other control takes focus on a
+  press: not a button, a menu item, a list row or a bubble, whether
+  enabled or disabled, and not a heading, a note or a line of text
+  that is a focus stop only so that the keyboard and the screen
+  reader reach it. This is Android's touch mode, where only a view that
+  is focusable in touch mode, as Android's text fields are, takes focus
+  under a touch: a person who taps
+  a field expects to type into it, and a person who taps a title
+  expects nothing to change. Where a press opens, closes or changes something,
   the rule for what the press opens, closes or changes says where
   focus goes, as it does after any other input. A touch swipe does not
   move focus by itself (`design/2026-10-16-message-swipe.md` §7). The
@@ -712,6 +724,17 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     list, in a conversation, on the snackbar's Undo and on a notice
     banner's buttons, in the colour §7 gives its container, and the
     ring measures 3:1 or more against it.
+    A press moves focus only onto a text field (§7), checked on the
+    phone with a hardware keyboard and a finger, and on the desktop
+    with the keyboard and a mouse. In a conversation, Tab to a bubble,
+    then press the header title: no ring shows, and one Tab draws it
+    on the control after the bubble, not after the title. Tab to a
+    bubble, then press the composer's field: no ring shows, and typed
+    letters go into the field. Each of these runs ends with a press, so
+    it is read as message-swipe §11 item 21 reads a case that ends
+    with a touch. A press on a disabled button leaves focus where it
+    was: the ui-slint view tests (message-swipe §11 item 21), for a
+    disabled text button pressed after a Tab to another control.
 14. The selected conversation on a wide screen shows its start bar as
     well as its fill.
 15. The snackbar is Material's (§7), sits above the composer, or 12 dp
