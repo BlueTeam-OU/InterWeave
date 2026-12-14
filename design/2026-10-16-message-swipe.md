@@ -198,8 +198,8 @@ happened.
       or in a menu opened from such a control: the control that the
       page's focus rule then moves focus to (§7 for a row);
     - where focus was anywhere else, or nowhere: the nearest control
-      that is still on the page, on the action's side of where the
-      anchor stood. The span then keeps its place, without the
+      in the reading order (below) that is still on the page, on the
+      action's side of where the anchor stood. The span then keeps its place, without the
       controls that left. Where the new anchor is the action itself,
       the span is the snackbar and its action.
       In this case the anchor's leaving, with nothing else, never
