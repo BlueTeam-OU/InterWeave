@@ -987,17 +987,20 @@ passed.
       change runs"), and Shift+Tab from the overflow button, where
       focus stays (contact-cards §9, item 1), to the Undo, shown
       disabled: the snackbar is still shown 10 s later, as with focus on an enabled Undo;
-    - an anchor after the action: on the first identity's page, Turn
-      off chosen from the overflow by keyboard, focus left on the
-      overflow button (contact-cards §9, item 1), which Tab reaches
-      after the Undo (identities §11): the snackbar is still shown 10 s
-      later; Shift+Tab to the Undo, then 10 s more: still shown; back on
-      the overflow button, Tab on to the next control Tab reaches,
-      outside the span: it closes 6 s later; and Shift+Tab from the Undo to the control before it: it closes 6 s later;
     - the same on a contact's page (Remove photo), a channel's "Leave
       failed" snackbar (focus on Try again), and Peers (Remove): each
       waits while focus is between where its action left focus and its
       action;
+    - an anchor after the action, with two identities held, both on,
+      the added one the default: on the first identity's page, Turn off
+      chosen from the overflow by keyboard, focus left on the overflow
+      button (contact-cards §9, item 1), which Tab reaches after the
+      Undo (identities §11): the snackbar is still shown 10 s later;
+      Shift+Tab to the Undo, then 10 s more: still shown; Tab from the
+      Undo back to the overflow button, then Tab on to the next control
+      Tab reaches, outside the span: it closes 6 s later. In a second
+      run, after the same Turn off, Shift+Tab to the Undo, then
+      Shift+Tab again to the control before it: it closes 6 s later;
     - on Android, with the accessibility timeout at its default and a
       hardware keyboard, Tab to the composer, then
       swipe Keep on a row above it by touch: focus stays in the
