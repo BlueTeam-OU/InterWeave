@@ -269,6 +269,32 @@ fn the_pointer_on_the_snackbar_holds_it_until_two_minutes() {
     assert!(model.snackbar().is_none(), "two minutes");
 }
 
+/// A replacement snackbar under a pointer that rests on the old one: the
+/// Slint instance stays, its hover does not change, so `pointer-on` is
+/// not reported again and the root property must not be reset for the new
+/// snackbar, or its time runs under the pointer. Mutation: the reset at a
+/// new snackbar's start restored. What this cannot show: Slint's hover
+/// cannot be driven here to change under a resting pointer, so the
+/// `init` that syncs a newly created instance is not exercised; only the
+/// absence of the reset is.
+#[test]
+fn a_replacement_snackbar_keeps_the_pointer_report_of_a_resting_pointer() {
+    let (mut view, mut model, clock, handles) = dismissed_third();
+    view.window().set_focus_id("header-title".into());
+    view.window().set_snack_pointer_on(true);
+    advance(&mut view, &mut model, &clock, 3);
+    // Dismiss another row: a new snackbar replaces the first.
+    dismiss(&mut view, &mut model, &handles, 6);
+    view.window().set_focus_id("header-title".into());
+    advance(&mut view, &mut model, &clock, 1);
+    assert!(
+        view.window().get_snack_pointer_on(),
+        "the report stands for the replacement"
+    );
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.snackbar().is_some(), "held under the pointer");
+}
+
 /// (e): the window losing the system's focus changes nothing: the clock
 /// does not start with focus in the span. Mutation: focus read as empty
 /// while the window is inactive.

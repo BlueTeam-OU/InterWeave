@@ -4539,8 +4539,10 @@ impl View {
                 }
         });
         window.set_snack_shown(shown.is_some());
-        // The pointer's report goes with the snackbar it was on; a new
-        // one sets it again as the pointer moves.
+        // The pointer's report goes with the snackbar it was on, and only
+        // then: a replacement may reuse the same Slint instance, whose
+        // hover does not change, so the report is left as it stands and a
+        // newly created instance syncs it in its `init` (app.slint).
         if shown.is_none() {
             window.set_snack_pointer_on(false);
         }
@@ -4561,7 +4563,6 @@ impl View {
             // (message-swipe section 6, `snack_wait`); one without keeps
             // its fixed time.
             self.snack_timed = Some(s.id);
-            window.set_snack_pointer_on(false);
             let (shared, id) = (Rc::clone(&self.shared), s.id);
             let ms = self.shared.borrow().touch.snackbar_ms;
             let accept = swipe::is_accept(s.confirms) && s.card.is_some();

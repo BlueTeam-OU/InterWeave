@@ -356,8 +356,10 @@ impl View {
         let window = &self.window;
         let shown = snack.is_some() && on_screen && !closing;
         window.set_chan_snack_shown(shown);
-        // The pointer's report goes with the snackbar it was on; a new
-        // one sets it again as the pointer moves.
+        // The pointer's report goes with the snackbar it was on, and only
+        // then: a replacement may reuse the same Slint instance, whose
+        // hover does not change, so a newly created instance syncs the
+        // report in its `init` (app.slint).
         if !shown {
             window.set_chan_snack_pointer_on(false);
         }
@@ -386,8 +388,8 @@ impl View {
             if snack.try_again {
                 // Its time waits while focus is between the control the
                 // failure left it on and Try again (channel join-leave
-                // acceptance 9f); a new one starts with the pointer off.
-                window.set_chan_snack_pointer_on(false);
+                // acceptance 9f); the pointer's report stands as it is, for
+                // the instance it is on may be the one it was on.
                 let wait = snack_wait::SnackWait::new(
                     id,
                     ms,

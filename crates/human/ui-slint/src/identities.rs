@@ -1046,8 +1046,8 @@ impl IdentityViews {
                 } else {
                     // Its time waits while focus is between the control it
                     // was left on and its action (message-swipe section 6,
-                    // `snack_wait`); a new one starts with the pointer off.
-                    window.set_id_snack_pointer_on(false);
+                    // `snack_wait`); the pointer's report stands as it is,
+                    // for the instance it is on may be the one it was on.
                     let wait = snack_wait::SnackWait::new(
                         id,
                         ms,

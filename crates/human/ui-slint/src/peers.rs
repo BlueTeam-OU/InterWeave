@@ -1275,8 +1275,10 @@ impl View {
             .any(|i| matches!(i, Input::PeersSnackClosed(id) if *id == snacks));
         let shown = on_page && snack.is_some() && !closing;
         window.set_peers_snack_shown(shown);
-        // The pointer's report goes with the snackbar it was on; a new
-        // one sets it again as the pointer moves.
+        // The pointer's report goes with the snackbar it was on, and only
+        // then: a replacement may reuse the same Slint instance, whose
+        // hover does not change, so a newly created instance syncs the
+        // report in its `init` (app.slint).
         if !shown {
             window.set_peers_snack_pointer_on(false);
         }
@@ -1313,8 +1315,8 @@ impl View {
                 if action.is_some() {
                     // Its time waits while focus is between the control it
                     // was left on and its action (message-swipe section 6,
-                    // `snack_wait`); a new one starts with the pointer off.
-                    window.set_peers_snack_pointer_on(false);
+                    // `snack_wait`); the pointer's report stands as it is,
+                    // for the instance it is on may be the one it was on.
                     let wait = crate::snack_wait::SnackWait::new(
                         snacks,
                         ms,

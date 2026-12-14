@@ -7451,6 +7451,10 @@ export component AppWindow inherits Window {
                     focus-seq: root.focus-seq;
                     rtl: root.rtl;
                     undo-pressed(id) => { root.undo(id); }
+                    // A newly created instance reports the pointer at once:
+                    // a replacement that reuses the instance changes no
+                    // hover, so the report is not reset for it (`snack_wait`).
+                    init => { root.snack-pointer-on = self.pointer-on; }
                     changed pointer-on => { root.snack-pointer-on = self.pointer-on; }
                     dismissed(id) => { root.snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
@@ -7471,6 +7475,7 @@ export component AppWindow inherits Window {
                     snack-id: root.id-snack-id;
                     action-key: "identity-switch-back";
                     rtl: root.rtl;
+                    init => { root.id-snack-pointer-on = self.pointer-on; }
                     changed pointer-on => { root.id-snack-pointer-on = self.pointer-on; }
                     undo-pressed(id) => { root.id-snack-pressed(id); }
                     dismissed(id) => { root.id-snack-closed(id); }
@@ -8586,6 +8591,7 @@ export component AppWindow inherits Window {
                         dismissed(id) => { root.peers-snack-closed(id); }
                         focused(k) => { root.focus-id = k; }
                         action-focus-changed(f) => { root.peers-snack-action-focused = f; }
+                        init => { root.peers-snack-pointer-on = self.pointer-on; }
                         changed pointer-on => { root.peers-snack-pointer-on = self.pointer-on; }
                     }
                 }
@@ -9789,6 +9795,10 @@ export component AppWindow inherits Window {
                     focus-seq: root.focus-seq;
                     rtl: root.rtl;
                     undo-pressed(id) => { root.undo(id); }
+                    // A newly created instance reports the pointer at once:
+                    // a replacement that reuses the instance changes no
+                    // hover, so the report is not reset for it (`snack_wait`).
+                    init => { root.snack-pointer-on = self.pointer-on; }
                     changed pointer-on => { root.snack-pointer-on = self.pointer-on; }
                     dismissed(id) => { root.snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
@@ -9809,6 +9819,7 @@ export component AppWindow inherits Window {
                     snack-id: root.id-snack-id;
                     action-key: "identity-change-undo";
                     rtl: root.rtl;
+                    init => { root.id-snack-pointer-on = self.pointer-on; }
                     changed pointer-on => { root.id-snack-pointer-on = self.pointer-on; }
                     undo-pressed(id) => { root.id-snack-pressed(id); }
                     dismissed(id) => { root.id-snack-closed(id); }
@@ -10984,6 +10995,10 @@ export component AppWindow inherits Window {
                     focus-seq: root.focus-seq;
                     rtl: root.rtl;
                     undo-pressed(id) => { root.undo(id); }
+                    // A newly created instance reports the pointer at once:
+                    // a replacement that reuses the instance changes no
+                    // hover, so the report is not reset for it (`snack_wait`).
+                    init => { root.snack-pointer-on = self.pointer-on; }
                     changed pointer-on => { root.snack-pointer-on = self.pointer-on; }
                     dismissed(id) => { root.snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
@@ -11002,6 +11017,7 @@ export component AppWindow inherits Window {
                     action-focus-wanted: root.focus-target == "channel-snack-action";
                     rtl: root.rtl;
                     undo-pressed(id) => { root.chan-snack-pressed(id); }
+                    init => { root.chan-snack-pointer-on = self.pointer-on; }
                     changed pointer-on => { root.chan-snack-pointer-on = self.pointer-on; }
                     dismissed(id) => { root.chan-snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
@@ -11668,6 +11684,7 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             rtl: root.rtl;
                             undo-pressed(id) => { root.undo(id); }
+                            init => { root.snack-pointer-on = self.pointer-on; }
                             changed pointer-on => { root.snack-pointer-on = self.pointer-on; }
                             dismissed(id) => { root.snack-closed(id); }
                             focused(k) => { root.focus-id = k; }
