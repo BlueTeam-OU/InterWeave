@@ -410,10 +410,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     keyboard and TalkBack focus and reads its text. Nothing happens when
     it is activated.
   - **Every focus target here draws a visible focus indicator** when it
-    holds focus while the person uses the keyboard (look spec §7, which
-    says when the ring shows and when a touch hides it): every bubble, every item of a row's menu,
-    every button, every link in a message's text, each conversation
-    row, and the two headings. Today a conversation row and the headings draw nothing
+    holds focus while the person uses the keyboard (look spec §7 says
+    when the ring shows, and that a touch or a pointer press hides
+    it): every bubble, every item of a row's menu, every button,
+    every link in a message's text, each conversation row, and the
+    two headings. Today a conversation row and the headings draw nothing
     for focus, and a button only thickens its border by 1 px in the same
     colour, so a person cannot see where focus is (seen on the Pixel 9a,
     2026-10-16). The indicator is a ring with a contrast of at least 3:1
