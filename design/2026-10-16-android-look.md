@@ -470,9 +470,9 @@ From the top:
   edge when it holds focus while the person uses the keyboard: a Tab
   or an arrow key shows the ring, and a touch or a pointer press hides
   it. The ring stays hidden until the next Tab or arrow key. The
-  identity screens' recovery and check screens (R2, C3) are the
-  exception: there a tap keeps the ring drawn on the focused control,
-  as `design/2026-10-19-android-identity.md` §8 rules. Hiding the
+  screens of `design/2026-10-19-android-identity.md` are the
+  exception: on each of them a tap keeps the ring drawn on the focused
+  control, as that note's §8 rules. Hiding the
   ring does not move focus. A press, by touch or by pointer, moves
   focus onto the pressed control when that control takes focus when
   pressed (for example, the composer's text field); otherwise the
