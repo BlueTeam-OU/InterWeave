@@ -2789,8 +2789,9 @@ scale would also be a finding of the Android review
     is the last input of its run: a Tab sets navigating and moves
     focus, so a check whose steps go on after the tap (such as an
     Enter or a Shift+Tab) is split into two runs. In one run, the tap
-    is followed only by the Tab that reads focus. The other run takes
-    the further steps after the tap, with no Tab before them. A host
+    is followed only by the Tab that reads focus. The other run repeats
+    the steps up to and including the tap, then takes the further
+    steps with no Tab between the tap and them. A host
     test reads focus from the model or from the focus trace, not from
     a Tab and the ring. A host test needs the Tab only where the named
     control is a keypad key: there the focus trace cannot replace the
