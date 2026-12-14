@@ -180,8 +180,8 @@ From the top:
   focus order). This placement holds whichever control in the
   conversation had focus. It also holds when no control had focus, and
   when a touch in the app hid the ring (for example, a touch on the
-  back arrow): the row takes focus all the same. Wherever focus goes, its ring follows §7, which
-  ties the ring to keyboard use: the ring is drawn on the row when a
+  back arrow): the row takes focus all the same. Wherever focus goes,
+  its ring follows §7, which ties the ring to keyboard use: the ring is drawn on the row when a
   ring was drawn as the person left, however they left (the back
   arrow by Enter, Android's Back in any form, or a notification
   opened), and it is not drawn when no ring was drawn, as after a
@@ -470,11 +470,12 @@ From the top:
   edge when it holds focus while the person uses the keyboard: a Tab
   or an arrow key shows the ring, and a touch or a pointer press hides
   it. The ring stays hidden until the next Tab or arrow key. Hiding the
-  ring does not move focus: a press moves focus only onto the control
-  it presses, where that control takes focus when pressed (the
-  composer's text field does), and a touch swipe does not move focus
-  by itself (`design/2026-10-16-message-swipe.md` §7). The ring sits on the control's container, so its
-  colour depends on that container: `primary` on the
+  ring does not move focus. A press, by touch or by pointer, moves
+  focus onto the pressed control when that control takes focus when
+  pressed (for example, the composer's text field), and in every other
+  case does not move focus. A touch swipe does not move focus by itself
+  (`design/2026-10-16-message-swipe.md` §7). The ring sits on the
+  control's container, so its colour depends on that container: `primary` on the
   surfaces and bubbles, `focus-ring-on-inverse` on the snackbar,
   `focus-ring-on-notice` on a notice banner (§3, each 3:1 or more). Today the Chats list
   draws none and a conversation's buttons only thicken a grey border
