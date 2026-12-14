@@ -63,8 +63,19 @@ const DAMAGED_KEY: &str = "x'070707070707070707070707070707070707070707070707070
 const SET_ASIDE_LINE: &str = "unread messages could not be read again: Corrupt";
 
 /// The line the hooked client says once a relist's updates are handed to
-/// the window (`apps/human-desktop/src/relist.rs`, `LISTED_AGAIN`).
+/// the window and every identity listed its summaries again
+/// (`apps/human-desktop/src/relist.rs`, `LISTED_AGAIN` after the
+/// window's `human-desktop: `).
 const LISTED_AGAIN: &str = "human-desktop: test-hooks: summaries listed again (UnreadInStore)";
+
+/// What every line a relist says starts with, whatever came of it
+/// (`relist.rs`'s `what_came_of`: listed again, not listed again with
+/// its failure, or nothing to list).
+const RELIST_SAID: [&str; 3] = [
+    LISTED_AGAIN,
+    "human-desktop: test-hooks: summaries not listed again: ",
+    "human-desktop: test-hooks: nothing to list",
+];
 
 /// Conversation "A" of the design's store, and "B" and "C": no daemon of
 /// the world, since the store does not ask who is reachable. (g)'s B is
@@ -352,20 +363,38 @@ const STEPS_PER_READ: usize = 8;
 /// What a key is given to land before the next.
 const KEY_SETTLE: Duration = Duration::from_millis(150);
 
+/// The relist lines `log` holds, in order.
+fn relist_lines(log: &str) -> Vec<String> {
+    log.lines()
+        .filter(|line| RELIST_SAID.iter().any(|said| line.starts_with(said)))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Make the hooked `client` list the conversation summaries again
-/// (SIGUSR2) and wait for its line saying the updates reached the window.
+/// (SIGUSR2), wait for its line saying the updates reached the window,
+/// and fail unless that line says every identity listed them again.
 async fn relist(client: &App) {
-    let before = client.log().matches(LISTED_AGAIN).count();
+    let before = relist_lines(&client.log()).len();
     client.send("USR2");
     let deadline = tokio::time::Instant::now() + PATIENCE;
-    while client.log().matches(LISTED_AGAIN).count() == before {
+    let said = loop {
+        if let Some(said) = relist_lines(&client.log()).get(before) {
+            break said.clone();
+        }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "the hook never listed the summaries again\n{}",
+            "the hook never said what came of the relist\n{}",
             client.log()
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    };
+    assert_eq!(
+        said,
+        LISTED_AGAIN,
+        "the summaries listed again\n{}",
+        client.log()
+    );
 }
 
 /// (a)'s store: A holds one planted card, its oldest row, past the first

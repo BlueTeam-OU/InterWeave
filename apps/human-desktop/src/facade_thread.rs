@@ -414,13 +414,9 @@ impl FacadeThread {
                                         routed(answer);
                                     }
                                 }
-                                // Said once the updates are handed to the
-                                // window: what a tester waits on before it
-                                // reads what they changed.
                                 #[cfg(any(test, feature = "test-hooks"))]
                                 Some(ToFacade::Relist) => {
-                                    routed(side.relist_as_unread_in_store());
-                                    eprintln!("{}", crate::relist::LISTED_AGAIN);
+                                    crate::relist::hand_on(&mut side, routed, report);
                                 }
                                 Some(ToFacade::Close) | None => {
                                     closing = true;
