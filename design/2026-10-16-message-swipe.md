@@ -354,8 +354,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     inside that row when the row leaves (keyboard, switch access or
     TalkBack focus). It goes
     to the next row's first control, or the previous row's if it was
-    the last. A touch that swiped the row does not move focus, so
-    the list does not jump to bring a control into view.
+    the last. A touch that swiped the row does not by itself move
+    focus: focus moves only when it is inside that row as the row
+    leaves. When focus is anywhere else, it stays where it was, and the
+    list does not jump to bring a control into view.
   - When the last row of a conversation goes and focus was inside it,
     focus goes to the conversation's header title (the conversation's
     name, at the top of its screen). It never goes
@@ -794,8 +796,9 @@ snackbar Undo; right = nothing."
   row, as for a message (§7). It goes to the next conversation row, or
   the previous one if it was the last, or the Chats screen's
   "Conversations" heading (§7) if the hidden conversation was the only
-  row. A touch that
-  swiped the row leaves focus where it was. After Undo, it goes to the
+  row. A touch that swiped the row does not by itself move focus: focus
+  moves only when it is inside that row as the row leaves. When focus
+  is anywhere else, it stays where it was. After Undo, it goes to the
   restored row.
 - **Focus after the header's "Hide conversation"**, which returns to
   the list (the way a TalkBack user hides a conversation): focus goes
@@ -986,16 +989,30 @@ passed.
       nothing.
 21. **Focus, every case.** "Keyboard" means focus placed with a hardware
     keyboard or `adb shell input keyevent` (Tab, arrows) and read from
-    the drawn focus indicator in a screenshot. `uiautomator dump` cannot
-    read it: on main 761d72b3 the Android build exposes the Slint window
-    as one `View` with no children, and nothing in the repository
-    bridges Slint's accessibility tree to Android's (seen on the Pixel
-    9a, 2026-10-16). Once the bridge that item 12 needs exists,
+    the drawn focus indicator in a screenshot. A case that ends with a
+    touch, such as a touch swipe, leaves no indicator to read: a touch
+    hides the focus ring, so no ring is drawn after it
+    (`design/2026-10-16-android-look.md` §5, Android review F5). The
+    touch itself does not move keyboard focus, and the ring shows again
+    at the next Tab. The keyboard check of such a case is one Tab after
+    the case's result shows (for a Cancel, after the snackbar of the
+    successful Cancel shows), and the ring then shows on the next
+    control in Tab order after the one named in the "focus goes to"
+    column. A result about scrolling is read before that Tab, because
+    the Tab scrolls the view to the newly focused control.
+    `uiautomator dump` cannot read keyboard focus: on main 761d72b3 the Android build exposes the
+    Slint window as one `View` with no children, and nothing in the
+    repository bridges Slint's accessibility tree to Android's (seen on
+    the Pixel 9a, 2026-10-16). Once the bridge that item 12 needs exists,
     `focused="true"` in the dump is the stronger check. "TalkBack"
     means the same
     with TalkBack's focus, a person's check (item 12). "Tests" means the
     ui-model or app-core tests, with a store that refuses writes where
-    the case is a refusal.
+    the case is a refusal. "The ui-slint view tests" means the tests of
+    the built Slint view in `crates/human/ui-slint/tests/`. They read
+    the focused control from the view itself, with no device. "With a
+    slowed store" means that the ui-slint view tests delay the Cancel's
+    answer, as item 19 says.
 
     | case | focus goes to | checked by |
     |---|---|---|
