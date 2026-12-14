@@ -183,12 +183,33 @@ happened.
   timeout to read (rust-ui-dev-01's OBSERVATION 01a27180):
   - its **anchor** is the control the action put focus on (§7), or,
     where the action moved none, the control holding focus as the
-    snackbar appears. If the anchor leaves the screen while the
-    snackbar shows, the control that focus goes to then becomes the
-    anchor. A touch that swiped a row moves focus only when focus was
-    in that row
+    snackbar appears. A touch that swiped a row moves focus only when
+    focus was in that row
     (§7), so a touch swipe's anchor is wherever focus is after it (the
     composer, for example);
+  - **an anchor that leaves the page** while the snackbar shows is
+    replaced at once. An anchor leaves the page when it is removed
+    from the page: for example, a row that a Cancel slides out before
+    the facade has answered the Cancel, while the old snackbar still
+    shows (§6's first bullet, §8). A control scrolled out of view
+    has not left the page, and stays the anchor. The new anchor is:
+    - where focus was on a control that leaves with the anchor (the
+      anchor itself, or another control of its row, such as a link),
+      or in a menu opened from such a control: the control that the
+      page's focus rule then moves focus to (§7 for a row);
+    - where focus was anywhere else, or nowhere: the control that is
+      still on the page, on the action's side of where the anchor
+      stood, and nearest to the anchor's old position in the reading
+      order (the bullet on the span, below, defines the reading
+      order). The span then keeps its place, without the controls
+      that left. Where the new anchor is the action itself, the span
+      is the snackbar and its action.
+      In this case the anchor's leaving, with nothing else, never
+      starts or stops the time: focus outside the span stays outside,
+      and focus inside stays inside;
+  - **an anchor that comes back** where it was while the same
+    snackbar shows (a refused Cancel's row returning, §8) is the
+    anchor again;
   - its **span** is the snackbar, its action, its anchor and every
     control between the anchor and the action in the reading order,
     from whichever of the two comes first to the other. The reading
@@ -210,7 +231,11 @@ happened.
     starts from its full length, and it stops as soon as either is no
     longer true.
     An action shown disabled that still takes focus (contact-cards
-    §5.2, "While a change runs") is in the span;
+    §5.2, "While a change runs") is in the span. Focus on an item of an
+    open menu counts as focus on the control that opened the menu, as
+    §7 says of a row's menu: a menu opened from a control in the span
+    is in the span, and one opened from a control outside it is
+    outside;
   - the desktop window losing the system's focus changes nothing: the
     focus inside the window is what counts;
   - whatever focus and the pointer do, it closes 2 minutes after it
@@ -230,6 +255,18 @@ happened.
   button to the next control that Tab reaches starts the 6 s.
   Shift+Tab from the Undo to the control before it also starts the
   6 s.
+  In a conversation, Tab reaches the app bar before the rows, and so
+  before the snackbar. In the app bar it reaches the back arrow (in
+  the narrow layout), the title, then the overflow button, "More
+  options" (look spec §6). A channel's "Leave failed" snackbar
+  (channel-join-leave §7.3) leaves focus on that overflow button
+  (channel-join-leave F13). The span therefore runs from that button
+  to the snackbar's Try again, with every control that Tab reaches
+  between them: any notice under the app bar, start-window's rows at
+  the top of the conversation, and all the other rows. The snackbar
+  waits while focus is on any of them. Its time runs with focus on
+  the back arrow, on the title, or on the control after the snackbar
+  (the composer, or the line a channel shows in its place).
   contact-cards §5.4.2's Accept follows this rule; its span starts at
   the confirmation row, where Accept puts focus. A snackbar with no
   action is outside this rule: add-a-peer §5.7 and
@@ -1018,6 +1055,33 @@ passed.
       later. In a second
       run, after the same Turn off, Shift+Tab to the Undo, then
       Shift+Tab again to the control before it: it closes 6 s later;
+    - a menu takes its opener's place: on the identity's page, after
+      the same Turn off, Enter on the overflow button opens its menu
+      with focus on its first item, and the snackbar is still shown
+      10 s later; Escape puts focus back on the button, and it is still
+      shown. In the ten-row conversation, after the Dismiss, Shift+Tab
+      up to the app bar's overflow button and Enter: with its menu
+      open, the snackbar closes 6 s after focus first left the span;
+    - an anchor that leaves the page, by the ui-slint view tests, which
+      delay the Cancel's answer (on a device, only where a test build
+      can slow the store, as item 19 says). In the ten-row
+      conversation after the Dismiss, the row that focus landed on is
+      a pending one whose message contains a link. The view test runs
+      the Cancel on that row as an Android touch swipe would, with
+      focus where each run puts it. With focus on the composer, the
+      snackbar closes 6 s after focus reached the composer: the
+      slide-out neither restarts nor stops the time. With focus on a
+      row further down, the snackbar is still shown 10 s after the
+      slide-out. With focus on that row's link, focus goes to the next
+      row (§7), and the snackbar is still shown 10 s later; then the
+      Cancel is refused, the row comes back, focus returns to its
+      bubble (§8), and the snackbar is still shown 10 s later;
+    - a scrolled-out anchor has not left: on the desktop, after the
+      Dismiss, the mouse wheel scrolls the row that focus landed on
+      out of view. After 10 s, the snackbar is still shown, the list
+      has not been scrolled back by the app, and focus is still on
+      that row (its focus ring is drawn when it is scrolled back into
+      view);
     - on Android, with the accessibility timeout at its default and a
       hardware keyboard, Tab to the composer, then
       swipe Keep on a row above it by touch: focus stays in the
