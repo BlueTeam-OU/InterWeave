@@ -329,7 +329,8 @@ impl Window<'_> {
     /// together, and sibling subtrees together. A read is the cost of every
     /// wait and check in a case, and on a loaded host the sequential walk
     /// took about 120 ms per element, seconds for a window, which a timed
-    /// control (the snackbar, up for 6 s) has to fit within. The order
+    /// control (the snackbar, up for 6 s once focus has left its span; it
+    /// waits while focus is in the span, `snack_wait`) has to fit within. The order
     /// does not depend on which call answers first: each subtree is
     /// collected in child order and the subtrees are concatenated in it.
     pub(crate) async fn read(&self) -> Vec<Element> {
@@ -604,11 +605,17 @@ pub(crate) const SNACKBAR_UP: Duration = Duration::from_millis(6_000);
 /// made and the slowest one, since a read costs seconds on a saturated
 /// host. With `snackbar` (the indexes of a snackbar's text and of its Undo
 /// in the wanted list) and `present` showing the text found and the Undo
-/// not, it says which of two causes the reads allow. The snackbar closes
-/// whole after [`SNACKBAR_UP`], but its sentence stays said by the
-/// window's one polite live region until the next announcement, so a read
-/// that finds the text without the Undo may have come after the time-up:
-/// the host's load. A read is a walk over time, so the text and the Undo
+/// not, it says which of two causes the reads allow. A snackbar with an
+/// action stays while focus is in its span (the anchor control through
+/// its action, up to two minutes: ui-slint's `snack_wait`) or the pointer
+/// is on it, and closes [`SNACKBAR_UP`] after both stop being true, so
+/// that time is the premise only once focus has left the span. After a
+/// close its sentence stays said by the window's one polite live region
+/// until the next announcement, so a read that finds the text without the
+/// Undo may have come after the time-up: the host's load. With focus held
+/// in the span (a case that left it on the control the action put it on)
+/// the snackbar does not close, so the text without the Undo points to
+/// the client whatever the reads cost. A read is a walk over time, so the text and the Undo
 /// are fetched at two moments of it, and two fetches of the Undo node can
 /// lie up to twice the slowest read plus [`POLL`] apart; only when that
 /// is shorter than [`SNACKBAR_UP`] did a read of this wait land while the
@@ -634,8 +641,10 @@ pub(crate) fn deadline_message(
         let _ = if slowest * 2 + POLL >= SNACKBAR_UP {
             write!(
                 note,
-                "\nthe snackbar is up for {SNACKBAR_UP:?} (ui-slint's SNACKBAR_MIN_MS) and \
-                 then closes whole, but its text stays said by the window's live region \
+                "\nonce focus has left its span the snackbar closes {SNACKBAR_UP:?} later \
+                 (ui-slint's SNACKBAR_MIN_MS; while focus stays in the span it does not \
+                 close, and then this diagnosis does not apply: the client dropped the \
+                 Undo), and its text stays said by the window's live region \
                  after it closes: two fetches of the tree can lie twice the slowest read \
                  ({slowest:?}) plus the {POLL:?} poll apart, which reaches the time-up, so \
                  a read can find the text without the Undo after the snackbar closed: \
@@ -735,6 +744,8 @@ mod tests {
         assert!(said.contains("SNACKBAR_MIN_MS"), "{said}");
         assert!(said.contains("6s"), "{said}");
         assert!(said.contains("live region"), "{said}");
+        // The 6 s premise holds only once focus has left the span.
+        assert!(said.contains("while focus stays in the span"), "{said}");
         // Two fetches of the tree can lie twice the slowest read plus the
         // poll apart: only below the time-up is there no load to blame,
         // the Undo absent while the snackbar was up.

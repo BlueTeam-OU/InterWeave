@@ -469,7 +469,8 @@ async fn make_default_moves_the_daemons_default_and_undo_moves_it_back() {
     .await;
     let set = format!("\u{2068}{ALIAS}\u{2069} is now your default identity");
     // The Undo comes from the read that shows the snackbar: a read costs
-    // seconds on a loaded host and the snackbar is up for 6 s, so the
+    // seconds on a loaded host and the snackbar is up for 6 s once focus
+    // has left its span (`snack_wait`), so the
     // daemon wait below must not come between seeing it and pressing it
     // by way of another read.
     let [_, undo] = &window

@@ -313,8 +313,9 @@ async fn remove_and_undo(other_first: bool) {
         &[("contact", "Ada"), ("peer", &short_peer(b.as_str()))],
     ));
     // The Undo is taken from the read that shows the snackbar: a read costs
-    // seconds on a loaded host and the snackbar is up for 6 s, so a later
-    // read for the Undo may find it gone. The focus and trust checks that
+    // seconds on a loaded host and the snackbar is up for 6 s once focus
+    // has left its span (it waits while focus is in it, up to two minutes:
+    // `snack_wait`), so a later read for the Undo may find it gone. The focus and trust checks that
     // follow still run while the snackbar is up. A read slower than the
     // snackbar finds its text (still said by the live region) and no Undo:
     // the wait's failure says so.
@@ -666,7 +667,8 @@ async fn a_move_lands_on_the_target_page_and_its_undo_restores_the_source() {
     .await;
     let moved = plain(&fill(text(UiText::ConfirmRouteMoved), &[("other", "Cee")]));
     // The Undo comes from the read that shows the snackbar: a read costs
-    // seconds on a loaded host and the snackbar is up for 6 s.
+    // seconds on a loaded host and the snackbar is up for 6 s once focus
+    // has left its span (`snack_wait`).
     let [_, undo] = &window
         .until_snackbar_and_undo(
             "ConfirmRouteMoved",
