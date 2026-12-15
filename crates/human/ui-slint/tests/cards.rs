@@ -2167,8 +2167,9 @@ fn one(view: &View, label: &str) -> ElementHandle {
 /// mirrored, so the bar's ends are the pane's. A contact's page and an
 /// identity's, whose overflow is placed over its slot from after the
 /// page; and pages without an overflow, whose title reaches the bar's
-/// end. Mutations: the back arrow's column not mirrored; the contact
-/// overflow's; the identity overflow's place not mirrored; either menu
+/// end. Mutations: the back arrow's place not mirrored; the contact
+/// overflow's; the identity overflow's; the right-to-left spacer at the
+/// overflow's end dropped, the title running under it; either menu
 /// at the window's left edge right to left; the back arrow declared
 /// after the title; the identity overflow's slot drawn without
 /// `own-overflow-shown`.
@@ -2191,9 +2192,27 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
                     e.right
                 }
             };
-            let check_bar = |view: &View, options: &str, what: &str| {
+            let check_bar = |view: &View, options: &str, title: &str, what: &str| {
                 let back = common::Edges::of(&one(view, &view.window().get_cards_back()));
                 let button = common::Edges::of(&one(view, options));
+                let title = common::Edges::of(&one(view, &spoken(title)));
+                // The title stands between the two buttons, which are
+                // placed by x over the layout's spacers: without the
+                // spacer at the overflow's end the title would run under
+                // the button.
+                let (first, last) = if rtl {
+                    (&button, &back)
+                } else {
+                    (&back, &button)
+                };
+                assert!(
+                    title.left >= first.right - NEAR && title.right <= last.left + NEAR,
+                    "{how} {what}: the title between the buttons: {}..{} within {}..{}",
+                    title.left,
+                    title.right,
+                    first.right,
+                    last.left
+                );
                 assert!(
                     (edge(&back, start_at) - start_at).abs() < NEAR,
                     "{how} {what}: the back arrow at the start, {start_at}: {}..{}",
@@ -2241,7 +2260,8 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
             model.contacts_listed(vec![contact("c1", "Ada", P)]);
             view.render(&model);
             open_contact(&mut view, &mut model, "Ada");
-            let button = check_bar(&view, text(UiText::ContactOptions), "contact");
+            let title = view.window().get_contact_title().to_string();
+            let button = check_bar(&view, text(UiText::ContactOptions), &title, "contact");
             let window = view.window();
             window.set_focus_target("close-cards".into());
             window.set_focus_seq(window.get_focus_seq() + 1);
@@ -2270,7 +2290,8 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
                 },
             ));
             own_card(&mut view, &mut model);
-            let button = check_bar(&view, text(UiText::IdentityOptions), "identity");
+            let title = view.window().get_own_card_title().to_string();
+            let button = check_bar(&view, text(UiText::IdentityOptions), &title, "identity");
             let window = view.window();
             window.set_focus_target("close-cards".into());
             window.set_focus_seq(window.get_focus_seq() + 1);
