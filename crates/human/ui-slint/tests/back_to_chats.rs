@@ -266,8 +266,9 @@ fn dismiss_first(view: &mut View, model: &mut UiModel) {
     let _ = turn(view, model);
 }
 
-/// The back arrow, pressed as a touch does: by its accessible action.
-fn touch_back_arrow(view: &View) {
+/// The back arrow activated by a screen reader: its accessible action,
+/// which counts as Enter (look §5) and changes no keyboard mode.
+fn activate_back_arrow(view: &View) {
     labelled(view, text(UiText::BackToConversations))[0].invoke_accessible_default_action();
     slint::platform::update_timers_and_animations();
 }
@@ -454,7 +455,7 @@ fn back_with_no_control_focused_focuses_the_conversations_row() {
         view.window().set_focus_id(slint::SharedString::new());
         assert_eq!(focus_id(&view), "", "control: no control reports focus");
         if by_touch {
-            touch_back_arrow(&view);
+            tap_back_arrow(&view);
         } else {
             assert!(view.back());
         }
@@ -492,6 +493,166 @@ fn a_tap_on_the_back_arrow_after_tabbing_focuses_the_row_without_its_ring() {
         common::shown_ring(view.window()).is_none(),
         "a touch ended keyboard mode: no ring"
     );
+}
+
+/// Item 24's setup for a press and an activate on the back arrow while
+/// another control shows its ring: the middle row of five open, its
+/// message kept, and the snackbar's Undo of that Keep reached by Tab. The
+/// kept message keeps the conversation listed.
+fn undo_of_a_keep_tabbed_to(
+    view: &mut View,
+    model: &mut UiModel,
+    peers: &[TransportIdentity],
+) -> ConversationKey {
+    let left = direct(&peers[2]);
+    view.render(model);
+    assert_in_the_middle(view, model, &left);
+    open(view, model, &left);
+    let item = model.messages(&left)[0].key;
+    model.kept(item, RowId::from_stored(700));
+    let _ = turn(view, model);
+    assert!(model.snackbar().is_some(), "control: the Keep's snackbar");
+    assert_eq!(tab_to(view, "undo"), "undo");
+    assert!(
+        common::shown_ring(view.window()).is_some(),
+        "control: the Undo shows its ring"
+    );
+    left
+}
+
+/// Item 24, the press while another control shows its ring: Tab to the
+/// snackbar's Undo of a Keep, then a press on the back arrow by a finger
+/// or a pointer. The row takes focus with no ring: the press is the
+/// person's latest input (look §5's exception). Mutation: the arrow's
+/// press leaving keyboard mode on -- the row's ring is drawn.
+#[test]
+fn a_press_on_the_back_arrow_while_the_undo_of_a_keep_shows_its_ring_focuses_the_row_without_it() {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    let left = undo_of_a_keep_tabbed_to(&mut view, &mut model, &peers);
+    tap_back_arrow(&view);
+    let _ = turn(&mut view, &mut model);
+    assert!(model.snackbar().is_none(), "control: closed by leaving");
+    assert_list_shown(&view);
+    assert_on_row(&view, &model, &left);
+    assert!(
+        common::shown_ring(view.window()).is_none(),
+        "a press on the arrow hides the ring"
+    );
+}
+
+/// Item 24, the screen reader's activate with the same setup: the back
+/// arrow's accessible action while the Undo shows its ring. It counts as
+/// Enter, so the row takes focus with its ring. Mutation: the activate
+/// ending keyboard mode -- no ring is drawn.
+#[test]
+fn a_screen_readers_activate_on_the_back_arrow_while_the_undo_shows_its_ring_focuses_the_row_with_it()
+ {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    let left = undo_of_a_keep_tabbed_to(&mut view, &mut model, &peers);
+    activate_back_arrow(&view);
+    let _ = turn(&mut view, &mut model);
+    assert!(model.snackbar().is_none(), "control: closed by leaving");
+    assert_list_shown(&view);
+    assert_on_row(&view, &model, &left);
+    assert_ring_on_row(&view, &model, &left);
+}
+
+/// A finger down on the message row at `index`, held past the list's
+/// forwarding delay, moved by `dx` in 10 dp steps and lifted: a touch
+/// swipe, as a finger makes it.
+fn touch_swipe(view: &View, index: usize, dx: f32) {
+    let label = view
+        .window()
+        .get_messages()
+        .row_data(index)
+        .expect("a row")
+        .label;
+    let row = labelled(view, label.as_str())
+        .into_iter()
+        .next()
+        .expect("the row is drawn");
+    let (x, y) = (
+        row.absolute_position().x + 150.0,
+        row.absolute_position().y + 10.0,
+    );
+    let window = view.window().window();
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: LogicalPosition::new(x, y),
+        button: PointerEventButton::Left,
+    });
+    elapse(120);
+    let steps = (dx.abs() / 10.0).ceil();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    for i in 1..=steps as u32 {
+        elapse(16);
+        #[allow(clippy::cast_precision_loss)]
+        let at = dx * (i as f32 / steps);
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(x + at, y),
+        });
+    }
+    elapse(16);
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(x + dx, y),
+        button: PointerEventButton::Left,
+    });
+    elapse(16);
+}
+
+/// Item 24, the touch that does not move focus: Tab to a bubble, then a
+/// touch swipe Keep on another message row, then Android's Back gesture
+/// or a notification opened (one run each). The swipe's touch hid the
+/// ring, so the row takes focus with none. Mutation: the row's press
+/// leaving keyboard mode on -- the ring is left drawn.
+#[test]
+fn a_touch_swipe_keep_after_tabbing_to_a_bubble_leaves_the_row_focused_without_its_ring() {
+    for by_notification in [false, true] {
+        let mut view = narrow();
+        let (mut model, peers) = chats(5);
+        let left = direct(&peers[2]);
+        model.received(arrival(600, &peers[2], 3));
+        model.read(RowId::from_stored(600));
+        view.render(&model);
+        assert_in_the_middle(&view, &model, &left);
+        open(&mut view, &mut model, &left);
+        let on = tab_to(&view, "item:");
+        assert!(
+            common::shown_ring(view.window()).is_some(),
+            "control: the Tab drew a ring"
+        );
+        let rows = view.window().get_messages();
+        let other = (0..rows.row_count())
+            .find(|&i| {
+                rows.row_data(i)
+                    .is_some_and(|r| on != format!("item:{}", r.handle))
+            })
+            .expect("another message row");
+        touch_swipe(&view, other, 160.0);
+        let intents = turn(&mut view, &mut model);
+        let [Intent::Keep { item, .. }] = intents.as_slice() else {
+            panic!("control: the swipe kept the other row: {intents:?}");
+        };
+        model.kept(*item, RowId::from_stored(700));
+        let _ = turn(&mut view, &mut model);
+        assert!(
+            common::shown_ring(view.window()).is_none(),
+            "the swipe's touch hides the ring"
+        );
+        if by_notification {
+            view.show_front_chats();
+        } else {
+            assert!(view.back(), "a screen took Back");
+        }
+        let _ = turn(&mut view, &mut model);
+        assert_list_shown(&view);
+        assert_on_row(&view, &model, &left);
+        assert!(
+            common::shown_ring(view.window()).is_none(),
+            "by notification {by_notification}: no ring after the touch"
+        );
+    }
 }
 
 // --- item 24, case 4 ---------------------------------------------------
@@ -684,7 +845,7 @@ fn back_from_the_undo_with_the_row_gone_goes_to_the_heading() {
     dismiss_first(&mut view, &mut model);
     assert!(model.conversations().iter().all(|c| c.key != left));
     assert_eq!(tab_to(&view, "undo"), "undo");
-    touch_back_arrow(&view);
+    activate_back_arrow(&view);
     let _ = turn(&mut view, &mut model);
     assert!(model.snackbar().is_none(), "control: closed by leaving");
     assert_list_shown(&view);
@@ -705,7 +866,7 @@ fn back_from_the_undo_with_the_row_standing_goes_to_the_row() {
     dismiss_first(&mut view, &mut model);
     assert!(model.conversations().iter().any(|c| c.key == left));
     assert_eq!(tab_to(&view, "undo"), "undo");
-    touch_back_arrow(&view);
+    activate_back_arrow(&view);
     let _ = turn(&mut view, &mut model);
     assert_list_shown(&view);
     assert_on_row(&view, &model, &left);
