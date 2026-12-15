@@ -338,38 +338,58 @@ refused "an AT-SPI registry that never answers" "the AT-SPI registry did not ans
 # starts with INT ignored and a shell cannot trap what it began ignoring
 # (HUP and TERM were reset for the whole run at the top).
 # sig_case <signal> <exit> <command> <name> [<stop-seconds>]; SIG_REPEAT=N
-# sends the signal N more times, 0.3s apart (Ctrl-C held down during the
-# stop), and the caller's environment carries `stop_by` and `stopping`,
+# sends the signal up to N more times, 0.3s apart, while the wrapper runs
+# (Ctrl-C held down during the stop), and the caller's environment carries `stop_by` and `stopping`,
 # which the wrapper must not take for its own state.
-ms_now() { local t="${EPOCHREALTIME//[.,]/}"; echo $((t / 1000)); }
+#
+# Every time here is milliseconds after the first signal, on bash's
+# EPOCHREALTIME as the wrapper's clock is, rather than `date +%s%3N`: the
+# uutils date of the CI image (Ubuntu 26.04, 0.10.0) cuts %3N from the
+# unpadded nanoseconds (034705108 gives 347), so in the first tenth of a
+# second it prints a wrong millisecond. Timed with it, the repeat case
+# read deaths at the 1s deadline as 368ms to 615ms on CI (five red runs,
+# 2026-10-24). Nor whole $SECONDS: a difference of two of them reads up to
+# a second long.
+# ms_into <var>: the clock into <var>, with no fork, so a poll's own cost
+# on a loaded host does not move the times it takes.
+ms_into() { local _t="${EPOCHREALTIME//[.,]/}"; printf -v "$1" '%s' $((_t / 1000)); }
+# exited <pid>: our background child has exited. Bash reaps it on SIGCHLD
+# and keeps its status for `wait`, so it is then gone and `kill -0` fails;
+# until bash gets to that it is a zombie, which `kill -0` still reaches,
+# so the stat's state is read too.
+exited() {
+    kill -0 "$1" 2>/dev/null || return 0
+    local _st=""; { read -r _ _ _st _ < "/proc/$1/stat"; } 2>/dev/null; [[ "$_st" == Z ]]
+}
 sig_case() {
-    local sig="$1" want="$2" cmd="$3" name="$4" stop="${5:-5}" wrapper got took start sleeper
+    local sig="$1" want="$2" cmd="$3" name="$4" stop="${5:-5}" wrapper got sleeper="" t0 now
+    local died_ms="" exit_ms="" sent=0 repeats="${SIG_REPEAT:-0}"
     reset
     stop_by=0 stopping=1 PATH="$BIN:$PATH" WITH_DISPLAY_READY_SECONDS=1 WITH_DISPLAY_STOP_SECONDS="$stop" \
         python3 -c 'import os, signal, sys; [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGINT, signal.SIGPIPE, signal.SIGXFSZ)]; os.execvp(sys.argv[1], sys.argv[1:])' \
         bash "$UNDER_TEST" "$cmd" >/dev/null 2>&1 &
     wrapper=$!
     for ((i = 0; i < 50; i++)); do [[ -s "$SANDBOX/sleeper-pid" ]] && break; sleep 0.1; done
-    start=$SECONDS
+    read -r sleeper < "$SANDBOX/sleeper-pid" 2>/dev/null
+    ms_into t0
     kill "-$sig" "$wrapper"
-    # Repeats: one more signal every 0.3s, polling every 0.1s for when the
-    # command died, in milliseconds after the first signal. The clock is
-    # bash's EPOCHREALTIME, as the wrapper's is, rather than `date +%s%3N`:
-    # the uutils date of the CI image (Ubuntu 26.04, 0.10.0) cuts %3N from
-    # the unpadded nanoseconds (034705108 gives 347), so in the first
-    # tenth of a second it prints a wrong millisecond. Timed with it, this
-    # case read deaths at the 1s deadline as 368ms to 615ms on CI (five
-    # red runs, 2026-10-24).
-    local t0 died_ms="" r
-    t0=$(ms_now)
-    for ((r = 1; r <= ${SIG_REPEAT:-0} * 3; r++)); do
+    # Poll every 0.1s, sending the k-th repeat once k*300ms have passed
+    # since the first signal: paced by the clock, not by counting polls,
+    # whose forks and wake-ups on a loaded host stretched 24 of them from
+    # 2.4s to 3.1s idle and 7.2s under load (2026-12-15), so the wrapper's
+    # exit was read seconds after it happened. The poll ends when the
+    # wrapper has exited, or at the stop deadline plus 8s, and sends
+    # nothing after that exit: the pid is free for another process.
+    while :; do
+        ms_into now; now=$((now - t0))
+        if [[ -z "$died_ms" && -n "$sleeper" ]] && ! kill -0 "$sleeper" 2>/dev/null; then died_ms=$now; fi
+        if [[ -z "$exit_ms" ]] && exited "$wrapper"; then exit_ms=$now; fi
+        [[ -n "$exit_ms" ]] && break
+        while ((sent < repeats && now >= (sent + 1) * 300)); do kill "-$sig" "$wrapper" 2>/dev/null; sent=$((sent + 1)); done
+        ((now > (stop + 8) * 1000)) && break
         sleep 0.1
-        (( r % 3 == 0 )) && kill "-$sig" "$wrapper" 2>/dev/null
-        if [[ -z "$died_ms" ]] && [[ -s "$SANDBOX/sleeper-pid" ]] && ! kill -0 "$(cat "$SANDBOX/sleeper-pid")" 2>/dev/null; then
-            died_ms=$(( $(ms_now) - t0 ))
-        fi
     done
-    if [[ -n "${SIG_REPEAT:-}" ]]; then
+    if ((repeats > 0)); then
         # KILL at the first signal's deadline: not after it (a deadline each
         # signal restarts), and not before it (TERM's grace cut short).
         if [[ -n "$died_ms" && "$died_ms" -ge $(( stop * 1000 - 300 )) && "$died_ms" -le $(( stop * 1000 + 700 )) ]]; then
@@ -377,13 +397,17 @@ sig_case() {
         else fail "  the command should die at the first signal's deadline (${stop}s), died at ${died_ms:-never}ms"; fi
     fi
     wait "$wrapper"; got=$?
-    took=$((SECONDS - start))
-    sleeper="$(cat "$SANDBOX/sleeper-pid" 2>/dev/null)"
-    # At once means well inside the stop bound, which falls back to KILL;
-    # only a command that ignores TERM may take the bound itself.
-    local limit=2; [[ "$cmd" == "$STUBBORN" ]] && limit=$((stop + 2))
-    if [[ "$got" -eq "$want" && "$took" -le "$limit" ]]; then pass "$name (exit $got, ${took}s)"
-    else fail "$name — wanted exit $want within ${limit}s, got $got after ${took}s"; fi
+    [[ -n "$sleeper" ]] || read -r sleeper < "$SANDBOX/sleeper-pid" 2>/dev/null
+    # At once means well inside the stop bound (10s), which falls back to
+    # KILL; only a command that ignores TERM may take the bound itself, and
+    # a wrapper that never KILLs it leaves it the 30s of its sleep. The
+    # slack past either is the wrapper's own cleanup after the command has
+    # gone, under 0.5s idle and 1.5s to 2.3s with this host loaded 2.4
+    # times over (2026-12-15), when 2s and the bound plus 2s went red 3 in
+    # 5 runs. When KILL comes is the repeat case's `died` check above.
+    local limit=5; [[ "$cmd" == "$STUBBORN" ]] && limit=$((stop + 4))
+    if [[ "$got" -eq "$want" && -n "$exit_ms" && "$exit_ms" -le $((limit * 1000)) ]]; then pass "$name (exit $got, ${exit_ms}ms)"
+    else fail "$name — wanted exit $want within ${limit}s, got $got after ${exit_ms:-more than $((stop + 8))000}ms"; fi
     if [[ -n "$sleeper" ]] && ! kill -0 "$sleeper" 2>/dev/null; then pass "  and the command was ended with it"
     else fail "  the command (pid ${sleeper:-?}) outlived the wrapper"; kill -KILL "$sleeper" 2>/dev/null; fi
     if [[ -e "$SANDBOX/xvfb-terminated" ]]; then pass "  and Xvfb was terminated"; else fail "  Xvfb was not terminated after $sig"; fi
@@ -398,8 +422,9 @@ sig_case TERM 143 "$SLEEPER" "TERM to the wrapper alone ends the command at once
 sig_case INT 130 "$SLEEPER" "INT to the wrapper alone (Ctrl-C) ends the command at once" 10
 sig_case HUP 129 "$SLEEPER" "HUP to the wrapper alone ends the command at once" 10
 sig_case TERM 143 "$STUBBORN" "a command that ignores TERM is killed once the stop bound passes" 1
-# Eight more INTs 0.3s apart span 2.4s: KILL must still come at the first
-# one's 1s deadline, inside the 3s limit, not after the last one.
+# Up to eight more INTs 0.3s apart, until the wrapper exits: the three sent
+# before the first one's 1s deadline would each restart a deadline that
+# moved, so KILL must come at the first one's, not after the last.
 SIG_REPEAT=8 sig_case INT 130 "$STUBBORN" "Ctrl-C held down keeps the first signal's deadline, and kills" 1
 
 # A tool missing from PATH: a PATH holding only the other stubs. The
