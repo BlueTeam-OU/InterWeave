@@ -83,8 +83,10 @@ pub(super) struct Summaries {
     /// single-message Hide dismissed. Kept here for the same reason as
     /// `hidden`: the held item that says it is dropped when the Hide's
     /// snackbar closes, while the stored newest stays. It counts only while
-    /// the summary's newest is still that row ([`Self::newest_dismissed`]),
-    /// leaves on an Undo of that Hide ([`Self::undismiss`]) or a newer
+    /// the summary's newest is still that row
+    /// (`a_mark_does_not_count_once_the_newest_is_another_row`, below; a
+    /// guard for a future writer of `newest`, since every path that writes
+    /// one today drops the mark as well), leaves on an Undo of that Hide ([`Self::undismiss`]) or a newer
     /// arrival ([`Self::arrived`]), and a re-base starts it empty, the
     /// store's newest being the truth then. A key enters only for a
     /// conversation these summaries list, so it is no larger than they are
@@ -846,6 +848,30 @@ mod tests {
                 .is_empty(),
             "a re-base drops the mark"
         );
+    }
+
+    /// A mark counts only while the summary's newest is the row it names:
+    /// with the newest replaced by another row and the mark left in place,
+    /// `newest_dismissed` says no. White-box, because every path that
+    /// writes `newest` today also drops the mark. Mutation:
+    /// `newest_dismissed` reading only whether a mark exists.
+    #[test]
+    fn a_mark_does_not_count_once_the_newest_is_another_row() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 0, Table::Unread, 1, 10, "read")],
+            None,
+        );
+        let windowed = model.windowed.as_mut().expect("windowed");
+        windowed.dismiss(&direct(P), ItemKey(Table::Unread, RowId::from_stored(1)));
+        assert!(windowed.newest_dismissed(&direct(P)), "control: marked");
+        let stored = windowed.by.get_mut(&direct(P)).expect("listed");
+        if let Some(newest) = stored.newest.as_mut() {
+            newest.row = RowId::from_stored(2);
+        }
+        assert_eq!(windowed.dismissed.len(), 1, "the mark is still there");
+        assert!(!windowed.newest_dismissed(&direct(P)));
     }
 
     /// A conversation `P` whose two rows, 1 ("older") and 2 ("newer", the
