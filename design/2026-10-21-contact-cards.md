@@ -951,21 +951,25 @@ snackbar: the row is the confirmation, and there is no undo of a
 disclosure, which is why the sheet shows the preview first.
 
 **The offer in an empty conversation.** While a direct conversation
-shows no item, the message area shows,
+shows no item, its message area shows,
 centred where the empty list is: `ShareCardOffer` (let {title} see your
 name instead of a PeerId) and a text button **Share a card**, which opens
-the share sheet. "No item" is what the conversation shows, not what the
-store holds: a conversation whose only row is a card set aside as damaged shows the
-offer (start-window §10 item 13b (e)). It disappears with the first item
-either way, a shared card's row included. It is never a dialog, sends
-nothing, and stores no "dismissed" state: there is nothing to dismiss.
-It takes no focus when the conversation opens; in the Tab order it
-comes after the header and before the composer. When it disappears
-because the conversation comes to show an item (one arrives, or an Undo
-brings one back) while its button has focus, or while the share sheet
-it opened is up and the sheet then closes without Share, focus goes to the
-conversation's header title, never to the composer, which would open
-the keyboard unasked (message-swipe §7's reason; §9 item 1's table).
+the share sheet. "No item" is about what the conversation shows, not
+what the store holds: a conversation whose only stored row is a card
+that was set aside as damaged shows the offer (start-window §10 item 13b
+(e)). The offer disappears with the first item, sent or received, a
+shared card's row included. It is never a dialog, sends nothing, and
+stores no "dismissed" state: there is nothing to dismiss. The offer
+takes no focus when the conversation opens; in the Tab order it comes
+after the header and before the composer. When the offer disappears
+because the conversation starts to show an item (one arrives, or an
+Undo brings one back), focus goes to the conversation's header title in
+two cases. In the first, the offer's button has focus at that moment.
+In the second, the share sheet that the offer opened is up at that
+moment, and focus goes to the header title when the sheet later closes
+without Share. In both cases focus never goes to the composer, which
+would open the keyboard unasked (message-swipe §7's reason; §9 item 1's
+table).
 
 ### 5.4 A received card: the proposal
 
@@ -2194,8 +2198,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Switch back inside that conversation | the switch on the previous identity's Chats | keyboard |
    | the share sheet opens | Share, else Add your name | keyboard |
    | the sheet closes after Share | the control that opened it; the header title when that was the empty conversation's offer | keyboard |
-   | the sheet closes without Share, however it closes (Cancel, Back, a tap on the scrim, the drag handle, Escape) | what opened it (overflow button or the offer's button); when that was the offer's button and the offer went while the sheet was up (the conversation came to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; the same with Escape (desktop) or Back (Android) in place of Cancel; on Android, the same with a drag of the handle down, then one Tab, which lands on the stop after the header title |
-   | the offer's Share a card has focus and the offer goes (the conversation comes to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
+   | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, a drag of the handle, Escape) | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; the same with Escape (desktop) or Back (Android) in place of Cancel; on Android, the same with a drag of the handle down, then one Tab, which lands on the stop after the header title |
+   | the offer's Share a card has focus and the offer disappears (the conversation starts to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
    | Accept (button, menu item, custom action or swipe) | the confirmation row (focusable), read once with `CardUndoHint`: no live announcement of `ConfirmContactSaved` or `ConfirmContactUpdated` follows (§8 Announcements); the snackbar's timeout waits while focus is between the row and the snackbar, for at most 2 minutes (§5.4.2) | keyboard: with three or more rows after the confirmation row, wait past 6 s on the row, then move one stop at a time, more than 6 s apart, to Undo, and Undo is still reached; move focus to something before the row, then back to the row within 6 s, wait past 6 s, and Undo is still reached; with start-window's test ceiling (its §10 item 14) page up in a conversation until a gap forms below a card proposal, and accept the proposal; then make the gap's read fail (the hook of its §10 item 7) and move focus down from the confirmation row until the gap's failure row shows; wait past 6 s on its Try again, then move on to Undo, and Undo is still reached; pointer Accept with no further input: the snackbar closes by 2 minutes; desktop screen reader: in a case N and a case U accept, the row is read with `CardUndoHint` and neither "Contact saved" nor "Contact updated" follows; TalkBack blocked (§8); swipe with TalkBack cannot occur |
    | Decline, by button, menu item or keyboard | message-swipe §7's removal rule: only if focus was in the row, to the next row's first control, else the previous row's, else the conversation's header title; never the composer | keyboard |
    | Decline by a touch swipe | message-swipe §7's removal rule, as in the row above: focus moves only if it was in the row; focus anywhere else stays where it was | keyboard focus set elsewhere first, then a swipe, then one Tab (message-swipe §11 item 21); once more with keyboard focus set on the row's Decline button first |
