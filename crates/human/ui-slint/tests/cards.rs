@@ -2355,6 +2355,76 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
     }
 }
 
+/// PR #910 r9: a card page's overflow menus hung at a fixed 72 px below
+/// the safe area, so a bar grown past it put the menu over its button.
+/// The bar is now measured as the conversation's is, and the menu hangs
+/// from the button's bottom edge however tall the bar, in either
+/// direction and at either width. A contact's title is one line and
+/// keeps its bar at 64 px at 200 % text (measured: More's bottom at 68),
+/// so this case draws it at 40 px text, past that, to hold the contact's
+/// menu to the measured place; an identity's page, whose name under the
+/// title grows its bar at 200 %, is identities.rs'
+/// `a_tall_identity_bar_keeps_its_menu_under_the_overflow`. Mutation:
+/// the contact menu's `y` back at `safe-area-insets.top + 72px` (as
+/// run: fails at its first pass, Delete contact's top at 80 px against
+/// the button's bottom at 79 and the menu's 8 px of padding).
+#[test]
+fn a_tall_cards_bar_keeps_its_menus_under_the_overflow() {
+    const NEAR: f32 = 0.5;
+    let text_size = |view: &View, px: Option<f32>| {
+        i_slint_core::window::WindowInner::from_pub(view.window().window())
+            .context()
+            .set_platform_default_font_size(px.map(i_slint_core::lengths::LogicalLength::new));
+    };
+    let under = |item: &ElementHandle, button: &common::Edges, how: &str| {
+        let item = common::Edges::of(item);
+        // The bar this case is about: grown past the old fixed place, so
+        // a menu still hung there would start above the button's bottom.
+        assert!(
+            button.bottom > 72.0 + 4.0,
+            "{how}: the bar taller than the old 72 px place: button bottom {}",
+            button.bottom
+        );
+        // The menu's top at the button's bottom edge, its first item under
+        // the menu's 8 px of padding.
+        assert!(
+            (item.top - (button.bottom + 8.0)).abs() < NEAR,
+            "{how}: the menu hangs from its button: item top {}, button bottom {}",
+            item.top,
+            button.bottom
+        );
+        assert!(
+            item.left <= button.left && item.right >= button.right,
+            "{how}: the menu under its button: item {}..{}, button {}..{}",
+            item.left,
+            item.right,
+            button.left,
+            button.right
+        );
+    };
+    for rtl in [false, true] {
+        for width in [360.0_f32, 1000.0] {
+            // A contact's page.
+            let how = format!("rtl={rtl} width={width} contact");
+            let mut view = second_view();
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 1600.0));
+            view.window().set_rtl(rtl);
+            text_size(&view, Some(40.0));
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            let button = common::Edges::of(&one(&view, text(UiText::ContactOptions)));
+            press(&view, text(UiText::ContactOptions));
+            settle();
+            under(&one(&view, text(UiText::DeleteContact)), &button, &how);
+            text_size(&view, None);
+        }
+    }
+}
+
 /// Contact-cards design section 6.3: Delete contact is the contact
 /// page's app-bar overflow, and acts at once with Undo. The page itself
 /// holds no Delete contact; the overflow button comes right after the
