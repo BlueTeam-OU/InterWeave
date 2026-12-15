@@ -7937,3 +7937,145 @@ fn bar_tab_order_contact_page_is_the_same_right_to_left() {
         &["close-cards", "cards-title", "contact-options"],
     );
 }
+
+/// Every element of the window with a size lies inside it, in a narrow
+/// window: a `wrap: word-wrap` Text's implicit minimum width is its
+/// LONGEST WORD, and a peer's 52-character `PeerId` is one word, so a
+/// column holding such a Text widened past the window and cut its Name
+/// field and route lines at the right edge. The fix is `min-width: 0px`
+/// on those Texts (see `ui/app.slint`). No element is excused here: the
+/// pages checked have no horizontally scrolled or deliberately
+/// off-screen content. Mutation: remove one `min-width: 0px` on a
+/// `PeerId` Text of the contact page.
+fn outside_the_window(view: &View, width: f32) -> Vec<String> {
+    use i_slint_backend_testing::ElementQuery;
+    let mut offenders = Vec::new();
+    for e in ElementQuery::from_root(view.window()).find_all() {
+        let edges = common::Edges::of(&e);
+        if e.size().width <= 0.0 || e.size().height <= 0.0 {
+            continue;
+        }
+        // The two live-region Texts sit in a 1 px clipped Rectangle at
+        // the window's corner: deliberately a point, drawn nowhere and
+        // kept in the accessibility tree for a screen reader
+        // (`ui/app.slint`, `announce-a`).
+        if e.id()
+            .is_some_and(|id| id.ends_with("::announce-a") || id.ends_with("::announce-b"))
+        {
+            continue;
+        }
+        if edges.left < -0.5 || edges.right > width + 0.5 {
+            offenders.push(format!(
+                "{} id {:?} label {:?}: left {} right {} (window {width})",
+                e.type_name().unwrap_or_default(),
+                e.id(),
+                e.accessible_label(),
+                edges.left,
+                edges.right,
+            ));
+        }
+    }
+    offenders
+}
+
+fn set_width(view: &View, width: f32) {
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(width, 900.0));
+    slint::platform::update_timers_and_animations();
+}
+
+fn assert_inside(view: &View, width: f32, what: &str) {
+    let offenders = outside_the_window(view, width);
+    assert!(
+        offenders.is_empty(),
+        "{what} at {width}: {} outside:\n{}",
+        offenders.len(),
+        offenders.join("\n")
+    );
+}
+
+#[test]
+fn the_contact_page_stays_inside_a_narrow_window() {
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            set_width(&view, width);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            assert_inside(&view, width, &format!("contact page, rtl {rtl}"));
+        }
+    }
+}
+
+#[test]
+fn the_contact_page_opened_wide_and_narrowed_stays_inside() {
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            set_width(&view, 1000.0);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            set_width(&view, width);
+            assert_inside(&view, width, &format!("narrowed contact page, rtl {rtl}"));
+        }
+    }
+}
+
+#[test]
+fn the_own_card_page_stays_inside_a_narrow_window() {
+    use interweave_human_ui_model::{KeyProblem, OwnKey};
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            set_width(&view, width);
+            let mut model = UiModel::new();
+            model.identity_shown(IdentityView {
+                key: OwnKey::Ready {
+                    fingerprint: "0123456789abcdef".to_owned(),
+                },
+                ..keyless(KeyProblem::Damaged)
+            });
+            own_card(&mut view, &mut model);
+            assert_inside(&view, width, &format!("own card page, rtl {rtl}"));
+        }
+    }
+}
+
+#[test]
+fn the_add_contact_form_stays_inside_a_narrow_window() {
+    use interweave_human_ui_model::AddFrom;
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            for from in [AddFrom::Identities, AddFrom::Card] {
+                let (view, _model, _root) = add_form(from, true, width);
+                view.window().set_rtl(rtl);
+                set_width(&view, width);
+                assert_inside(&view, width, &format!("add form {from:?}, rtl {rtl}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_contacts_list_stays_inside_a_narrow_window() {
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            set_width(&view, width);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P), contact("c2", "Bo", Q)]);
+            view.render(&model);
+            open_contacts(&mut view, &mut model);
+            assert_inside(&view, width, &format!("contacts list, rtl {rtl}"));
+        }
+    }
+}

@@ -8867,6 +8867,7 @@ export component AppWindow inherits Window {
                                         text: root.contact-photo-source;
                                         wrap: word-wrap;
                                         min-height: self.preferred-height;
+                                        min-width: 0px;
                                         font-size: Type.body-medium;
                                         color: Palette.on-surface-variant;
                                         accessible-role: text;
@@ -8900,6 +8901,7 @@ export component AppWindow inherits Window {
                                 text: root.contact-name-source;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 accessible-role: text;
@@ -8942,6 +8944,12 @@ export component AppWindow inherits Window {
                                     color: Palette.on-surface;
                                     wrap: word-wrap;
                                     min-height: self.preferred-height;
+                                    // A wrapped Text's implicit minimum width is its
+                                    // longest word, and the title holds a whole
+                                    // 52-character PeerId: without this the page's
+                                    // column is laid out wider than a narrow window
+                                    // (tests/cards.rs, `the_contact_page_stays_inside_a_narrow_window`).
+                                    min-width: 0px;
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
@@ -9042,6 +9050,7 @@ export component AppWindow inherits Window {
                                     font-size: Type.body-medium;
                                     wrap: char-wrap;
                                     min-height: self.preferred-height;
+                                    min-width: 0px;
                                     color: Palette.on-surface;
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
@@ -9058,6 +9067,9 @@ export component AppWindow inherits Window {
                                     text: route.fingerprint;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
+                                    wrap: char-wrap;
+                                    min-height: self.preferred-height;
+                                    min-width: 0px;
                                     color: Palette.on-surface;
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
@@ -9066,6 +9078,7 @@ export component AppWindow inherits Window {
                                     text: line;
                                     wrap: word-wrap;
                                     min-height: self.preferred-height;
+                                    min-width: 0px;
                                     font-size: Type.body-medium;
                                     color: Palette.on-surface;
                                     accessible-role: text;
@@ -9076,6 +9089,7 @@ export component AppWindow inherits Window {
                                 text: root.contact-shares-note;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 accessible-role: text;
