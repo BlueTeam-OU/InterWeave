@@ -282,6 +282,34 @@ fn a_touch_on_a_text_field_takes_focus_and_hides_the_ring_as_it_lifts() {
     assert!(!keyboard(&view), "the lift hid the ring");
 }
 
+/// On Android a touch the system cancels after a Tab hides the ring once
+/// the cancel is processed, and moves no focus: `TouchState::process_ended`
+/// pushes the same Released and Exit for a cancel as for a lift, so the
+/// window's `KeyboardScope` sees `has-hover` fall. The touch lands where
+/// nothing takes the press (the control: the ring is still drawn while
+/// the finger is down), so only the cancel can end keyboard mode.
+/// Mutation: `KeyboardScope`'s `changed has-hover` emptied (the ring
+/// stays).
+#[test]
+fn a_cancelled_touch_hides_the_ring_and_moves_no_focus() {
+    let (mut view, mut model, _) = phone(true);
+    tab_to_a_stop(&mut view, &mut model);
+    assert!(keyboard(&view), "control: a Tab drew the ring");
+    let focus = view.window().get_focus_id();
+    let ring_at = ring(&view);
+    let position = LogicalPosition::new(195.0, 790.0);
+    touch(&view, TouchPhase::Started, position);
+    turn(&mut view, &mut model);
+    assert!(keyboard(&view), "control: nothing took the press");
+    touch(&view, TouchPhase::Cancelled, position);
+    turn(&mut view, &mut model);
+    assert!(!keyboard(&view), "the cancel ended keyboard mode");
+    assert_eq!(ring(&view), None);
+    assert_eq!(view.window().get_focus_id(), focus, "focus did not move");
+    tab(&mut view, &mut model);
+    assert_ne!(ring(&view), ring_at, "Tab went on from where focus was");
+}
+
 /// A pointer that only hovers hides no ring, on Android or on the
 /// desktop's path. Mutation: `KeyboardScope` ending keyboard mode as
 /// `has-hover` rises rather than falls.
