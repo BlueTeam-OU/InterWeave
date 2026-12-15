@@ -490,9 +490,11 @@ From the top:
   rust-ui-dev's j405 build, not yet on main (message 01a27971), those
   are a press on a text field, on the identity switcher's title, on the
   long-message reader's scroll area, and on a disabled identity key or
-  primary button, and a press that no control takes, such as one on
-  empty surface; the build's delivery lists each, and acceptance 13
-  checks them on the phone. On those presses the ring stays drawn while
+  primary button, and a press on no control, such as one on empty
+  surface (any other heading, note or line that is a focus stop counts
+  as a control here, and its press hides the ring as the finger goes
+  down); the build's delivery lists each, and acceptance 13 holds a
+  finger on each on the phone. On those presses the ring stays drawn while
   the finger is held, and during a drag that scrolls the reader, and is
   hidden once the finger lifts, so what the person sees after the press
   is the same. A mouse or trackpad click on Android arrives as a touch
@@ -786,7 +788,12 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     field: the ring stays drawn while the finger is held (§7's limit), no ring
     shows once it lifts, and typed letters go into the field. Tab to a
     bubble, then hold a finger on the conversation's header title: no
-    ring shows while the finger is held. In a conversation, Tab to a
+    ring shows while the finger is held. After a Tab each time, hold a
+    finger on the identity switcher's title, on a disabled identity key
+    and a disabled primary button,
+    and on empty surface, and drag the long-message reader's text: the
+    ring stays drawn while the finger is held or drags, and no ring
+    shows once it lifts. In a conversation, Tab to a
     bubble, then make Android's Back gesture starting over the bubbles:
     the Chats list shows the conversation's row with no ring drawn
     (§5), and one Tab draws the ring on the row after it. Tab to a
