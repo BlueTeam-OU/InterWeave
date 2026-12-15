@@ -807,10 +807,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     then make Android's Back gesture from a point over the bubbles: the
     Chats list shows the conversation's row with no ring drawn (§5), and
     one Tab draws the ring on the row after that conversation's row. Tab
-    to a bubble, then make an abandoned Back gesture. The checks with an
-    abandoned Back gesture are made with the phone set to gesture
-    navigation (in Android's Settings, System, Navigation mode). Make
-    the gesture this way, here and in every check below that names it:
+    to a bubble, then make an abandoned Back gesture. Every check in this
+    item that makes a Back gesture is made with the phone set to gesture
+    navigation (in Android's Settings, System, Navigation mode): the
+    check above whose Back gesture goes back to the Chats list, and each
+    check with an abandoned Back gesture. If the phone has no gesture
+    navigation, each of these checks is blocked, not met, and the run's
+    record says so. Make an abandoned Back gesture this way, here and in
+    every check below that names it:
     put a finger down at the left or right edge of the screen, slide it
     inward until Android's Back indicator shows (the arrow that the
     system draws beside the finger, not the conversation's back arrow),
@@ -823,9 +827,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     touch. If another screen shows after the finger lifts, the gesture
     went back. In either case, the try is not counted, and the check is
     made again from the Tab that starts the check. If five tries at a
-    check are made and none of them counts, or the phone has no gesture
-    navigation, that check is blocked, not met, and the run's record
-    says so. Three things here are read from Android's gesture
+    check with an abandoned Back gesture are made and none of them
+    counts, that check is blocked, not met, and the run's record says
+    so. Three things here are read from Android's gesture
     navigation, not from this tree. Each is a hypothesis until a run
     shows it: that sliding the finger back to the edge before lifting it
     keeps Android from going back (each try shows this by the screen
@@ -834,14 +838,20 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     check this on the phone yet); and that a Back gesture can start
     anywhere in a strip along each side edge of the screen (the system's
     gesture inset, message-swipe §4), not only on the edge's last pixel.
-    After a try that counts, no ring shows. In the check above, and in
-    the composer check that follows, an ordinary touch would also leave
-    no ring, so a try that counts and leaves no ring does not show that
-    the system took the touch as a gesture. The run records each of
-    these two checks as "no ring; not shown that the system took the
-    touch". Until a method recorded in this tree shows on the phone that
-    the system had taken the touch as a gesture, both checks stay not
-    met. Tab to a bubble, then make an abandoned Back gesture with the
+    After a try that counts, no ring shows. Two checks have a further
+    rule: the first check with an abandoned Back gesture (Tab to a
+    bubble, then the gesture), and the composer check, which comes next. In
+    these two checks, an ordinary touch would also leave no ring, so a
+    try that counts and leaves no ring does not show that the system
+    took the touch as a gesture. When a try that counts leaves no ring,
+    the run records the check as "no ring; not shown that the system
+    took the touch". Until a method recorded in this tree shows on the
+    phone that the system had taken the touch as a gesture, both checks
+    stay not met. If a ring shows after a try that counts, the check
+    fails. The check whose Back gesture goes back to the Chats list has
+    no such rule: its results above (the Chats list with no ring drawn,
+    and the ring on the next row after one Tab) are met when a run shows
+    them. Tab to a bubble, then make an abandoned Back gesture with the
     finger put down on the composer's field, as near the left or right
     edge of the screen as the field reaches: no ring shows once the
     gesture is over. If the indicator does not show in five tries from
