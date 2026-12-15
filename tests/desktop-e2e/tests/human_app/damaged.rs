@@ -372,18 +372,20 @@ async fn page_to_top(
 
 /// The open conversation's `EarlierUnread` line, reached as a keyboard
 /// reaches it: from the message field, focus moved back one key at a
-/// time, the tree read after each, until the line is in the tree or
-/// `RowsNotShown` counting `count` is. The list exports only what is in
+/// time, the tree read after each, until the line is in the tree or a
+/// `RowsNotShown` line is, whatever its count: the caller waits for the
+/// one it expects, so a wrong count fails there, naming it. The list exports only what is in
 /// view, and the line, above the oldest row, is out of view at the
 /// opening (measured). Its row at the top edge asks for the page above,
 /// which can come before any read shows the line: seen with the line in
 /// view and focus on the oldest row or on the line (2026-12-14), and on
 /// CI's hooked job with the view still at `text 129`, `RowsNotShown`
-/// already shown (2026-12-15). No key is pressed once either shows: a
-/// key pressed after the page moves focus off the row it was on (seen:
-/// to "More options"). Answers the line's name as first read, or `None`
-/// when the page came first. Fails when neither ever shows.
-async fn step_to_line(window: &Window<'_>, client: &App, count: u64) -> Option<String> {
+/// already shown (2026-12-15). No key is pressed once either shows:
+/// the walk has what it came for, and what follows the page is read
+/// through [`above_oldest`]. Answers the
+/// line's name as first read, or `None` when the page came first. Fails
+/// when neither ever shows.
+async fn step_to_line(window: &Window<'_>, client: &App) -> Option<String> {
     let field = window
         .until(
             "the message field",
@@ -409,38 +411,44 @@ async fn step_to_line(window: &Window<'_>, client: &App, count: u64) -> Option<S
         if let Some(line) = tree.iter().find(|e| any_earlier_unread(e)) {
             return Some(line.name.clone());
         }
-        if tree.iter().any(|e| e.name == not_shown(count)) {
+        if tree.iter().any(any_not_shown) {
             return None;
         }
     }
     panic!(
-        "stepping back never reached the line\n{}\n{}",
+        "stepping back never reached the line nor any RowsNotShown\n{}\n{}",
         describe(&tree),
         client.log()
     );
 }
 
 /// (a)'s and (d)'s page that holds the cards, brought by stepping back
-/// until A's line counting `count` shows: the line counts them before
+/// until A's line or a `RowsNotShown` shows: the line counts them before
 /// the page (when a read shows it before the page comes: the module
 /// header says what a run without it leaves unchecked); the page takes
 /// them out of A's badge and the line, which goes; `RowsNotShown` shows
 /// `count`; and the page shows no item for them: the list is still the
-/// [`PAGE`] texts, `text 100` first when it is in view, and nothing
-/// names a card's contact or offers its Accept. Mutations (as run):
+/// [`PAGE`] texts, `text 100` first, and nothing names a card's
+/// contact or offers its Accept, all read from above the oldest row
+/// ([`above_oldest`]). Mutations (as run):
 /// (d)'s line expected to count 3 -- fails on the line, read as 2; (a)'s
 /// card planted with no damage, so the page lists it, and the
 /// `RowsNotShown` wait dropped to reach the checks -- fails on "nothing
-/// shows a card", the proposal drawn with its Accept. The list's set
-/// size did not change in that run (a proposal is not one of the list's
-/// items), so the check on names is the one that catches a shown card.
+/// shows a card", the proposal drawn with its Accept (the list's set
+/// size did not change in that run: a proposal is not one of the list's
+/// items, so the check on names is the one that catches a shown card);
+/// the line kept after the page (`ui-model`'s top mark drawn whatever
+/// its count and edge), with the view first sent to the newest row so
+/// the read comes through [`above_oldest`] -- (a) and (d) fail on "the
+/// line went", and both pass with the view sent there and the line not
+/// kept (2026-12-15).
 async fn the_cards_page(window: &Window<'_>, client: &App, count: u64) {
     let a = peer(A);
     let counted = fill(
         text(UiText::EarlierUnread),
         &[("count", &count.to_string())],
     );
-    let line = step_to_line(window, client, count).await;
+    let line = step_to_line(window, client).await;
     if let Some(line) = &line {
         assert_eq!(line, &counted, "A's line counts the cards before the page");
     }
@@ -459,17 +467,67 @@ async fn the_cards_page(window: &Window<'_>, client: &App, count: u64) {
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     };
+    // Where the view stands when the page comes is the walk's race (on
+    // CI's hooked job it was still at `text 129`, the line's place out
+    // of view), so the checks read the tree from above the oldest row.
+    let tree = if tree.iter().any(any_earlier_unread) {
+        tree
+    } else {
+        above_oldest(window, client).await
+    };
     page_shows_no_card(&tree, &counted);
-    // Where the view stands when the page comes is the walk's race, so
-    // the oldest row is read only when it is in view.
-    if let Some(oldest) = tree.iter().find(|e| message("text 100")(e)) {
-        assert_eq!(
-            oldest.attributes.get("posinset").map(String::as_str),
-            Some("1"),
-            "text 100 is still the first item\n{}",
-            describe(&tree)
-        );
+    let oldest = tree
+        .iter()
+        .find(|e| message("text 100")(e))
+        .unwrap_or_else(|| panic!("text 100 in view above it\n{}", describe(&tree)));
+    assert_eq!(
+        oldest.attributes.get("posinset").map(String::as_str),
+        Some("1"),
+        "text 100 is still the first item\n{}",
+        describe(&tree)
+    );
+}
+
+/// The tree read with focus moved one key above A's oldest text, `text
+/// 100`: the stop a line kept after the page would hold (the line is a
+/// stop above the oldest row, as [`step_to_line`] reaches it), so a kept
+/// line is in view in this read whatever row the page left the view at.
+/// Paged to the top first when `text 100` is out of view, then stepped
+/// back one key at a time until it holds focus. Answers early, with the
+/// line in it, the first read that shows a line. Fails when focus never
+/// reaches `text 100`.
+async fn above_oldest(window: &Window<'_>, client: &App) -> Vec<Element> {
+    let oldest = message("text 100");
+    if !window.read().await.iter().any(&oldest) {
+        page_to_top(window, client, "A's oldest text", |tree| {
+            tree.iter().any(&oldest)
+        })
+        .await;
     }
+    let mut tree = Vec::new();
+    for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
+        tree = window.read().await;
+        if tree.iter().any(any_earlier_unread) {
+            return tree;
+        }
+        let focused = match tree.iter().find(|e| oldest(e)) {
+            Some(row) => window.focused_now(row).await == Some(true),
+            None => false,
+        };
+        tokio::task::block_in_place(|| {
+            std::thread::sleep(KEY_SETTLE);
+            Hand::new().shift_tab();
+        });
+        if focused {
+            tokio::time::sleep(KEY_SETTLE).await;
+            return window.read().await;
+        }
+    }
+    panic!(
+        "focus never reached text 100 stepping back\n{}\n{}",
+        describe(&tree),
+        client.log()
+    );
 }
 
 /// After the page that holds the cards: the line gone, the list's items
