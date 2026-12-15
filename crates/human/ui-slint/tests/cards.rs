@@ -2361,13 +2361,17 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
 /// from the button's bottom edge however tall the bar, in either
 /// direction and at either width. A contact's title is one line and
 /// keeps its bar at 64 px at 200 % text (measured: More's bottom at 68),
-/// so this case draws it at 40 px text, past that, to hold the contact's
-/// menu to the measured place; an identity's page, whose name under the
-/// title grows its bar at 200 %, is identities.rs'
+/// so this case draws it at 80 px text, past that, to hold the contact's
+/// menu to the measured place. The testing backend shapes with the host's
+/// fonts, so how tall a size draws the bar is the host's: at 40 px More's
+/// bottom was 79 here and 73 on CI's runner, under the premise's 76
+/// (#927's run 49601735331); at 80 px it is 122 here, 46 px over it.
+/// An identity's page, whose name under the title grows its bar at
+/// 200 %, is identities.rs'
 /// `a_tall_identity_bar_keeps_its_menu_under_the_overflow`. Mutation:
 /// the contact menu's `y` back at `safe-area-insets.top + 72px` (as
 /// run: fails at its first pass, Delete contact's top at 80 px against
-/// the button's bottom at 79 and the menu's 8 px of padding).
+/// the button's bottom at 122).
 #[test]
 fn a_tall_cards_bar_keeps_its_menus_under_the_overflow() {
     const NEAR: f32 = 0.5;
@@ -2411,7 +2415,7 @@ fn a_tall_cards_bar_keeps_its_menus_under_the_overflow() {
                 .window()
                 .set_size(slint::LogicalSize::new(width, 1600.0));
             view.window().set_rtl(rtl);
-            text_size(&view, Some(40.0));
+            text_size(&view, Some(80.0));
             let mut model = UiModel::new();
             model.contacts_listed(vec![contact("c1", "Ada", P)]);
             view.render(&model);
