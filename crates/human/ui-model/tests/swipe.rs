@@ -2351,6 +2351,35 @@ fn hide_conversation_is_not_offered_while_a_held_proposal_keeps_it_listed() {
     }
 }
 
+/// The windowed mode offers Hide conversation with a read received card
+/// proposal held (it has left the store's count), and the row leaves the
+/// list, the proposal not bringing it back. Mutation: the proposal loop of
+/// `conversations` adding to a conversation not listed in the windowed
+/// mode.
+#[test]
+fn a_read_proposal_does_not_stop_a_windowed_conversation_being_hidden() {
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    model.started(
+        Vec::new(),
+        vec![StoredSummary {
+            conversation: k.clone(),
+            unread: 2,
+            kept: 0,
+            newest: Some(NewestRow::message(Table::Unread, row(1), 50, "hello")),
+        }],
+        None,
+    );
+    model.card_received(proposal_from(&p, 3, 40));
+    read(&mut model, &p, 1, 50);
+    model.read(row(3));
+    assert!(listed(&model).contains(&k), "control: listed");
+    assert!(model.conversation_hide_offered(&k));
+    model.hide_conversation(&k);
+    assert!(!listed(&model).contains(&k), "the row leaves the list");
+}
+
 /// Item 24 (design/2026-10-16-android-look.md §11): after every message
 /// row of a direct conversation is dismissed while it is open and it still
 /// holds a received proposal, Back lands on that conversation's row, which

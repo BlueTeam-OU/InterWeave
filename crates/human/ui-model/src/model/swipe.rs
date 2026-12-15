@@ -516,8 +516,11 @@ impl UiModel {
         }
         // The listed mode lists a held received card proposal's
         // conversation (`conversations`), so a hide would leave the row
-        // where it was. The windowed mode's summary counts the proposal
-        // among the store's rows, checked above.
+        // where it was. The windowed mode needs no such check: its Hide
+        // conversation always marks the summary hidden, and the proposal
+        // loop of `conversations` only edits rows already listed, so a
+        // held proposal, read or not, does not bring the row back
+        // (`a_read_proposal_does_not_stop_a_windowed_conversation_being_hidden`).
         if self.windowed.is_none()
             && self.cards.held().any(|(p, _)| {
                 *key == ConversationKey::Direct {

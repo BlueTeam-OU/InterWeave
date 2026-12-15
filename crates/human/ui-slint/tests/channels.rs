@@ -1077,6 +1077,45 @@ fn focus_in_the_reader_does_not_hold_the_leave_failed_snackbar() {
     assert!(model.channel_snackbar().is_none(), "closed 6 s after");
 }
 
+/// A channel snackbar does not outlive a page over its pane: opening Trust
+/// closes it, even under a pointer resting on it, so none comes back as a
+/// new Slint instance with its pointer report off (`snacks_drawn`'s key
+/// leaves the pane's condition out for that). Mutation: the take's
+/// on-screen check for the channel snackbar left out.
+#[test]
+fn a_channel_snackbar_does_not_outlive_a_page_over_its_pane() {
+    let (mut view, mut model, clock) = leave_failed();
+    let bar = ElementHandle::find_by_element_type_name(view.window(), "Snackbar")
+        .next()
+        .expect("the channel snackbar is drawn");
+    let (at, size) = (bar.absolute_position(), bar.size());
+    let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    view.set_pointer(Some(position));
+    view.window().set_focus_id("header-title".into());
+    advance_ms(&mut view, &mut model, &clock, 100);
+    assert!(view.window().get_chan_snack_pointer_on(), "control: held");
+
+    one_labelled(&view, en(UiText::AppOptions)).invoke_accessible_default_action();
+    one_labelled(&view, en(UiText::TrustHeading)).invoke_accessible_default_action();
+    advance_ms(&mut view, &mut model, &clock, 100);
+    assert!(view.window().get_trust_page(), "control: Trust is open");
+    assert!(
+        model.channel_snackbar().is_none(),
+        "closed in the model, though the pointer rested on it"
+    );
+    assert!(!view.window().get_chan_snack_shown());
+    one_labelled(&view, en(UiText::BackToConversations)).invoke_accessible_default_action();
+    advance_ms(&mut view, &mut model, &clock, 100);
+    assert!(!view.window().get_trust_page(), "back from Trust");
+    assert!(
+        !view.window().get_chan_snack_shown(),
+        "none comes back with the page gone"
+    );
+}
+
 /// A channel snackbar with no action (Joined) keeps its fixed time with the
 /// view's clock never stepped. Mutation: the clock used for it.
 #[test]

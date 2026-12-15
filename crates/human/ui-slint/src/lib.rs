@@ -551,7 +551,12 @@ struct Shared {
     /// with its pointer report reset, so each flag that picks a site is in
     /// the key: the conversation's `on the card pages, on the list,
     /// reader open`, the channel's `reader open`, the identity's `on the
-    /// card pages`. Covered by
+    /// card pages`. The channel snackbar's site also sits inside the pane's
+    /// own condition (no Trust, Peers or card page over it), which is not
+    /// in the key because no channel snackbar outlives such a page: the
+    /// take closes it once its conversation is not on screen
+    /// (`a_channel_snackbar_does_not_outlive_a_page_over_its_pane`,
+    /// `tests/channels.rs`). Covered by
     /// `a_snackbar_site_change_under_a_resting_pointer_still_waits`.
     snacks_drawn: [Option<(i32, bool, bool, bool)>; 4],
     refused: u64,

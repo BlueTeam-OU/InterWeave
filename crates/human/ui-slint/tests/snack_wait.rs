@@ -373,8 +373,9 @@ fn snack_spot_in_reader() -> slint::LogicalPosition {
 }
 
 /// A card page open over Chats, a change's snackbar (Make default done)
-/// drawn on it; the model and window around it.
-fn change_snackbar_on_a_card_page() -> (View, UiModel) {
+/// drawn on it; the model and window around it, and the clock the view
+/// reads, which the test steps.
+fn change_snackbar_on_a_card_page() -> (View, UiModel, Clock) {
     use interweave_human_ui_model::{DefaultEnding, HeldIdentity, IdentityIntent, IdentityState};
     let key = |tag: &str| IdentityKey::new(endpoint_id(tag).as_str());
     let held = |default: &str| -> Vec<HeldIdentity> {
@@ -401,7 +402,10 @@ fn change_snackbar_on_a_card_page() -> (View, UiModel) {
         .expect("held");
     model.identities_mut().start(None);
     model.identities_mut().set_changes(true);
+    let clock: Clock = Rc::new(Cell::new(Instant::now()));
     let mut view = view();
+    let c = Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
     let _ = turn(&mut view, &mut model);
     model
         .identities_mut()
@@ -428,7 +432,7 @@ fn change_snackbar_on_a_card_page() -> (View, UiModel) {
         view.window().get_id_snack_on_cards(),
         "control: on the page"
     );
-    (view, model)
+    (view, model, clock)
 }
 
 /// The identity snackbar keeps its id and moves from the card page to
@@ -475,16 +479,27 @@ fn a_snackbar_site_change_under_a_resting_pointer_still_waits() {
     assert!(model.snackbar().is_some(), "held past 6 s over the reader");
 
     let spot = {
-        let (mut view, mut model) = change_snackbar_on_a_card_page();
+        let (mut view, mut model, _) = change_snackbar_on_a_card_page();
         identity_snackbar_to_chats(&mut view, &mut model);
         identity_snack_centre(&view)
     };
-    let (mut view, mut model) = change_snackbar_on_a_card_page();
+    let (mut view, mut model, clock) = change_snackbar_on_a_card_page();
     pointer_to(&view, Some(spot));
     identity_snackbar_to_chats(&mut view, &mut model);
     assert!(
         view.window().get_id_snack_pointer_on(),
         "Chats' instance reports the pointer"
+    );
+    // The wait itself: well past the snackbar's time under a pointer that
+    // has not moved, it is still up and has asked for no close.
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(view.window().get_id_snack_shown(), "still drawn");
+    assert!(
+        !view.take_identity_intents().iter().any(|i| matches!(
+            i,
+            interweave_human_ui_model::IdentityIntent::SnackbarClosed(_)
+        )),
+        "no close asked while the pointer rests on it"
     );
 }
 
