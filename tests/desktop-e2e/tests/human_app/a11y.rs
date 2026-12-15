@@ -294,6 +294,41 @@ impl Announcements {
     }
 }
 
+/// Where one client's keyboard focus lands, heard as the adapter tells a
+/// screen reader: each move raises `StateChanged` `focused` with detail 1
+/// on the node that gained it (`accesskit_atspi_common` 0.19's
+/// `focus_moved`), sent as the move is made. A walk that waits for each
+/// key's move before pressing the next cannot step past what it is
+/// looking for, as a read after a key can: the read may still show the
+/// key before, and the next key then lands past the target (j293).
+pub(crate) struct FocusMoves {
+    stream: zbus::MessageStream,
+    from: String,
+}
+
+impl FocusMoves {
+    /// Where `message` says focus landed, when it is this client's gain.
+    fn gained(&self, message: &zbus::Message) -> Option<ObjectRefOwned> {
+        let header = message.header();
+        if header.sender().map(zbus::names::UniqueName::as_str) != Some(self.from.as_str()) {
+            return None;
+        }
+        let (kind, detail1, _, _, _) = message.body().deserialize::<Event>().ok()?;
+        if kind != "focused" || detail1 != 1 {
+            return None;
+        }
+        ObjectRefOwned::try_from(&header).ok()
+    }
+
+    /// Forget every move heard within `quiet` of the last: what a click
+    /// or a key before the walk moved is not taken for the walk's first
+    /// key.
+    pub(crate) async fn settle(&mut self, quiet: Duration) {
+        use futures_util::StreamExt as _;
+        while let Ok(Some(Ok(_))) = tokio::time::timeout(quiet, self.stream.next()).await {}
+    }
+}
+
 /// One client's window on the bus.
 pub(crate) struct Window<'b> {
     bus: &'b Bus,
@@ -318,6 +353,55 @@ impl Window<'_> {
             stream,
             from: self.app.name().expect("a bus name").to_string(),
             heard: Vec::new(),
+        }
+    }
+
+    /// Start hearing where this client's focus lands, from the moves made
+    /// now on.
+    pub(crate) async fn focus_moves(&self) -> FocusMoves {
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface("org.a11y.atspi.Event.Object")
+            .expect("an interface")
+            .member("StateChanged")
+            .expect("a member")
+            .build();
+        let stream = zbus::MessageStream::for_match_rule(rule, &self.bus.conn, None)
+            .await
+            .expect("the bus takes the match");
+        FocusMoves {
+            stream,
+            from: self.app.name().expect("a bus name").to_string(),
+        }
+    }
+
+    /// The element focus lands on next, heard from `moves`. A node gone
+    /// before it is read is passed over for the move after it. Fails when
+    /// no move is heard within [`PATIENCE`]: a key that moved no focus a
+    /// screen reader is told of (Slint gives the adapter a focused item's
+    /// nearest accessible one, so a stop inside the node that held focus
+    /// would be one).
+    pub(crate) async fn next_focused(
+        &self,
+        moves: &mut FocusMoves,
+        log: impl Fn() -> String,
+    ) -> Element {
+        use futures_util::StreamExt as _;
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            let next = tokio::time::timeout_at(deadline, moves.stream.next()).await;
+            let Ok(Some(Ok(message))) = next else {
+                panic!("no focus move heard within {PATIENCE:?}\n{}", log());
+            };
+            let Some(at) = moves.gained(&message) else {
+                continue;
+            };
+            let Ok(node) = at.as_accessible_proxy(&self.bus.conn).await else {
+                continue;
+            };
+            if let Some(element) = self.element(&node, at.clone()).await {
+                return element;
+            }
         }
     }
 
