@@ -803,9 +803,11 @@ at the top edge. The keys keep their names.
 
 `ReadNotShown` and `RowsNotShown` have one text for a count of 1 and
 one for every other count: two templates, never a word joined to a
-number. `EarlierUnread` puts the count after a colon, so it needs one
-text only. A conversation can hold card proposals as well as messages,
-which is why it names both.
+number. The text for 1 is a key of its own, `ReadNotShownOne` and
+`RowsNotShownOne`; where this specification says either line shows 1,
+it shows that key's text. `EarlierUnread` puts the count after a colon,
+so it needs one text only. A conversation can hold card proposals as
+well as messages, which is why it names both.
 
 ## 10. Acceptance
 
@@ -1006,23 +1008,33 @@ its desktop counterpart, through Slint's accessibility tree, runs now.
     decodes, and `RowsNotShown` shows 3.
 
     13b. **A card a page sets aside as damaged** (§6.1). The store is
-    §10's, without item 13's undecodable rows, so the `RowsNotShown`
-    line is not shown at first. A's window budget is small enough that
-    A's oldest rows are past the first page, and the only cards among
-    A's unread rows are those this item plants. Each planted card is a
-    received card whose sender is a contact with an accepted route.
+    §10's, without item 13's undecodable rows (so the `RowsNotShown`
+    line is not shown at first), and A's rows other than the cards
+    this item plants are read and kept. A focused window reads every
+    unread row a page brings, so a page takes exactly its cards out of
+    A's badge and the line only while no other unread row shares that
+    page: that is why the planted cards are A's only unread rows. A's
+    window budget is small enough that A's oldest rows are past the
+    first page. Each planted card is a received card whose sender is a
+    contact with an accepted route.
     The damage changes only that route: it gives the route an
-    `identity_key` that differs from the card's, as
-    the recorded app-core test does in-process
-    (`crates/human/app-core/tests/window.rs`, `damaged_card_context`).
+    `identity_key` that differs from the card's, as the recorded
+    app-core test
+    `a_damaged_route_key_sets_its_proposal_aside_not_the_page` does
+    in-process (`crates/human/app-core/tests/window.rs`).
     The store refuses every card on a damaged route, so each step's
     cards are on a route of their own unless the step says otherwise.
     The built app offers no way to make that damage in its store, so
-    planting such a card, before a start or while the app runs, needs the builder's
-    test hook (rust-ui-dev-02's j277). Until that hook exists, every
-    step below is blocked on the desktop and the Pixel, not passed,
-    and its counts are checked in app-core tests through the model's
-    state (badge, line, `hidden_rows`).
+    each card and its route's damage are planted while the app is
+    stopped, by writing its store under the store's key; no app hook
+    is needed. On the desktop the recorded cases plant this way
+    (`tests/desktop-e2e/tests/human_app/damaged.rs`, `seed_cards` and
+    `plant_damage`); only (g)'s card arrives while the app runs,
+    delivered onto a route damaged before the start. No way to plant
+    on Android is recorded, so every step is blocked on the Pixel, not
+    passed, and there its counts are checked in app-core tests through
+    the model's state (badge, line, `hidden_rows`). What the desktop
+    cases leave unchecked is named in that file's opening comment.
     (a) Plant one such unread card as A's oldest row and start the
     app. A's badge and `EarlierUnread` count it; `RowsNotShown` does
     not show. Open A and page up to it: the page that holds it shows
@@ -1030,21 +1042,31 @@ its desktop counterpart, through Slint's accessibility tree, runs now.
     (the line goes when that was its last row, focus as §7's row for
     a count reaching zero), `RowsNotShown` shows 1, and nothing is
     announced.
-    (b) Close A and open it again, paging to the same row: no count
-    changes a second time (`RowsNotShown` still 1).
-    (c) Make the app list the conversation summaries again (the
-    client's `UnreadInStore` event; the builder names the method that
-    raises that event in a running app, and until it is named, this
-    step is blocked too): A's badge and `RowsNotShown` do not change.
+    (b) Close A and open it again, paging up as far as in (a): no
+    count changes a second time (`RowsNotShown` still 1). The window
+    shows nothing that tells a page fetched again from one not
+    fetched, so this step checks only the counts; that a page fetched
+    again moves nothing more is checked in app-core
+    (`a_card_set_aside_moves_once_out_of_the_count_and_into_the_hidden_rows`).
+    (c) Make the app list the conversation summaries again, as the
+    client's `UnreadInStore` event does: on the desktop, send SIGUSR2
+    to a client built with its `test-hooks` feature
+    (`apps/human-desktop/src/relist.rs`), and wait for its line
+    `human-desktop: test-hooks: summaries listed again (UnreadInStore)`
+    on standard error; Android has no form of it. A's badge and
+    `RowsNotShown` do not change.
     (d) On a fresh store, plant two such cards on one route, next to
     each other among A's rows past the first page, and start the app:
     the page that holds them takes 2 out of A's badge and the line,
     and `RowsNotShown` shows 2.
     (e) Plant one as the only row of a third conversation C: at start
     C is on Chats with badge 1 and the preview `CardPreviewReceived`;
-    opened, it shows `ShareCardOffer` and its badge reads 0. In the
-    narrow layout, go back to Chats: C is still listed. In the wide
-    layout, open another conversation: C is still listed.
+    opened, it shows no item, its badge reads 0, and it shows
+    `ShareCardOffer` (§6.1). No client builds that offer yet
+    (contact-cards §5.3), so that clause is not met on any platform
+    until it is built; the rest of the step is checked without it. In
+    the narrow layout, go back to Chats: C is still listed. In the
+    wide layout, open another conversation: C is still listed.
     (f) On Android, remake the window (rotate, or the app locale
     changed) with A's card already taken out of the badge: A's badge
     and `RowsNotShown` stay as they were.
