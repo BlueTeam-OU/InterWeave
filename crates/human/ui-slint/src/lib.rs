@@ -3854,6 +3854,13 @@ impl View {
                 // time, so its own template, without one, rather than a
                 // dangling ", " (tests/channels.rs
                 // `an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation`).
+                // No template says an unread count without a time, so a row
+                // with a count has a `last` to take it from: the model gives
+                // a windowed row with unread rows the stored newest at the
+                // least, even when a Hide dismissed it
+                // (`a_dismissed_newest_with_nothing_held_keeps_its_preview`
+                // and `a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide`,
+                // ui-model `tests/swipe.rs`).
                 let description = if summary.last.is_none() {
                     fill(
                         placeholder_en::text(UiText::ConversationDescriptionNoTime),

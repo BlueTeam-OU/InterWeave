@@ -1542,7 +1542,8 @@ impl UiModel {
             channel: None,
         };
         let mut by: BTreeMap<ConversationKey, ConversationSummary> = BTreeMap::new();
-        let mut newest_hidden: BTreeSet<ConversationKey> = BTreeSet::new();
+        // Conversations whose stored newest a Hide dismissed, with that row.
+        let mut newest_hidden: BTreeMap<ConversationKey, LastMessage> = BTreeMap::new();
         // The windowed mode lists every conversation the store shows a row
         // of, held or not, but those hidden for the session, counted as the
         // store counts it: a held unread row is among the store's, so it is
@@ -1555,16 +1556,25 @@ impl UiModel {
                 if let Some(newest) = &stored.newest {
                     let last = newest.last();
                     let at = last.local_at;
-                    // A row's preview and time are never a hidden message:
-                    // a hide that leaves the summary in place (another
+                    // A Hide that leaves the summary in place (another
                     // read message, or a held proposal, remains) leaves
-                    // its newest the dismissed one, so the newest still
-                    // shown is chosen below instead
-                    // (`a_hidden_newest_message_is_not_the_windowed_rows_preview`).
-                    let hidden = self.items.get(&last.key).is_some_and(|i| i.hidden);
-                    let mut summary = row(&stored.conversation, (!hidden).then_some(last), at);
-                    if hidden {
-                        newest_hidden.insert(stored.conversation.clone());
+                    // its newest the dismissed one, which the summaries
+                    // remember past the snackbar
+                    // (`Summaries::newest_dismissed`). The preview then
+                    // comes from the newest held shown row or proposal,
+                    // chosen below; when nothing held replaces it, the
+                    // stored newest stays the preview, as it was before
+                    // the Hide, because the rows that would replace it
+                    // are only in the store (unread rows the window has
+                    // not loaded, a card set aside as corrupt). The
+                    // store-backed fix, a relist on the model's request,
+                    // is job j407
+                    // (`a_dismissed_newest_with_nothing_held_keeps_its_preview`).
+                    let dismissed = windowed.newest_dismissed(&stored.conversation);
+                    let mut summary =
+                        row(&stored.conversation, (!dismissed).then(|| last.clone()), at);
+                    if dismissed {
+                        newest_hidden.insert(stored.conversation.clone(), last);
                     }
                     summary.unread =
                         usize::try_from(windowed.shown_unread_of(&stored.conversation))
@@ -1619,7 +1629,7 @@ impl UiModel {
                 };
                 let newest = summaries::NewestRow::card(proposal.row, proposal.received_at);
                 if self.windowed.is_some() {
-                    if newest_hidden.contains(&conversation)
+                    if newest_hidden.contains_key(&conversation)
                         && let Some(summary) = by.get_mut(&conversation)
                         && summary.last.as_ref().is_none_or(|l| {
                             (proposal.received_at, newest.last().key) > (l.local_at, l.key)
@@ -1643,6 +1653,13 @@ impl UiModel {
                 {
                     summary.last = Some(newest.last());
                 }
+            }
+        }
+        for (conversation, stored) in newest_hidden {
+            if let Some(summary) = by.get_mut(&conversation)
+                && summary.last.is_none()
+            {
+                summary.last = Some(stored);
             }
         }
         let mut list: Vec<_> = by.into_values().collect();

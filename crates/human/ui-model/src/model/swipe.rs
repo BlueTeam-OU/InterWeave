@@ -569,6 +569,11 @@ impl UiModel {
         if let Some(item) = self.items.get_mut(&key) {
             item.hidden = true;
         }
+        // The summary's newest row, if this was it, stays dismissed after
+        // the snackbar drops the item (`Summaries::dismiss`).
+        if let Some(windowed) = self.windowed.as_mut() {
+            windowed.dismiss(&conversation, key);
+        }
         // The last shown message of a conversation the store holds nothing
         // unread or kept of takes the conversation off the list with it, as
         // in a model that lists only what it holds; the summary would
@@ -1574,6 +1579,9 @@ impl UiModel {
         for key in items {
             if let Some(item) = self.items.get_mut(key) {
                 item.hidden = false;
+                if let Some(windowed) = self.windowed.as_mut() {
+                    windowed.undismiss(&item.conversation, *key);
+                }
             }
         }
     }
@@ -1603,6 +1611,9 @@ impl UiModel {
         let was_hidden = self.items.get(&key).is_some_and(|i| i.hidden);
         if let Some(item) = self.items.get_mut(&key) {
             item.hidden = false;
+            if let Some(windowed) = self.windowed.as_mut() {
+                windowed.undismiss(&item.conversation, key);
+            }
         }
         let hid_it =
             self.swipe.open.as_ref().is_some_and(

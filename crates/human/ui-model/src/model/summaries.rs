@@ -79,6 +79,17 @@ pub(super) struct Summaries {
     /// is no larger than the summaries, which the store's listing bounds
     /// (`hidden_marks_are_bounded_by_the_listed_conversations`, below).
     hidden: BTreeMap<ConversationKey, NewestRow>,
+    /// Per listed conversation, the row of its summary's `newest` that a
+    /// single-message Hide dismissed. Kept here for the same reason as
+    /// `hidden`: the held item that says it is dropped when the Hide's
+    /// snackbar closes, while the stored newest stays. It counts only while
+    /// the summary's newest is still that row ([`Self::newest_dismissed`]),
+    /// leaves on an Undo of that Hide ([`Self::undismiss`]) or a newer
+    /// arrival ([`Self::arrived`]), and a re-base starts it empty, the
+    /// store's newest being the truth then. A key enters only for a
+    /// conversation these summaries list, so it is no larger than they are
+    /// (`dismissed_marks_are_bounded_by_the_listed_conversations`, below).
+    dismissed: BTreeMap<ConversationKey, ItemKey>,
     /// Per listed conversation, the unread cards a page set aside as
     /// corrupt ([`UiModel::card_set_aside`]): kept apart from the store's
     /// count, which still holds their rows, so only what the person is
@@ -104,6 +115,7 @@ impl Summaries {
             handed_through: None,
             paged_first: BTreeSet::new(),
             hidden: BTreeMap::new(),
+            dismissed: BTreeMap::new(),
             set_aside: BTreeMap::new(),
         }
     }
@@ -118,6 +130,37 @@ impl Summaries {
     /// Bring `conversation` back to the list.
     pub(super) fn unhide(&mut self, conversation: &ConversationKey) {
         self.hidden.remove(conversation);
+    }
+
+    /// Mark `row` dismissed if it is the very newest row these summaries
+    /// show of `conversation`; any other row leaves the summary as it is.
+    pub(super) fn dismiss(&mut self, conversation: &ConversationKey, row: ItemKey) {
+        if self
+            .by
+            .get(conversation)
+            .and_then(|s| s.newest.as_ref())
+            .is_some_and(|n| n.last().key == row)
+        {
+            self.dismissed.insert(conversation.clone(), row);
+        }
+    }
+
+    /// Take back the dismissal of `row` in `conversation`, if that is the
+    /// row marked: an Undo of another Hide leaves an earlier mark alone.
+    pub(super) fn undismiss(&mut self, conversation: &ConversationKey, row: ItemKey) {
+        if self.dismissed.get(conversation) == Some(&row) {
+            self.dismissed.remove(conversation);
+        }
+    }
+
+    /// Whether `conversation`'s newest row is the one a Hide dismissed.
+    pub(super) fn newest_dismissed(&self, conversation: &ConversationKey) -> bool {
+        self.dismissed.get(conversation).is_some_and(|row| {
+            self.by
+                .get(conversation)
+                .and_then(|s| s.newest.as_ref())
+                .is_some_and(|n| n.last().key == *row)
+        })
     }
 
     /// Whether `conversation` is hidden from the list.
@@ -186,6 +229,7 @@ impl Summaries {
             .is_none_or(|n| (n.received_at, n.row) <= (newest.received_at, newest.row))
         {
             summary.newest = Some(newest);
+            self.dismissed.remove(conversation);
         }
     }
 
@@ -402,7 +446,7 @@ mod tests {
 
     use super::super::cards::{KeyView, Proposal, ProposalContext, ValueChanges};
     use super::{NewestRow, StoredSummary};
-    use crate::model::{ConversationKey, Direction, Table, UiModel};
+    use crate::model::{ConversationKey, Direction, ItemKey, Table, UiModel};
     use crate::preview::cut;
 
     const P: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
@@ -768,6 +812,149 @@ mod tests {
             model.windowed.as_ref().expect("windowed").hidden.is_empty(),
             "a re-base that lists nothing drops the mark"
         );
+    }
+
+    /// The dismissed marks hold only a listed conversation's newest row: a
+    /// dismissal of a conversation the summaries do not list, or of a row
+    /// that is not its newest, leaves no mark, and a re-base drops the one
+    /// there is. Mutation: `dismiss` inserting without the check.
+    #[test]
+    fn dismissed_marks_are_bounded_by_the_listed_conversations() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 0, Table::Unread, 1, 10, "read")],
+            None,
+        );
+        let newest = ItemKey(Table::Unread, RowId::from_stored(1));
+        let windowed = model.windowed.as_mut().expect("windowed");
+        windowed.dismiss(&direct(Q), newest);
+        assert!(windowed.dismissed.is_empty(), "not listed: no mark");
+        windowed.dismiss(&direct(P), ItemKey(Table::Unread, RowId::from_stored(0)));
+        assert!(windowed.dismissed.is_empty(), "not its newest: no mark");
+        windowed.dismiss(&direct(P), newest);
+        windowed.dismiss(&direct(P), newest);
+        assert_eq!(windowed.dismissed.len(), 1);
+        assert!(windowed.newest_dismissed(&direct(P)));
+        model.summaries_listed(Vec::new(), None);
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .expect("windowed")
+                .dismissed
+                .is_empty(),
+            "a re-base drops the mark"
+        );
+    }
+
+    /// A conversation `P` whose two rows, 1 ("older") and 2 ("newer", the
+    /// store's newest), are held and read, the newer one just hidden.
+    fn newer_hidden() -> UiModel {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 2, Table::Unread, 2, 2, "newer")],
+            Some(RowId::from_stored(2)),
+        );
+        let held = |r: Received| crate::model::ListedInbound {
+            row: r.row,
+            origin: r.origin,
+            envelope: r.envelope,
+            received_at: r.received_at,
+        };
+        model.unread_listed(vec![
+            held(received(1, P, 1, "older")),
+            held(received(2, P, 2, "newer")),
+        ]);
+        model.read(RowId::from_stored(1));
+        model.read(RowId::from_stored(2));
+        model.hide(ItemKey(Table::Unread, RowId::from_stored(2)));
+        model
+    }
+
+    fn preview_of(model: &UiModel) -> String {
+        listed(model, P)
+            .last
+            .map(|l| l.preview.shown().to_string())
+            .expect("a preview")
+    }
+
+    /// The dismissal of the newest row is kept past the Hide's snackbar,
+    /// and the older held row is the preview throughout. Mutations: the
+    /// mark not set by `hide`; `conversations` not reading it; the mark
+    /// read off the held items, which the closing snackbar drops.
+    #[test]
+    fn a_dismissed_newest_stays_dismissed_after_the_snackbar_closes() {
+        let mut model = newer_hidden();
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .unwrap()
+                .newest_dismissed(&direct(P))
+        );
+        assert_eq!(preview_of(&model), "older");
+        let id = model.snackbar().expect("the Hide's snackbar").id;
+        model.snackbar_closed(id);
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .unwrap()
+                .newest_dismissed(&direct(P))
+        );
+        assert_eq!(
+            preview_of(&model),
+            "older",
+            "the item is gone, the mark not"
+        );
+    }
+
+    /// An Undo of the Hide takes the dismissal back. Mutation: `unhide`
+    /// not clearing it.
+    #[test]
+    fn an_undo_takes_the_dismissal_back() {
+        let mut model = newer_hidden();
+        let id = model.snackbar().expect("a snackbar").id;
+        assert_eq!(model.undo(id), None);
+        assert!(
+            !model
+                .windowed
+                .as_ref()
+                .unwrap()
+                .newest_dismissed(&direct(P))
+        );
+        assert_eq!(preview_of(&model), "newer");
+    }
+
+    /// A newer arrival makes the dismissal moot and removes it. Mutation:
+    /// `arrived` leaving the mark.
+    #[test]
+    fn a_newer_arrival_removes_the_dismissal() {
+        let mut model = newer_hidden();
+        let id = model.snackbar().expect("a snackbar").id;
+        model.snackbar_closed(id);
+        model.received(received(3, P, 3, "newest"));
+        let windowed = model.windowed.as_ref().unwrap();
+        assert!(!windowed.newest_dismissed(&direct(P)));
+        assert!(windowed.dismissed.is_empty());
+        assert_eq!(preview_of(&model), "newest");
+    }
+
+    /// A re-base starts without the mark: the store's newest is the truth.
+    /// Mutation: `summaries_listed` carrying `dismissed` over.
+    #[test]
+    fn a_relist_drops_the_dismissal() {
+        let mut model = newer_hidden();
+        let id = model.snackbar().expect("a snackbar").id;
+        model.snackbar_closed(id);
+        model.summaries_listed(
+            vec![summary(P, 1, Table::Unread, 2, 2, "newer")],
+            Some(RowId::from_stored(2)),
+        );
+        assert!(model.windowed.as_ref().unwrap().dismissed.is_empty());
+        assert_eq!(preview_of(&model), "newer");
     }
 
     /// A path notice for a peer whose conversation the start summarised is

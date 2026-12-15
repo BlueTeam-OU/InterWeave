@@ -1924,6 +1924,10 @@ fn a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide() {
     assert_eq!(listed(&model), [key(&q)], "refused: nothing hidden");
     model.hide(shown);
     assert_eq!(listed(&model), [key(&q)], "the store holds its unread row");
+    assert!(
+        model.conversations()[0].last.is_some(),
+        "and the row keeps a preview"
+    );
     model.summaries_listed(vec![summary_of(&q, 1, 0, 2)], Some(row(9)));
     model.card_set_aside(&key(&q), row(1));
     assert_eq!(model.conversations()[0].unread, 0);
@@ -2238,13 +2242,28 @@ fn a_received_proposal_keeps_its_conversation_listed_once_its_last_message_is_hi
             .expect("a preview");
         assert!(last.card, "read {proposal_read}: the proposal is previewed");
         assert_eq!(last.local_at, 40, "read {proposal_read}: and its time");
+        // The snackbar closing drops the dismissed item, and the row goes
+        // on previewing the proposal, not the message again.
+        model.snackbar_closed(snack_id(&model));
+        let last = model
+            .conversations()
+            .into_iter()
+            .find(|c| c.key == k)
+            .and_then(|c| c.last)
+            .expect("a preview");
+        assert!(
+            last.card,
+            "read {proposal_read}: still the proposal after the snackbar"
+        );
+        assert_eq!(last.local_at, 40, "read {proposal_read}: and its time");
     }
 }
 
-/// A row's preview and time are never a hidden message: in the windowed
-/// mode a hide that leaves the summary in place (an older read message
-/// remains) previews the older one, not the dismissed newest. Mutation:
-/// `conversations` taking `last` from the summary's newest unchecked.
+/// In the windowed mode a hide that leaves the summary in place (an older
+/// read message remains) previews the older held one, not the dismissed
+/// newest, before and after the snackbar closes. Mutations:
+/// `conversations` taking `last` from the summary's newest unchecked; the
+/// mark read off the held items, which the closing snackbar drops.
 #[test]
 fn a_hidden_newest_message_is_not_the_windowed_rows_preview() {
     let p = peer();
@@ -2268,6 +2287,44 @@ fn a_hidden_newest_message_is_not_the_windowed_rows_preview() {
         Some((older, 1)),
         "the older, not the hidden"
     );
+    model.snackbar_closed(snack_id(&model));
+    assert_eq!(
+        preview(&model),
+        Some((older, 1)),
+        "the closed snackbar's dropped item does not bring the hidden back"
+    );
+}
+
+/// When nothing held can replace the dismissed newest -- the conversation's
+/// other unread rows are only in the store -- the row keeps the preview it
+/// showed, with its time and its badge, before and after the snackbar
+/// closes, never a row with no preview. Mutation: the fallback to the
+/// stored newest removed from `conversations`.
+#[test]
+fn a_dismissed_newest_with_nothing_held_keeps_its_preview() {
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    // Rows 1 and 2 are unread in the store; only row 2 is held, then read.
+    model.started(Vec::new(), vec![summary_of(&p, 2, 0, 2)], None);
+    let newer = read(&mut model, &p, 2, 2);
+    let row_of = |m: &UiModel| {
+        m.conversations()
+            .into_iter()
+            .find(|c| c.key == k)
+            .expect("listed")
+    };
+    model.hide(newer);
+    for closed in [false, true] {
+        if closed {
+            model.snackbar_closed(snack_id(&model));
+        }
+        let summary = row_of(&model);
+        let last = summary.last.expect("the stored newest, not no preview");
+        assert_eq!(last.key, newer, "closed {closed}");
+        assert_eq!(last.local_at, 2, "closed {closed}");
+        assert!(summary.unread > 0, "closed {closed}: the badge stays");
+    }
 }
 
 /// In the listed mode the list keeps a conversation that holds a received
