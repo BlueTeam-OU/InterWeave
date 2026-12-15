@@ -301,8 +301,9 @@ impl Announcements {
 /// key's move before pressing the next does not step past what it is
 /// looking for, as a read after a key can: the read may still show the
 /// key before, and the next key then lands past the target (j293). A
-/// move heard late pairs a key with the move before it, so a walk checks
-/// that the element it stops on holds focus (`page_to_top`).
+/// move heard late pairs a key with the move before it, so the walk that
+/// stops on a heard element listens a while longer for a gain after it
+/// and reads that the element holds focus (`page_to_top`).
 pub(crate) struct FocusMoves {
     stream: zbus::MessageStream,
     from: String,
@@ -324,20 +325,51 @@ impl FocusMoves {
 
     /// Forget every move heard within `quiet` of the last: what a click
     /// or a key before the walk moved is not taken for the walk's first
-    /// key. A move sent later than `quiet` is still taken for it, and
-    /// the walk then checks what it heard against the focus it reads
-    /// (`page_to_top`). Fails when moves never go quiet within
-    /// [`PATIENCE`].
+    /// key. A move sent later than `quiet` is still taken for it, which
+    /// `page_to_top` checks where it stops. Fails when moves go on past
+    /// [`PATIENCE`] (`drain_quiet`'s bound,
+    /// `drain_quiet_gives_up_on_a_stream_that_keeps_talking`).
     pub(crate) async fn settle(&mut self, quiet: Duration) {
+        let drained = drain_quiet(&mut self.stream, quiet, PATIENCE).await;
+        assert!(
+            drained.is_some(),
+            "focus moves did not go quiet for {quiet:?} within {PATIENCE:?}"
+        );
+    }
+
+    /// Whether this client gains focus anywhere within `wait`: a key
+    /// pressed before the walk heard its own move is heard here.
+    pub(crate) async fn gains_within(&mut self, wait: Duration) -> bool {
         use futures_util::StreamExt as _;
-        let deadline = tokio::time::Instant::now() + PATIENCE;
-        while let Ok(Some(Ok(_))) = tokio::time::timeout(quiet, self.stream.next()).await {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "focus moves never went quiet for {quiet:?} within {PATIENCE:?}"
-            );
+        let deadline = tokio::time::Instant::now() + wait;
+        while let Ok(Some(Ok(message))) =
+            tokio::time::timeout_at(deadline, self.stream.next()).await
+        {
+            if self.gained(&message).is_some() {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Take what `stream` sends until it sends nothing for `quiet`: answers
+/// how many items it took, or `None` once `limit` has passed with items
+/// still coming (`drain_quiet_gives_up_on_a_stream_that_keeps_talking`).
+async fn drain_quiet<S>(stream: &mut S, quiet: Duration, limit: Duration) -> Option<usize>
+where
+    S: futures_util::Stream + Unpin,
+{
+    use futures_util::StreamExt as _;
+    let deadline = tokio::time::Instant::now() + limit;
+    let mut taken = 0;
+    while let Ok(Some(_)) = tokio::time::timeout(quiet, stream.next()).await {
+        taken += 1;
+        if tokio::time::Instant::now() >= deadline {
+            return None;
         }
     }
+    Some(taken)
 }
 
 /// One client's window on the bus.
@@ -783,6 +815,33 @@ pub(crate) fn describe(tree: &[Element]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `drain_quiet` ends at its limit on a stream that sends faster than
+    /// its quiet for ever, and answers what it took from one that stops.
+    /// Mutation: the limit's check dropped from the loop, and the first
+    /// case runs to the outer bound and fails there.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn drain_quiet_gives_up_on_a_stream_that_keeps_talking() {
+        let quiet = Duration::from_millis(100);
+        let limit = Duration::from_millis(500);
+        let mut talking = Box::pin(futures_util::stream::unfold((), |()| async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            Some(((), ()))
+        }));
+        let started = tokio::time::Instant::now();
+        let outcome = tokio::time::timeout(limit * 10, drain_quiet(&mut talking, quiet, limit))
+            .await
+            .expect("the drain ended at its own limit");
+        assert_eq!(outcome, None, "a stream that keeps talking is not quiet");
+        assert!(
+            started.elapsed() < limit * 2,
+            "ended near its limit: {:?}",
+            started.elapsed()
+        );
+
+        let mut three = futures_util::stream::iter([1, 2, 3]);
+        assert_eq!(drain_quiet(&mut three, quiet, limit).await, Some(3));
+    }
 
     /// An object whose method is called and never answered: the adapter
     /// that is connected and silent.

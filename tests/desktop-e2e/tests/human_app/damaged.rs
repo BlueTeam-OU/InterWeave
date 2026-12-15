@@ -365,7 +365,7 @@ async fn page_to_top(
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    moves.settle(KEY_SETTLE).await;
+    moves.settle(MOVE_QUIET).await;
     // Each row a stop or more, the line above the rows one: a page of
     // rows and their controls is well within this.
     for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
@@ -373,7 +373,17 @@ async fn page_to_top(
         let heard = window.next_focused(&mut moves, || client.log()).await;
         if reached(&heard) {
             // A move sent after `settle` pairs each key with the move
-            // before it, and the key just pressed may have left `heard`.
+            // before it: then `heard` is the key before's, and the key
+            // just pressed moves focus past it once the client takes it.
+            // Its gain heard within MOVE_QUIET, or focus read off
+            // `heard`, fails the walk; a client slower than MOVE_QUIET to
+            // take a key can still pass it.
+            assert!(
+                !moves.gains_within(MOVE_QUIET).await,
+                "the walk heard focus land on {what} a key late: a gain came after it\n{}\n{}",
+                describe(&window.read().await),
+                client.log()
+            );
             assert_eq!(
                 window.focused_now(&heard).await,
                 Some(true),
@@ -572,8 +582,13 @@ fn names_a_card(e: &Element) -> bool {
 }
 
 /// What a key is given to land before the next, where its move is not
-/// heard (`step_to_line`); and the quiet that ends what a click moved.
+/// heard (`step_to_line`).
 const KEY_SETTLE: Duration = Duration::from_millis(150);
+
+/// The quiet that ends what a click moved before a walk's first key, and
+/// how long a walk that heard its target listens for a key's move after
+/// it (`page_to_top`): wide against a loaded host, paid once a walk.
+const MOVE_QUIET: Duration = Duration::from_secs(1);
 
 /// The relist lines `log` holds, in order.
 fn relist_lines(log: &str) -> Vec<String> {
