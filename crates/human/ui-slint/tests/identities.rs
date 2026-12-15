@@ -308,6 +308,33 @@ fn a_replaced_character_in_a_name_is_read_in_words() {
     one(&view, &said("A\u{FFFD}"));
 }
 
+/// A press on the switcher's title after a Tab moves no focus
+/// (design/2026-10-16-android-look.md section 7): the title is a stop for
+/// the keyboard and the screen reader, not a text field. A pointer press
+/// and release dispatched to the window, routing only. Mutation: the
+/// title's `focus-on-click: false` taken off.
+#[test]
+fn a_press_on_the_switchers_title_moves_no_focus() {
+    let (mut model, _) = model_with(&["a", "b"]);
+    let mut view = view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "identity-switcher-title", "control");
+    press(&view, Key::Tab);
+    turn(&mut view, &mut model);
+    let at = focus_id(&view);
+    assert_ne!(at, "identity-switcher-title", "control: Tab moved off it");
+    let title = labelled(&view, "Switch identity")
+        .into_iter()
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Text))
+        .expect("the title");
+    common::tap(view.window().window(), &title);
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), at, "the press left focus where it was");
+    assert!(view.window().get_id_switcher().open, "and closed nothing");
+}
+
 #[test]
 fn activating_the_switch_opens_the_switcher_and_escape_closes_it_with_nothing_changed() {
     let (mut model, _) = model_with(&["a", "b"]);

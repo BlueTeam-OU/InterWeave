@@ -577,6 +577,16 @@ From the top:
   right. The snackbar mirrors too: text at the start, Undo at the end
   (on main 761d72b3 it did not, swipe spec §11 item 16's run of
   2026-10-16).
+  What mirrors is where a control stands, never the order it is
+  reached in, on every screen and dialog of the app: Tab, Shift+Tab
+  and a screen reader go in the logical order, the one the same screen
+  has left to right (identities §11 gave the rule for its own screens;
+  this is the one statement for all of them). A page's app bar stands
+  the back arrow at the start edge (the right), the title beside it,
+  and every action, the overflow ⋮ included, at the end edge (the
+  left), never beside the back arrow: a contact's page, an identity's
+  page and a conversation alike. A dialog's buttons stand at its end
+  edge in mirrored places and keep their Tab order. Acceptance 25.
 
 ## 8. Edge cases
 
@@ -972,3 +982,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | the list and the conversation side by side, Back | cannot occur: Back leaves the app (§8, item 20) | — |
     | the list and the conversation side by side, on Android, a notification of the identity in front opened, focus on a bubble | the conversation stays shown and focus stays on the bubble (§5) | tests; keyboard, on a phone window wide enough for both panes, raising the notification as channel join/leave F17's check does |
     | TalkBack | the same targets as above | a person's check, blocked until TalkBack reaches the app (item 19) |
+
+25. **Right to left, places mirror and order does not** (§7's RTL
+    item). On each of Chats, a conversation (its app bar, and the
+    long-message reader's bar), a contact's page, an identity's page,
+    Your identities, Peers, Trust and its confirmation, and a channel's
+    join page: Tab from the first stop, then Shift+Tab back, reaches the
+    same controls in the same order right to left as left to right; a
+    bar's back arrow, where it has one, stands at the start edge
+    (right), and each bar's overflow ⋮ at the end edge (left), not
+    beside the back arrow; a dialog's buttons stand at its end edge. Check: ui-slint view tests
+    with the layout set right to left, at a phone width and a two-pane
+    width, assert the order (the `bar_tab_order_*` tests) and each
+    control's edge; on the Pixel 9a in an RTL locale, the same walk with
+    a hardware keyboard, the ring seen in a screenshot at each stop.
+    TalkBack's order is blocked, not failed, until the app has an
+    accessibility tree (§7).
