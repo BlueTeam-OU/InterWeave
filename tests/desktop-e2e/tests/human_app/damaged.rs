@@ -370,7 +370,17 @@ async fn page_to_top(
     // rows and their controls is well within this.
     for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
         tokio::task::block_in_place(|| Hand::new().shift_tab());
-        if reached(&window.next_focused(&mut moves, || client.log()).await) {
+        let heard = window.next_focused(&mut moves, || client.log()).await;
+        if reached(&heard) {
+            // A move sent after `settle` pairs each key with the move
+            // before it, and the key just pressed may have left `heard`.
+            assert_eq!(
+                window.focused_now(&heard).await,
+                Some(true),
+                "the walk heard focus land on {what} a key late: focus is past it\n{}\n{}",
+                describe(&window.read().await),
+                client.log()
+            );
             // Focus lands before the list scrolls the row into view: a key
             // pressed at once left it out of view, one to three rows
             // down, on a local run (2026-12-15). A person sees the row first.

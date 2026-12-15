@@ -298,9 +298,11 @@ impl Announcements {
 /// screen reader: each move raises `StateChanged` `focused` with detail 1
 /// on the node that gained it (`accesskit_atspi_common` 0.19's
 /// `focus_moved`), sent as the move is made. A walk that waits for each
-/// key's move before pressing the next cannot step past what it is
+/// key's move before pressing the next does not step past what it is
 /// looking for, as a read after a key can: the read may still show the
-/// key before, and the next key then lands past the target (j293).
+/// key before, and the next key then lands past the target (j293). A
+/// move heard late pairs a key with the move before it, so a walk checks
+/// that the element it stops on holds focus (`page_to_top`).
 pub(crate) struct FocusMoves {
     stream: zbus::MessageStream,
     from: String,
@@ -322,10 +324,19 @@ impl FocusMoves {
 
     /// Forget every move heard within `quiet` of the last: what a click
     /// or a key before the walk moved is not taken for the walk's first
-    /// key.
+    /// key. A move sent later than `quiet` is still taken for it, and
+    /// the walk then checks what it heard against the focus it reads
+    /// (`page_to_top`). Fails when moves never go quiet within
+    /// [`PATIENCE`].
     pub(crate) async fn settle(&mut self, quiet: Duration) {
         use futures_util::StreamExt as _;
-        while let Ok(Some(Ok(_))) = tokio::time::timeout(quiet, self.stream.next()).await {}
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while let Ok(Some(Ok(_))) = tokio::time::timeout(quiet, self.stream.next()).await {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "focus moves never went quiet for {quiet:?} within {PATIENCE:?}"
+            );
+        }
     }
 }
 
@@ -357,22 +368,29 @@ impl Window<'_> {
     }
 
     /// Start hearing where this client's focus lands, from the moves made
-    /// now on.
+    /// now on. The rule names the client and the `focused` state, so no
+    /// other application's traffic, nor this one's other states (a node
+    /// removed raises `defunct`), reaches the stream: it would hold off
+    /// [`FocusMoves::settle`]'s quiet, and a stream left unread while the
+    /// tree is read fills its channel and stalls the connection's reader
+    /// (zbus 5's per-rule broadcast, 64 deep).
     pub(crate) async fn focus_moves(&self) -> FocusMoves {
+        let from = self.app.name().expect("a bus name").to_string();
         let rule = zbus::MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
+            .sender(from.as_str())
+            .expect("a sender")
             .interface("org.a11y.atspi.Event.Object")
             .expect("an interface")
             .member("StateChanged")
             .expect("a member")
+            .arg(0, "focused")
+            .expect("an arg0")
             .build();
         let stream = zbus::MessageStream::for_match_rule(rule, &self.bus.conn, None)
             .await
             .expect("the bus takes the match");
-        FocusMoves {
-            stream,
-            from: self.app.name().expect("a bus name").to_string(),
-        }
+        FocusMoves { stream, from }
     }
 
     /// The element focus lands on next, heard from `moves`. A node gone

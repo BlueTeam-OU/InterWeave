@@ -7946,11 +7946,13 @@ fn bar_tab_order_contact_page_is_the_same_right_to_left() {
 /// window: a `wrap: word-wrap` Text's implicit minimum width is its
 /// LONGEST WORD, and a peer's 52-character `PeerId` is one word, so a
 /// column holding such a Text widened past the window and cut its Name
-/// field and route lines at the right edge. The fix is `min-width: 0px`
-/// on those Texts (see `ui/app.slint`). No element is excused here: the
-/// pages checked have no horizontally scrolled or deliberately
-/// off-screen content. Mutation: remove one `min-width: 0px` on a
-/// `PeerId` Text of the contact page.
+/// field and route lines at the right edge. The word-wrapped Texts take
+/// `min-width: 0px` (see `ui/app.slint`); a `char-wrap` Text keeps no
+/// lower bound of its own (i-slint-core 1.18 `items/text.rs`). No
+/// element is excused here: the pages checked have no horizontally
+/// scrolled or deliberately off-screen content. Mutation: remove the
+/// route title's `min-width: 0px` (its `DirectTitle` holds the whole
+/// `PeerId`).
 fn outside_the_window(view: &View, width: f32) -> Vec<String> {
     use i_slint_backend_testing::ElementQuery;
     let mut offenders = Vec::new();
