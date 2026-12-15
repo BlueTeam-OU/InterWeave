@@ -1579,8 +1579,10 @@ fn r3_holds_yes_no_and_back_while_its_restore_runs() {
     assert_eq!(page.take(), [], "No pressed nothing");
     assert_eq!(page.flow.screen(), ScreenId::R3, "R3 open, no word changed");
     // A tap moves no focus (section 8): from Yes, a tap on held Yes and
-    // No leaves it there. Mutation: the secondary's `focus-on-click:
-    // false` removed fails here.
+    // No leaves it there. Mutation: ActionButton's `focus-on-click:
+    // false` and its disabled `TouchArea` both removed fails here; the
+    // press test below holds the `TouchArea` alone
+    // (`a_press_on_held_no_moves_no_focus_and_acts_on_nothing`).
     page.shift_tab();
     assert_eq!(page.last(), "ui-trace focus=identity-primary", "control");
     let said = page.said_count();
@@ -1594,6 +1596,68 @@ fn r3_holds_yes_no_and_back_while_its_restore_runs() {
     page.settle();
     assert_eq!(page.flow.screen(), ScreenId::R4, "control: R4");
     assert_eq!(page.last(), "ui-trace focus=r4-heading");
+}
+
+/// A press on held No while R3's restore runs, focus on Yes, ends
+/// keyboard mode at the down, moves no focus and reaches nothing behind
+/// the button: pointer events dispatched to the window after a Tab, the
+/// down first, then the release. Mutations: `ActionButton`'s disabled
+/// `TouchArea` removed fails at "the down ended keyboard mode"; it and
+/// `focus-on-click: false` both removed fails at "the down moved no
+/// focus" too.
+#[test]
+fn a_press_on_held_no_moves_no_focus_and_acts_on_nothing() {
+    use interweave_human_ui_model::{ScreenId, UiText};
+    use interweave_human_ui_slint::IdentityInput;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let mut page = Identity::at_r3();
+    page.tab();
+    page.tab();
+    assert_eq!(page.last(), "ui-trace focus=identity-primary", "control");
+    page.take();
+    page.enter();
+    assert_eq!(page.take(), [IdentityInput::Primary], "control: Yes");
+    assert!(page.flow.waiting(), "control: the restore runs");
+    assert_eq!(page.enabled(text(UiText::IdR3No)), Some(false), "held");
+    let said = page.said_count();
+    let no = ElementHandle::find_by_accessible_label(page.view.window(), text(UiText::IdR3No))
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .expect("the No button");
+    let (at, size) = (no.absolute_position(), no.size());
+    let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let button = PointerEventButton::Left;
+    assert!(
+        page.view
+            .window()
+            .global::<interweave_human_ui_slint::FocusMode<'_>>()
+            .get_keyboard(),
+        "control: keyboard mode before the press"
+    );
+    page.view
+        .window()
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    page.settle();
+    assert!(
+        !page
+            .view
+            .window()
+            .global::<interweave_human_ui_slint::FocusMode<'_>>()
+            .get_keyboard(),
+        "the down ended keyboard mode"
+    );
+    assert_eq!(page.said_count(), said, "the down moved no focus");
+    assert_eq!(page.take(), [], "the down reached nothing");
+    page.view
+        .window()
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    page.settle();
+    assert_eq!(page.take(), [], "nothing behind the button acted");
+    assert!(page.flow.waiting(), "still the one restore");
+    assert_eq!(page.flow.screen(), ScreenId::R3, "R3 open");
+    assert_eq!(page.said_count(), said, "focus did not move");
+    assert_eq!(page.last(), "ui-trace focus=identity-primary");
 }
 
 /// Acceptance 15's fifth run (design section 6's last paragraph, section
@@ -2017,7 +2081,7 @@ fn c3s_action_queued_behind_the_dialog(
 }
 
 impl Identity {
-    /// A finger's tap on the middle of the element whose accessible
+    /// A mouse tap (no finger id) on the middle of the element whose accessible
     /// label is `label` (a button's, or a text's when `text`), queued as
     /// a pointer press and release with no turn after it, so a burst of
     /// keys can follow in the same batch.
@@ -2056,8 +2120,8 @@ impl Identity {
         self.settle();
     }
 
-    /// Taps on the buttons labelled `labels`, each applied before the
-    /// next, as a finger gives them.
+    /// Mouse taps on the buttons labelled `labels`, each applied before
+    /// the next.
     fn tap(&mut self, labels: &[&str]) {
         for label in labels {
             self.tap_queued(label, false);
@@ -2243,6 +2307,111 @@ fn a_tap_on_a_disabled_key_leaves_the_mode_as_it_was() {
     // Navigating, focus still on w: a tap that took focus would press
     // x or the primary (nothing), one that set typing would send Enter.
     assert_eq!(page.take(), [IdentityInput::Key('w')]);
+}
+
+/// On Android (`FocusMode.touch-ends-keyboard`, as its `View::new` sets
+/// it) a touch on a disabled key after a Tab hides the ring as the
+/// finger lifts, and leaves focus and the mode as they were: a press the
+/// disabled key's `TapArea` does not take is seen by the window's
+/// `KeyboardScope` all the same. Routing on the testing backend, not a
+/// device's touch. Mutation: `KeyboardScope`'s `changed has-hover` taken
+/// off (the ring stays).
+#[test]
+fn a_touch_on_a_disabled_key_hides_the_ring_and_leaves_the_mode() {
+    use i_slint_core::input::TouchPhase;
+    use i_slint_core::platform::InternalEvent;
+    use interweave_human_ui_slint::{FocusMode, IdentityInput};
+    use slint::platform::WindowEvent;
+    let mut page = Identity::at_r2();
+    page.view
+        .window()
+        .global::<FocusMode<'_>>()
+        .set_touch_ends_keyboard(true);
+    page.tab();
+    assert_eq!(page.last(), "ui-trace focus=identity-key", "control: w");
+    let keyboard = |page: &Identity| page.view.window().global::<FocusMode<'_>>().get_keyboard();
+    assert!(keyboard(&page), "control: the Tab drew the ring");
+    let x = ElementHandle::find_by_accessible_label(page.view.window(), "x")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .expect("the x key");
+    let (at, size) = (x.absolute_position(), x.size());
+    let position =
+        i_slint_core::lengths::LogicalPoint::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        page.view
+            .window()
+            .window()
+            .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                id: 0,
+                position,
+                phase,
+            }));
+        page.settle();
+    }
+    assert!(!keyboard(&page), "the ring is hidden");
+    page.enter();
+    assert_eq!(
+        page.take(),
+        [IdentityInput::Key('w')],
+        "focus and mode as they were"
+    );
+}
+
+/// The same on Android for the disabled primary: a fresh R2's primary
+/// waits for 24 words, so a touch on it, started and lifted, hides the
+/// ring as the finger lifts, moves no focus and leaves the mode
+/// navigating (Enter still presses w). Routing on the testing backend,
+/// not a device's touch. Mutation: `KeyboardScope`'s `changed has-hover`
+/// emptied (the ring stays).
+#[test]
+fn a_touch_on_the_disabled_primary_hides_the_ring_and_leaves_the_mode() {
+    use i_slint_core::input::TouchPhase;
+    use i_slint_core::platform::InternalEvent;
+    use interweave_human_ui_model::UiText;
+    use interweave_human_ui_slint::{FocusMode, IdentityInput};
+    use slint::platform::WindowEvent;
+    let mut page = Identity::at_r2();
+    page.view
+        .window()
+        .global::<FocusMode<'_>>()
+        .set_touch_ends_keyboard(true);
+    page.tab();
+    assert_eq!(page.last(), "ui-trace focus=identity-key", "control: w");
+    let keyboard = |page: &Identity| page.view.window().global::<FocusMode<'_>>().get_keyboard();
+    assert!(keyboard(&page), "control: the Tab drew the ring");
+    let primary =
+        ElementHandle::find_by_accessible_label(page.view.window(), text(UiText::IdCheckWords))
+            .next()
+            .expect("the primary");
+    let (at, size) = (primary.absolute_position(), primary.size());
+    let position =
+        i_slint_core::lengths::LogicalPoint::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let said = page.said_count();
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        page.view
+            .window()
+            .window()
+            .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                id: 0,
+                position,
+                phase,
+            }));
+        page.settle();
+        if phase == TouchPhase::Started {
+            assert!(
+                keyboard(&page),
+                "control: the ring stays while the finger is down"
+            );
+        }
+    }
+    assert!(!keyboard(&page), "the ring is hidden");
+    assert_eq!(page.said_count(), said, "the touch moved no focus");
+    page.enter();
+    assert_eq!(
+        page.take(),
+        [IdentityInput::Key('w')],
+        "focus and mode as they were"
+    );
 }
 
 /// A screen reader's activate is a press, not a tap (ux-designer,

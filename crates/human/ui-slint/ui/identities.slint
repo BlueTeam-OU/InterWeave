@@ -255,6 +255,7 @@ component IdProgress inherits Rectangle {
 // Disabled, it keeps its stop and presses nothing (identities section
 // 5.2: Try again through its own retry).
 component IdTextButton inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <string> label;
     in property <string> detail;
@@ -270,7 +271,6 @@ component IdTextButton inherits FocusScope {
     callback keyboard-mode(bool);
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
@@ -329,6 +329,17 @@ component IdTextButton inherits FocusScope {
                 vertical-alignment: center;
                 accessible-role: none;
             }
+        }
+    }
+    // Disabled, this area is the button's own: it is enabled exactly
+    // while the button is not, and a press on it starts nothing and ends
+    // keyboard mode at the down, as app.slint's ActionButton's twin does
+    // (trace.rs `a_press_on_held_no_moves_no_focus_and_acts_on_nothing`
+    // presses that one). No test presses this one.
+    TouchArea {
+        enabled: !root.enabled-action;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
         }
     }
     TouchArea {
@@ -393,6 +404,7 @@ component IdOneLine inherits Rectangle {
 // `a_wide_name_never_ellipsises_the_switch_below_its_three_graphemes`), the
 // whole name in its accessible name.
 export component IdentitySwitch inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdSwitch> view;
     in property <bool> rtl;
@@ -406,7 +418,6 @@ export component IdentitySwitch inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identity-switch"); }
@@ -554,6 +565,7 @@ export component IdentitySwitch inherits FocusScope {
 // A switcher row: one stop, a single choice (cards 5.7.1). Arrows move
 // between rows; Enter, Space, a tap or a screen reader's activate choose.
 component IdSwitcherRow inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdRow> item;
     in property <int> index;
@@ -569,7 +581,6 @@ component IdSwitcherRow inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identity-row:" + root.index); }
@@ -814,6 +825,7 @@ export component IdentitySwitcher inherits Rectangle {
                     padding-bottom: 16px;
                     spacing: root.look.ring-reach;
                     title := FocusScope {
+                        focus-on-click: false;
                         accessible-role: text;
                         accessible-label: root.view.title;
                         focus-gained(reason) => {
@@ -1003,6 +1015,7 @@ export component ComposerAs inherits Rectangle {
 // a word wider than the line breaks inside it, and its height is its own
 // (a wrapped Text under a conditional layout is measured a line short).
 export component IdNote inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <string> text;
     in property <string> said;
@@ -1019,7 +1032,6 @@ export component IdNote inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
@@ -1038,6 +1050,20 @@ export component IdNote inherits FocusScope {
             accessible-role: none;
         }
     }
+    // A press here is this stop's: the stop takes no focus on a press
+    // (focus-on-click) and the press ends keyboard mode, as a control's
+    // TapArea does. Placed, so it sizes nothing.
+    // FocusHeading's is pressed by tests/press_focus.rs; this one is
+    // not pressed by a test.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
+        }
+    }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1053,6 +1079,7 @@ export component IdNote inherits FocusScope {
 // on the default's row, the check mark on the identity in front, and the
 // lines that say what the row cannot do now.
 component IdListItem inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdListRow> item;
     in property <int> index;
@@ -1067,7 +1094,6 @@ component IdListItem inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identities-row:" + root.index); }

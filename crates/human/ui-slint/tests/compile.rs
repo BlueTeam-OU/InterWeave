@@ -523,3 +523,134 @@ fn a_wrap_binding_is_found_as_a_word_and_nothing_else_is() {
         assert!(!binds_wrap(&code_of(other)), "{other}");
     }
 }
+
+/// A press moves focus only onto a text field
+/// (design/2026-10-16-android-look.md section 7,
+/// design/2026-10-19-android-identity.md section 8): every `FocusScope`
+/// in the views -- a component inheriting one, or one written inline --
+/// binds `focus-on-click: false` itself, so a button, a row, a heading or
+/// a note takes no focus on a press, enabled or disabled. A `TextInput`
+/// is no `FocusScope` and keeps the toolkit's own press focus. What a
+/// press then does is tested in `tests/press_focus.rs`. Mutation: the line
+/// taken off any one scope, outer or inner (the switcher's `title` inside
+/// its `panel`), or set to `true`.
+#[test]
+fn no_focus_scope_takes_focus_on_a_press() {
+    for file in ["ui/app.slint", "ui/identities.slint"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let source = std::fs::read_to_string(&path).expect("a view");
+        let lines: Vec<&str> = source.lines().collect();
+        let (checked, refused) = focus_scope_scan(&lines);
+        // A floor of 8, the smaller file's count when this was written
+        // (app.slint's is several times it), applied to both: a scan
+        // that stops finding scopes fails rather than checks nothing.
+        assert!(checked >= 8, "{file}: the scan found only {checked} scopes");
+        assert!(
+            refused.is_empty(),
+            "{file}: a FocusScope that takes focus on a press:\n{}",
+            refused.join("\n")
+        );
+    }
+}
+
+/// The scopes the scan checked, and each one it refuses: a `FocusScope`
+/// that does not bind `focus-on-click: false` directly (not in a child),
+/// a line naming `FocusScope` the scan cannot read as an element opening,
+/// and any `focus-on-click: true`.
+fn focus_scope_scan(lines: &[&str]) -> (usize, Vec<String>) {
+    let mut checked = 0_usize;
+    let mut refused = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let code = code_of(line);
+        let place = || format!("{}: {}", at + 1, line.trim());
+        if code.split_whitespace().collect::<String>() == "focus-on-click:true;" {
+            refused.push(place());
+            continue;
+        }
+        if !code.contains("FocusScope") {
+            continue;
+        }
+        if element_name(&code) != Some("FocusScope") {
+            refused.push(format!("{} (not read as an element)", place()));
+            continue;
+        }
+        checked += 1;
+        let mut depth = 0_i32;
+        let mut binds = false;
+        for inner in &lines[at + 1..] {
+            if depth == 0 && code_of(inner).trim() == "focus-on-click: false;" {
+                binds = true;
+            }
+            depth += braces(inner, '{') - braces(inner, '}');
+            if depth < 0 {
+                break;
+            }
+        }
+        if !binds {
+            refused.push(place());
+        }
+    }
+    (checked, refused)
+}
+
+/// The scope scan passes a component, an element and a named element
+/// that each bind the line, and refuses a scope whose child binds it, an
+/// outer scope whose inner one does, an inner whose outer does, a `true`,
+/// and a scope it cannot read.
+#[test]
+fn the_focus_scope_scan_refuses_a_scope_that_takes_a_press() {
+    let bound = [
+        "component A inherits FocusScope {",
+        "    focus-on-click: false;",
+        "}",
+        "if root.open: b := FocusScope {",
+        "    x: 0; // focus-on-click: true;",
+        "    focus-on-click: false;",
+        "}",
+        "for row in root.rows: FocusScope { // a row",
+        "    focus-on-click: false;",
+        "}",
+    ];
+    assert_eq!(focus_scope_scan(&bound), (3, Vec::new()));
+    let in_child = [
+        "component A inherits FocusScope {",
+        "    Rectangle {",
+        "        focus-on-click: false;",
+        "    }",
+        "}",
+    ];
+    assert_eq!(
+        focus_scope_scan(&in_child),
+        (1, vec!["1: component A inherits FocusScope {".to_owned()])
+    );
+    let inner_only = [
+        "panel := FocusScope {",
+        "    title := FocusScope {",
+        "        focus-on-click: false;",
+        "    }",
+        "}",
+    ];
+    assert_eq!(
+        focus_scope_scan(&inner_only),
+        (2, vec!["1: panel := FocusScope {".to_owned()])
+    );
+    let outer_only = [
+        "panel := FocusScope {",
+        "    focus-on-click: false;",
+        "    title := FocusScope {",
+        "        x: 0;",
+        "    }",
+        "}",
+    ];
+    assert_eq!(
+        focus_scope_scan(&outer_only),
+        (2, vec!["3: title := FocusScope {".to_owned()])
+    );
+    let set_true = ["Foo {", "    focus-on-click : true;", "}"];
+    assert_eq!(
+        focus_scope_scan(&set_true),
+        (0, vec!["2: focus-on-click : true;".to_owned()])
+    );
+    let unread = ["FocusScope { focus-on-click: false; }"];
+    assert_eq!(focus_scope_scan(&unread).1.len(), 1);
+}

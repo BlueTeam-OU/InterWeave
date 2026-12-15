@@ -422,6 +422,62 @@ fn the_reader_shows_the_whole_body_and_escape_returns_to_the_button() {
     );
 }
 
+/// A press on the reader's scroll area after a Tab moves no focus
+/// (design/2026-10-16-android-look.md section 7): it is a stop for the
+/// keyboard and arrows, not a text field. A pointer press and release
+/// dispatched to the window, routing only. Mutation: `reader-scroll`'s
+/// `focus-on-click: false` taken off.
+#[test]
+fn a_press_on_the_readers_scroll_area_moves_no_focus() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    let n = 60;
+    model.received(received(1, &alice, &paragraphs(n)));
+    open(&mut view, &mut model, &direct(&alice));
+    the(&view, text(UiText::OpenWholeMessage)).invoke_accessible_default_action();
+    let _ = intents(&mut view, &mut model);
+    for _ in 0..3 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(view.window().get_focus_id(), "reader-scroll", "control");
+    // Shift+Tab: the scroll area's own Tab looks for a link first.
+    key(&view, Key::Backtab);
+    let _ = intents(&mut view, &mut model);
+    let at = view.window().get_focus_id();
+    assert_ne!(at, "reader-scroll", "control: Shift+Tab moved focus off it");
+    let scroll = ElementHandle::find_by_element_id(view.window(), "AppWindow::reader-scroll")
+        .next()
+        .expect("the reader's scroll area");
+    // The press reaches the scope only while the body fits: a body that
+    // can pan is taken by its Flickable first (i-slint-core 1.18.1
+    // flickable.rs, handle_mouse_filter), and the test would pass with the
+    // mutation too. A Flickable can pan when its content is taller than
+    // it or when it is scrolled, so the first paragraph starts at the top
+    // of the scroll area and the last is built and ends inside it. With
+    // `n = 400` the reader builds no row for the last yet and `the` fails
+    // on the lookup: measured.
+    let first = the(&view, "Paragraph 1.");
+    assert!(
+        first.absolute_position().y >= scroll.absolute_position().y,
+        "control: the reader is not scrolled"
+    );
+    let last = the(&view, &format!("Paragraph {n}."));
+    assert!(
+        last.absolute_position().y + last.size().height
+            <= scroll.absolute_position().y + scroll.size().height,
+        "control: the body fits the reader, so nothing pans"
+    );
+    common::tap(view.window().window(), &scroll);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_focus_id(),
+        at,
+        "the press left focus where it was"
+    );
+}
+
 /// The debug build's trace names the reader's page, and End moves its
 /// list to its end, which the window says (`reader-at-end`): what the
 /// device case's End time waits for (A5,
