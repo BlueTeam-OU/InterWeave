@@ -139,15 +139,20 @@ fn ring(view: &View) -> Option<(f32, f32)> {
     })
 }
 
-/// Tab until a ring is drawn on a stop, and say where.
+/// Tab until a ring is drawn on a stop other than the Chats heading,
+/// which the tests press, and say where: a press on the stop that holds
+/// focus would keep it there whatever the press did.
 fn tab_to_a_stop(view: &mut View, model: &mut UiModel) -> (f32, f32) {
     for _ in 0..8 {
         tab(view, model);
+        if view.window().get_focus_id() == "conversations-heading" {
+            continue;
+        }
         if let Some(at) = ring(view) {
             return at;
         }
     }
-    panic!("no Tab drew a ring");
+    panic!("no Tab drew a ring off the heading");
 }
 
 /// The Chats heading: a focus stop that takes no focus on a press.
@@ -183,16 +188,17 @@ fn next_after_first_stop() -> (f32, f32) {
 
 /// A mouse press on a heading after a Tab, on the desktop's path: the
 /// press is the heading's -- the window takes it, so it reaches nothing
-/// behind (the stop's own `TouchArea`) -- focus stays where the person
-/// was and the next Tab goes on from there. Mutation: the heading's
-/// `TouchArea` taken off (the window takes no press). Its
-/// `focus-on-click: false` taken off alone fails no test here, as the
-/// `TouchArea` takes the press before the scope would: that line is
-/// compile.rs `no_focus_scope_takes_focus_on_a_press`'.
+/// behind (the stop's own `TouchArea`), and that ends keyboard mode at
+/// the press -- and focus stays where the person was: the next Tab goes
+/// on from there. Mutation: the heading's `TouchArea` taken off (the
+/// window takes no press). Its `focus-on-click: false` taken off alone
+/// fails no test here, as the `TouchArea` takes the press before the
+/// scope would: that line is compile.rs
+/// `no_focus_scope_takes_focus_on_a_press`'.
 #[test]
 fn a_press_on_a_stop_that_takes_no_focus_is_still_its_own() {
     let (mut view, mut model, _) = phone(false);
-    let at = tab_to_a_stop(&mut view, &mut model);
+    tab_to_a_stop(&mut view, &mut model);
     let position = centre(&heading(&view));
     let button = PointerEventButton::Left;
     let window = view.window().window();
@@ -206,11 +212,8 @@ fn a_press_on_a_stop_that_takes_no_focus_is_still_its_own() {
         WindowEventDispatchResult::Accepted,
         "the heading took it"
     );
-    assert_eq!(
-        ring(&view),
-        Some(at),
-        "focus stayed, and the desktop's ring"
-    );
+    assert!(!keyboard(&view), "the press ended keyboard mode");
+    assert_ne!(view.window().get_focus_id(), "conversations-heading");
     tab(&mut view, &mut model);
     assert_eq!(
         ring(&view),
@@ -219,23 +222,23 @@ fn a_press_on_a_stop_that_takes_no_focus_is_still_its_own() {
     );
 }
 
-/// On Android a touch on a heading after a Tab hides the ring as the
-/// finger lifts -- not while it is down -- and moves no focus: the next
-/// Tab draws the ring where a Tab from the first stop goes. Mutation: the
-/// `changed has-hover` in `KeyboardScope` taken off (the ring stays).
+/// On Android a touch on a heading after a Tab hides the ring at the
+/// touch, as the heading's own `TouchArea` ends keyboard mode, and moves
+/// no focus: the next Tab draws the ring where a Tab from the first stop
+/// goes. Mutation: as above.
 #[test]
-fn a_touch_hides_the_ring_as_it_lifts_and_moves_no_focus() {
+fn a_touch_on_a_heading_hides_the_ring_and_moves_no_focus() {
     let (mut view, mut model, _) = phone(true);
-    let at = tab_to_a_stop(&mut view, &mut model);
+    tab_to_a_stop(&mut view, &mut model);
     assert!(keyboard(&view), "control: a Tab drew the ring");
     let position = centre(&heading(&view));
     touch(&view, TouchPhase::Started, position);
     turn(&mut view, &mut model);
-    assert_eq!(ring(&view), Some(at), "while the finger is down");
+    assert!(!keyboard(&view), "the touch ended keyboard mode");
     touch(&view, TouchPhase::Ended, position);
     turn(&mut view, &mut model);
-    assert!(!keyboard(&view), "the lift ended keyboard mode");
     assert_eq!(ring(&view), None);
+    assert_ne!(view.window().get_focus_id(), "conversations-heading");
     tab(&mut view, &mut model);
     assert_eq!(
         ring(&view),
@@ -245,13 +248,16 @@ fn a_touch_hides_the_ring_as_it_lifts_and_moves_no_focus() {
 }
 
 /// On Android a touch on a text field after a Tab gives it focus and
-/// hides the ring. Mutation: as above.
+/// hides the ring as the finger lifts -- not while it is down, as the
+/// field takes the press and no element's callback runs for it; the
+/// window's `KeyboardScope` sees the touch end. Mutation: the
+/// `changed has-hover` in `KeyboardScope` taken off (the ring stays).
 #[test]
-fn a_touch_on_a_text_field_takes_focus_and_hides_the_ring() {
+fn a_touch_on_a_text_field_takes_focus_and_hides_the_ring_as_it_lifts() {
     let (mut view, mut model, alice) = phone(true);
     view.select(direct(&alice));
     turn(&mut view, &mut model);
-    tab_to_a_stop(&mut view, &mut model);
+    let at = tab_to_a_stop(&mut view, &mut model);
     assert_ne!(
         view.window().get_focus_id(),
         "composer",
@@ -268,10 +274,12 @@ fn a_touch_on_a_text_field_takes_focus_and_hides_the_ring() {
     let position = centre(&composer);
     touch(&view, TouchPhase::Started, position);
     turn(&mut view, &mut model);
+    assert!(keyboard(&view), "while the finger is down");
+    assert_ne!(ring(&view), None, "the ring is still drawn: {at:?}");
     touch(&view, TouchPhase::Ended, position);
     turn(&mut view, &mut model);
     assert_eq!(view.window().get_focus_id(), "composer");
-    assert!(!keyboard(&view), "the ring is hidden");
+    assert!(!keyboard(&view), "the lift hid the ring");
 }
 
 /// A pointer that only hovers hides no ring, on Android or on the
@@ -294,4 +302,25 @@ fn a_hover_hides_no_ring() {
         assert!(keyboard(&view), "android {android}: the ring stays");
         assert_eq!(ring(&view), Some(at), "android {android}");
     }
+}
+
+/// On the desktop's path the window's touch area is off: a cursor that
+/// hovers and then leaves the window, which lowers an enabled area's
+/// `has-hover`, hides no ring. Mutation: the area's `enabled` bound to
+/// `true`.
+#[test]
+fn off_android_a_cursor_leaving_the_window_hides_no_ring() {
+    let (mut view, mut model, _) = phone(false);
+    let at = tab_to_a_stop(&mut view, &mut model);
+    let position = centre(&heading(&view));
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    turn(&mut view, &mut model);
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::PointerExited);
+    turn(&mut view, &mut model);
+    assert!(keyboard(&view), "the ring stays");
+    assert_eq!(ring(&view), Some(at));
 }

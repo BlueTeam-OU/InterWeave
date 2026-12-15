@@ -1297,11 +1297,17 @@ component ActionButton inherits FocusScope {
             }
         }
     }
-    // Disabled, a press is still the button's: it moves no focus
+    // Disabled, a press is still the button's: it moves no focus,
+    // ends keyboard mode at the press as the TapArea does when enabled,
     // and reaches nothing behind it, as when the scope took it by
-    // taking focus. tests/press_focus.rs
-    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
-    TouchArea { enabled: !root.enabled-action; }
+    // taking focus. trace.rs
+    // `r3_holds_yes_no_and_back_while_its_restore_runs` presses it.
+    TouchArea {
+        enabled: !root.enabled-action;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { FocusMode.keyboard = false; }
+        }
+    }
     TapArea {
         enabled: root.enabled-action;
         tapped => {
@@ -1494,10 +1500,20 @@ component FocusHeading inherits FocusScope {
         }
     }
     // A press here is this stop's: it moves no focus (focus-on-click),
-    // and reaches nothing behind it, as when the scope took it by
-    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
+    // ends keyboard mode at the press as a control's TapArea does, and
+    // reaches nothing behind it, as when the scope took it by taking
+    // focus. Placed, so it sizes nothing.
+    // tests/press_focus.rs
     // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
-    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { FocusMode.keyboard = false; }
+        }
+    }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1546,10 +1562,20 @@ component MarkLine inherits FocusScope {
         }
     }
     // A press here is this stop's: it moves no focus (focus-on-click),
-    // and reaches nothing behind it, as when the scope took it by
-    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
-    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
-    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
+    // ends keyboard mode at the press as a control's TapArea does, and
+    // reaches nothing behind it, as when the scope took it by taking
+    // focus. Placed, so it sizes nothing.
+    // As FocusHeading's, which tests/press_focus.rs presses; no test
+    // presses this one.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { FocusMode.keyboard = false; }
+        }
+    }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1770,10 +1796,20 @@ component FocusNote inherits FocusScope {
         }
     }
     // A press here is this stop's: it moves no focus (focus-on-click),
-    // and reaches nothing behind it, as when the scope took it by
-    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
-    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
-    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
+    // ends keyboard mode at the press as a control's TapArea does, and
+    // reaches nothing behind it, as when the scope took it by taking
+    // focus. Placed, so it sizes nothing.
+    // As FocusHeading's, which tests/press_focus.rs presses; no test
+    // presses this one.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { FocusMode.keyboard = false; }
+        }
+    }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1828,10 +1864,20 @@ component LinkButton inherits FocusScope {
     // lines below overlapped the next control (seen in the rendered
     // window). The focus ring is placed by x and y, and so not counted.
     // A press here is this stop's: it moves no focus (focus-on-click),
-    // and reaches nothing behind it, as when the scope took it by
-    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
-    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
-    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
+    // ends keyboard mode at the press as a control's TapArea does, and
+    // reaches nothing behind it, as when the scope took it by taking
+    // focus. Placed, so it sizes nothing.
+    // As FocusHeading's, which tests/press_focus.rs presses; no test
+    // presses this one.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { FocusMode.keyboard = false; }
+        }
+    }
     VerticalLayout {
         // A 48 px target, as the link buttons were (section 6).
         min-height: 48px;
@@ -4758,10 +4804,20 @@ component FocusLine inherits FocusScope {
         }
     }
     // A press here is this stop's: it moves no focus (focus-on-click),
-    // and reaches nothing behind it, as when the scope took it by
-    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
-    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
-    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
+    // ends keyboard mode at the press as a control's TapArea does, and
+    // reaches nothing behind it, as when the scope took it by taking
+    // focus. Placed, so it sizes nothing.
+    // As FocusHeading's, which tests/press_focus.rs presses; no test
+    // presses this one.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { FocusMode.keyboard = false; }
+        }
+    }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -8245,10 +8301,20 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     // A press here is this stop's: it moves no focus (focus-on-click),
-                                    // and reaches nothing behind it, as when the scope took it by
-                                    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
-                                    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
-                                    TouchArea { x: 0; y: 0; width: peer-row.width; height: peer-row.height; }
+                                    // ends keyboard mode at the press as a control's TapArea does, and
+                                    // reaches nothing behind it, as when the scope took it by taking
+                                    // focus. Placed, so it sizes nothing.
+                                    // As FocusHeading's, which tests/press_focus.rs presses; no test
+                                    // presses this one.
+                                    TouchArea {
+                                        x: 0;
+                                        y: 0;
+                                        width: peer-row.width;
+                                        height: peer-row.height;
+                                        pointer-event(event) => {
+                                            if (event.kind == PointerEventKind.down) { FocusMode.keyboard = false; }
+                                        }
+                                    }
                                     FocusRing {
                                         x: -5px;
                                         y: -5px;
