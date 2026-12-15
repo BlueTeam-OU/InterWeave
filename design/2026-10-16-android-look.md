@@ -194,13 +194,15 @@ From the top:
   showed its ring until the press. The press is the person's most
   recent input, and Android's touch mode hides focus after a touch in
   the same way. The second is Android's Back gesture: it starts as a
-  touch in the app, which the system takes back once it sees a
-  gesture, so it hides the ring as any touch does (§7), and the ring
-  is not drawn after it. Android's own apps are expected to do the
-  same, since Android enters touch mode as a touch goes down, before
-  the system takes it back (rust-ui-dev-01's reading of Android's
-  source, message 01a27976); that is a hypothesis, checked on the
-  phone by acceptance 13. Every other way of leaving keeps the rule above: Enter
+  touch in the app, which the system stops sending to the app once it
+  sees a gesture, so the gesture hides the ring as any touch does (§7),
+  and the ring is not drawn after it. Android's own apps are expected to
+  hide focus after the Back gesture, as this app does, since Android
+  enters touch mode as a touch goes down, before the system stops
+  sending it (rust-ui-dev-01's reading of Android's source, message
+  01a27976). That expectation is a hypothesis, which acceptance 13
+  checks on the phone. Every other way of leaving keeps the rule above:
+  Enter
   on the back arrow; a screen reader's activate on it (TalkBack's
   double tap, Orca's activate), which counts as Enter, because the
   person moved focus to the arrow first, as
@@ -485,33 +487,35 @@ From the top:
   it. The ring stays hidden until the next Tab or arrow key. A pointer
   that only moves over a control, without a press, hides no ring. On
   the desktop the ring hides as the press goes down. On Android, it
-  hides as the finger goes down on most presses, and as the finger
-  lifts on a press that the app learns of only when it ends. In
-  rust-ui-dev's j405 build, not yet on main (message 01a27971), those
-  are a press on a text field, on the identity switcher's title, on the
-  long-message reader's scroll area, and on a disabled identity key or
+  hides as the finger goes down on most presses, and as the finger lifts
+  on a press that the app is told about only when the press ends. In
+  rust-ui-dev's j405 build, not yet on main (message 01a27971), the
+  presses that the app is told about only when they end are a press on a
+  text field, on the identity switcher's title, on the long-message
+  reader's scroll area, and on a disabled identity key or a disabled
   primary button, and a press on no control, such as one on empty
   surface (any other heading, note or line that is a focus stop counts
   as a control here, and its press hides the ring as the finger goes
-  down); the build's delivery lists each, and acceptance 13 holds a
-  finger on each on the phone. On those presses the ring stays drawn while
-  the finger is held, and during a drag that scrolls the reader, and is
-  hidden once the finger lifts, so what the person sees after the press
-  is the same. A mouse or trackpad click on Android arrives as a touch
-  and follows the same timing (read from the toolkit's source, not yet
-  run). A touch that the system takes back before it ends, as it does
-  with Android's Back gesture, ends for the app when the system takes
-  it back: it hides the ring like any other touch (§5), at the latest
-  at that moment, wherever it started and whether or not the gesture
-  then goes back. So in a check that any design note runs with a
-  keyboard and reads by the ring, Android's Back means the Back key or
-  the navigation bar's Back button, never the gesture. The timing at
-  the lift is a limit of Slint 1.18.1,
-  carried by name: its Android backend gives the app no sign of a
-  press before the toolkit routes it, and the one sign it gives of a
-  touch beginning, it also gives for a hover. It is lifted when the
-  toolkit gives the app such a sign, the question rust-ui-dev's j401
-  holds. These
+  down); the build's delivery message lists each of them, and acceptance
+  13 checks each of them on the phone with a finger held on it. On those
+  presses the ring stays drawn while the finger is held, and during a
+  drag that scrolls the reader, and is hidden once the finger lifts, so
+  what the person sees after the press is the same as after a press
+  whose ring hides as the finger goes down. A mouse or trackpad click on
+  Android arrives as a touch and follows the same timing as a finger
+  (read from the toolkit's source, not yet run). A touch that the system
+  stops sending to the app before it ends, as it does with Android's
+  Back gesture, ends for the app when the system stops sending it: the
+  touch hides the ring like any other touch (§5), at the latest at that
+  moment, wherever it started and whether or not the gesture then goes
+  back. So in a check that any design note runs with a keyboard and
+  whose result is read from the ring, "Android's Back" means the Back
+  key or the navigation bar's Back button, never the gesture. The timing
+  at the lift is a limit of Slint 1.18.1, carried by name: its Android
+  backend gives the app no sign of a press before the toolkit routes it,
+  and the only sign it gives that a touch began is a sign it also gives
+  for a hover. The limit no longer applies once the toolkit gives the
+  app such a sign; rust-ui-dev's job j401 tracks that question. These
   rules for the ring hold on every screen, including the screens of
   `design/2026-10-19-android-identity.md` (§8 there). Hiding the ring
   does not move focus. A press, by touch or by pointer, moves focus
@@ -784,31 +788,32 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     it was (message-swipe §11 item 21), with a disabled text button
     pressed after a Tab to another control.
     The timing of §7's limit is checked on the phone with a hardware
-    keyboard: Tab to a bubble, then hold a finger on the composer's
+    keyboard. Tab to a bubble, then hold a finger on the composer's
     field: the ring stays drawn while the finger is held (§7's limit), no ring
-    shows once it lifts, and typed letters go into the field. Tab to a
-    bubble, then hold a finger on the conversation's header title: no
-    ring shows while the finger is held. After a Tab each time, hold a
-    finger on the identity switcher's title, on a disabled identity key
-    and a disabled primary button,
-    and on empty surface, and drag the long-message reader's text: the
+    shows once the finger lifts, and typed letters go into the field.
+    Tab to a bubble, then hold a finger on the conversation's header
+    title: no ring shows while the finger is held. Each of the following
+    starts with a Tab: hold a finger on the identity switcher's title,
+    on a disabled identity key, on a disabled primary button and on
+    empty surface, and drag the long-message reader's text. In each, the
     ring stays drawn while the finger is held or drags, and no ring
-    shows once it lifts. In a conversation, Tab to a
-    bubble, then make Android's Back gesture starting over the bubbles:
-    the Chats list shows the conversation's row with no ring drawn
-    (§5), and one Tab draws the ring on the row after it. Tab to a
-    bubble, start the Back gesture and let it go before it goes back:
-    no ring shows. Tab to a bubble, then start the Back gesture over
-    the composer's field and let it go before it goes back: no ring
-    shows once the gesture is over. The hypothesis behind §5's Back gesture is checked
-    in one of the phone's own apps (Settings): move focus with Tab
-    until a highlight shows, start the Back gesture and let it go
-    before it goes back, and see whether the highlight is gone. If the
-    highlight stays, §5's rule for the gesture is revised. With a mouse,
-    on the desktop and on the phone where one is at hand, move the
-    pointer over controls after a Tab without pressing: the ring stays
-    drawn. These rows are owed by a device run and are not met until
-    it.
+    shows once the finger lifts. In a conversation, Tab to a bubble,
+    then make Android's Back gesture from a point over the bubbles: the
+    Chats list shows the conversation's row with no ring drawn (§5), and
+    one Tab draws the ring on the row after that conversation's row. Tab
+    to a bubble, start the Back gesture and lift the finger before the
+    gesture goes back: no ring shows. Tab to a bubble, then start the
+    Back gesture over the composer's field and lift the finger before
+    the gesture goes back: no ring shows once the gesture is over. The
+    hypothesis behind §5's rule for the Back gesture is checked in one
+    of the phone's own apps (Settings): move focus with Tab until a
+    focus highlight shows, start the Back gesture and lift the finger
+    before the gesture goes back, and see whether the highlight is gone.
+    If the highlight stays, §5's rule for the gesture is revised. With a
+    mouse, on the desktop and on the phone where a mouse is available,
+    move the pointer over controls after a Tab without pressing: the
+    ring stays drawn. These checks are owed by a device run and are not
+    met until that run.
 14. The selected conversation on a wide screen shows its start bar as
     well as its fill.
 15. The snackbar is Material's (§7), sits above the composer, or 12 dp
@@ -869,7 +874,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     keyboard focus and the item in the "Focus goes to" column draws
     its ring (§5), whether the run then uses Android's Back (the key or
     the navigation bar's button) or opens the notification; the Back
-    gesture is a touch, the case of the row that names it. "Tests" means a ui-slint view
+    gesture is a touch, and is the case of the row that begins "a touch
+    on the back arrow while no ring is drawn". "Tests" means a ui-slint
+    view
     test that asserts the focused item after the person leaves the
     conversation or opens the notification, as the case says. On main
     2f318a135, no code places focus after Back in a narrow window
