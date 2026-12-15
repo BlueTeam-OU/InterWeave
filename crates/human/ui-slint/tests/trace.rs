@@ -2081,7 +2081,7 @@ fn c3s_action_queued_behind_the_dialog(
 }
 
 impl Identity {
-    /// A finger's tap on the middle of the element whose accessible
+    /// A mouse tap (no finger id) on the middle of the element whose accessible
     /// label is `label` (a button's, or a text's when `text`), queued as
     /// a pointer press and release with no turn after it, so a burst of
     /// keys can follow in the same batch.
@@ -2120,8 +2120,8 @@ impl Identity {
         self.settle();
     }
 
-    /// Taps on the buttons labelled `labels`, each applied before the
-    /// next, as a finger gives them.
+    /// Mouse taps on the buttons labelled `labels`, each applied before
+    /// the next.
     fn tap(&mut self, labels: &[&str]) {
         for label in labels {
             self.tap_queued(label, false);
@@ -2397,6 +2397,12 @@ fn a_touch_on_the_disabled_primary_hides_the_ring_and_leaves_the_mode() {
                 phase,
             }));
         page.settle();
+        if phase == TouchPhase::Started {
+            assert!(
+                keyboard(&page),
+                "control: the ring stays while the finger is down"
+            );
+        }
     }
     assert!(!keyboard(&page), "the ring is hidden");
     assert_eq!(page.said_count(), said, "the touch moved no focus");

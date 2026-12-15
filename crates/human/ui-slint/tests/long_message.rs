@@ -453,9 +453,16 @@ fn a_press_on_the_readers_scroll_area_moves_no_focus() {
     // The press reaches the scope only while the body fits: a body that
     // can pan is taken by its Flickable first (i-slint-core 1.18.1
     // flickable.rs, handle_mouse_filter), and the test would pass with the
-    // mutation too. So the last paragraph is built and ends inside the
-    // scroll area. With `n = 400` the reader builds no row for it yet and
-    // `the` fails on the lookup: measured.
+    // mutation too. A Flickable can pan when its content is taller than
+    // it or when it is scrolled, so the first paragraph starts at the top
+    // of the scroll area and the last is built and ends inside it. With
+    // `n = 400` the reader builds no row for the last yet and `the` fails
+    // on the lookup: measured.
+    let first = the(&view, "Paragraph 1.");
+    assert!(
+        first.absolute_position().y >= scroll.absolute_position().y,
+        "control: the reader is not scrolled"
+    );
     let last = the(&view, &format!("Paragraph {n}."));
     assert!(
         last.absolute_position().y + last.size().height
