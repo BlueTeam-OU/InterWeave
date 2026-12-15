@@ -834,8 +834,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     along each side edge (the system's gesture inset, message-swipe §4),
     not only on the edge's last pixel. After a try that counts, no ring
     shows. In this check and the next, an ordinary touch would also
-    leave no ring, so passing them does not show by itself that the
-    system took the touch. Tab to a bubble, then make an abandoned Back
+    leave no ring, so no ring after a try that counts does not show
+    that the system took the touch. The run records each of the two as
+    "no ring; not shown that the system took the touch", and both stay
+    not met until a method recorded in this tree shows on the phone
+    that the system had taken the touch. Tab to a bubble, then make an abandoned Back
     gesture with the finger put down on the composer's field, as near
     the left or right edge of the screen as the field reaches: no ring
     shows once the gesture is over. If the indicator never shows from
