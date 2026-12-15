@@ -1924,6 +1924,10 @@ fn a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide() {
     assert_eq!(listed(&model), [key(&q)], "refused: nothing hidden");
     model.hide(shown);
     assert_eq!(listed(&model), [key(&q)], "the store holds its unread row");
+    assert!(
+        model.conversations()[0].last.is_some(),
+        "and the row keeps a preview"
+    );
     model.summaries_listed(vec![summary_of(&q, 1, 0, 2)], Some(row(9)));
     model.card_set_aside(&key(&q), row(1));
     assert_eq!(model.conversations()[0].unread, 0);
@@ -2190,17 +2194,15 @@ fn a_conversation_holding_an_own_sent_card_stays_listed_after_every_message_is_h
     }
 }
 
-/// Q3c: in the windowed mode, a received proposal that is read keeps no
-/// conversation listed once its last message row is hidden: `hide` counts
-/// what is left among the messages and what the store counts unread or
-/// kept, and a read proposal is neither, so the conversation leaves Chats
-/// while the open page still draws the proposal. An unread proposal is
-/// counted, and the conversation stays. Pins what the code does; which of
-/// the two the design means for a read one is ux-designer's open question.
-/// Mutation: `hide` hiding the conversation whatever stays unread -- the
-/// unread run fails.
+/// Q3c (start-window §3, ux-designer's ruling): a conversation is listed
+/// while the session holds a row of it the app can show, and a received
+/// card proposal is one, read or unread. So in the windowed mode the
+/// conversation stays listed once its last message row is hidden, whether
+/// the proposal was read or not. Mutation: `hide` counting only the
+/// message items and the store's unread/kept as what is left -- the read
+/// run fails (the unread one is kept by the store's count).
 #[test]
-fn a_read_proposal_keeps_no_conversation_listed_once_its_last_message_is_hidden() {
+fn a_received_proposal_keeps_its_conversation_listed_once_its_last_message_is_hidden() {
     for proposal_read in [true, false] {
         let p = peer();
         let k = key(&p);
@@ -2213,7 +2215,9 @@ fn a_read_proposal_keeps_no_conversation_listed_once_its_last_message_is_hidden(
                 conversation: k.clone(),
                 unread: 2,
                 kept: 0,
-                newest: Some(NewestRow::card(row(3), 40)),
+                // The message is the store's newest row, so hiding it
+                // leaves a summary whose newest is a hidden message.
+                newest: Some(NewestRow::message(Table::Unread, row(1), 50, "hello")),
             }],
             None,
         );
@@ -2224,35 +2228,228 @@ fn a_read_proposal_keeps_no_conversation_listed_once_its_last_message_is_hidden(
         }
         assert!(listed(&model).contains(&k), "read {proposal_read}: control");
         model.hide(message);
-        assert_eq!(
+        assert!(
             listed(&model).contains(&k),
-            !proposal_read,
-            "read {proposal_read}: listed only while the proposal is unread"
+            "read {proposal_read}: the proposal keeps it listed"
+        );
+        // The row previews the proposal, the newest thing still shown,
+        // not the message just dismissed.
+        let last = model
+            .conversations()
+            .into_iter()
+            .find(|c| c.key == k)
+            .and_then(|c| c.last)
+            .expect("a preview");
+        assert!(last.card, "read {proposal_read}: the proposal is previewed");
+        assert_eq!(last.local_at, 40, "read {proposal_read}: and its time");
+        // The snackbar closing drops the dismissed item, and the row goes
+        // on previewing the proposal, not the message again.
+        model.snackbar_closed(snack_id(&model));
+        let last = model
+            .conversations()
+            .into_iter()
+            .find(|c| c.key == k)
+            .and_then(|c| c.last)
+            .expect("a preview");
+        assert!(
+            last.card,
+            "read {proposal_read}: still the proposal after the snackbar"
+        );
+        assert_eq!(last.local_at, 40, "read {proposal_read}: and its time");
+    }
+}
+
+/// In the windowed mode a hide that leaves the summary in place (an older
+/// read message remains) previews the older held one, not the dismissed
+/// newest, before and after the snackbar closes. Mutations:
+/// `conversations` taking `last` from the summary's newest unchecked; the
+/// mark read off the held items, which the closing snackbar drops.
+#[test]
+fn a_hidden_newest_message_is_not_the_windowed_rows_preview() {
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    model.started(Vec::new(), vec![summary_of(&p, 2, 0, 2)], None);
+    let older = read(&mut model, &p, 1, 1);
+    let newer = read(&mut model, &p, 2, 2);
+    let preview = |m: &UiModel| {
+        m.conversations()
+            .into_iter()
+            .find(|c| c.key == k)
+            .and_then(|c| c.last)
+            .map(|l| (l.key, l.local_at))
+    };
+    assert_eq!(preview(&model), Some((newer, 2)), "control: the newer");
+    model.hide(newer);
+    assert!(listed(&model).contains(&k), "control: the older keeps it");
+    assert_eq!(
+        preview(&model),
+        Some((older, 1)),
+        "the older, not the hidden"
+    );
+    model.snackbar_closed(snack_id(&model));
+    assert_eq!(
+        preview(&model),
+        Some((older, 1)),
+        "the closed snackbar's dropped item does not bring the hidden back"
+    );
+}
+
+/// When nothing held can replace the dismissed newest -- the conversation's
+/// other unread rows are only in the store -- the row keeps the preview it
+/// showed, with its time and its badge, before and after the snackbar
+/// closes, never a row with no preview. Mutation: the fallback to the
+/// stored newest removed from `conversations`.
+#[test]
+fn a_dismissed_newest_with_nothing_held_keeps_its_preview() {
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    // Rows 1 and 2 are unread in the store; only row 2 is held, then read.
+    model.started(Vec::new(), vec![summary_of(&p, 2, 0, 2)], None);
+    let newer = read(&mut model, &p, 2, 2);
+    let row_of = |m: &UiModel| {
+        m.conversations()
+            .into_iter()
+            .find(|c| c.key == k)
+            .expect("listed")
+    };
+    model.hide(newer);
+    for closed in [false, true] {
+        if closed {
+            model.snackbar_closed(snack_id(&model));
+        }
+        let summary = row_of(&model);
+        let last = summary.last.expect("the stored newest, not no preview");
+        assert_eq!(last.key, newer, "closed {closed}");
+        assert_eq!(last.local_at, 2, "closed {closed}");
+        assert!(summary.unread > 0, "closed {closed}: the badge stays");
+    }
+}
+
+/// In the listed mode the list keeps a conversation that holds a received
+/// card proposal (`conversations`), so Hide conversation is not offered
+/// there: it would leave the row where it was. Control: the same
+/// conversation without the proposal offers it. Mutation: the proposal
+/// check dropped from `conversation_hide_offered`.
+#[test]
+fn hide_conversation_is_not_offered_while_a_held_proposal_keeps_it_listed() {
+    for with_proposal in [true, false] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = UiModel::new();
+        read(&mut model, &p, 1, 1);
+        read(&mut model, &p, 2, 2);
+        if with_proposal {
+            model.card_received(proposal_from(&p, 3, 3));
+        }
+        assert_eq!(
+            model.conversation_hide_offered(&k),
+            !with_proposal,
+            "proposal {with_proposal}"
         );
     }
 }
 
-/// Q3b: a received card proposal alone does not keep a conversation listed
-/// in the listed mode -- `conversations()` lists no card -- while in the
-/// windowed mode a proposal the store counts unread does (its summary
-/// stands for it); once read, its summary is the model's still, so the
-/// conversation stays listed with nothing unread until the next start
-/// reads the store again. Pins what the code does.
+/// The windowed mode offers Hide conversation with a read received card
+/// proposal held (it has left the store's count), and the row leaves the
+/// list, the proposal not bringing it back. Mutation: the proposal loop of
+/// `conversations` adding to a conversation not listed in the windowed
+/// mode.
 #[test]
-fn a_received_card_proposal_alone_keeps_a_conversation_listed_only_in_the_windowed_mode() {
+fn a_read_proposal_does_not_stop_a_windowed_conversation_being_hidden() {
     let p = peer();
     let k = key(&p);
+    let mut model = UiModel::new();
+    model.started(
+        Vec::new(),
+        vec![StoredSummary {
+            conversation: k.clone(),
+            unread: 2,
+            kept: 0,
+            newest: Some(NewestRow::message(Table::Unread, row(1), 50, "hello")),
+        }],
+        None,
+    );
+    model.card_received(proposal_from(&p, 3, 40));
+    read(&mut model, &p, 1, 50);
+    model.read(row(3));
+    assert!(listed(&model).contains(&k), "control: listed");
+    assert!(model.conversation_hide_offered(&k));
+    model.hide_conversation(&k);
+    assert!(!listed(&model).contains(&k), "the row leaves the list");
+}
+
+/// Item 24 (design/2026-10-16-android-look.md §11): after every message
+/// row of a direct conversation is dismissed while it is open and it still
+/// holds a received proposal, Back lands on that conversation's row, which
+/// is there to land on because the conversation stays listed, as with a
+/// card the person sent into it. Both modes, the proposal unread and read.
+/// Mutation: `hide` not counting a held proposal as something left -- the
+/// windowed read run fails; `conversations` not listing a held proposal's
+/// conversation -- the listed-mode runs fail.
+#[test]
+fn a_conversation_holding_a_received_proposal_stays_listed_after_every_message_is_hidden() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        for proposal_read in [false, true] {
+            let p = peer();
+            let k = key(&p);
+            let mut model = UiModel::new();
+            if matches!(mode, Mode::Windowed) {
+                // The store holds the proposal and the message unread.
+                model.started(
+                    Vec::new(),
+                    vec![StoredSummary {
+                        conversation: k.clone(),
+                        unread: 2,
+                        kept: 0,
+                        newest: Some(NewestRow::card(row(2), 5)),
+                    }],
+                    None,
+                );
+            }
+            let message = read(&mut model, &p, 1, 1);
+            model.card_received(proposal_from(&p, 2, 5));
+            if proposal_read {
+                model.read(row(2));
+            }
+            model.hide(message);
+            assert!(
+                shown(&model, &k).is_empty(),
+                "{mode:?} read {proposal_read}: the message is hidden"
+            );
+            assert!(
+                listed(&model).contains(&k),
+                "{mode:?} read {proposal_read}: Back finds the row"
+            );
+        }
+    }
+}
+
+/// Q3b (start-window §3: "Card proposals count in it"): a received card
+/// proposal alone lists its conversation in both modes, an unread one
+/// counted 1 in the badge (in the windowed mode through the store's
+/// summary, not twice), and once read the conversation stays listed with
+/// 0. Mutation: `conversations` not listing a held proposal in the listed
+/// mode -- the listed run fails; counting it unread when read, or not at
+/// all when unread -- the count assertions fail.
+#[test]
+fn a_received_card_proposal_alone_lists_its_conversation_in_both_modes() {
+    let p = peer();
+    let k = key(&p);
+    let count = |m: &UiModel| m.conversations().into_iter().find(|c| c.key == k);
 
     let mut whole = UiModel::new();
     whole.card_received(proposal_from(&p, 3, 40));
-    assert!(
-        !listed(&whole).contains(&k),
-        "listed mode: a proposal alone lists nothing"
-    );
+    let summary = count(&whole).expect("listed mode: a proposal alone lists it");
+    assert_eq!(summary.unread, 1, "listed mode: unread, counted once");
+    assert_eq!(summary.last_activity, 40);
+    assert!(summary.last.is_some_and(|l| l.card), "previewed as a card");
     whole.read(row(3));
-    assert!(
-        !listed(&whole).contains(&k),
-        "listed mode: read, still none"
+    assert_eq!(
+        count(&whole).map(|c| c.unread),
+        Some(0),
+        "listed mode: read, still listed, none unread"
     );
 
     let mut windowed = UiModel::new();

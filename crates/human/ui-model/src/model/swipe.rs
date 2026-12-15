@@ -514,6 +514,23 @@ impl UiModel {
         {
             return false;
         }
+        // The listed mode lists a held received card proposal's
+        // conversation (`conversations`), so a hide would leave the row
+        // where it was. The windowed mode needs no such check: its Hide
+        // conversation always marks the summary hidden, and the proposal
+        // loop of `conversations` only edits rows already listed, so a
+        // held proposal, read or not, does not bring the row back
+        // (`a_read_proposal_does_not_stop_a_windowed_conversation_being_hidden`).
+        if self.windowed.is_none()
+            && self.cards.held().any(|(p, _)| {
+                *key == ConversationKey::Direct {
+                    peer: p.peer.clone(),
+                    endpoint: Some(p.endpoint.clone()),
+                }
+            })
+        {
+            return false;
+        }
         let mut shown = self
             .items
             .values()
@@ -555,14 +572,29 @@ impl UiModel {
         if let Some(item) = self.items.get_mut(&key) {
             item.hidden = true;
         }
+        // The summary's newest row, if this was it, stays dismissed after
+        // the snackbar drops the item (`Summaries::dismiss`).
+        if let Some(windowed) = self.windowed.as_mut() {
+            windowed.dismiss(&conversation, key);
+        }
         // The last shown message of a conversation the store holds nothing
         // unread or kept of takes the conversation off the list with it, as
         // in a model that lists only what it holds; the summary would
-        // otherwise go on listing it.
-        let nothing_left = !self
-            .items
-            .values()
-            .any(|i| i.conversation == conversation && !i.hidden);
+        // otherwise go on listing it. A received card proposal the model
+        // holds, read or not, is a row of the conversation the app can show
+        // and keeps it listed (start-window §3), so it is something left.
+        let proposal_left = self.cards.held().any(|(p, _)| {
+            conversation
+                == ConversationKey::Direct {
+                    peer: p.peer.clone(),
+                    endpoint: Some(p.endpoint.clone()),
+                }
+        });
+        let nothing_left = !proposal_left
+            && !self
+                .items
+                .values()
+                .any(|i| i.conversation == conversation && !i.hidden);
         if nothing_left
             && let Some(windowed) = self.windowed.as_mut()
             && windowed.unread_of(&conversation) == 0
@@ -1550,6 +1582,9 @@ impl UiModel {
         for key in items {
             if let Some(item) = self.items.get_mut(key) {
                 item.hidden = false;
+                if let Some(windowed) = self.windowed.as_mut() {
+                    windowed.undismiss(&item.conversation, *key);
+                }
             }
         }
     }
@@ -1579,6 +1614,9 @@ impl UiModel {
         let was_hidden = self.items.get(&key).is_some_and(|i| i.hidden);
         if let Some(item) = self.items.get_mut(&key) {
             item.hidden = false;
+            if let Some(windowed) = self.windowed.as_mut() {
+                windowed.undismiss(&item.conversation, key);
+            }
         }
         let hid_it =
             self.swipe.open.as_ref().is_some_and(

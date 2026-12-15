@@ -72,12 +72,8 @@ impl Clock {
     /// your card here on {date}."), never the list's relative day, which
     /// would read "on 14:05" and go stale at midnight.
     pub(crate) fn date_text(&self, at_ms: u64) -> String {
-        let local_date = |ms: u64| {
-            let secs =
-                i64::try_from(ms / 1000).unwrap_or(i64::MAX / 2) + i64::from((self.offset)(ms));
-            chrono::DateTime::from_timestamp(secs, 0).map(|t| t.date_naive())
-        };
-        let (Some(date), Some(today)) = (local_date(at_ms), local_date(self.now_ms())) else {
+        let (Some(date), Some(today)) = (self.local_date(at_ms), self.local_date(self.now_ms()))
+        else {
             return String::new();
         };
         day_text(Day::Date {
@@ -86,6 +82,68 @@ impl Clock {
             day: u8::try_from(date.day()).unwrap_or(1),
             this_year: date.year() == today.year(),
         })
+    }
+
+    /// The calendar date of `ms` in the local zone.
+    fn local_date(&self, ms: u64) -> Option<chrono::NaiveDate> {
+        let secs = i64::try_from(ms / 1000).unwrap_or(i64::MAX / 2) + i64::from((self.offset)(ms));
+        chrono::DateTime::from_timestamp(secs, 0).map(|t| t.date_naive())
+    }
+
+    /// The list's time for a message at `at_ms` as it is read aloud (look
+    /// spec section 9, `ConversationDescription`): its clock time today,
+    /// `Yesterday`, else the whole date (`full_date`), not the short form
+    /// the row draws, which a weekday alone or "Oct 24" would leave
+    /// without its year
+    /// (`a_said_list_time_is_the_whole_date_before_yesterday`).
+    pub(crate) fn said_list_time(&self, at_ms: u64) -> String {
+        let local = self.local(at_ms);
+        match local.day {
+            Day::Today => clock_text(local.hour, local.minute, self.hour24),
+            Day::Yesterday => day_text(Day::Yesterday),
+            Day::Weekday(_) | Day::Date { .. } => self.full_date(at_ms),
+        }
+    }
+
+    /// The date of `at_ms` in the local zone as `DateFull` reads it:
+    /// "Saturday, 17 October 2026", the year in every year.
+    pub(crate) fn full_date(&self, at_ms: u64) -> String {
+        const MONTHS: [UiText; 12] = [
+            UiText::JanuaryFull,
+            UiText::FebruaryFull,
+            UiText::MarchFull,
+            UiText::AprilFull,
+            UiText::MayFull,
+            UiText::JuneFull,
+            UiText::JulyFull,
+            UiText::AugustFull,
+            UiText::SeptemberFull,
+            UiText::OctoberFull,
+            UiText::NovemberFull,
+            UiText::DecemberFull,
+        ];
+        let Some(date) = self.local_date(at_ms) else {
+            return String::new();
+        };
+        let weekday = day_text(Day::Weekday(match date.weekday() {
+            chrono::Weekday::Mon => Weekday::Monday,
+            chrono::Weekday::Tue => Weekday::Tuesday,
+            chrono::Weekday::Wed => Weekday::Wednesday,
+            chrono::Weekday::Thu => Weekday::Thursday,
+            chrono::Weekday::Fri => Weekday::Friday,
+            chrono::Weekday::Sat => Weekday::Saturday,
+            chrono::Weekday::Sun => Weekday::Sunday,
+        }));
+        let month = MONTHS[usize::try_from(date.month0()).unwrap_or(0).min(11)];
+        fill(
+            placeholder_en::text(UiText::DateFull),
+            &[
+                ("weekday", &weekday),
+                ("day", &date.day().to_string()),
+                ("month", placeholder_en::text(month)),
+                ("year", &date.year().to_string()),
+            ],
+        )
     }
 
     /// The clock time of `at_ms` in the local zone, in the platform's
@@ -251,6 +309,35 @@ mod tests {
         // An offset that crosses midnight moves the date with it.
         let east = Clock::new(|| NOW, |_| 13 * 3600);
         assert_eq!(east.date_text(NOW), "Oct 25");
+    }
+
+    // A row's time read aloud: the clock time today and "Yesterday" as the
+    // row draws them; any earlier day whole, weekday and year included,
+    // where the row draws a weekday alone or a short date. Mutations: the
+    // Weekday arm to `day_text`; `full_date` without its year.
+    #[test]
+    fn a_said_list_time_is_the_whole_date_before_yesterday() {
+        // 2026-10-24 12:00 UTC, a Saturday, at offset zero.
+        const NOW: u64 = 1_792_843_200_000;
+        const DAY: u64 = 86_400_000;
+        let clock = Clock::new(|| NOW, |_| 0);
+        assert_eq!(clock.said_list_time(NOW), "12:00");
+        assert_eq!(clock.said_list_time(NOW - DAY), "Yesterday");
+        assert_eq!(clock.list_time(NOW - 2 * DAY), "Thursday", "control");
+        assert_eq!(
+            clock.said_list_time(NOW - 2 * DAY),
+            "Thursday, 22 October 2026"
+        );
+        assert_eq!(clock.list_time(NOW - 30 * DAY), "Sep 24", "control");
+        assert_eq!(
+            clock.said_list_time(NOW - 30 * DAY),
+            "Thursday, 24 September 2026"
+        );
+        assert_eq!(
+            clock.said_list_time(NOW - 365 * DAY),
+            "Friday, 24 October 2025"
+        );
+        assert_eq!(clock.full_date(NOW - 160 * DAY), "Sunday, 17 May 2026");
     }
 
     #[test]

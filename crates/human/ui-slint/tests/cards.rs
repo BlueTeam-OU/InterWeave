@@ -53,7 +53,7 @@ fn text(t: UiText) -> &'static str {
 }
 
 fn view() -> View {
-    i_slint_backend_testing::init_no_event_loop();
+    common::init_platform_once();
     let mut view = View::new(RuntimeHost::Daemon).expect("a window");
     view.set_clock(|| NOW, |_| 0);
     view.window().show().expect("shown");
@@ -7624,4 +7624,42 @@ fn not_moved_closes_the_dialog_and_shows_its_snackbar_with_no_undo() {
     assert!(shows(&view, text(UiText::MoveRouteNotMoved)));
     assert!(!shows(&view, text(UiText::Undo)), "nothing moved");
     assert_eq!(focus(&view), "route-menu:0", "F33: Remove keeps the menu");
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. A
+/// contact's bar holds Back, the title and the overflow: Back at the
+/// line's start and the overflow at its end, in that tree order in both
+/// directions. Mutation: Back declared after the title under `root.rtl`
+/// again.
+#[test]
+fn bar_tab_order_contact_page_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        model.contacts_listed(vec![contact("c1", "Ada", P)]);
+        view.render(&model);
+        open_contact(&mut view, &mut model, "Ada");
+        settle();
+        let back = view.window().get_cards_back().to_string();
+        let options = text(UiText::ContactOptions);
+        let order = common::reading_order(view.window(), &[&back, options]);
+        let walk = common::tab_walk(view.window().window(), || focus(&view), settle, 6);
+        (walk, order, back)
+    };
+    let ((ltr, ltr_order, back), (rtl, rtl_order, _)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(
+        &ltr,
+        &rtl,
+        &["close-cards", "cards-title", "contact-options"],
+    );
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [back.as_str(), text(UiText::ContactOptions)]);
+    // The snackbar wait ranks by this walk, right to left too.
+    common::assert_ranking_follows(
+        interweave_human_ui_slint::rank_probe::Page::Contact,
+        &rtl,
+        &["close-cards", "cards-title", "contact-options"],
+    );
 }

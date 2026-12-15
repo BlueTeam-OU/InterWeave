@@ -56,6 +56,11 @@ mod refusal;
 #[cfg(feature = "desktop")]
 mod scan_images;
 mod snack_wait;
+/// The snackbar waits' rankings held against a real window's Tab walk, for
+/// the tests (`snack_wait::probe`); for test builds, which
+/// `tools/checks/check_shipped_test_hooks.sh` holds the shipped ones to.
+#[cfg(feature = "ui-trace")]
+pub use snack_wait::probe as rank_probe;
 mod store_screen;
 mod swipe;
 #[cfg(feature = "ui-trace")]
@@ -535,6 +540,25 @@ struct Pressable {
 #[derive(Default)]
 struct Shared {
     inputs: VecDeque<Input>,
+    /// Where the mouse pointer last was and whether a button is down
+    /// (`PointerState`), replayed when a snackbar appears (`replay_pointer`).
+    pointer: PointerState,
+    /// The snackbars drawn at the last render, one slot per Slint
+    /// instance site (conversation, channel, identity, Peers) as
+    /// `(id, a flag, a flag, a flag)`; a change is an instance created or
+    /// replaced. Slint draws one slot's snackbar at several sites that
+    /// differ in a window flag, and a flag change creates a new instance
+    /// with its pointer report reset, so each flag that picks a site is in
+    /// the key: the conversation's `on the card pages, on the list,
+    /// reader open`, the channel's `reader open`, the identity's `on the
+    /// card pages`. The channel snackbar's site also sits inside the pane's
+    /// own condition (no Trust, Peers or card page over it), which is not
+    /// in the key because no channel snackbar outlives such a page: the
+    /// take closes it once its conversation is not on screen
+    /// (`a_channel_snackbar_does_not_outlive_a_page_over_its_pane`,
+    /// `tests/channels.rs`). Covered by
+    /// `a_snackbar_site_change_under_a_resting_pointer_still_waits`.
+    snacks_drawn: [Option<(i32, bool, bool, bool)>; 4],
     refused: u64,
     conversations: HashMap<i32, ConversationKey>,
     items: HashMap<i32, Pressable>,
@@ -2057,6 +2081,9 @@ impl View {
             }
             if let WindowEvent::Focused(now) = event {
                 focused(*now);
+            }
+            if let Some(view) = view.upgrade() {
+                feed_pointer(&shared, &view, event);
             }
             if minimised_closes_show(event, || {
                 window
@@ -3692,6 +3719,7 @@ impl View {
         if let Some(said) = said {
             self.announce(said);
         }
+        self.replay_pointer();
         #[cfg(feature = "ui-trace")]
         self.trace_render(model);
         if let Some(key) = self.on_screen() {
@@ -3703,6 +3731,66 @@ impl View {
             if unread || !model.proposals_viewed(key, true).is_empty() {
                 self.shared.borrow_mut().viewed = true;
             }
+        }
+    }
+
+    /// Tell the view where the mouse pointer is, from the platform's own
+    /// report (the desktop's winit hook, `on_window_focus`), in logical
+    /// pixels; `None` when it left the window. A position alone: a move
+    /// is dispatched when a snackbar appears (`replay_pointer`,
+    /// `a_snackbar_appearing_under_a_resting_pointer_holds`).
+    pub fn set_pointer(&self, at: Option<slint::LogicalPosition>) {
+        self.shared.borrow_mut().pointer.at = at;
+    }
+
+    /// Tell the view a mouse button is down or up: no move is replayed
+    /// while one is down.
+    pub fn set_pointer_pressed(&self, pressed: bool) {
+        self.shared.borrow_mut().pointer.pressed = pressed;
+    }
+
+    /// When a snackbar was created or replaced since the last render,
+    /// deliver the pointer's last position to the window as a move, so
+    /// Slint works out whether the snackbar is under it. Slint sets a
+    /// touch area's `has-hover` only from a pointer event, so without this
+    /// a snackbar drawn under a pointer that rests reports it off, and its
+    /// wait (`snack_wait`) runs out under it. The move is the position the
+    /// platform last reported, so it changes nothing a real one would not
+    /// have; it is not sent while a button is down (it would be a drag's),
+    /// and not once the pointer left the window. A move starts no swipe and
+    /// no keyboard-mode change: both come from a press
+    /// (`a_replayed_pointer_starts_no_swipe_and_changes_no_focus_mode`).
+    fn replay_pointer(&self) {
+        let w = &self.window;
+        let drawn = [
+            w.get_snack_shown().then(|| {
+                (
+                    w.get_snack_id(),
+                    w.get_snack_on_cards(),
+                    w.get_snack_on_list(),
+                    w.get_reader_open(),
+                )
+            }),
+            w.get_chan_snack_shown()
+                .then(|| (w.get_chan_snack_id(), false, false, w.get_reader_open())),
+            w.get_id_snack_shown()
+                .then(|| (w.get_id_snack_id(), w.get_id_snack_on_cards(), false, false)),
+            w.get_peers_snack_shown()
+                .then(|| (w.get_peers_snack_id(), false, false, false)),
+        ];
+        let at = {
+            let mut shared = self.shared.borrow_mut();
+            let changed =
+                (0..drawn.len()).any(|i| drawn[i].is_some() && drawn[i] != shared.snacks_drawn[i]);
+            shared.snacks_drawn = drawn;
+            if shared.pointer.pressed || !changed {
+                return;
+            }
+            shared.pointer.at
+        };
+        if let Some(position) = at {
+            slint::ComponentHandle::window(w)
+                .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
         }
     }
 
@@ -3744,10 +3832,19 @@ impl View {
                     ConversationKey::Channel(_) => UiText::ChannelConversation,
                 });
                 let (preview, tag) = self.channel_preview(summary);
-                let time = summary
+                // Drawn short in the narrow time column, read whole: a
+                // weekday or "Oct 24" alone is no date to a listener
+                // (tests/views.rs
+                // `a_row_before_yesterday_reads_its_time_as_the_whole_date`).
+                let (time, said_time) = summary
                     .last
                     .as_ref()
-                    .map(|l| self.clock.list_time(l.local_at))
+                    .map(|l| {
+                        (
+                            self.clock.list_time(l.local_at),
+                            self.clock.said_list_time(l.local_at),
+                        )
+                    })
                     .unwrap_or_default();
                 // A channel's tag is said where it is drawn, after the
                 // preview: in words, never seen alone (tests/channels.rs
@@ -3758,11 +3855,30 @@ impl View {
                 };
                 // A count of zero is read aloud on every row and says
                 // nothing, so a row with nothing unread has its own
-                // template, without one.
-                let description = if summary.unread == 0 {
+                // template, without one; and a row with no message has no
+                // time, so its own template, without one, rather than a
+                // dangling ", " (tests/channels.rs
+                // `an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation`).
+                // No template says an unread count without a time, so a row
+                // with a count has a `last` to take it from: the model gives
+                // a windowed row with unread rows the stored newest at the
+                // least, even when a Hide dismissed it
+                // (`a_dismissed_newest_with_nothing_held_keeps_its_preview`
+                // and `a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide`,
+                // ui-model `tests/swipe.rs`).
+                let description = if summary.last.is_none() {
+                    fill(
+                        placeholder_en::text(UiText::ConversationDescriptionNoTime),
+                        &[("kind", kind), ("preview", &said_preview)],
+                    )
+                } else if summary.unread == 0 {
                     fill(
                         placeholder_en::text(UiText::ConversationDescriptionRead),
-                        &[("kind", kind), ("preview", &said_preview), ("time", &time)],
+                        &[
+                            ("kind", kind),
+                            ("preview", &said_preview),
+                            ("time", &said_time),
+                        ],
                     )
                 } else {
                     let count = summary.unread.to_string();
@@ -3776,7 +3892,7 @@ impl View {
                             ("kind", kind),
                             ("unread", &unread),
                             ("preview", &said_preview),
-                            ("time", &time),
+                            ("time", &said_time),
                         ],
                     )
                 };
@@ -6605,6 +6721,69 @@ fn minimised_closes_show(
     ) && minimised() == Some(true)
 }
 
+/// Where the mouse pointer is, as the platform last reported it. `at` is
+/// in the window's logical pixels, `None` once the pointer left the window
+/// or none was ever seen (a phone's touch is not reported here,
+/// `winit_events_say_where_the_pointer_is`). Slint
+/// sets a control's hover only from a pointer event, so a snackbar that
+/// appears under a resting pointer would never see it; the view replays
+/// `at` when one appears (`View::replay_pointer`). `pressed`: a mouse
+/// button is down, and a replayed move would be a drag's.
+#[derive(Default)]
+struct PointerState {
+    at: Option<slint::LogicalPosition>,
+    pressed: bool,
+}
+
+/// What a winit event says of the mouse pointer, for `View::set_pointer`
+/// and `View::set_pointer_pressed`.
+#[cfg(feature = "desktop")]
+#[derive(Debug, PartialEq)]
+enum PointerReport {
+    At(slint::LogicalPosition),
+    Left,
+    Button(bool),
+}
+
+#[cfg(feature = "desktop")]
+fn pointer_report(
+    event: &slint::winit_030::winit::event::WindowEvent,
+    scale: f32,
+) -> Option<PointerReport> {
+    use slint::winit_030::winit::event::{ElementState, WindowEvent};
+    match event {
+        WindowEvent::CursorMoved { position, .. } => {
+            let logical = position.to_logical::<f32>(f64::from(scale));
+            Some(PointerReport::At(slint::LogicalPosition::new(
+                logical.x, logical.y,
+            )))
+        }
+        WindowEvent::CursorLeft { .. } => Some(PointerReport::Left),
+        WindowEvent::MouseInput { state, .. } => {
+            Some(PointerReport::Button(*state == ElementState::Pressed))
+        }
+        _ => None,
+    }
+}
+
+/// Feed the view's pointer from the window's own winit events: what
+/// `replay_pointer` replays. Not a touch: a finger rests nowhere.
+#[cfg(feature = "desktop")]
+fn feed_pointer(
+    shared: &Rc<RefCell<Shared>>,
+    window: &AppWindow,
+    event: &slint::winit_030::winit::event::WindowEvent,
+) {
+    let scale = slint::ComponentHandle::window(window).scale_factor();
+    let mut shared = shared.borrow_mut();
+    match pointer_report(event, scale) {
+        Some(PointerReport::At(at)) => shared.pointer.at = Some(at),
+        Some(PointerReport::Left) => shared.pointer.at = None,
+        Some(PointerReport::Button(down)) => shared.pointer.pressed = down,
+        None => {}
+    }
+}
+
 /// Whether `event` is a press, of any button or a finger, which ends
 /// keyboard mode (`FocusMode.keyboard`, #304 F5): the person is using the
 /// pointer, and a focused control draws no ring. A control's `TapArea`
@@ -7041,6 +7220,51 @@ mod tests {
         for event in &others {
             assert!(!super::press_ends_keyboard_mode(event), "{event:?}");
         }
+    }
+
+    /// The view's pointer follows winit: a move is taken in logical pixels
+    /// by the scale factor, leaving the window clears it, a button's state
+    /// is kept, and a touch says nothing of a pointer.
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn winit_events_say_where_the_pointer_is() {
+        use super::PointerReport::{At, Button, Left};
+        use slint::winit_030::winit::dpi::PhysicalPosition;
+        use slint::winit_030::winit::event::{
+            DeviceId, ElementState, MouseButton, Touch, TouchPhase, WindowEvent,
+        };
+        let device_id = DeviceId::dummy();
+        let moved = WindowEvent::CursorMoved {
+            device_id,
+            position: PhysicalPosition::new(300.0, 150.0),
+        };
+        assert_eq!(
+            super::pointer_report(&moved, 2.0),
+            Some(At(slint::LogicalPosition::new(150.0, 75.0)))
+        );
+        assert_eq!(
+            super::pointer_report(&WindowEvent::CursorLeft { device_id }, 2.0),
+            Some(Left)
+        );
+        for (state, down) in [
+            (ElementState::Pressed, true),
+            (ElementState::Released, false),
+        ] {
+            let event = WindowEvent::MouseInput {
+                device_id,
+                state,
+                button: MouseButton::Left,
+            };
+            assert_eq!(super::pointer_report(&event, 1.0), Some(Button(down)));
+        }
+        let touch = WindowEvent::Touch(Touch {
+            device_id,
+            phase: TouchPhase::Started,
+            location: PhysicalPosition::new(1.0, 1.0),
+            force: None,
+            id: 0,
+        });
+        assert_eq!(super::pointer_report(&touch, 1.0), None);
     }
 
     /// Each desktop window's filter ends its own keyboard mode at a press

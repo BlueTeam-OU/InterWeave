@@ -2835,3 +2835,48 @@ fn an_identity_snackbar_without_an_action_closes_at_its_fixed_time() {
         "closed at its fixed time, the view's clock never stepped"
     );
 }
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. The
+/// "As" line holds its text and then its Try again in the tree in both
+/// directions, Try again standing at the line's end side. Mutation: Try
+/// again declared before the text under `root.rtl` again.
+#[test]
+fn bar_tab_order_the_as_lines_try_again_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let (mut model, conversation) = model_with(&["a", "b"]);
+        let mut identities = held(&["a", "b"]);
+        identities[0].state = IdentityState::NotHidden;
+        hold(&mut model, identities);
+        let mut view = view(1000.0);
+        view.window().set_rtl(rtl);
+        view.select(conversation);
+        turn(&mut view, &mut model);
+        let said = view.window().get_id_composer().line_said.to_string();
+        let try_again = one(&view, "Try again");
+        let line = one(&view, &said);
+        assert_eq!(
+            try_again.absolute_position().x < line.absolute_position().x,
+            rtl,
+            "placed at the line's end side"
+        );
+        let order = common::reading_order(view.window(), &[&said, "Try again"]);
+        tab_to(&view, "identity-composer-try-again", 40);
+        let walk = common::tab_walk(
+            view.window().window(),
+            || focus_id(&view),
+            || {
+                for _ in 0..3 {
+                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(2));
+                    slint::platform::update_timers_and_animations();
+                }
+            },
+            4,
+        );
+        (walk, order, said)
+    };
+    let ((ltr, ltr_order, said), (rtl, rtl_order, _)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["identity-composer-try-again"]);
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [said.as_str(), "Try again"]);
+}
