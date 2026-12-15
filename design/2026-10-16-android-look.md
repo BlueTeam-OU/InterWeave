@@ -836,29 +836,32 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     gesture inset, message-swipe §4), not only on the edge's last pixel.
     After a try that counts, no ring shows. In the check above, and in
     the composer check that follows, an ordinary touch would also leave
-    no ring, so a pass in either check is not enough to show that the
-    system took the touch as a gesture. Tab to a bubble, then make an
-    abandoned Back gesture with the finger put down on the composer's
-    field, as near the left or right edge of the screen as the field
-    reaches: no ring shows once the gesture is over. If the indicator
-    does not show in five tries from the field, no part of the field
-    lies in the strip along the side edge, and this check is blocked by
-    the five-try rule above. The hypothesis behind §5's rule for the
-    Back gesture is checked in one of the phone's own apps (Settings):
-    move focus with Tab until a focus highlight shows, make an abandoned
-    Back gesture, check that the same Settings page still shows, and see
-    whether the highlight is gone. A try in which the page closed is not
-    counted: a closed page shows no highlight, whether or not Android
-    hides it. A try in which the indicator did not show is not counted
-    either: an ordinary touch also hides the highlight. If the highlight
-    stays on the same page after a try that counts, §5's rule for the
-    gesture is revised. This result does not depend on whether the
-    system had taken the touch as a gesture, since an ordinary touch
-    would have hidden the highlight. Until a method recorded in this
-    tree shows on the phone that the system had taken the touch as a
-    gesture, a highlight that is gone after a try that counts is written
-    in the run's record as consistent with §5's hypothesis, not as
-    confirming it. With a
+    no ring, so a try that counts and leaves no ring does not show that
+    the system took the touch as a gesture. The run records each of
+    these two checks as "no ring; not shown that the system took the
+    touch". Until a method recorded in this tree shows on the phone that
+    the system had taken the touch as a gesture, both checks stay not
+    met. Tab to a bubble, then make an abandoned Back gesture with the
+    finger put down on the composer's field, as near the left or right
+    edge of the screen as the field reaches: no ring shows once the
+    gesture is over. If the indicator does not show in five tries from
+    the field, no part of the field lies in the strip along the side
+    edge, and this check is blocked by the five-try rule above. The
+    hypothesis behind §5's rule for the Back gesture is checked in one
+    of the phone's own apps (Settings): move focus with Tab until a
+    focus highlight shows, make an abandoned Back gesture, check that
+    the same Settings page still shows, and see whether the highlight is
+    gone. A try in which the page closed is not counted: a closed page
+    shows no highlight, whether or not Android hides it. A try in which
+    the indicator did not show is not counted either: an ordinary touch
+    also hides the highlight. If the highlight stays on the same page
+    after a try that counts, §5's rule for the gesture is revised. This
+    result does not depend on whether the system had taken the touch as
+    a gesture, since an ordinary touch would have hidden the highlight.
+    Until a method recorded in this tree shows on the phone that the
+    system had taken the touch as a gesture, a highlight that is gone
+    after a try that counts is written in the run's record as consistent
+    with §5's hypothesis, not as confirming it. With a
     mouse, on the desktop and on the phone where a mouse is available,
     move the pointer over controls after a Tab without pressing: the
     ring stays drawn. These checks are owed by a device run and are not
