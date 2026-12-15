@@ -296,7 +296,6 @@ fn a_cancelled_touch_hides_the_ring_and_moves_no_focus() {
     tab_to_a_stop(&mut view, &mut model);
     assert!(keyboard(&view), "control: a Tab drew the ring");
     let focus = view.window().get_focus_id();
-    let ring_at = ring(&view);
     let position = LogicalPosition::new(195.0, 790.0);
     touch(&view, TouchPhase::Started, position);
     turn(&mut view, &mut model);
@@ -307,7 +306,11 @@ fn a_cancelled_touch_hides_the_ring_and_moves_no_focus() {
     assert_eq!(ring(&view), None);
     assert_eq!(view.window().get_focus_id(), focus, "focus did not move");
     tab(&mut view, &mut model);
-    assert_ne!(ring(&view), ring_at, "Tab went on from where focus was");
+    assert_eq!(
+        ring(&view),
+        Some(next_after_first_stop()),
+        "Tab went on from where focus was"
+    );
 }
 
 /// A pointer that only hovers hides no ring, on Android or on the
