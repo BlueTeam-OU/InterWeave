@@ -807,38 +807,54 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     then make Android's Back gesture from a point over the bubbles: the
     Chats list shows the conversation's row with no ring drawn (§5), and
     one Tab draws the ring on the row after that conversation's row. Tab
-    to a bubble, then make an abandoned Back gesture. Make it this way,
-    here and in every check below that names it: put a finger down at
-    the left or right edge of the screen, slide it inward until
-    Android's Back indicator shows (the arrow that the system draws
-    beside the finger, not the conversation's back arrow), then slide
-    the finger, without lifting it, to the edge where it started, and
-    lift it there, so that Android does not go back. A try counts only
-    when both of these are true: the indicator showed, and the screen
-    that the try started on still shows after the finger lifts. If the
-    indicator did not show, the system may not have taken the touch as a
-    gesture; a touch that the system does not take as a gesture reaches
-    the app as an ordinary touch. If another screen shows after the
-    finger lifts, the gesture went back. In either case, the try is not
-    counted, and the check is made again from the Tab that starts the
-    check. That the indicator shows once the system takes the gesture is
-    read from Android's gesture navigation, not from this tree, and is
-    confirmed on the phone in the same run. After a try that counts, no
-    ring shows. Tab to a bubble, then make an abandoned Back gesture
-    with the finger put down on the composer's field, at the edge of the
-    screen: no ring shows once the gesture is over. Where the field does
-    not reach the left or right edge of the screen on the phone, no
-    gesture can start on it; this check is then blocked, not met, and
-    the run's record says so. The hypothesis behind §5's rule for the
-    Back gesture is checked in one of the phone's own apps (Settings):
-    move focus with Tab until a focus highlight shows, make an abandoned
-    Back gesture, check that the same Settings page still shows, and see
-    whether the highlight is gone. A try in which the page closed is not
-    counted: a closed page shows no highlight, whether or not Android
-    hides it. A try in which the indicator did not show is not counted
-    either: an ordinary touch also hides the highlight. If the highlight
-    stays on the same page after a try that counts, §5's rule for the
-    gesture is revised. With a
+    to a bubble, then make an abandoned Back gesture. These checks run
+    with the phone set to gesture navigation (in Android's Settings,
+    System, Navigation mode). Make the gesture this way, here and in
+    every check below that names it: put a finger down at the left or
+    right edge of the screen, slide it inward until Android's Back
+    indicator shows (the arrow that the system draws beside the finger,
+    not the conversation's back arrow), then slide the finger, without
+    lifting it, to the edge where it started, and lift it there. A try
+    counts only when both of these are true: the indicator showed, and
+    the screen that the try started on still shows after the finger
+    lifts. If the indicator did not show, the system may not have taken
+    the touch as a gesture; a touch that the system does not take as a
+    gesture reaches the app as an ordinary touch. If another screen
+    shows after the finger lifts, the gesture went back. In either case,
+    the try is not counted, and the check is made again from the Tab
+    that starts the check. If no try of a check counts in five, or the
+    phone has no gesture navigation, that check is blocked, not met, and
+    the run's record says so. Three things here are read from Android's
+    gesture navigation, not from this tree, and are hypotheses until a
+    run shows them: that sliding back to the edge before lifting keeps
+    Android from going back, which each try shows by the screen it ends
+    on; that the indicator shows only once the system has taken the
+    touch from the app, which no method recorded in this tree shows on
+    the phone yet; and that a Back gesture can start anywhere in a strip
+    along each side edge (the system's gesture inset, message-swipe §4),
+    not only on the edge's last pixel. After a try that counts, no ring
+    shows. In this check and the next, an ordinary touch would also
+    leave no ring, so passing them does not show by itself that the
+    system took the touch. Tab to a bubble, then make an abandoned Back
+    gesture with the finger put down on the composer's field, as near
+    the left or right edge of the screen as the field reaches: no ring
+    shows once the gesture is over. If the indicator never shows from
+    the field, no part of the field lies in that strip, and the five-try
+    rule above records this check as blocked. The hypothesis behind §5's
+    rule for the Back gesture is checked in one of the phone's own apps
+    (Settings): move focus with Tab until a focus highlight shows, make
+    an abandoned Back gesture, check that the same Settings page still
+    shows, and see whether the highlight is gone. A try in which the
+    page closed is not counted: a closed page shows no highlight,
+    whether or not Android hides it. A try in which the indicator did
+    not show is not counted either: an ordinary touch also hides the
+    highlight. If the highlight stays on the same page after a try that
+    counts, §5's rule for the gesture is revised; this result holds
+    whether or not the system had taken the touch, since an ordinary
+    touch would have hidden the highlight. If the highlight is gone
+    after a try that counts, the run records the result as consistent
+    with the hypothesis but not confirming it, until a method recorded
+    in this tree shows on the phone that the system had taken the touch. With a
     mouse, on the desktop and on the phone where a mouse is available,
     move the pointer over controls after a Tab without pressing: the
     ring stays drawn. These checks are owed by a device run and are not
