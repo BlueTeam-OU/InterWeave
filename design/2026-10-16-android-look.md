@@ -795,7 +795,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     title: no ring shows while the finger is held. Each of the following
     starts with a Tab: hold a finger on the identity switcher's title,
     on a disabled identity key, on a disabled primary button and on
-    empty surface, and drag the long-message reader's text. In each, the
+    empty surface, and, after Tab has moved the ring to the long-message
+    reader's Back (a control that does not scroll), drag the reader's
+    text. In each, the
     ring stays drawn while the finger is held or drags, and no ring
     shows once the finger lifts. In a conversation, Tab to a bubble,
     then make Android's Back gesture from a point over the bubbles: the
