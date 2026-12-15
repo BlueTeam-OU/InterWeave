@@ -200,7 +200,8 @@ pub(crate) fn init_platform_once() {
     });
 }
 
-/// A pointer tap at the centre of `element`, as a finger gives it.
+/// A mouse press and release at the centre of `element` (no finger id:
+/// Slint routes it as a mouse, not a touch).
 pub(crate) fn tap(window: &slint::Window, element: &ElementHandle) {
     use slint::platform::{PointerEventButton, WindowEvent};
     let (at, size) = (element.absolute_position(), element.size());

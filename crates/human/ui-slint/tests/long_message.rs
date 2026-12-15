@@ -432,7 +432,8 @@ fn a_press_on_the_readers_scroll_area_moves_no_focus() {
     let mut view = view();
     let mut model = UiModel::new();
     let alice = peer();
-    model.received(received(1, &alice, &paragraphs(60)));
+    let n = 60;
+    model.received(received(1, &alice, &paragraphs(n)));
     open(&mut view, &mut model, &direct(&alice));
     the(&view, text(UiText::OpenWholeMessage)).invoke_accessible_default_action();
     let _ = intents(&mut view, &mut model);
@@ -449,6 +450,18 @@ fn a_press_on_the_readers_scroll_area_moves_no_focus() {
     let scroll = ElementHandle::find_by_element_id(view.window(), "AppWindow::reader-scroll")
         .next()
         .expect("the reader's scroll area");
+    // The press reaches the scope only while the body fits: a body that
+    // can pan is taken by its Flickable first (i-slint-core 1.18.1
+    // flickable.rs, handle_mouse_filter), and the test would pass with the
+    // mutation too. So the last paragraph is built and ends inside the
+    // scroll area. With `n = 400` the reader builds no row for it yet and
+    // `the` fails on the lookup: measured.
+    let last = the(&view, &format!("Paragraph {n}."));
+    assert!(
+        last.absolute_position().y + last.size().height
+            <= scroll.absolute_position().y + scroll.size().height,
+        "control: the body fits the reader, so nothing pans"
+    );
     common::tap(view.window().window(), &scroll);
     let _ = intents(&mut view, &mut model);
     assert_eq!(
