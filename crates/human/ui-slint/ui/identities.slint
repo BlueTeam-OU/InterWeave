@@ -255,6 +255,7 @@ component IdProgress inherits Rectangle {
 // Disabled, it keeps its stop and presses nothing (identities section
 // 5.2: Try again through its own retry).
 component IdTextButton inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <string> label;
     in property <string> detail;
@@ -331,6 +332,11 @@ component IdTextButton inherits FocusScope {
             }
         }
     }
+    // Disabled, a press is still the button's: it moves no focus
+    // and reaches nothing behind it, as when the scope took it by
+    // taking focus. tests/press_focus.rs
+    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
+    TouchArea { enabled: !root.enabled-action; }
     TouchArea {
         enabled: root.enabled-action;
         pointer-event(event) => {
@@ -393,6 +399,7 @@ component IdOneLine inherits Rectangle {
 // `a_wide_name_never_ellipsises_the_switch_below_its_three_graphemes`), the
 // whole name in its accessible name.
 export component IdentitySwitch inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdSwitch> view;
     in property <bool> rtl;
@@ -554,6 +561,7 @@ export component IdentitySwitch inherits FocusScope {
 // A switcher row: one stop, a single choice (cards 5.7.1). Arrows move
 // between rows; Enter, Space, a tap or a screen reader's activate choose.
 component IdSwitcherRow inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdRow> item;
     in property <int> index;
@@ -814,6 +822,7 @@ export component IdentitySwitcher inherits Rectangle {
                     padding-bottom: 16px;
                     spacing: root.look.ring-reach;
                     title := FocusScope {
+                        focus-on-click: false;
                         accessible-role: text;
                         accessible-label: root.view.title;
                         focus-gained(reason) => {
@@ -1003,6 +1012,7 @@ export component ComposerAs inherits Rectangle {
 // a word wider than the line breaks inside it, and its height is its own
 // (a wrapped Text under a conditional layout is measured a line short).
 export component IdNote inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <string> text;
     in property <string> said;
@@ -1038,6 +1048,11 @@ export component IdNote inherits FocusScope {
             accessible-role: none;
         }
     }
+    // A press here is this stop's: it moves no focus (focus-on-click),
+    // and reaches nothing behind it, as when the scope took it by
+    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
+    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
+    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1053,6 +1068,7 @@ export component IdNote inherits FocusScope {
 // on the default's row, the check mark on the identity in front, and the
 // lines that say what the row cannot do now.
 component IdListItem inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdListRow> item;
     in property <int> index;

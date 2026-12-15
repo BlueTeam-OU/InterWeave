@@ -1125,6 +1125,7 @@ component TallRing inherits Plain {
 // whose Tab moves focus by a call (#546 F1). Capture sees the key first
 // and rejects it, so it still reaches whatever handles it.
 component KeyboardScope inherits FocusScope {
+    focus-on-click: false;
     focus-on-tab-navigation: false;
     capture-key-pressed(event) => {
         if (FocusMode.navigates(event)) {
@@ -1135,6 +1136,7 @@ component KeyboardScope inherits FocusScope {
 }
 
 component ActionButton inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -1263,6 +1265,11 @@ component ActionButton inherits FocusScope {
             }
         }
     }
+    // Disabled, a press is still the button's: it moves no focus
+    // and reaches nothing behind it, as when the scope took it by
+    // taking focus. tests/press_focus.rs
+    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
+    TouchArea { enabled: !root.enabled-action; }
     TapArea {
         enabled: root.enabled-action;
         tapped => {
@@ -1385,6 +1392,7 @@ component MarkedLine inherits Rectangle {
 // nothing when activated (swipe spec section 7): where focus goes once
 // the rows below it are gone, so focus is never lost.
 component FocusHeading inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -1454,6 +1462,11 @@ component FocusHeading inherits FocusScope {
             }
         }
     }
+    // A press here is this stop's: it moves no focus (focus-on-click),
+    // and reaches nothing behind it, as when the scope took it by
+    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
+    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
+    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1469,6 +1482,7 @@ component FocusHeading inherits FocusScope {
 // to and a screen reader reads as one item, with no announcement of its
 // own. It wraps at any text size.
 component MarkLine inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -1501,6 +1515,11 @@ component MarkLine inherits FocusScope {
             accessible-role: none;
         }
     }
+    // A press here is this stop's: it moves no focus (focus-on-click),
+    // and reaches nothing behind it, as when the scope took it by
+    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
+    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
+    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1666,6 +1685,7 @@ component RefusedLines inherits VerticalLayout {
 // a refusal naming an address, a problem in place of a list. Its minimum
 // width is nothing, so one long address in it never widens the page.
 component FocusNote inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -1720,6 +1740,11 @@ component FocusNote inherits FocusScope {
             rtl: root.rtl;
         }
     }
+    // A press here is this stop's: it moves no focus (focus-on-click),
+    // and reaches nothing behind it, as when the scope took it by
+    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
+    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
+    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1733,6 +1758,7 @@ component FocusNote inherits FocusScope {
 // long and have no spaces, so it wraps -- inside a word if it must --
 // rather than widening the window, and reads from the left.
 component LinkButton inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -1773,6 +1799,11 @@ component LinkButton inherits FocusScope {
     // kept one line's height whatever the destination wrapped to, and the
     // lines below overlapped the next control (seen in the rendered
     // window). The focus ring is placed by x and y, and so not counted.
+    // A press here is this stop's: it moves no focus (focus-on-click),
+    // and reaches nothing behind it, as when the scope took it by
+    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
+    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
+    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
     VerticalLayout {
         // A 48 px target, as the link buttons were (section 6).
         min-height: 48px;
@@ -2011,6 +2042,7 @@ component SwipeIcon inherits GlyphIcon {
 // A control that is an icon: a round 48 px target (Android's and WCAG
 // 2.5.8's), its label the icon's meaning, and a round focus ring.
 component IconButton inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -2271,6 +2303,7 @@ component Snackbar inherits Rectangle {
 // One entry of a menu: 48 px tall, its label at the start, a focus ring
 // that follows the row. Escape closes the menu.
 component MenuItem inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -2611,6 +2644,7 @@ component IdentityStop inherits FocusScope {
 // system keyboard and no copy of a word; the window's secure flag is the
 // platform's (human-android).
 component IdentityScreen inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -3443,9 +3477,6 @@ component IdentityScreen inherits FocusScope {
                 alignment: center;
                 FocusNote {
                     text: root.page.title;
-                    // No tap moves focus (section 8); trace.rs
-                    // the_heading_takes_no_tap.
-                    focus-on-click: false;
                     font-size: Type.title-large;
                     font-weight: 500;
                     rtl: root.rtl;
@@ -3483,9 +3514,6 @@ component IdentityScreen inherits FocusScope {
                         spacing: 8px;
                         FocusNote {
                             text: root.page.notice;
-                            // No tap moves focus (section 8); trace.rs
-                            // a_banner_that_appears_takes_focus.
-                            focus-on-click: false;
                             ink: Palette.error;
                             rtl: root.rtl;
                             focus-key: "identity-banner";
@@ -3521,8 +3549,6 @@ component IdentityScreen inherits FocusScope {
                                 text-button: true;
                                 target: 48px;
                                 enabled-action: !root.page.notice-action-held;
-                                // No tap moves focus (section 8).
-                                focus-on-click: false;
                                 focus-key: "identity-notice-action";
                                 focus-seq: root.focus-seq;
                                 property <int> arrow: root.arrow-seq;
@@ -3563,8 +3589,6 @@ component IdentityScreen inherits FocusScope {
                 // check focuses (section 8): no press, read from the top.
                 if root.page.question-key != "": FocusNote {
                     text: root.page.question;
-                    // No tap moves focus (section 8).
-                    focus-on-click: false;
                     font-size: Type.body-large;
                     rtl: root.rtl;
                     focus-key: root.page.question-key;
@@ -3684,8 +3708,6 @@ component IdentityScreen inherits FocusScope {
                             text: root.page.copy-label;
                             text-button: true;
                             target: 48px;
-                            // No tap moves focus (section 8).
-                            focus-on-click: false;
                             focus-key: "identity-copy";
                             focus-seq: root.focus-seq;
                             property <int> arrow: root.arrow-seq;
@@ -4049,9 +4071,6 @@ component IdentityScreen inherits FocusScope {
                 danger: root.page.secondary-danger;
                 target: 48px;
                 enabled-action: !root.page.secondary-held;
-                // A tap moves no focus (section 8): held, the TapArea lets
-                // the press through to this scope, which would focus.
-                focus-on-click: false;
                 focus-key: "identity-secondary";
                 focus-seq: root.focus-seq;
                 property <int> arrow: root.arrow-seq;
@@ -4443,6 +4462,7 @@ component ProgressRing inherits Rectangle {
 // when one is given, the state it is in; choosing it while inert does
 // nothing, which the model judges.
 component CreateButton inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -4676,6 +4696,7 @@ component PathField {
 // place, so focus is never lost when the row it was in is replaced.
 // Wraps, where a heading would elide.
 component FocusLine inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -4711,6 +4732,11 @@ component FocusLine inherits FocusScope {
             accessible-role: none;
         }
     }
+    // A press here is this stop's: it moves no focus (focus-on-click),
+    // and reaches nothing behind it, as when the scope took it by
+    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
+    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
+    TouchArea { x: 0; y: 0; width: root.width; height: root.height; }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -5030,6 +5056,7 @@ component ProposalCard inherits Rectangle {
 // A row of a list that opens what it names: the whole row is one control,
 // labelled by its text.
 component OpenRow inherits FocusScope {
+    focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -6896,7 +6923,6 @@ export component AppWindow inherits Window {
     // The window's content: a Tab anywhere in it is keyboard use
     // (KeyboardScope). A press on no control focuses nothing, as before.
     KeyboardScope {
-        focus-on-click: false;
 
         // What Peers' Copy copies, through the platform's clipboard as a
         // field's copy would. Never shown. Its zero size is also what keeps
@@ -7212,6 +7238,7 @@ export component AppWindow inherits Window {
                     padding: 5px;
                     alignment: start;
                 for row[index] in root.conversations: conversation := FocusScope {
+                    focus-on-click: false;
                     // Above the rows after it while focused: they sit with no
                     // gap and paint opaque fills over the ring's lower 5 px.
                     z: self.has-focus ? 1 : 0;
@@ -8122,6 +8149,7 @@ export component AppWindow inherits Window {
                                 // Read as one item, its peer first: who, where, and
                                 // what this device does with it.
                                 peer-row := FocusScope {
+                                    focus-on-click: false;
                                     horizontal-stretch: 1;
                                     focus-gained(reason) => {
                                         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
@@ -8194,6 +8222,11 @@ export component AppWindow inherits Window {
                                             accessible-role: none;
                                         }
                                     }
+                                    // A press here is this stop's: it moves no focus (focus-on-click),
+                                    // and reaches nothing behind it, as when the scope took it by
+                                    // taking focus. Placed, so it sizes nothing. tests/press_focus.rs
+                                    // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
+                                    TouchArea { x: 0; y: 0; width: peer-row.width; height: peer-row.height; }
                                     FocusRing {
                                         x: -5px;
                                         y: -5px;
@@ -10385,6 +10418,7 @@ export component AppWindow inherits Window {
                         accessible-role: none;
                     }
                     item := FocusScope {
+                        focus-on-click: false;
                         focus-gained(reason) => {
                             if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
                             if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -11352,6 +11386,7 @@ export component AppWindow inherits Window {
                         // opens, so arrows and Page keys scroll at once
                         // (section 9).
                         reader-scroll := FocusScope {
+                            focus-on-click: false;
                             vertical-stretch: 1;
                             focus-gained(reason) => {
                                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
@@ -12657,6 +12692,7 @@ export component AppWindow inherits Window {
             Rectangle { background: #00000052; }
         }
         if root.trust-page && root.has-pending: pending := FocusScope {
+            focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
                 if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -13428,6 +13464,7 @@ export component AppWindow inherits Window {
         // Copy puts the identifier on the clipboard and closes, focus back on
         // the overflow button (human-client-ui.md section 11).
         if root.details-open: details := FocusScope {
+            focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
                 if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -13587,6 +13624,7 @@ export component AppWindow inherits Window {
             Rectangle { background: #00000052; }
         }
         if root.own-discard-open: discard := FocusScope {
+            focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
                 if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -13687,6 +13725,7 @@ export component AppWindow inherits Window {
             Rectangle { background: #00000052; }
         }
         if root.migrated-open: migrated := FocusScope {
+            focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
                 if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -13805,6 +13844,7 @@ export component AppWindow inherits Window {
         // shows what goes before anything is sent. Focus opens on Cancel: a
         // disclosure has no undo.
         if root.share-open: share := FocusScope {
+            focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
                 if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
@@ -13991,6 +14031,7 @@ export component AppWindow inherits Window {
         }
 
         if root.viewfinder-open: FocusScope {
+            focus-on-click: false;
             x: 0;
             y: 0;
             width: root.width;
@@ -14425,6 +14466,7 @@ export component RefusalWindow inherits Window {
             Rectangle { background: #00000052; }
         }
         if root.dialog-open: FocusScope {
+            focus-on-click: false;
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             width: min(root.width - 32px, 560px);
