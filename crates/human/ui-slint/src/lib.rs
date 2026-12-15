@@ -6794,8 +6794,10 @@ fn feed_pointer(
 /// keyboard mode (`FocusMode.keyboard`, #304 F5): the person is using the
 /// pointer, and a focused control draws no ring. A control's `TapArea`
 /// clears it too, but a text field takes the press itself and Slint 1.18
-/// shows it to no element around the field, so a field clicked after a
-/// Tab kept its ring. The window's own event sees every press first.
+/// calls no callback of an element around the field, so a field clicked
+/// after a Tab kept its ring. The window's own event sees every press
+/// first. Android has none, and ends it as a touch ends instead (app.slint
+/// `KeyboardScope`).
 /// `only_a_press_ends_keyboard_mode`.
 #[cfg(feature = "desktop")]
 pub(crate) fn press_ends_keyboard_mode(
