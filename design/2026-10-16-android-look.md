@@ -474,7 +474,27 @@ From the top:
 - **Focus.** Every focusable control draws a 3 dp ring 2 dp outside its
   edge when it holds focus while the person uses the keyboard: a Tab
   or an arrow key shows the ring, and a touch or a pointer press hides
-  it. The ring stays hidden until the next Tab or arrow key. These
+  it. The ring stays hidden until the next Tab or arrow key. A pointer
+  that only moves over a control, without a press, hides no ring. A
+  touch that the system takes back before it ends, as Android's Back
+  gesture does when it starts over the app, hides no ring either: it
+  is Android's Back, which keeps the ring as §5 says. On the desktop
+  the ring hides as the press goes down. On Android, it hides as the
+  finger goes down on most presses, and as the finger lifts on a press
+  that the app learns of only when it ends: today a press on a text
+  field, on the identity switcher's title, on the long-message reader's
+  scroll area, and on a disabled identity key or primary button
+  (rust-ui-dev's build for j405, message 01a27971). On those presses
+  the ring stays drawn while the finger is held, and during a drag
+  that scrolls the reader, and is hidden once the finger lifts, so
+  what the person sees after the press is the same. A mouse click on
+  Android arrives as a touch and follows the same timing (read from
+  the toolkit's source, not yet run). This is a limit of Slint 1.18.1,
+  carried by name: its Android backend gives the app no sign of a
+  press before the toolkit routes it, and the one sign it gives of a
+  touch beginning, it also gives for a hover. It is lifted when the
+  toolkit gives the app such a sign, the question rust-ui-dev's j401
+  holds. These
   rules for the ring hold on every screen, including the screens of
   `design/2026-10-19-android-identity.md` (§8 there). Hiding the ring
   does not move focus. A press, by touch or by pointer, moves focus
@@ -746,6 +766,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     tests check that a press on a disabled button leaves focus where
     it was (message-swipe §11 item 21), with a disabled text button
     pressed after a Tab to another control.
+    The timing of §7's limit is checked on the phone with a hardware
+    keyboard: Tab to a bubble, then hold a finger on the composer's
+    field: the ring may stay drawn while the finger is held, no ring
+    shows once it lifts, and typed letters go into the field. Tab to a
+    bubble, then hold a finger on the conversation's header title: no
+    ring shows while the finger is held. In a conversation, Tab to a
+    bubble, then make Android's Back gesture starting over the bubbles:
+    the Chats list shows the conversation's row with its ring drawn
+    (§5). With a mouse,
+    on the desktop and on the phone where one is at hand, move the
+    pointer over controls after a Tab without pressing: the ring stays
+    drawn. These rows are owed by a device run and are not met until
+    it.
 14. The selected conversation on a wide screen shows its start bar as
     well as its fill.
 15. The snackbar is Material's (§7), sits above the composer, or 12 dp
