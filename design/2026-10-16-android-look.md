@@ -205,8 +205,8 @@ From the top:
   double tap, Orca's activate), which counts as Enter, because the
   person moved focus to the arrow first, as
   `design/2026-10-19-android-identity.md` §8 says of a key; Android's
-  Back key and the navigation bar's Back button, which are not a touch
-  in the app, because the system, not the app, receives them; and a
+  Back key and the navigation bar's Back button, which reach the app
+  as Back, not as a touch on its window; and a
   notification opened. After any of these,
   the ring is drawn when a ring was drawn as the person left, and it
   is not drawn when none was. If the conversation
@@ -483,21 +483,28 @@ From the top:
   edge when it holds focus while the person uses the keyboard: a Tab
   or an arrow key shows the ring, and a touch or a pointer press hides
   it. The ring stays hidden until the next Tab or arrow key. A pointer
-  that only moves over a control, without a press, hides no ring. A
-  touch that the system takes back before it ends, as it does with
-  Android's Back gesture, hides the ring like any other touch (§5),
-  whether or not the gesture then goes back. On the desktop
-  the ring hides as the press goes down. On Android, it hides as the
-  finger goes down on most presses, and as the finger lifts on a press
-  that the app learns of only when it ends: today a press on a text
-  field, on the identity switcher's title, on the long-message reader's
-  scroll area, and on a disabled identity key or primary button
-  (rust-ui-dev's build for j405, message 01a27971). On those presses
-  the ring stays drawn while the finger is held, and during a drag
-  that scrolls the reader, and is hidden once the finger lifts, so
-  what the person sees after the press is the same. A mouse click on
-  Android arrives as a touch and follows the same timing (read from
-  the toolkit's source, not yet run). This is a limit of Slint 1.18.1,
+  that only moves over a control, without a press, hides no ring. On
+  the desktop the ring hides as the press goes down. On Android, it
+  hides as the finger goes down on most presses, and as the finger
+  lifts on a press that the app learns of only when it ends. In
+  rust-ui-dev's j405 build, not yet on main (message 01a27971), those
+  are a press on a text field, on the identity switcher's title, on the
+  long-message reader's scroll area, and on a disabled identity key or
+  primary button, and a press that no control takes, such as one on
+  empty surface; the build's delivery lists each, and acceptance 13
+  checks them on the phone. On those presses the ring stays drawn while
+  the finger is held, and during a drag that scrolls the reader, and is
+  hidden once the finger lifts, so what the person sees after the press
+  is the same. A mouse or trackpad click on Android arrives as a touch
+  and follows the same timing (read from the toolkit's source, not yet
+  run). A touch that the system takes back before it ends, as it does
+  with Android's Back gesture, ends for the app when the system takes
+  it back: it hides the ring like any other touch (§5), at the latest
+  at that moment, wherever it started and whether or not the gesture
+  then goes back. So in a check that any design note runs with a
+  keyboard and reads by the ring, Android's Back means the Back key or
+  the navigation bar's Back button, never the gesture. The timing at
+  the lift is a limit of Slint 1.18.1,
   carried by name: its Android backend gives the app no sign of a
   press before the toolkit routes it, and the one sign it gives of a
   touch beginning, it also gives for a hover. It is lifted when the
@@ -776,7 +783,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     pressed after a Tab to another control.
     The timing of §7's limit is checked on the phone with a hardware
     keyboard: Tab to a bubble, then hold a finger on the composer's
-    field: the ring may stay drawn while the finger is held, no ring
+    field: the ring stays drawn while the finger is held (§7's limit), no ring
     shows once it lifts, and typed letters go into the field. Tab to a
     bubble, then hold a finger on the conversation's header title: no
     ring shows while the finger is held. In a conversation, Tab to a
@@ -784,7 +791,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the Chats list shows the conversation's row with no ring drawn
     (§5), and one Tab draws the ring on the row after it. Tab to a
     bubble, start the Back gesture and let it go before it goes back:
-    no ring shows. The hypothesis behind §5's Back gesture is checked
+    no ring shows. Tab to a bubble, then start the Back gesture over
+    the composer's field and let it go before it goes back: no ring
+    shows once the gesture is over. The hypothesis behind §5's Back gesture is checked
     in one of the phone's own apps (Settings): move focus with Tab
     until a highlight shows, start the Back gesture and let it go
     before it goes back, and see whether the highlight is gone. If the
@@ -871,7 +880,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | a touch on the back arrow while no ring is drawn, or Android's Back gesture whether a ring is drawn or not | that conversation's row, no ring drawn (§5, §7, Android review F5) | tests; on the phone, a screenshot shows no ring |
     | a press on the back arrow by a finger, a mouse or a trackpad, while another control shows its ring: the snackbar's Undo of a Keep, reached by Tab, so that the conversation stays listed | that conversation's row, no ring drawn (§5) | tests; on the desktop, Tab to the Undo, then a click on the back arrow: no ring in a screenshot, and then one Tab draws the ring on the row after that conversation's row; on the phone, the same with a hardware keyboard and a tap |
     | a screen reader's activate on the back arrow, with the same setup | that conversation's row, its ring drawn (§5) | tests, by the arrow's accessible action while the Undo shows its ring; no person's check: on the desktop, Orca moves keyboard focus to the arrow before it activates the arrow, so an Orca activate is the case of the first row (the back arrow pressed with Enter), and an Orca flat-review click is a pointer press, the case of the row before this one; on the phone, TalkBack is blocked until the build has an accessibility tree (§7) |
-    | Tab to a bubble, then a touch elsewhere in the conversation that does not move focus (a touch swipe Keep on another row), then Android's Back gesture or a notification opened | that conversation's row, no ring drawn (§5, §7) | tests; on the phone, a screenshot shows no ring, and then one Tab draws the ring on the row after that conversation's row |
+    | Tab to a bubble, then a touch elsewhere in the conversation that does not move focus (a touch swipe Keep on another row), then Android's Back key, the navigation bar's Back button or a notification opened | that conversation's row, no ring drawn (§5, §7) | tests; on the phone, a screenshot shows no ring, and then one Tab draws the ring on the row after that conversation's row |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
     | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
