@@ -515,7 +515,11 @@ From the top:
   backend gives the app no sign of a press before the toolkit routes it,
   and the only sign it gives that a touch began is a sign it also gives
   for a hover. The limit no longer applies once the toolkit gives the
-  app such a sign; rust-ui-dev's job j401 tracks that question. These
+  app either of two signs: a sign of a press before the toolkit routes
+  the press, or a sign, at the moment a touch begins, that a hover does
+  not also give. Either sign lets the ring hide as the finger goes
+  down. Whether the toolkit will give either sign is tracked by
+  rust-ui-dev's job j401. These
   rules for the ring hold on every screen, including the screens of
   `design/2026-10-19-android-identity.md` (§8 there). Hiding the ring
   does not move focus. A press, by touch or by pointer, moves focus
@@ -792,14 +796,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     field: the ring stays drawn while the finger is held (§7's limit), no ring
     shows once the finger lifts, and typed letters go into the field.
     Tab to a bubble, then hold a finger on the conversation's header
-    title: no ring shows while the finger is held. Each of the following
-    starts with a Tab: hold a finger on the identity switcher's title,
-    on a disabled identity key, on a disabled primary button and on
-    empty surface, and, after Tab has moved the ring to the long-message
-    reader's Back (a control that does not scroll), drag the reader's
-    text. In each, the
-    ring stays drawn while the finger is held or drags, and no ring
-    shows once the finger lifts. In a conversation, Tab to a bubble,
+    title: no ring shows while the finger is held. After a Tab each
+    time, hold a finger on the identity switcher's title, on a disabled
+    identity key, on a disabled primary button and on empty surface. In
+    the long-message reader, press Tab until the ring is on the
+    reader's Back control, which does not scroll, then drag the
+    reader's text. In each of these five checks, the ring stays drawn
+    while the finger is held or drags, and no ring shows once the
+    finger lifts. In a conversation, Tab to a bubble,
     then make Android's Back gesture from a point over the bubbles: the
     Chats list shows the conversation's row with no ring drawn (§5), and
     one Tab draws the ring on the row after that conversation's row. Tab
