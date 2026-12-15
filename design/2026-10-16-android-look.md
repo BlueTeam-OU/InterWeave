@@ -807,32 +807,38 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     then make Android's Back gesture from a point over the bubbles: the
     Chats list shows the conversation's row with no ring drawn (§5), and
     one Tab draws the ring on the row after that conversation's row. Tab
-    to a bubble, then make an abandoned Back gesture. It is made, here
-    and in every check below that names it, this way: put a finger down
-    at the screen's edge, slide it inward until Android's Back arrow
-    shows beside the finger, then slide it back to that edge and lift it
-    there, so that the gesture does not go back. A try counts only when
-    the arrow showed and the screen it started on still shows after the
-    lift. If the arrow did not show, the system may not have taken the
-    touch, which then reached the app as an ordinary touch; if the
-    screen changed, the gesture went back. Either way the try is not
-    counted, and the check is made again from its Tab. That the arrow
-    shows once the system takes the gesture is read from Android's
-    gesture navigation, not from this tree, and is confirmed on the
-    phone in the same run. After the abandoned gesture, no ring shows.
-    Tab to a bubble, then make an abandoned Back gesture whose finger
-    goes down on the composer's field at the screen's edge: no ring
-    shows once the gesture is over. Where the field does not reach the
-    edge on the phone, so that no gesture can start on it, this row is
-    blocked, not met, and the run's record says so. The hypothesis
-    behind §5's rule for the Back gesture is checked in one of the
-    phone's own apps (Settings): move focus with Tab until a focus
-    highlight shows, make an abandoned Back gesture, check that the same
-    Settings page still shows, and see whether the highlight is gone. A
-    try in which the page closed is not counted, since a closed page
-    shows no highlight whatever Android does, nor one without the arrow,
-    since an ordinary touch hides the highlight too. If the highlight
-    stays on the same page, §5's rule for the gesture is revised. With a
+    to a bubble, then make an abandoned Back gesture. Make it this way,
+    here and in every check below that names it: put a finger down at
+    the left or right edge of the screen, slide it inward until
+    Android's Back indicator shows (the arrow that the system draws
+    beside the finger, not the conversation's back arrow), then slide
+    the finger, without lifting it, to the edge where it started, and
+    lift it there, so that Android does not go back. A try counts only
+    when both of these are true: the indicator showed, and the screen
+    that the try started on still shows after the finger lifts. If the
+    indicator did not show, the system may not have taken the touch as a
+    gesture; a touch that the system does not take as a gesture reaches
+    the app as an ordinary touch. If another screen shows after the
+    finger lifts, the gesture went back. In either case, the try is not
+    counted, and the check is made again from the Tab that starts the
+    check. That the indicator shows once the system takes the gesture is
+    read from Android's gesture navigation, not from this tree, and is
+    confirmed on the phone in the same run. After a try that counts, no
+    ring shows. Tab to a bubble, then make an abandoned Back gesture
+    with the finger put down on the composer's field, at the edge of the
+    screen: no ring shows once the gesture is over. Where the field does
+    not reach the left or right edge of the screen on the phone, no
+    gesture can start on it; this check is then blocked, not met, and
+    the run's record says so. The hypothesis behind §5's rule for the
+    Back gesture is checked in one of the phone's own apps (Settings):
+    move focus with Tab until a focus highlight shows, make an abandoned
+    Back gesture, check that the same Settings page still shows, and see
+    whether the highlight is gone. A try in which the page closed is not
+    counted: a closed page shows no highlight, whether or not Android
+    hides it. A try in which the indicator did not show is not counted
+    either: an ordinary touch also hides the highlight. If the highlight
+    stays on the same page after a try that counts, §5's rule for the
+    gesture is revised. With a
     mouse, on the desktop and on the phone where a mouse is available,
     move the pointer over controls after a Tab without pressing: the
     ring stays drawn. These checks are owed by a device run and are not
