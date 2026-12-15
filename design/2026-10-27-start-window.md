@@ -1061,8 +1061,8 @@ its desktop counterpart, through Slint's accessibility tree, runs now.
     prints the line
     `human-desktop: test-hooks: summaries listed again (UnreadInStore)`
     on standard error. Android has no way yet to make the app list
-    them again, so on the Pixel this step is blocked, as every step
-    is. A's badge and
+    the conversation summaries again, so on the Pixel this step is
+    blocked, as every step is. A's badge and
     `RowsNotShown` do not change.
     (d) On a fresh store, plant two such cards on one route, next to
     each other among A's rows past the first page, and start the app:
