@@ -531,9 +531,9 @@ fn a_wrap_binding_is_found_as_a_word_and_nothing_else_is() {
 /// binds `focus-on-click: false` itself, so a button, a row, a heading or
 /// a note takes no focus on a press, enabled or disabled. A `TextInput`
 /// is no `FocusScope` and keeps the toolkit's own press focus. What a
-/// press then does is tests/press_focus.rs'. Mutation: the line taken off
-/// any one scope, outer or inner (the switcher's `title` inside its
-/// `panel`), or set to `true`.
+/// press then does is tested in `tests/press_focus.rs`. Mutation: the line
+/// taken off any one scope, outer or inner (the switcher's `title` inside
+/// its `panel`), or set to `true`.
 #[test]
 fn no_focus_scope_takes_focus_on_a_press() {
     for file in ["ui/app.slint", "ui/identities.slint"] {

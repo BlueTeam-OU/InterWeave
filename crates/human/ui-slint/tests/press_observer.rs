@@ -24,50 +24,54 @@ use i_slint_core::platform::InternalEvent;
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle as _, LogicalPosition};
 
-slint::slint! {
-    export component Probe inherits Window {
-        width: 300px;
-        height: 400px;
-        // The area under test, on or off: off, the window is the
-        // control the children's results are compared with.
-        in property <bool> observe: true;
-        in-out property <int> rises;
-        in-out property <int> falls;
-        in-out property <int> taps;
-        in-out property <float> caret-x: -1;
-        out property <bool> field-focused: field.has-focus;
-        out property <length> flick-y: flick.viewport-y;
-        out property <int> swipes;
-        TouchArea {
-            enabled: root.observe;
-            changed has-hover => {
-                if (self.has-hover) { root.rises += 1; } else { root.falls += 1; }
-            }
-            VerticalLayout {
-                field := TextInput {
-                    height: 100px;
-                    text: "abcdef";
-                    cursor-position-changed(p) => { root.caret-x = p.x / 1px; }
+mod window {
+    #![allow(missing_docs)]
+    slint::slint! {
+        export component Probe inherits Window {
+            width: 300px;
+            height: 400px;
+            // The area under test, on or off: off, the window is the
+            // control the children's results are compared with.
+            in property <bool> observe: true;
+            in-out property <int> rises;
+            in-out property <int> falls;
+            in-out property <int> taps;
+            in-out property <float> caret-x: -1;
+            out property <bool> field-focused: field.has-focus;
+            out property <length> flick-y: flick.content-y;
+            out property <int> swipes;
+            TouchArea {
+                enabled: root.observe;
+                changed has-hover => {
+                    if (self.has-hover) { root.rises += 1; } else { root.falls += 1; }
                 }
-                TouchArea {
-                    height: 100px;
-                    clicked => { root.taps += 1; }
-                }
-                flick := Flickable {
-                    height: 100px;
-                    viewport-height: 1000px;
-                    Rectangle { height: 1000px; }
-                }
-                SwipeGestureHandler {
-                    height: 100px;
-                    handle-swipe-left: true;
-                    swiped => { root.swipes += 1; }
-                    TouchArea {}
+                VerticalLayout {
+                    field := TextInput {
+                        height: 100px;
+                        text: "abcdef";
+                        cursor-position-changed(p) => { root.caret-x = p.x / 1px; }
+                    }
+                    TouchArea {
+                        height: 100px;
+                        clicked => { root.taps += 1; }
+                    }
+                    flick := Flickable {
+                        height: 100px;
+                        content-height: 1000px;
+                        Rectangle { height: 1000px; }
+                    }
+                    SwipeGestureHandler {
+                        height: 100px;
+                        handle-swipe-left: true;
+                        swiped => { root.swipes += 1; }
+                        TouchArea {}
+                    }
                 }
             }
         }
     }
 }
+use window::Probe;
 
 fn probe(observe: bool) -> Probe {
     thread_local! {

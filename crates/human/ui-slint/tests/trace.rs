@@ -2248,7 +2248,7 @@ fn a_tap_on_a_disabled_key_leaves_the_mode_as_it_was() {
 /// On Android (`FocusMode.touch-ends-keyboard`, as its `View::new` sets
 /// it) a touch on a disabled key after a Tab hides the ring as the
 /// finger lifts, and leaves focus and the mode as they were: a press the
-/// disabled key's TapArea does not take is seen by the window's
+/// disabled key's `TapArea` does not take is seen by the window's
 /// `KeyboardScope` all the same. Routing on the testing backend, not a
 /// device's touch. Mutation: `KeyboardScope`'s `changed has-hover` taken
 /// off (the ring stays).

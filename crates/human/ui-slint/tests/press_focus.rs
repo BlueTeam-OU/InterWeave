@@ -184,9 +184,11 @@ fn next_after_first_stop() -> (f32, f32) {
 /// A mouse press on a heading after a Tab, on the desktop's path: the
 /// press is the heading's -- the window takes it, so it reaches nothing
 /// behind (the stop's own `TouchArea`) -- focus stays where the person
-/// was and the next Tab goes on from there. Mutations: the heading's
-/// `focus-on-click: false` taken off (focus moves to it); its
-/// `TouchArea` taken off (the window takes no press).
+/// was and the next Tab goes on from there. Mutation: the heading's
+/// `TouchArea` taken off (the window takes no press). Its
+/// `focus-on-click: false` taken off alone fails no test here, as the
+/// `TouchArea` takes the press before the scope would: that line is
+/// compile.rs `no_focus_scope_takes_focus_on_a_press`'.
 #[test]
 fn a_press_on_a_stop_that_takes_no_focus_is_still_its_own() {
     let (mut view, mut model, _) = phone(false);
