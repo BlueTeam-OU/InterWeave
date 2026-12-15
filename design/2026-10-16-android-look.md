@@ -183,23 +183,31 @@ From the top:
   back arrow): the row takes focus all the same. Wherever focus goes,
   its ring follows §7, which ties the ring to keyboard use: the ring is drawn on the row when a
   ring was drawn as the person left, however they left (the back
-  arrow by Enter, Android's Back in any form, or a notification
-  opened), and it is not drawn when no ring was drawn, as after a
-  touch in the app, because a touch hides the ring (Android review
-  F5). There is one exception to "however they left": a press on the
+  arrow by Enter, Android's Back key or the navigation bar's Back
+  button, or a notification opened), and it is not drawn when no ring
+  was drawn, as after a touch in the app, because a touch hides the
+  ring (Android review F5). There are two exceptions to "however they
+  left". The first is a press on the
   back arrow that the app itself receives, by a finger or by a mouse or trackpad, on the phone or on
-  the desktop, counts as a touch in the app, so the ring is not drawn
+  the desktop: it counts as a touch in the app, so the ring is not drawn
   after it, even when another control, such as the snackbar's Undo,
   showed its ring until the press. The press is the person's most
   recent input, and Android's touch mode hides focus after a touch in
-  the same way. Every other way of leaving keeps the rule above: Enter
+  the same way. The second is Android's Back gesture: it starts as a
+  touch in the app, which the system takes back once it sees a
+  gesture, so it hides the ring as any touch does (§7), and the ring
+  is not drawn after it. Android's own apps are expected to do the
+  same, since Android enters touch mode as a touch goes down, before
+  the system takes it back (rust-ui-dev-01's reading of Android's
+  source, message 01a27976); that is a hypothesis, checked on the
+  phone by acceptance 13. Every other way of leaving keeps the rule above: Enter
   on the back arrow; a screen reader's activate on it (TalkBack's
   double tap, Orca's activate), which counts as Enter, because the
   person moved focus to the arrow first, as
   `design/2026-10-19-android-identity.md` §8 says of a key; Android's
-  Back in any form (a key, the gesture, or the navigation bar's Back
-  button), which is not a touch in the app, because the system, not
-  the app, handles it; and a notification opened. After any of these,
+  Back key and the navigation bar's Back button, which are not a touch
+  in the app, because the system, not the app, receives them; and a
+  notification opened. After any of these,
   the ring is drawn when a ring was drawn as the person left, and it
   is not drawn when none was. If the conversation
   has no row on Chats when the person comes back, focus goes to the
@@ -476,9 +484,9 @@ From the top:
   or an arrow key shows the ring, and a touch or a pointer press hides
   it. The ring stays hidden until the next Tab or arrow key. A pointer
   that only moves over a control, without a press, hides no ring. A
-  touch that the system takes back before it ends, as Android's Back
-  gesture does when it starts over the app, hides no ring either: it
-  is Android's Back, which keeps the ring as §5 says. On the desktop
+  touch that the system takes back before it ends, as it does with
+  Android's Back gesture, hides the ring like any other touch (§5),
+  whether or not the gesture then goes back. On the desktop
   the ring hides as the press goes down. On Android, it hides as the
   finger goes down on most presses, and as the finger lifts on a press
   that the app learns of only when it ends: today a press on a text
@@ -773,8 +781,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     bubble, then hold a finger on the conversation's header title: no
     ring shows while the finger is held. In a conversation, Tab to a
     bubble, then make Android's Back gesture starting over the bubbles:
-    the Chats list shows the conversation's row with its ring drawn
-    (§5). With a mouse,
+    the Chats list shows the conversation's row with no ring drawn
+    (§5), and one Tab draws the ring on the row after it. Tab to a
+    bubble, start the Back gesture and let it go before it goes back:
+    no ring shows. The hypothesis behind §5's Back gesture is checked
+    in one of the phone's own apps (Settings): move focus with Tab
+    until a highlight shows, start the Back gesture and let it go
+    before it goes back, and see whether the highlight is gone. If the
+    highlight stays, §5's rule for the gesture is revised. With a mouse,
     on the desktop and on the phone where one is at hand, move the
     pointer over controls after a Tab without pressing: the ring stays
     drawn. These rows are owed by a device run and are not met until
@@ -837,8 +851,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     accessibility tree (§7), so no tool reads focus there. A keyboard
     run reaches the control it starts from with Tab, so focus is
     keyboard focus and the item in the "Focus goes to" column draws
-    its ring (§5), whether the run then uses Android's Back (key or
-    gesture) or opens the notification. "Tests" means a ui-slint view
+    its ring (§5), whether the run then uses Android's Back (the key or
+    the navigation bar's button) or opens the notification; the Back
+    gesture is a touch, the case of the row that names it. "Tests" means a ui-slint view
     test that asserts the focused item after the person leaves the
     conversation or opens the notification, as the case says. On main
     2f318a135, no code places focus after Back in a narrow window
@@ -852,8 +867,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | Case | Focus goes to | Check |
     |---|---|---|
     | the back arrow pressed with Enter, focus on it | that conversation's row, its ring drawn | keyboard, on the phone and the desktop; tests |
-    | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
-    | a touch on the back arrow, or a Back gesture, while no ring is drawn | that conversation's row, no ring drawn (§7, Android review F5) | tests; on the phone, a screenshot shows no ring |
+    | Android's Back key or the navigation bar's Back button, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
+    | a touch on the back arrow while no ring is drawn, or Android's Back gesture whether a ring is drawn or not | that conversation's row, no ring drawn (§5, §7, Android review F5) | tests; on the phone, a screenshot shows no ring |
     | a press on the back arrow by a finger, a mouse or a trackpad, while another control shows its ring: the snackbar's Undo of a Keep, reached by Tab, so that the conversation stays listed | that conversation's row, no ring drawn (§5) | tests; on the desktop, Tab to the Undo, then a click on the back arrow: no ring in a screenshot, and then one Tab draws the ring on the row after that conversation's row; on the phone, the same with a hardware keyboard and a tap |
     | a screen reader's activate on the back arrow, with the same setup | that conversation's row, its ring drawn (§5) | tests, by the arrow's accessible action while the Undo shows its ring; no person's check: on the desktop, Orca moves keyboard focus to the arrow before it activates the arrow, so an Orca activate is the case of the first row (the back arrow pressed with Enter), and an Orca flat-review click is a pointer press, the case of the row before this one; on the phone, TalkBack is blocked until the build has an accessibility tree (§7) |
     | Tab to a bubble, then a touch elsewhere in the conversation that does not move focus (a touch swipe Keep on another row), then Android's Back gesture or a notification opened | that conversation's row, no ring drawn (§5, §7) | tests; on the phone, a screenshot shows no ring, and then one Tab draws the ring on the row after that conversation's row |
