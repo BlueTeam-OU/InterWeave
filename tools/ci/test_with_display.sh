@@ -338,8 +338,9 @@ refused "an AT-SPI registry that never answers" "the AT-SPI registry did not ans
 # starts with INT ignored and a shell cannot trap what it began ignoring
 # (HUP and TERM were reset for the whole run at the top).
 # sig_case <signal> <exit> <command> <name> [<stop-seconds>]; SIG_REPEAT=N
-# sends the signal up to N more times, 0.3s apart, while the wrapper runs
-# (Ctrl-C held down during the stop), and the caller's environment carries `stop_by` and `stopping`,
+# sends the signal up to N more times while the wrapper runs, the k-th no
+# earlier than k*0.3s after the first (Ctrl-C held down during the stop),
+# and the caller's environment carries `stop_by` and `stopping`,
 # which the wrapper must not take for its own state.
 #
 # Every time here is milliseconds after the first signal, on bash's
@@ -370,7 +371,7 @@ sig_case() {
         bash "$UNDER_TEST" "$cmd" >/dev/null 2>&1 &
     wrapper=$!
     for ((i = 0; i < 50; i++)); do [[ -s "$SANDBOX/sleeper-pid" ]] && break; sleep 0.1; done
-    read -r sleeper < "$SANDBOX/sleeper-pid" 2>/dev/null
+    { read -r sleeper < "$SANDBOX/sleeper-pid"; } 2>/dev/null
     ms_into t0
     kill "-$sig" "$wrapper"
     # Poll every 0.1s, sending the k-th repeat once k*300ms have passed
@@ -397,7 +398,7 @@ sig_case() {
         else fail "  the command should die at the first signal's deadline (${stop}s), died at ${died_ms:-never}ms"; fi
     fi
     wait "$wrapper"; got=$?
-    [[ -n "$sleeper" ]] || read -r sleeper < "$SANDBOX/sleeper-pid" 2>/dev/null
+    [[ -n "$sleeper" ]] || { read -r sleeper < "$SANDBOX/sleeper-pid"; } 2>/dev/null
     # At once means well inside the stop bound (10s), which falls back to
     # KILL; only a command that ignores TERM may take the bound itself, and
     # a wrapper that never KILLs it leaves it the 30s of its sleep. The
