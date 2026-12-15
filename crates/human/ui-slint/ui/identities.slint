@@ -271,7 +271,6 @@ component IdTextButton inherits FocusScope {
     callback keyboard-mode(bool);
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
@@ -413,7 +412,6 @@ export component IdentitySwitch inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identity-switch"); }
@@ -577,7 +575,6 @@ component IdSwitcherRow inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identity-row:" + root.index); }
@@ -1029,7 +1026,6 @@ export component IdNote inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
@@ -1083,7 +1079,6 @@ component IdListItem inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identities-row:" + root.index); }

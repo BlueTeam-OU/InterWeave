@@ -1139,7 +1139,6 @@ component ActionButton inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
     // Its accessible name, when it differs from what it shows: one that
@@ -1395,7 +1394,6 @@ component FocusHeading inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
     in property <string> description;
@@ -1485,7 +1483,6 @@ component MarkLine inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
     in property <string> focus-key;
@@ -1688,7 +1685,6 @@ component FocusNote inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
     in property <string> focus-key;
@@ -1761,7 +1757,6 @@ component LinkButton inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
         root.gained(reason == FocusReason.tab-navigation);
     }
     // Focus arrived, before the toolkit scrolls it into view: where the
@@ -2045,7 +2040,6 @@ component IconButton inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <Glyph> glyph;
     in property <string> label;
@@ -2306,7 +2300,6 @@ component MenuItem inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
     in property <string> detail;
@@ -2509,13 +2502,14 @@ component NoticeCard inherits Rectangle {
 // disabled control keeps its place), acting on Enter or Space only when
 // it is.
 component IdentityPrimary inherits FocusScope {
-    // Section 8: no tap moves focus. A press the disabled TapArea does
-    // not take would otherwise reach this scope, which focuses on click;
-    // trace.rs a_tap_on_a_disabled_key_leaves_the_mode_as_it_was.
+    // Section 8: no tap moves focus, as no FocusScope here takes focus
+    // on a press (compile.rs no_focus_scope_takes_focus_on_a_press). A
+    // press the disabled TapArea does not take goes on to the page's own
+    // TouchArea behind it; trace.rs
+    // a_tap_on_a_disabled_key_leaves_the_mode_as_it_was.
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
     in property <bool> enabled-action;
@@ -2576,13 +2570,14 @@ component IdentityPrimary inherits FocusScope {
 // tap. A disabled key keeps its stop and is marked disabled (section 8).
 // Its look is its children's; the ring is placed, so it sizes nothing.
 component IdentityStop inherits FocusScope {
-    // Section 8: no tap moves focus. A press the disabled TapArea does
-    // not take would otherwise reach this scope, which focuses on click;
-    // trace.rs a_tap_on_a_disabled_key_leaves_the_mode_as_it_was.
+    // Section 8: no tap moves focus, as no FocusScope here takes focus
+    // on a press (compile.rs no_focus_scope_takes_focus_on_a_press). A
+    // press the disabled TapArea does not take goes on to the page's own
+    // TouchArea behind it; trace.rs
+    // a_tap_on_a_disabled_key_leaves_the_mode_as_it_was.
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> label;
     in property <bool> enabled-action: true;
@@ -2647,7 +2642,6 @@ component IdentityScreen inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <IdentityPage> page;
     in property <bool> rtl;
@@ -4465,7 +4459,6 @@ component CreateButton inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
     in property <string> name;
@@ -4699,7 +4692,6 @@ component FocusLine inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
     in property <string> description;
@@ -5059,7 +5051,6 @@ component OpenRow inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
     in property <string> focus-key;
@@ -7244,7 +7235,6 @@ export component AppWindow inherits Window {
                     z: self.has-focus ? 1 : 0;
                     focus-gained(reason) => {
                         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-                        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
                     }
                     property <string> swipe-key: "c:" + row.handle;
                     // A selection is drawn only beside its open conversation: on
@@ -8153,7 +8143,6 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     focus-gained(reason) => {
                                         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-                                        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
                                     }
                                     property <int> focus-seq: root.focus-seq;
                                     changed focus-seq => {
@@ -10421,7 +10410,6 @@ export component AppWindow inherits Window {
                         focus-on-click: false;
                         focus-gained(reason) => {
                             if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-                            if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
                             messages-flick.reveal-tall(self.absolute-position.y, self.height,
                                 reason == FocusReason.tab-navigation);
                         }
@@ -12695,7 +12683,6 @@ export component AppWindow inherits Window {
             focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-                if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
             }
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
@@ -13467,7 +13454,6 @@ export component AppWindow inherits Window {
             focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-                if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
             }
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
@@ -13627,7 +13613,6 @@ export component AppWindow inherits Window {
             focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-                if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
             }
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
@@ -13728,7 +13713,6 @@ export component AppWindow inherits Window {
             focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-                if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
             }
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
@@ -13847,7 +13831,6 @@ export component AppWindow inherits Window {
             focus-on-click: false;
             focus-gained(reason) => {
                 if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
-                if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
             }
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
