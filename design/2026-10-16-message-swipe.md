@@ -410,9 +410,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     keyboard and TalkBack focus and reads its text. Nothing happens when
     it is activated.
   - **Every focus target here draws a visible focus indicator** when it
-    holds keyboard focus: every bubble, every item of a row's menu,
-    every button, every link in a message's text, each conversation
-    row, and the two headings. Today a conversation row and the headings draw nothing
+    holds focus while the person uses the keyboard (look spec §7 says
+    when the ring shows, and that a touch or a pointer press hides
+    it): every bubble, every item of a row's menu, every button,
+    every link in a message's text, each conversation row, and the
+    two headings. Today a conversation row and the headings draw nothing
     for focus, and a button only thickens its border by 1 px in the same
     colour, so a person cannot see where focus is (seen on the Pixel 9a,
     2026-10-16). The indicator is a ring with a contrast of at least 3:1
@@ -992,7 +994,7 @@ passed.
     the drawn focus indicator in a screenshot. A case that ends with a
     touch, such as a touch swipe, leaves no indicator to read: a touch
     hides the focus ring, so no ring is drawn after it
-    (`design/2026-10-16-android-look.md` §5, Android review F5). The
+    (`design/2026-10-16-android-look.md` §7, Android review F5). The
     touch itself does not move keyboard focus, and the ring shows again
     at the next Tab. The keyboard check of such a case is one Tab after
     the case's result shows (for a Cancel, after the snackbar of the
