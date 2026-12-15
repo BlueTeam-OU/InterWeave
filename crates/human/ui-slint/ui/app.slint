@@ -1297,11 +1297,12 @@ component ActionButton inherits FocusScope {
             }
         }
     }
-    // Disabled, a press is still the button's: it moves no focus,
-    // ends keyboard mode at the press as the TapArea does when enabled,
-    // and reaches nothing behind it, as when the scope took it by
-    // taking focus. trace.rs
-    // `r3_holds_yes_no_and_back_while_its_restore_runs` presses it.
+    // Disabled, a press on the button moves no focus (focus-on-click)
+    // and starts nothing: trace.rs
+    // `a_press_on_held_no_moves_no_focus_and_acts_on_nothing` presses
+    // it. Measured, not tested: a disabled TouchArea runs no
+    // pointer-event, so this one ends no keyboard mode, and removing it
+    // alone changes nothing that test sees.
     TouchArea {
         enabled: !root.enabled-action;
         pointer-event(event) => {
@@ -1499,10 +1500,9 @@ component FocusHeading inherits FocusScope {
             }
         }
     }
-    // A press here is this stop's: it moves no focus (focus-on-click),
-    // ends keyboard mode at the press as a control's TapArea does, and
-    // reaches nothing behind it, as when the scope took it by taking
-    // focus. Placed, so it sizes nothing.
+    // A press here is this stop's: the stop takes no focus on a press
+    // (focus-on-click) and the press ends keyboard mode, as a control's
+    // TapArea does. Placed, so it sizes nothing.
     // tests/press_focus.rs
     // `a_press_on_a_stop_that_takes_no_focus_is_still_its_own`.
     TouchArea {
@@ -1561,12 +1561,11 @@ component MarkLine inherits FocusScope {
             accessible-role: none;
         }
     }
-    // A press here is this stop's: it moves no focus (focus-on-click),
-    // ends keyboard mode at the press as a control's TapArea does, and
-    // reaches nothing behind it, as when the scope took it by taking
-    // focus. Placed, so it sizes nothing.
-    // As FocusHeading's, which tests/press_focus.rs presses; no test
-    // presses this one.
+    // A press here is this stop's: the stop takes no focus on a press
+    // (focus-on-click) and the press ends keyboard mode, as a control's
+    // TapArea does. Placed, so it sizes nothing.
+    // FocusHeading's is pressed by tests/press_focus.rs; this one is
+    // not pressed by a test.
     TouchArea {
         x: 0;
         y: 0;
@@ -1795,12 +1794,11 @@ component FocusNote inherits FocusScope {
             rtl: root.rtl;
         }
     }
-    // A press here is this stop's: it moves no focus (focus-on-click),
-    // ends keyboard mode at the press as a control's TapArea does, and
-    // reaches nothing behind it, as when the scope took it by taking
-    // focus. Placed, so it sizes nothing.
-    // As FocusHeading's, which tests/press_focus.rs presses; no test
-    // presses this one.
+    // A press here is this stop's: the stop takes no focus on a press
+    // (focus-on-click) and the press ends keyboard mode, as a control's
+    // TapArea does. Placed, so it sizes nothing.
+    // FocusHeading's is pressed by tests/press_focus.rs; this one is
+    // not pressed by a test.
     TouchArea {
         x: 0;
         y: 0;
@@ -1863,12 +1861,11 @@ component LinkButton inherits FocusScope {
     // kept one line's height whatever the destination wrapped to, and the
     // lines below overlapped the next control (seen in the rendered
     // window). The focus ring is placed by x and y, and so not counted.
-    // A press here is this stop's: it moves no focus (focus-on-click),
-    // ends keyboard mode at the press as a control's TapArea does, and
-    // reaches nothing behind it, as when the scope took it by taking
-    // focus. Placed, so it sizes nothing.
-    // As FocusHeading's, which tests/press_focus.rs presses; no test
-    // presses this one.
+    // A press here is this stop's: the stop takes no focus on a press
+    // (focus-on-click) and the press ends keyboard mode, as a control's
+    // TapArea does. Placed, so it sizes nothing.
+    // FocusHeading's is pressed by tests/press_focus.rs; this one is
+    // not pressed by a test.
     TouchArea {
         x: 0;
         y: 0;
@@ -4803,12 +4800,11 @@ component FocusLine inherits FocusScope {
             accessible-role: none;
         }
     }
-    // A press here is this stop's: it moves no focus (focus-on-click),
-    // ends keyboard mode at the press as a control's TapArea does, and
-    // reaches nothing behind it, as when the scope took it by taking
-    // focus. Placed, so it sizes nothing.
-    // As FocusHeading's, which tests/press_focus.rs presses; no test
-    // presses this one.
+    // A press here is this stop's: the stop takes no focus on a press
+    // (focus-on-click) and the press ends keyboard mode, as a control's
+    // TapArea does. Placed, so it sizes nothing.
+    // FocusHeading's is pressed by tests/press_focus.rs; this one is
+    // not pressed by a test.
     TouchArea {
         x: 0;
         y: 0;
@@ -8300,12 +8296,11 @@ export component AppWindow inherits Window {
                                             accessible-role: none;
                                         }
                                     }
-                                    // A press here is this stop's: it moves no focus (focus-on-click),
-                                    // ends keyboard mode at the press as a control's TapArea does, and
-                                    // reaches nothing behind it, as when the scope took it by taking
-                                    // focus. Placed, so it sizes nothing.
-                                    // As FocusHeading's, which tests/press_focus.rs presses; no test
-                                    // presses this one.
+                                    // A press here is this stop's: the stop takes no focus on a press
+                                    // (focus-on-click) and the press ends keyboard mode, as a control's
+                                    // TapArea does. Placed, so it sizes nothing.
+                                    // FocusHeading's is pressed by tests/press_focus.rs; this one is
+                                    // not pressed by a test.
                                     TouchArea {
                                         x: 0;
                                         y: 0;

@@ -1579,9 +1579,10 @@ fn r3_holds_yes_no_and_back_while_its_restore_runs() {
     assert_eq!(page.take(), [], "No pressed nothing");
     assert_eq!(page.flow.screen(), ScreenId::R3, "R3 open, no word changed");
     // A tap moves no focus (section 8): from Yes, a tap on held Yes and
-    // No leaves it there. Mutation: ActionButton's disabled `TouchArea`
-    // and its `focus-on-click: false` both removed fails here; either
-    // alone does not, as the other keeps the press from the scope.
+    // No leaves it there. Mutation: ActionButton's `focus-on-click:
+    // false` and its disabled `TouchArea` both removed fails the press
+    // test below too; the `TouchArea` alone changes nothing there
+    // (`a_press_on_held_no_moves_no_focus_and_acts_on_nothing`).
     page.shift_tab();
     assert_eq!(page.last(), "ui-trace focus=identity-primary", "control");
     let said = page.said_count();
@@ -1595,6 +1596,54 @@ fn r3_holds_yes_no_and_back_while_its_restore_runs() {
     page.settle();
     assert_eq!(page.flow.screen(), ScreenId::R4, "control: R4");
     assert_eq!(page.last(), "ui-trace focus=r4-heading");
+}
+
+/// A press on held No while R3's restore runs, focus on Yes, moves no
+/// focus and reaches nothing behind the button: pointer events dispatched to the
+/// window after a Tab, the down first, then the release. Not proved: that
+/// the press ends keyboard mode, which a disabled `TouchArea` does not
+/// do (it runs no `pointer-event`; the ring stays shown through the
+/// press). Mutation: `ActionButton`'s disabled `TouchArea` and its
+/// `focus-on-click: false` both removed fails here at the down; the
+/// `TouchArea` alone removed does not.
+#[test]
+fn a_press_on_held_no_moves_no_focus_and_acts_on_nothing() {
+    use interweave_human_ui_model::{ScreenId, UiText};
+    use interweave_human_ui_slint::IdentityInput;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let mut page = Identity::at_r3();
+    page.tab();
+    page.tab();
+    assert_eq!(page.last(), "ui-trace focus=identity-primary", "control");
+    page.take();
+    page.enter();
+    assert_eq!(page.take(), [IdentityInput::Primary], "control: Yes");
+    assert!(page.flow.waiting(), "control: the restore runs");
+    assert_eq!(page.enabled(text(UiText::IdR3No)), Some(false), "held");
+    let said = page.said_count();
+    let no = ElementHandle::find_by_accessible_label(page.view.window(), text(UiText::IdR3No))
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .expect("the No button");
+    let (at, size) = (no.absolute_position(), no.size());
+    let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let button = PointerEventButton::Left;
+    page.view
+        .window()
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    page.settle();
+    assert_eq!(page.said_count(), said, "the down moved no focus");
+    assert_eq!(page.take(), [], "the down reached nothing");
+    page.view
+        .window()
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    page.settle();
+    assert_eq!(page.take(), [], "nothing behind the button acted");
+    assert!(page.flow.waiting(), "still the one restore");
+    assert_eq!(page.flow.screen(), ScreenId::R3, "R3 open");
+    assert_eq!(page.said_count(), said, "focus did not move");
+    assert_eq!(page.last(), "ui-trace focus=identity-primary");
 }
 
 /// Acceptance 15's fifth run (design section 6's last paragraph, section
