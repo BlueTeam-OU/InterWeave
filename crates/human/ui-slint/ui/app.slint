@@ -1297,12 +1297,12 @@ component ActionButton inherits FocusScope {
             }
         }
     }
-    // Disabled, a press on the button moves no focus (focus-on-click)
-    // and starts nothing: trace.rs
+    // Disabled, a press on the button moves no focus (focus-on-click),
+    // starts nothing, and ends keyboard mode at the down, as the TapArea
+    // does when enabled: this area is enabled exactly while the button
+    // is not. trace.rs
     // `a_press_on_held_no_moves_no_focus_and_acts_on_nothing` presses
-    // it. Measured, not tested: a disabled TouchArea runs no
-    // pointer-event, so this one ends no keyboard mode, and removing it
-    // alone changes nothing that test sees.
+    // it.
     TouchArea {
         enabled: !root.enabled-action;
         pointer-event(event) => {

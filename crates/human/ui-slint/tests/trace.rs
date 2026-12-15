@@ -1580,8 +1580,8 @@ fn r3_holds_yes_no_and_back_while_its_restore_runs() {
     assert_eq!(page.flow.screen(), ScreenId::R3, "R3 open, no word changed");
     // A tap moves no focus (section 8): from Yes, a tap on held Yes and
     // No leaves it there. Mutation: ActionButton's `focus-on-click:
-    // false` and its disabled `TouchArea` both removed fails the press
-    // test below too; the `TouchArea` alone changes nothing there
+    // false` and its disabled `TouchArea` both removed fails here; the
+    // press test below holds the `TouchArea` alone
     // (`a_press_on_held_no_moves_no_focus_and_acts_on_nothing`).
     page.shift_tab();
     assert_eq!(page.last(), "ui-trace focus=identity-primary", "control");
@@ -1598,14 +1598,13 @@ fn r3_holds_yes_no_and_back_while_its_restore_runs() {
     assert_eq!(page.last(), "ui-trace focus=r4-heading");
 }
 
-/// A press on held No while R3's restore runs, focus on Yes, moves no
-/// focus and reaches nothing behind the button: pointer events dispatched to the
-/// window after a Tab, the down first, then the release. Not proved: that
-/// the press ends keyboard mode, which a disabled `TouchArea` does not
-/// do (it runs no `pointer-event`; the ring stays shown through the
-/// press). Mutation: `ActionButton`'s disabled `TouchArea` and its
-/// `focus-on-click: false` both removed fails here at the down; the
-/// `TouchArea` alone removed does not.
+/// A press on held No while R3's restore runs, focus on Yes, ends
+/// keyboard mode at the down, moves no focus and reaches nothing behind
+/// the button: pointer events dispatched to the window after a Tab, the
+/// down first, then the release. Mutations: `ActionButton`'s disabled
+/// `TouchArea` removed fails at "the down ended keyboard mode"; it and
+/// `focus-on-click: false` both removed fails at "the down moved no
+/// focus" too.
 #[test]
 fn a_press_on_held_no_moves_no_focus_and_acts_on_nothing() {
     use interweave_human_ui_model::{ScreenId, UiText};
@@ -1627,11 +1626,26 @@ fn a_press_on_held_no_moves_no_focus_and_acts_on_nothing() {
     let (at, size) = (no.absolute_position(), no.size());
     let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
     let button = PointerEventButton::Left;
+    assert!(
+        page.view
+            .window()
+            .global::<interweave_human_ui_slint::FocusMode<'_>>()
+            .get_keyboard(),
+        "control: keyboard mode before the press"
+    );
     page.view
         .window()
         .window()
         .dispatch_event(WindowEvent::PointerPressed { position, button });
     page.settle();
+    assert!(
+        !page
+            .view
+            .window()
+            .global::<interweave_human_ui_slint::FocusMode<'_>>()
+            .get_keyboard(),
+        "the down ended keyboard mode"
+    );
     assert_eq!(page.said_count(), said, "the down moved no focus");
     assert_eq!(page.take(), [], "the down reached nothing");
     page.view

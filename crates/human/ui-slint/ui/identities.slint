@@ -331,10 +331,11 @@ component IdTextButton inherits FocusScope {
             }
         }
     }
-    // Disabled, this area is the button's own and a press on it starts
-    // nothing. Measured on ActionButton's twin of it, not tested here: a
-    // disabled TouchArea runs no pointer-event, so this one ends no
-    // keyboard mode. No test presses it.
+    // Disabled, this area is the button's own: it is enabled exactly
+    // while the button is not, and a press on it starts nothing and ends
+    // keyboard mode at the down, as app.slint's ActionButton's twin does
+    // (trace.rs `a_press_on_held_no_moves_no_focus_and_acts_on_nothing`
+    // presses that one). No test presses this one.
     TouchArea {
         enabled: !root.enabled-action;
         pointer-event(event) => {
