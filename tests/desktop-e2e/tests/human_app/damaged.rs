@@ -29,13 +29,15 @@
 //! the empty conversation's `ShareCardOffer` in (e), which the desktop
 //! does not draw (no such string exists in `ui-model`'s labels), so (e)
 //! checks only that C opens with no item and its badge at 0; (a)'s and
-//! (d)'s "focus as section 7's row for a count reaching zero" whenever
-//! the key that shows the line leaves focus on the oldest row, not on
-//! the line -- a race [`step_to_line`] names; on those runs the line
-//! goes with nothing focused on it and only focus staying on `text 100`
-//! is checked, so the rule itself stands on `crates/human/ui-slint/tests/
-//! window.rs`' `focus_on_the_line_at_zero_goes_to_the_row_below`; a
-//! screen reader's own speech (announcements are read off the bus).
+//! (d)'s "focus as section 7's row for a count reaching zero" -- where
+//! focus stands when the page comes is a race these runs cannot pin (on
+//! CI it was on the line, on the oldest row, and on a row below it), so
+//! no case here checks where focus lands, and the rule stands on
+//! `crates/human/ui-slint/tests/window.rs`'
+//! `focus_on_the_line_at_zero_goes_to_the_row_below`; on a run where the
+//! page comes before any read shows the line (seen on CI), the line's
+//! count before the page; a screen reader's own speech (announcements
+//! are read off the bus).
 
 use std::time::Duration;
 
@@ -370,19 +372,20 @@ async fn page_to_top(
 
 /// The open conversation's `EarlierUnread` line, reached as a keyboard
 /// reaches it: from the message field, focus moved back one key at a
-/// time, the tree read after each, until the line is in the tree. The
-/// list exports only what is in view, and the line, above the oldest
-/// row, is out of view at the opening (measured) and comes into view
-/// with the key that puts focus on the oldest row or on the line itself
-/// (both seen, 2026-12-14). No key is pressed once it shows: its row at
-/// the top edge in view asks for the page above, which can come and
-/// take the line before the next key would reach it, and a key pressed
-/// then moves focus off the row section 7 puts it on (seen: to "More
-/// options"). Where focus was when the page came is not answered: on
-/// one run every read of focus, on the line and the rows below it,
-/// answered false for three seconds after the key (2026-12-14). Answers
-/// the line's name as first read. Fails when the line never shows.
-async fn step_to_line(window: &Window<'_>, client: &App) -> String {
+/// time, the tree read after each, until the line is in the tree or a
+/// `RowsNotShown` line is, whatever its count: the caller waits for the
+/// one it expects, so a wrong count fails there, naming it. The list exports only what is in
+/// view, and the line, above the oldest row, is out of view at the
+/// opening (measured). Its row at the top edge asks for the page above,
+/// which can come before any read shows the line: seen with the line in
+/// view and focus on the oldest row or on the line (2026-12-14), and on
+/// CI's hooked job with the view still at `text 129`, `RowsNotShown`
+/// already shown (2026-12-15). No key is pressed once either shows:
+/// the walk has what it came for, and what follows the page is read
+/// through [`above_oldest`]. Answers the
+/// line's name as first read, or `None` when the page came first. Fails
+/// when neither ever shows.
+async fn step_to_line(window: &Window<'_>, client: &App) -> Option<String> {
     let field = window
         .until(
             "the message field",
@@ -406,35 +409,39 @@ async fn step_to_line(window: &Window<'_>, client: &App) -> String {
         });
         tree = window.read().await;
         if let Some(line) = tree.iter().find(|e| any_earlier_unread(e)) {
-            return line.name.clone();
+            return Some(line.name.clone());
+        }
+        if tree.iter().any(any_not_shown) {
+            return None;
         }
     }
     panic!(
-        "stepping back never reached the line\n{}\n{}",
+        "stepping back never reached the line nor any RowsNotShown\n{}\n{}",
         describe(&tree),
         client.log()
     );
 }
 
 /// (a)'s and (d)'s page that holds the cards, brought by stepping back
-/// until A's line counting `count` shows: the line counts them before
-/// the page; the page takes them out of A's badge and the line, which
-/// goes, focus landing on A's oldest text, `text 100`: with focus on
-/// the line, section 7's row for a count reaching zero puts it on the
-/// row that was just below; with focus already on `text 100`, the line
-/// goes with nothing focused on it and focus stays. Which of the two a
-/// run takes is the race [`step_to_line`] names; the module header says
-/// what the second leaves unchecked. `RowsNotShown` shows `count`; and the page
-/// shows no item for them: the list is still the [`PAGE`] texts, `text
-/// 100` first, and nothing names a card's contact or offers its Accept.
-/// Mutations (as run): (d)'s line expected to count 3 -- fails on the
-/// line, read as 2; the row focus lands on taken as `text 101` -- fails
-/// on focus (section 7); (a)'s card planted
-/// with no damage, so the page lists it, and the `RowsNotShown` wait
-/// dropped to reach the checks -- fails on "nothing shows a card", the
-/// proposal drawn with its Accept. The list's set size did not change
-/// in that run (a proposal is not one of the list's items), so the
-/// check on names is the one that catches a shown card.
+/// until A's line or a `RowsNotShown` shows: the line counts them before
+/// the page (when a read shows it before the page comes: the module
+/// header says what a run without it leaves unchecked); the page takes
+/// them out of A's badge and the line, which goes; `RowsNotShown` shows
+/// `count`; and the page shows no item for them: the list is still the
+/// [`PAGE`] texts, `text 100` first, and nothing names a card's
+/// contact or offers its Accept, all read from above the oldest row
+/// ([`above_oldest`]). Mutations (as run):
+/// (d)'s line expected to count 3 -- fails on the line, read as 2; (a)'s
+/// card planted with no damage, so the page lists it, and the
+/// `RowsNotShown` wait dropped to reach the checks -- fails on "nothing
+/// shows a card", the proposal drawn with its Accept (the list's set
+/// size did not change in that run: a proposal is not one of the list's
+/// items, so the check on names is the one that catches a shown card);
+/// the line kept after the page (`ui-model`'s top mark drawn whatever
+/// its count and edge), with the view first sent to the newest row so
+/// the read comes through [`above_oldest`] -- (a) and (d) fail on "the
+/// line went", and both pass with the view sent there and the line not
+/// kept (2026-12-15).
 async fn the_cards_page(window: &Window<'_>, client: &App, count: u64) {
     let a = peer(A);
     let counted = fill(
@@ -442,36 +449,94 @@ async fn the_cards_page(window: &Window<'_>, client: &App, count: u64) {
         &[("count", &count.to_string())],
     );
     let line = step_to_line(window, client).await;
-    assert_eq!(line, counted, "A's line counts the cards before the page");
+    if let Some(line) = &line {
+        assert_eq!(line, &counted, "A's line counts the cards before the page");
+    }
     let shown = not_shown(count);
     window
         .until(&format!("{shown:?}"), |e| e.name == shown, || client.log())
         .await;
     until_badge(window, client, (&a, "Ada"), 0).await;
-    // Focus lands on the row once the line goes; a read until it has.
-    let oldest = message("text 100");
+    // The line goes with the page that empties its count; a read until
+    // it has, so a turn still drawing it is not taken for a line kept.
     let deadline = tokio::time::Instant::now() + PATIENCE;
     let tree = loop {
         let tree = window.read().await;
+        if !tree.iter().any(any_earlier_unread) || tokio::time::Instant::now() >= deadline {
+            break tree;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    // Where the view stands when the page comes is the walk's race (on
+    // CI's hooked job it was still at `text 129`, the line's place out
+    // of view), so the checks read the tree from above the oldest row.
+    let tree = if tree.iter().any(any_earlier_unread) {
+        tree
+    } else {
+        above_oldest(window, client).await
+    };
+    page_shows_no_card(&tree, &counted);
+    let oldest = tree
+        .iter()
+        .find(|e| message("text 100")(e))
+        .unwrap_or_else(|| panic!("text 100 in view above it\n{}", describe(&tree)));
+    assert_eq!(
+        oldest.attributes.get("posinset").map(String::as_str),
+        Some("1"),
+        "text 100 is still the first item\n{}",
+        describe(&tree)
+    );
+}
+
+/// The tree read with focus moved one key above A's oldest text, `text
+/// 100`: the stop a line kept after the page would hold (the line is a
+/// stop above the oldest row, as [`step_to_line`] reaches it), so a kept
+/// line is in view in this read whatever row the page left the view at.
+/// Paged to the top first when `text 100` is out of view, then stepped
+/// back one key at a time until it holds focus. Answers early, with the
+/// line in it, the first read that shows a line. Fails when focus never
+/// reaches `text 100`.
+async fn above_oldest(window: &Window<'_>, client: &App) -> Vec<Element> {
+    let oldest = message("text 100");
+    if !window.read().await.iter().any(&oldest) {
+        page_to_top(window, client, "A's oldest text", |tree| {
+            tree.iter().any(&oldest)
+        })
+        .await;
+    }
+    let mut tree = Vec::new();
+    for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
+        tree = window.read().await;
+        if tree.iter().any(any_earlier_unread) {
+            return tree;
+        }
         let focused = match tree.iter().find(|e| oldest(e)) {
             Some(row) => window.focused_now(row).await == Some(true),
             None => false,
         };
+        tokio::task::block_in_place(|| {
+            std::thread::sleep(KEY_SETTLE);
+            Hand::new().shift_tab();
+        });
         if focused {
-            break tree;
+            tokio::time::sleep(KEY_SETTLE).await;
+            return window.read().await;
         }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "focus never landed on the row below the line (section 7)\n{}\n{}",
-            describe(&tree),
-            client.log()
-        );
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    };
+    }
+    panic!(
+        "focus never reached text 100 stepping back\n{}\n{}",
+        describe(&tree),
+        client.log()
+    );
+}
+
+/// After the page that holds the cards: the line gone, the list's items
+/// still its [`PAGE`] texts, and nothing naming a card.
+fn page_shows_no_card(tree: &[Element], counted: &str) {
     assert!(
         !tree.iter().any(any_earlier_unread),
         "the line went with its last row ({counted:?}):\n{}",
-        describe(&tree)
+        describe(tree)
     );
     let items: Vec<&Element> = tree
         .iter()
@@ -480,7 +545,7 @@ async fn the_cards_page(window: &Window<'_>, client: &App, count: u64) {
     assert!(
         items.iter().all(|e| e.name.contains(": text ")),
         "no item for a card: the conversation's items are its texts\n{}",
-        describe(&tree)
+        describe(tree)
     );
     // The set each message's labels say they are in (as window.rs reads
     // a page's size; Chats' rows say theirs on nodes of another role).
@@ -492,21 +557,12 @@ async fn the_cards_page(window: &Window<'_>, client: &App, count: u64) {
     assert!(
         !sets.is_empty() && sets.iter().all(|n| **n == PAGE.to_string()),
         "the page added no item: the list is still its {PAGE} texts\n{}",
-        describe(&tree)
-    );
-    assert_eq!(
-        tree.iter()
-            .find(|e| oldest(e))
-            .and_then(|e| e.attributes.get("posinset"))
-            .map(String::as_str),
-        Some("1"),
-        "text 100 is still the first item\n{}",
-        describe(&tree)
+        describe(tree)
     );
     assert!(
         !tree.iter().any(names_a_card),
         "nothing shows a card\n{}",
-        describe(&tree)
+        describe(tree)
     );
 }
 
@@ -585,8 +641,8 @@ async fn open(window: &Window<'_>, client: &App, row: &Element, newest: &str) {
 /// page of kept texts, the card is past it, on the line (out of view
 /// above the page; A's badge repeats it); stepped back to the line, it
 /// counts 1; the card's page shows no item, A's badge and the line drop
-/// by 1, the line goes with focus on the row below it and `RowsNotShown`
-/// shows 1 ([`the_cards_page`]), nothing announced.
+/// by 1, the line goes and `RowsNotShown` shows 1 ([`the_cards_page`],
+/// whose doc says what a run leaves unchecked), nothing announced.
 async fn set_aside_in_a(world: &World, client: &App, window: &Window<'_>) {
     let a = peer(A);
     let row = until_badge(window, client, (&a, "Ada"), 1).await;
@@ -691,8 +747,7 @@ async fn a_relist_keeps_a_set_aside_card_out_of_the_badge() {
 /// 13b (d): two planted cards on one route, next to each other past the
 /// first page: A's line counts 2 before the page; the page that holds
 /// them shows no item for them, takes 2 out of A's badge and the line,
-/// which goes with focus on the row below it, and `RowsNotShown` shows 2
-/// ([`the_cards_page`]).
+/// which goes, and `RowsNotShown` shows 2 ([`the_cards_page`]).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_cards_on_one_route_leave_the_badge_together() {
     let _focus = display::exclusive().await;
