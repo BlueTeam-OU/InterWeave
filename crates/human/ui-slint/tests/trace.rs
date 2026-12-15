@@ -1579,8 +1579,9 @@ fn r3_holds_yes_no_and_back_while_its_restore_runs() {
     assert_eq!(page.take(), [], "No pressed nothing");
     assert_eq!(page.flow.screen(), ScreenId::R3, "R3 open, no word changed");
     // A tap moves no focus (section 8): from Yes, a tap on held Yes and
-    // No leaves it there. Mutation: ActionButton's `focus-on-click:
-    // false` removed fails here.
+    // No leaves it there. Mutation: ActionButton's disabled `TouchArea`
+    // and its `focus-on-click: false` both removed fails here; either
+    // alone does not, as the other keeps the press from the scope.
     page.shift_tab();
     assert_eq!(page.last(), "ui-trace focus=identity-primary", "control");
     let said = page.said_count();
