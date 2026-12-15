@@ -13,6 +13,8 @@
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{Origin, Received};
@@ -67,7 +69,7 @@ fn received(row: i64, from: &TransportIdentity, text: &str) -> Received {
 }
 
 fn view() -> View {
-    i_slint_backend_testing::init_no_event_loop();
+    common::init_platform_once();
     let view = View::new(RuntimeHost::Daemon).expect("a window");
     view.window().show().expect("shown");
     view.window()
@@ -2123,4 +2125,57 @@ fn tab_from_the_middle_of_a_reader_starts_at_the_screen() {
         key_settled(&mut view, &mut model, Key::Tab),
         format!("reader-link:{}", index + 1)
     );
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order. The reader's bar is Back,
+/// the sender, Show source, Copy in both directions, the buttons standing
+/// mirrored right to left. Mutation: Show source and Copy declared before
+/// the title under `root.rtl` again.
+#[test]
+fn bar_tab_order_reader_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        let alice = peer();
+        model.received(received(1, &alice, &paragraphs(60)));
+        open(&mut view, &mut model, &direct(&alice));
+        the(&view, text(UiText::OpenWholeMessage)).invoke_accessible_default_action();
+        let _ = intents(&mut view, &mut model);
+        assert!(view.window().get_reader_open(), "control: open");
+        // The reader's controls are the last of their label in the tree.
+        let x = |label: &str| {
+            labelled(&view, label)
+                .last()
+                .expect("a control")
+                .absolute_position()
+                .x
+        };
+        assert_eq!(
+            x(text(UiText::BackToConversations)) > x(text(UiText::CopyMessage)),
+            rtl,
+            "placed mirrored"
+        );
+        common::tab_walk(
+            view.window().window(),
+            || view.window().get_focus_id().to_string(),
+            || {
+                for _ in 0..2 {
+                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(10));
+                    slint::platform::update_timers_and_animations();
+                }
+            },
+            8,
+        )
+    };
+    let (ltr, rtl) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(
+        &ltr,
+        &rtl,
+        &["reader-back", "reader-source", "reader-copy"],
+    );
+    // The snackbar wait ranks by this walk, right to left too.
+    let page = interweave_human_ui_slint::rank_probe::Page::Conversation { reader_open: true };
+    common::assert_ranking_follows(page, &rtl, &["reader-back", "reader-source", "reader-copy"]);
 }

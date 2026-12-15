@@ -647,7 +647,7 @@ enum Entry {
 }
 
 /// The message each drawn card row follows, by its handle, for the reading
-/// order an Accept's snackbar's span is judged in.
+/// order a snackbar's span is judged in (`snack_wait`).
 fn shared_after(shared: &RefCell<crate::Shared>, places: &[(i32, String)]) {
     shared.borrow_mut().order.card_after = places.iter().map(|(after, _)| *after).collect();
 }

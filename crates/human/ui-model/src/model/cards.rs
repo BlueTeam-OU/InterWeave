@@ -700,6 +700,14 @@ impl Cards {
             .collect()
     }
 
+    /// Every proposal held, with whether it was read: what a conversation
+    /// is listed by, unread or read (start-window design §3).
+    pub(super) fn held(&self) -> impl Iterator<Item = (&Proposal, bool)> {
+        self.proposals
+            .values()
+            .map(|p| (p, self.read.contains(&p.row)))
+    }
+
     /// Stop holding `conversation`'s unread proposals, which stay unread in
     /// the store for its next opening. A read one has no stored row and
     /// stays, under [`READ_PROPOSAL_CAP`].
@@ -1959,11 +1967,23 @@ mod tests {
     }
 
     #[test]
-    fn a_card_never_reaches_the_conversation_list() {
+    fn a_card_lists_its_conversation_but_never_by_the_name_it_claims() {
         let mut model = UiModel::new();
         model.card_received(proposal(1, P, "Ada", context()));
+        let listed = model.conversations();
+        assert_eq!(
+            listed.len(),
+            1,
+            "start-window §3: it lists its conversation"
+        );
         assert!(
-            model.conversations().is_empty(),
+            !listed[0]
+                .last
+                .as_ref()
+                .unwrap()
+                .preview
+                .shown()
+                .contains("Ada"),
             "no summary carries its name"
         );
         assert_eq!(model.proposal_conversations(), vec![direct(P, "human")]);

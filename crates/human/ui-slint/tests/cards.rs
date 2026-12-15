@@ -53,7 +53,7 @@ fn text(t: UiText) -> &'static str {
 }
 
 fn view() -> View {
-    i_slint_backend_testing::init_no_event_loop();
+    common::init_platform_once();
     let mut view = View::new(RuntimeHost::Daemon).expect("a window");
     view.set_clock(|| NOW, |_| 0);
     view.window().show().expect("shown");
@@ -2723,22 +2723,19 @@ fn an_accept_snackbar_waits_while_focus_is_in_its_span() {
         model.snackbar().is_some(),
         "waits while focus is on the row"
     );
+    // The composer is declared after the snackbar, so it is past the
+    // span (design 5.4.2): the full time runs with focus on it.
     view.window().set_focus_id("composer".into());
-    step(&clock, std::time::Duration::from_secs(10));
-    let _ = intents(&mut view, &mut model);
-    assert!(model.snackbar().is_some(), "and on the composer");
-
-    view.window().set_focus_id("heading".into());
     step(&clock, std::time::Duration::from_millis(100));
     step(&clock, std::time::Duration::from_secs(7));
     let _ = intents(&mut view, &mut model);
     assert!(
         model.snackbar().is_none(),
-        "the full time ran outside the span"
+        "the full time ran with focus on the composer, outside the span"
     );
     view.render(&model);
     assert!(
-        !view.accept_clock_running(),
+        !view.snack_clock_running(),
         "its poll stops with it (#414 F5)"
     );
     assert!(
@@ -3263,6 +3260,64 @@ fn a_contacts_delete_and_photo_removal_show_their_undo_on_the_card_pages() {
         view.window().get_focus_id().as_str(),
         "contact-remove-photo"
     );
+}
+
+/// Message-swipe acceptance 24 on a contact's page: Remove photo's
+/// snackbar waits while focus is between the control its action left focus
+/// on and its Undo (the page's controls in the page's layout order), and
+/// the full time runs once focus is above it. Mutations: the page ranked
+/// as the conversation; the single-shot timer kept.
+#[test]
+fn a_contact_pages_snackbar_waits_on_the_way_to_its_undo() {
+    use interweave_human_ui_model::ContactChange;
+    let clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let mut view = view();
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = UiModel::new();
+    let ada = ContactView {
+        photo: Some(photo()),
+        photo_from_card: Some(true),
+        photo_at: Some(NOW),
+        ..contact("c1", "Ada", P)
+    };
+    model.contacts_listed(vec![ada.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, text(UiText::RemovePhoto));
+    let _ = intents(&mut view, &mut model);
+    model.contacts_listed(vec![ContactView {
+        photo: None,
+        photo_from_card: Some(false),
+        ..ada
+    }]);
+    model.contact_changed("c1".to_owned(), ContactChange::PhotoRemoved, 3);
+    let _ = intents(&mut view, &mut model);
+    assert!(shows(&view, text(UiText::ConfirmPhotoRemoved)));
+    // Where the action left focus, as the clock's first look finds it.
+    view.window().set_focus_id("contact-name".into());
+    let second = std::time::Duration::from_secs(1);
+    step(&clock, std::time::Duration::from_millis(100));
+    let _ = intents(&mut view, &mut model);
+    for inside in ["contact-name", "contact-save", "undo"] {
+        view.window().set_focus_id(inside.into());
+        for _ in 0..10 {
+            step(&clock, second);
+            let _ = intents(&mut view, &mut model);
+        }
+        assert!(model.snackbar().is_some(), "waits on {inside}");
+    }
+    view.window().set_focus_id("cards-title".into());
+    for _ in 0..5 {
+        step(&clock, second);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert!(model.snackbar().is_some(), "5 s above the page's control");
+    for _ in 0..2 {
+        step(&clock, second);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert!(model.snackbar().is_none(), "6 s after leaving the span");
 }
 
 /// #433 F6, contact-cards design 5.4.1 cases U and E as the row draws
@@ -7752,4 +7807,42 @@ fn not_moved_closes_the_dialog_and_shows_its_snackbar_with_no_undo() {
     assert!(shows(&view, text(UiText::MoveRouteNotMoved)));
     assert!(!shows(&view, text(UiText::Undo)), "nothing moved");
     assert_eq!(focus(&view), "route-menu:0", "F33: Remove keeps the menu");
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. A
+/// contact's bar holds Back, the title and the overflow: Back at the
+/// line's start and the overflow at its end, in that tree order in both
+/// directions. Mutation: Back declared after the title under `root.rtl`
+/// again.
+#[test]
+fn bar_tab_order_contact_page_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        model.contacts_listed(vec![contact("c1", "Ada", P)]);
+        view.render(&model);
+        open_contact(&mut view, &mut model, "Ada");
+        settle();
+        let back = view.window().get_cards_back().to_string();
+        let options = text(UiText::ContactOptions);
+        let order = common::reading_order(view.window(), &[&back, options]);
+        let walk = common::tab_walk(view.window().window(), || focus(&view), settle, 6);
+        (walk, order, back)
+    };
+    let ((ltr, ltr_order, back), (rtl, rtl_order, _)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(
+        &ltr,
+        &rtl,
+        &["close-cards", "cards-title", "contact-options"],
+    );
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [back.as_str(), text(UiText::ContactOptions)]);
+    // The snackbar wait ranks by this walk, right to left too.
+    common::assert_ranking_follows(
+        interweave_human_ui_slint::rank_probe::Page::Contact,
+        &rtl,
+        &["close-cards", "cards-title", "contact-options"],
+    );
 }

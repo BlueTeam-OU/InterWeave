@@ -103,7 +103,9 @@ android = [
 # (src/trace.rs), for a driver that steps the app by key events and
 # cannot read the screen: android-e2e's, through apps/human-android's
 # `ui-trace` in the debug APK, and desktop-e2e's opening case, through
-# apps/human-desktop's `ui-trace` test build. No shipped build does:
+# apps/human-desktop's `ui-trace` test build. It also exposes the
+# snackbar waits' rankings (`rank_probe`) so this crate's tests can hold
+# them against a real window's Tab walk. No shipped build does:
 # tools/checks/check_shipped_test_hooks.sh fails a shipped build whose
 # graph turns it on.
 ui-trace = []

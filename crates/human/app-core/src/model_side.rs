@@ -94,11 +94,20 @@ pub trait Surface {
         Vec::new()
     }
     /// Show Chats of the identity in front with nothing open over it: no
-    /// conversation, reader or page, whatever the person was on. A
-    /// notification of the identity already in front asks it
-    /// ([`ModelSide::open_notification`]; identities §9). Nothing by
-    /// default: a surface that draws no pages has nothing to close.
+    /// conversation, reader or page, whatever the person was on, in
+    /// every layout. A notification that opens the switcher asks it; one
+    /// of the identity in front asks [`Self::show_front_chats`]. Nothing
+    /// by default: a surface that draws no pages has nothing to close.
     fn show_chats(&mut self) {}
+    /// Show Chats for a notification of the identity already in front
+    /// ([`ModelSide::open_notification`]; identities §9): a surface with
+    /// the list beside the open conversation keeps that conversation, and
+    /// one that shows them one at a time shows Chats as
+    /// [`Self::show_chats`] does. Closes a page in either layout. As
+    /// [`Self::show_chats`] by default.
+    fn show_front_chats(&mut self) {
+        self.show_chats();
+    }
     /// Show the page of an identity behind the front, opened from its row
     /// of Your identities: `model` is THAT identity's, whose card the page
     /// edits ([`ModelSide::page_turn`]). Nothing by default: a surface
@@ -1651,10 +1660,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// with the transition under way, so the old front's drain, the
     /// surface's call and the crossing are the switch's own; one with no
     /// one identity and news in two or more opens the switcher over the
-    /// identity in front, switching nothing; the rest, and that one, show
-    /// the identity in front's Chats through [`Surface::show_chats`],
-    /// whatever page the person was on. False, and nothing done, while the model side
-    /// has no identity named (the caller keeps the open until it has).
+    /// identity in front, switching nothing, through
+    /// [`Surface::show_chats`]; the rest show the identity in front's
+    /// Chats through [`Surface::show_front_chats`]: a page the person was
+    /// on closes, and a conversation beside the list stays. False, and
+    /// nothing done, while the model side has no identity named (the
+    /// caller keeps the open until it has).
     ///
     /// The transition ends in [`Self::opening_turn`].
     pub fn open_notification(
@@ -1712,7 +1723,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
             FrontOutcome::ShowChats => {
                 *self.model.identities_mut() = decided;
-                self.surface.show_chats();
+                self.surface.show_front_chats();
             }
             _ => *self.model.identities_mut() = decided,
         }
@@ -4234,6 +4245,9 @@ mod tests {
         fn show_chats(&mut self) {
             self.log.borrow_mut().push("show chats".to_owned());
         }
+        fn show_front_chats(&mut self) {
+            self.log.borrow_mut().push("show front chats".to_owned());
+        }
     }
 
     fn key_name(k: &IdentityKey) -> &'static str {
@@ -4299,7 +4313,7 @@ mod tests {
         ));
         assert_eq!(
             *log.borrow(),
-            ["show chats"],
+            ["show front chats"],
             "the front's own: its Chats, nothing crossed"
         );
         assert!(!side.model().identities().is_opening(), "no transition");
@@ -4364,8 +4378,9 @@ mod tests {
     /// asks the surface for Chats, which closes the page the person was
     /// on; one that begins a transition does not, its Chats being what
     /// the transition ends in. Mutations: the `ShowChats` arm dropping
-    /// `show_chats` -- the first two asserts fail; the `Opening` arm
-    /// calling it -- the last fails.
+    /// `show_front_chats`, or calling `show_chats` in its place -- the
+    /// first two asserts fail; the `Opening` arm calling it -- the last
+    /// fails.
     #[test]
     fn a_notification_that_switches_nothing_shows_chats() {
         let log: Log = std::rc::Rc::default();
@@ -4376,7 +4391,7 @@ mod tests {
             NotificationOpened::NoOneIdentity(Vec::new()),
         ] {
             assert!(open(&mut side, opened, 0));
-            assert_eq!(*log.borrow(), ["show chats"]);
+            assert_eq!(*log.borrow(), ["show front chats"]);
             log.borrow_mut().clear();
         }
         assert!(open(
@@ -4384,7 +4399,11 @@ mod tests {
             NotificationOpened::Identity(key_of(&second())),
             1
         ));
-        assert!(!log.borrow().iter().any(|l| l == "show chats"));
+        assert!(
+            !log.borrow()
+                .iter()
+                .any(|l| l == "show chats" || l == "show front chats")
+        );
     }
 
     /// Nothing is opened before the identities are named: the caller

@@ -188,3 +188,151 @@ pub(crate) fn modal_tab(
     assert!(shown_ring(root).is_some(), "Tab draws the ring at {to:?}");
     to
 }
+
+/// The testing platform, once per thread: a second call panics, and a test
+/// that opens one screen in each direction makes two views.
+pub(crate) fn init_platform_once() {
+    thread_local!(static SET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    SET.with(|set| {
+        if !set.replace(true) {
+            i_slint_backend_testing::init_no_event_loop();
+        }
+    });
+}
+
+/// A pointer tap at the centre of `element`, as a finger gives it.
+pub(crate) fn tap(window: &slint::Window, element: &ElementHandle) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let (at, size) = (element.absolute_position(), element.size());
+    let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+}
+
+/// `labels` in the order the element tree holds their accessible
+/// elements, which is the reading order of a screen reader: a bar's title
+/// is no Tab stop, so only this order tells its place against the arrow's.
+/// A label on several elements (a heading and the text inside it) stands
+/// where its last one does.
+pub(crate) fn reading_order(root: &impl ElementRoot, labels: &[&str]) -> Vec<String> {
+    let mut last: Vec<(usize, String)> = Vec::new();
+    for label in labels {
+        let at = ElementQuery::from_root(root)
+            .find_all()
+            .iter()
+            .rposition(|e| e.accessible_label().as_deref() == Some(*label))
+            .unwrap_or_else(|| panic!("an element labelled {label:?}"));
+        last.push((at, (*label).to_owned()));
+    }
+    last.sort();
+    last.into_iter().map(|(_, l)| l).collect()
+}
+
+/// The ranking `page` of the snackbar wait held to the stops `walk` really
+/// visited between the first and last of `expected`, in this window's
+/// direction.
+pub(crate) fn assert_ranking_follows(
+    page: interweave_human_ui_slint::rank_probe::Page,
+    walk: &TabWalk,
+    expected: &[&str],
+) {
+    interweave_human_ui_slint::rank_probe::ascends(page, &walk.segment(expected))
+        .unwrap_or_else(|e| panic!("{e}; walked {:?}", walk.line()));
+}
+
+/// The stops Tab and Shift+Tab reach from where focus stands.
+pub(crate) struct TabWalk {
+    pub(crate) start: String,
+    pub(crate) forward: Vec<String>,
+    pub(crate) backward: Vec<String>,
+}
+
+impl TabWalk {
+    /// The stops in Tab order: what Shift+Tab reached, farthest first, the
+    /// start, then what Tab reached.
+    pub(crate) fn line(&self) -> Vec<&str> {
+        self.backward
+            .iter()
+            .rev()
+            .chain(std::iter::once(&self.start))
+            .chain(&self.forward)
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// The stops of [`TabWalk::line`] from a visit of the first of
+    /// `expected` to the next of its last, with no other visit of the first
+    /// between, as walked: what a ranking of the page is held to. A walk
+    /// that leaves the page and comes round has more than one such start.
+    pub(crate) fn segment(&self, expected: &[&str]) -> Vec<&str> {
+        let line = self.line();
+        let (first, last) = (expected[0], expected[expected.len() - 1]);
+        for start in (0..line.len()).filter(|&i| line[i] == first) {
+            let tail = &line[start + 1..];
+            let end = tail.iter().position(|s| *s == last);
+            let again = tail.iter().position(|s| *s == first);
+            if let Some(end) = end
+                && again.is_none_or(|again| end < again)
+            {
+                return line[start..=start + 1 + end].to_vec();
+            }
+        }
+        panic!("{expected:?} not walked in one pass: {line:?}");
+    }
+}
+
+/// Press Tab `steps` times from where focus stands, then Shift+Tab as many
+/// times back to the start and `steps` past it, reading `focus` after each.
+pub(crate) fn tab_walk(
+    window: &slint::Window,
+    focus: impl Fn() -> String,
+    settle: impl Fn(),
+    steps: usize,
+) -> TabWalk {
+    use slint::platform::{Key, WindowEvent};
+    let press = |key: Key| {
+        let key: slint::SharedString = key.into();
+        window.dispatch_event(WindowEvent::KeyPressed { text: key.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: key });
+        settle();
+        focus()
+    };
+    settle();
+    let start = focus();
+    let forward: Vec<String> = (0..steps).map(|_| press(Key::Tab)).collect();
+    for _ in 0..steps {
+        let _ = press(Key::Backtab);
+    }
+    let backward = (0..steps).map(|_| press(Key::Backtab)).collect();
+    TabWalk {
+        start,
+        forward,
+        backward,
+    }
+}
+
+/// The claim of identities section 11 for one bar: a right-to-left window
+/// mirrors where the controls stand, never their Tab order. The walks of
+/// the same screen in the two directions are equal, and `expected` (the
+/// left-to-right order) is among the stops, in that order, so a walk that
+/// reached nothing of the bar cannot pass.
+pub(crate) fn assert_tab_order_unmirrored(ltr: &TabWalk, rtl: &TabWalk, expected: &[&str]) {
+    assert_eq!(ltr.start, rtl.start, "the same stop to begin with");
+    assert_eq!(ltr.forward, rtl.forward, "Tab, right to left");
+    assert_eq!(ltr.backward, rtl.backward, "Shift+Tab, right to left");
+    let line = ltr.line();
+    let mut at = 0;
+    for stop in expected {
+        let found = line[at..]
+            .iter()
+            .position(|s| s == stop)
+            .unwrap_or_else(|| panic!("{stop:?} after position {at} of {line:?}"));
+        at += found + 1;
+    }
+}

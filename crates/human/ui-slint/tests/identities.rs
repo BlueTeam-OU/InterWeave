@@ -620,6 +620,37 @@ fn tab_reaches_the_switch_and_every_stop_of_the_switcher() {
     assert!(!view.window().get_id_switcher().open);
 }
 
+/// A notification of no one identity opens the switcher over a narrow
+/// conversation and asks the root's Chats (`show_chats`): the switcher's
+/// title keeps focus, nothing is sent to the Chats row behind its scrim
+/// (#909 F1; look section 5, "Other ways of leaving keep their own
+/// targets"). Mutation: `show_chats` placing Back to Chats' focus -- the
+/// row takes focus from the title.
+#[test]
+fn show_chats_places_nothing_and_the_switcher_keeps_its_title() {
+    let (mut model, conversation) = model_with(&["a", "b"]);
+    let mut view = view(390.0);
+    turn(&mut view, &mut model);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_list_shown(), "control: the pane shows");
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenSwitcher, false);
+    // The title has taken focus before the Chats is taken: on a phone the
+    // wake, take and render after the switcher's draw outlast its 1 ms.
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "identity-switcher-title", "control");
+    view.show_chats();
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    for _ in 0..12 {
+        elapse(35);
+    }
+    assert!(view.window().get_list_shown(), "Chats under the switcher");
+    assert_eq!(focus_id(&view), "identity-switcher-title");
+}
+
 #[test]
 fn back_closes_the_switcher_with_nothing_changed() {
     let (mut model, _) = model_with(&["a", "b"]);
@@ -700,6 +731,9 @@ fn the_models_snackbar_closes_the_switchs() {
 fn the_switchs_snackbar_closes_on_its_own_after_its_time() {
     let (mut model, _) = model_with(&["a", "b"]);
     let mut view = view(1000.0);
+    // Its time runs on the view's clock while focus is outside the span
+    // to Switch back (`snack_wait`); here nothing holds focus.
+    let clock = clocked(&mut view);
     turn(&mut view, &mut model);
     model
         .identities_mut()
@@ -710,12 +744,11 @@ fn the_switchs_snackbar_closes_on_its_own_after_its_time() {
     turn(&mut view, &mut model);
     assert!(view.window().get_id_snack_shown());
     let id = u64::try_from(view.window().get_id_snack_id()).expect("an id");
-    elapse(5_000);
-    assert!(turn(&mut view, &mut model).is_empty(), "not yet");
+    view.window().set_focus_id(String::new().into());
+    assert!(wait(&mut view, &mut model, &clock, 5).is_empty(), "not yet");
     assert!(view.window().get_id_snack_shown(), "up before its time");
-    elapse(1_100);
     assert_eq!(
-        turn(&mut view, &mut model),
+        wait(&mut view, &mut model, &clock, 2),
         [IdentityIntent::SnackbarClosed(id)]
     );
     assert!(!view.window().get_id_snack_shown(), "closed after it");
@@ -2516,4 +2549,334 @@ fn a_behind_identitys_press_reaches_no_row() {
         none,
         "a's conversation opens with a in front"
     );
+}
+
+// --- The wait of a snackbar with an action (message-swipe section 6) -----
+//
+// Acceptance 24: an identity snackbar with an action runs its time only
+// while focus is outside the span to its action and the pointer is off
+// it, and closes at two minutes whatever happens. NOT proved here: that a
+// platform reports the pointer on the snackbar (the test writes
+// `id-snack-pointer-on`).
+
+type Clock = std::rc::Rc<std::cell::Cell<std::time::Instant>>;
+
+/// The view's monotonic clock, stepped by hand.
+fn clocked(view: &mut View) -> Clock {
+    let clock: Clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    clock
+}
+
+/// Step the clock `secs` one-second steps, a turn after each: the intents
+/// taken.
+fn wait(view: &mut View, model: &mut UiModel, clock: &Clock, secs: u64) -> Vec<IdentityIntent> {
+    let mut taken = Vec::new();
+    for _ in 0..secs {
+        clock.set(clock.get() + Duration::from_secs(1));
+        elapse(150);
+        taken.extend(turn(view, model));
+    }
+    taken
+}
+
+/// `a`, the first, turned off from its page with `b` the default and on:
+/// its snackbar `ConfirmIdentityOff` with Undo shown on the page, focus
+/// on the overflow button, the clock's first look taken.
+fn turned_off() -> (View, UiModel, Clock) {
+    let (mut view, mut model) = paged(&["a", "b"], "a", 1000.0);
+    let clock = clocked(&mut view);
+    let mut identities = held(&["a", "b"]);
+    identities[0].is_default = false;
+    identities[1].is_default = true;
+    hold(&mut model, identities);
+    model
+        .identities_mut()
+        .profile_told(facts_of(&["a", "b"], &[], "b"))
+        .expect("told");
+    turn(&mut view, &mut model);
+    open_overflow(&view);
+    one(&view, en(UiText::TurnOffIdentity)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    settle_focus();
+    model
+        .identities_mut()
+        .profile_told(facts_of(&["a", "b"], &["a"], "b"))
+        .expect("told");
+    model.identities_mut().enabled_ended(
+        &key("a"),
+        false,
+        interweave_human_ui_model::DefaultEnding::Done,
+    );
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(view.window().get_id_snack_shown(), "control: it shows");
+    assert!(
+        view.window().get_id_snack_on_cards(),
+        "control: on the page"
+    );
+    assert_eq!(view.window().get_id_snack_action(), en(UiText::Undo));
+    assert_eq!(focus_id(&view), "own-options", "control: focus stays");
+    wait(&mut view, &mut model, &clock, 1);
+    assert!(view.identity_snack_clock_running(), "control: on the clock");
+    (view, model, clock)
+}
+
+/// Whether `taken` is exactly one close of the identity snackbar.
+fn closed_once(taken: &[IdentityIntent]) -> bool {
+    matches!(taken, [IdentityIntent::SnackbarClosed(_)])
+}
+
+/// Acceptance 24, with two identities held, both on, the added one the
+/// default: on the first identity's page, Turn off; Turn on with its
+/// answer held, and focus on the Undo shown disabled: the snackbar is
+/// still up 10 s later, as with focus on an enabled one, and closes at
+/// two minutes. Mutations: the Undo's key not ranked as the action;
+/// the fixed single-shot timer kept; the cap dropped.
+#[test]
+fn a_turn_off_snackbar_waits_while_focus_is_on_its_disabled_undo() {
+    let (mut view, mut model, clock) = turned_off();
+    open_overflow(&view);
+    one(&view, en(UiText::TurnOnIdentity)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::TurnOn(key("a"))]
+    );
+    assert!(
+        !view.window().get_id_snack_action_enabled(),
+        "control: the Undo is disabled while the change runs"
+    );
+    view.window().set_focus_id("identity-change-undo".into());
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "up 10 s later");
+    let taken = wait(&mut view, &mut model, &clock, 111);
+    assert!(
+        closed_once(&taken),
+        "two minutes after it appeared: {taken:?}"
+    );
+    assert!(!view.window().get_id_snack_shown());
+    assert!(!view.identity_snack_clock_running(), "its poll stops");
+}
+
+/// Acceptance 24 on an identity's page, reading order as app.slint
+/// declares it: the overflow button is declared after the page and the
+/// snackbar, so with focus on it as the Undo appears the span is the Undo
+/// and the button. Focus on either holds the snackbar. Mutation: the old
+/// `at >= from` rule (the Undo, declared before the button, outside the
+/// span).
+#[test]
+fn a_snackbar_waits_while_focus_is_on_the_overflow_button_or_the_undo_before_it() {
+    let (mut view, mut model, clock) = turned_off();
+    assert_eq!(focus_id(&view), "own-options", "control");
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "on the button, 10 s");
+    view.window().set_focus_id("identity-change-undo".into());
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "on the Undo, 10 s more");
+}
+
+/// The same snackbar closes 6 s after focus is on a page control before
+/// it (Shift+Tab on into the page) or on the bar's Back (Tab wrapped past
+/// the button). Mutations: the button ranked in the bar, which puts the
+/// page's controls inside the span; the wrap treated as in the span.
+#[test]
+fn a_snackbar_closes_when_focus_goes_into_the_page_or_wraps_to_back() {
+    for off in ["own-given", "close-cards"] {
+        let (mut view, mut model, clock) = turned_off();
+        view.window().set_focus_id(off.into());
+        assert!(wait(&mut view, &mut model, &clock, 5).is_empty(), "{off}");
+        assert!(view.window().get_id_snack_shown(), "{off}: 5 s of 6");
+        let taken = wait(&mut view, &mut model, &clock, 2);
+        assert!(closed_once(&taken), "{off}: 6 s later: {taken:?}");
+        assert!(!view.window().get_id_snack_shown(), "{off}");
+    }
+}
+
+/// Focus before the control the snackbar was left at: it closes 6 s
+/// later, through the identity press queue; back in the span before then,
+/// the 6 s start again in full; the pointer on it holds it. Mutations:
+/// the pointer ignored; every control ranked in the span; the deadline
+/// not cleared as focus comes back.
+#[test]
+fn a_turn_off_snackbar_closes_six_seconds_after_focus_leaves_its_span() {
+    let (mut view, mut model, clock) = turned_off();
+    // The title is before the overflow button, the anchor.
+    view.window().set_focus_id("cards-title".into());
+    assert!(wait(&mut view, &mut model, &clock, 5).is_empty());
+    assert!(view.window().get_id_snack_shown(), "5 s of 6");
+    // Back at the Undo before the 6 s end, and out again: 6 s in full.
+    view.window().set_focus_id("identity-change-undo".into());
+    assert!(wait(&mut view, &mut model, &clock, 20).is_empty());
+    view.window().set_focus_id("cards-title".into());
+    assert!(wait(&mut view, &mut model, &clock, 5).is_empty());
+    assert!(view.window().get_id_snack_shown(), "5 s of the new 6");
+    // The pointer on it holds it.
+    view.window().set_id_snack_pointer_on(true);
+    assert!(wait(&mut view, &mut model, &clock, 30).is_empty());
+    assert!(view.window().get_id_snack_shown(), "held by the pointer");
+    view.window().set_id_snack_pointer_on(false);
+    assert!(wait(&mut view, &mut model, &clock, 5).is_empty());
+    let taken = wait(&mut view, &mut model, &clock, 2);
+    assert!(closed_once(&taken), "6 s after the pointer left: {taken:?}");
+    assert!(!view.window().get_id_snack_shown());
+}
+
+/// A dialog over the page is not on it: focus in the Remove dialog is
+/// outside the span. Mutation: the dialog's keys ranked on the page.
+#[test]
+fn focus_in_a_dialog_over_the_page_is_outside_the_span() {
+    let (mut view, mut model, clock) = turned_off();
+    view.window().set_focus_id("id-remove-cancel".into());
+    assert!(wait(&mut view, &mut model, &clock, 5).is_empty());
+    let taken = wait(&mut view, &mut model, &clock, 2);
+    assert!(closed_once(&taken), "{taken:?}");
+}
+
+/// Acceptance 24, "a menu takes its opener's place", on the identity's
+/// page after Turn off: the overflow button's menu opens with focus on its
+/// first item, which counts as focus on the button, the anchor, so the
+/// snackbar is still shown 10 s later, and Escape puts focus back on the
+/// button with it still shown. Mutation: the menu items judged by their
+/// own keys, which stand after the button and so outside the span (the
+/// old rule: 6 s and it closes); or their opener mapped to a control
+/// before the button.
+#[test]
+fn a_menu_opened_from_the_overflow_button_takes_the_buttons_place() {
+    let (mut view, mut model, clock) = turned_off();
+    open_overflow(&view);
+    let on = focus_id(&view);
+    assert!(
+        on.starts_with("own-") && on != "own-options",
+        "control: focus is on an item of the menu: {on}"
+    );
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "10 s later");
+    press(&view, Key::Escape);
+    settle_focus();
+    assert_eq!(
+        focus_id(&view),
+        "own-options",
+        "control: back on the button"
+    );
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "and 10 s more");
+}
+
+/// The switch's snackbar, Switch back on Chats' pane: it waits while
+/// focus is between the switch the choice left it on and Switch back, and
+/// closes 6 s after focus is above the switch. Mutation: Switch back not
+/// ranked as the action; the fixed timer kept.
+#[test]
+fn the_switch_snackbar_waits_on_the_way_to_switch_back() {
+    let (mut model, _) = model_with(&["a", "b"]);
+    let mut view = view(1000.0);
+    let clock = clocked(&mut view);
+    turn(&mut view, &mut model);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenSwitcher, false);
+    model
+        .identities_mut()
+        .act(IdentityIntent::Choose(key("b")), false);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(view.window().get_id_snack_shown());
+    assert!(!view.window().get_id_snack_action().is_empty());
+    assert!(!view.window().get_id_snack_on_cards());
+    view.window().set_focus_id("identity-switch".into());
+    wait(&mut view, &mut model, &clock, 1);
+    assert!(view.identity_snack_clock_running(), "on the clock");
+    for inside in ["app-options", "identity-switch-back"] {
+        view.window().set_focus_id(inside.into());
+        assert!(
+            wait(&mut view, &mut model, &clock, 10).is_empty(),
+            "{inside}"
+        );
+        assert!(view.window().get_id_snack_shown(), "{inside}");
+    }
+    view.window().set_focus_id("conversations-heading".into());
+    assert!(wait(&mut view, &mut model, &clock, 5).is_empty());
+    assert!(view.window().get_id_snack_shown(), "5 s above the switch");
+    let taken = wait(&mut view, &mut model, &clock, 2);
+    assert!(closed_once(&taken), "{taken:?}");
+    assert!(!view.window().get_id_snack_shown());
+}
+
+/// An identity snackbar with no action keeps its fixed time, on the
+/// platform's clock and never the view's: Remove's `ConfirmIdentityRemoved`
+/// has none. Mutation: every identity snackbar given the clock.
+#[test]
+fn an_identity_snackbar_without_an_action_closes_at_its_fixed_time() {
+    use interweave_human_ui_model::RemoveEnding;
+    let (mut view, mut model) = paged(&["a", "b", "c"], "b", 1000.0);
+    let _clock = clocked(&mut view);
+    open_remove(&mut view, &mut model, "b");
+    model
+        .identities_mut()
+        .act(IdentityIntent::RemoveConfirm, false);
+    turn(&mut view, &mut model);
+    let mut left = held(&["a", "b", "c"]);
+    left.remove(1);
+    hold(&mut model, left);
+    model
+        .identities_mut()
+        .remove_ended(&key("b"), RemoveEnding::Done);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert!(view.window().get_id_snack_shown());
+    assert_eq!(view.window().get_id_snack_action(), "", "no action");
+    assert!(!view.identity_snack_clock_running(), "no clock");
+    elapse(5_000);
+    assert!(turn(&mut view, &mut model).is_empty(), "not yet");
+    elapse(1_100);
+    assert!(
+        closed_once(&turn(&mut view, &mut model)),
+        "closed at its fixed time, the view's clock never stepped"
+    );
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. The
+/// "As" line holds its text and then its Try again in the tree in both
+/// directions, Try again standing at the line's end side. Mutation: Try
+/// again declared before the text under `root.rtl` again.
+#[test]
+fn bar_tab_order_the_as_lines_try_again_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let (mut model, conversation) = model_with(&["a", "b"]);
+        let mut identities = held(&["a", "b"]);
+        identities[0].state = IdentityState::NotHidden;
+        hold(&mut model, identities);
+        let mut view = view(1000.0);
+        view.window().set_rtl(rtl);
+        view.select(conversation);
+        turn(&mut view, &mut model);
+        let said = view.window().get_id_composer().line_said.to_string();
+        let try_again = one(&view, "Try again");
+        let line = one(&view, &said);
+        assert_eq!(
+            try_again.absolute_position().x < line.absolute_position().x,
+            rtl,
+            "placed at the line's end side"
+        );
+        let order = common::reading_order(view.window(), &[&said, "Try again"]);
+        tab_to(&view, "identity-composer-try-again", 40);
+        let walk = common::tab_walk(
+            view.window().window(),
+            || focus_id(&view),
+            || {
+                for _ in 0..3 {
+                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(2));
+                    slint::platform::update_timers_and_animations();
+                }
+            },
+            4,
+        );
+        (walk, order, said)
+    };
+    let ((ltr, ltr_order, said), (rtl, rtl_order, _)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["identity-composer-try-again"]);
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [said.as_str(), "Try again"]);
 }

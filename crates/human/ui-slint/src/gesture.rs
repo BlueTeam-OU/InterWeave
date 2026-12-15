@@ -35,7 +35,10 @@ pub struct TouchSettings {
     pub reduced_motion: bool,
     /// How long a snackbar stays up, in milliseconds: the platform's
     /// recommended timeout for content with controls, never under 6 s,
-    /// never over 2 minutes (§6).
+    /// never over 2 minutes (§6). A snackbar with an action runs it only
+    /// while focus is outside the span to the action and the pointer is
+    /// off it, and closes by [`SNACKBAR_MAX_MS`] whatever they do
+    /// (`crate::snack_wait`); one without runs it from when it appeared.
     pub snackbar_ms: u64,
     /// The platform's 12- or 24-hour setting (Android's
     /// `DateFormat.is24HourFormat`), which every shown time follows
@@ -67,11 +70,13 @@ impl Default for TouchSettings {
 /// A snackbar's shortest time up (§6).
 pub const SNACKBAR_MIN_MS: u64 = 6_000;
 /// Its longest, whatever the platform recommends: the longest the
-/// platform's own setting offers (§6).
+/// platform's own setting offers (§6), and the most a snackbar with an
+/// action stays up whatever focus and the pointer do.
 pub const SNACKBAR_MAX_MS: u64 = 120_000;
 
 /// The snackbar's time up for a platform recommendation of `recommended`
-/// milliseconds: at least 6 s, at most 2 minutes.
+/// milliseconds: at least 6 s, at most 2 minutes. What a snackbar with an
+/// action starts counting from is `crate::snack_wait`'s.
 #[must_use]
 pub fn snackbar_ms(recommended: u64) -> u64 {
     recommended.clamp(SNACKBAR_MIN_MS, SNACKBAR_MAX_MS)

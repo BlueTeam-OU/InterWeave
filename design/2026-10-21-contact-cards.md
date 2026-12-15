@@ -2141,9 +2141,14 @@ words (§5.7.2).
 ## 9. Acceptance
 
 Each item is observable in the running build on both clients unless it
-says otherwise. "Checked by keyboard" means hardware or `adb shell input
-keyevent` with uiautomator's `focused="true"` on Android, the keyboard
-on the desktop. "Two identities" means a profile with endpoints `human`
+says otherwise. "Checked by keyboard" means what message-swipe §11
+item 21 calls "Keyboard": focus is placed with a hardware keyboard or
+`adb shell input keyevent` on Android, or with the keyboard on the
+desktop, and is read from the drawn focus ring. A case that ends with
+a touch or a pointer press leaves no ring drawn
+(`design/2026-10-16-android-look.md` §7), so it is checked by the one
+Tab that item 21 names, unless the row names another way to read
+focus. "Two identities" means a profile with endpoints `human`
 and `work`, each with a card ("Anna Rossi" and "A. Rossi").
 
 1. **Focus**, every case in one table:
@@ -2183,9 +2188,9 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | the sheet cancelled | what opened it (overflow button or the offer's button) | keyboard |
    | Accept (button, menu item, custom action or swipe) | the confirmation row (focusable), read once with `CardUndoHint`: no live announcement of `ConfirmContactSaved` or `ConfirmContactUpdated` follows (§8 Announcements); the snackbar's timeout waits while focus is between the row and the snackbar, for at most 2 minutes (§5.4.2) | keyboard: with three or more rows after the confirmation row, wait past 6 s on the row, then move one stop at a time, more than 6 s apart, to Undo, and Undo is still reached; move focus to something before the row, then back to the row within 6 s, wait past 6 s, and Undo is still reached; with start-window's test ceiling (its §10 item 14) page up in a conversation until a gap forms below a card proposal, and accept the proposal; then make the gap's read fail (the hook of its §10 item 7) and move focus down from the confirmation row until the gap's failure row shows; wait past 6 s on its Try again, then move on to Undo, and Undo is still reached; pointer Accept with no further input: the snackbar closes by 2 minutes; desktop screen reader: in a case N and a case U accept, the row is read with `CardUndoHint` and neither "Contact saved" nor "Contact updated" follows; TalkBack blocked (§8); swipe with TalkBack cannot occur |
    | Decline, by button, menu item or keyboard | message-swipe §7's removal rule: only if focus was in the row, to the next row's first control, else the previous row's, else the conversation's header title; never the composer | keyboard |
-   | Decline by a touch swipe | stays where it was (message-swipe §7) | keyboard focus set elsewhere first, then a swipe |
+   | Decline by a touch swipe | message-swipe §7's removal rule, as in the row above: focus moves only if it was in the row; focus anywhere else stays where it was | keyboard focus set elsewhere first, then a swipe, then one Tab (message-swipe §11 item 21); once more with keyboard focus set on the row's Decline button first |
    | own card row: Cancel from its menu or by keyboard (§5.5) | message-swipe §7's removal rule: only if focus was in the row, to the next row's first control, else the previous row's, else the conversation's header title | keyboard: Shift+F10 on a Not sent card row, Cancel; once with a row after it, once as the conversation's last row |
-   | own card row: Cancel by a touch swipe | stays where it was (message-swipe §7) | keyboard focus set on another row first, then a swipe |
+   | own card row: Cancel by a touch swipe | message-swipe §7's removal rule, as in the row above, when the Cancel succeeds: focus moves only if it was in the row; focus anywhere else stays where it was | keyboard focus set on another row first, then a swipe, then one Tab (message-swipe §11 item 21); once more with keyboard focus set on the row's bubble first |
    | own card row: the Cancel's Undo | the restored row's bubble, its first control | keyboard: after the Cancel above, Undo from the snackbar |
    | own card row: the Cancel's Undo refused | the next row's first control, else the previous row's, else the conversation's header title (message-swipe §7) | keyboard, with the store degraded before Undo |
    | own card row: Retry from its menu | the row's bubble | keyboard: Shift+F10 on a Not sent card row, Retry |
@@ -2193,8 +2198,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | own card row Accepted: Enter, Menu key or Shift+F10 on its bubble | stays on the bubble; no menu opens | keyboard |
    | Undo of Accept or Decline | the proposal row's Accept | keyboard |
    | case S Close | as Decline | keyboard |
-   | the proposal's menu opens (Menu key or Shift+F10 on a row control, long press, secondary click) | its first item | keyboard: Menu key and Shift+F10 from each of Copy PeerId, Open your contact (a warned row), Decline, Accept, and Close (case S); long press (Android) and secondary click (desktop) |
-   | the proposal's menu closes with nothing chosen (Escape, Back, outside) | the control where the key that opened it was pressed; after a long press or secondary click, Copy PeerId | keyboard: opened from Accept, Escape returns focus to Accept; after a secondary click, Escape puts focus on Copy PeerId |
+   | the proposal's menu opens (Menu key or Shift+F10 on a row control, long press, secondary click) | its first item | keyboard: Menu key and Shift+F10 from each of Copy PeerId, Open your contact (a warned row), Decline, Accept, and Close (case S); long press (Android) and secondary click (desktop), each after a Tab has put keyboard focus on Copy PeerId. After the press no ring is drawn, because the press hid it (look §7). Enter then chooses the menu's first item, Accept (Close in case S), and the confirmation row shows (in case S, the row leaves, as after Decline). An Enter that reached Copy PeerId instead would copy the PeerId and leave the row in place. Choosing Accept or Close answers the proposal, so the checks in the next line of this table run on a new proposal |
+   | the proposal's menu closes with nothing chosen (Escape, Back, outside) | the control where the key that opened it was pressed; after a long press or secondary click, Copy PeerId | keyboard: opened from Accept, Escape returns focus to Accept; after a secondary click (desktop) or a long press (Android), Escape (desktop) or Back (Android) closes the menu with no ring drawn, because the press hid it (look §7). One Tab then draws the ring on the control after Copy PeerId: Open your contact on a row that shows `CardSameName`, Close in case S, and Decline on any other row |
    | a menu item that leaves the row in place: Copy PeerId, or Accept refused by a degraded store | as the row above | keyboard: Shift+F10 on Decline, choose Copy PeerId, focus on Decline; with the store degraded, Shift+F10 on Accept, choose Accept, focus on Accept |
    | snackbar appears (except after Accept, above) | stays where it was; the snackbar is reached after the page's content, and it is last in the order except in two places: in a conversation, the composer, or the line a channel shows in the composer's place, comes after the snackbar (message-swipe §6); on an identity's page, the overflow button comes after the snackbar (identities §11) | keyboard |
    | Open your contact {name} on a row showing `CardSameName`, or a shares-a-device link | the contact page title; Back returns to the control that opened it | keyboard |

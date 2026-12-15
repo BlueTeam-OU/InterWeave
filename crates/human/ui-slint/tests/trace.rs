@@ -740,7 +740,7 @@ struct Identity {
 
 impl Identity {
     fn new(flow: interweave_human_ui_model::IdentityFlow) -> Self {
-        i_slint_backend_testing::init_no_event_loop();
+        common::init_platform_once();
         let mut view = View::new(RuntimeHost::Embedded).expect("a window");
         view.window().show().expect("shown");
         let said = Rc::new(RefCell::new(Vec::<String>::new()));
@@ -4589,4 +4589,63 @@ fn a_second_render_as_a_notice_arrives_leaves_focus_to_the_banner() {
     page.turn();
     assert_eq!(page.last(), "ui-trace focus=identity-banner");
     assert_eq!(page.take(), [], "nothing asked of the flow");
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. R2's
+/// full list has its own app bar, the arrow and a title that is no stop:
+/// the arrow first in the tree in both directions. Mutation: the list's
+/// arrow declared after the title under `root.rtl` again.
+#[test]
+fn bar_tab_order_the_full_lists_app_bar_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut page = Identity::at_r2();
+        // Over 130 % font the grid is one button, "Show all my words".
+        text_size(&mut page, 28.0);
+        page.view.window().set_rtl(rtl);
+        page.settle();
+        tab_to(&mut page, "ui-trace focus=identity-review");
+        page.enter();
+        assert!(page.flow.reviewing(), "control: the full list is open");
+        let data = interweave_human_ui_slint::identity_page(&page.flow);
+        let (back, title) = (
+            text(UiText::AddClose).to_owned(),
+            data.review_label.to_string(),
+        );
+        let x = |label: &str| {
+            let found = ElementHandle::find_by_accessible_label(page.view.window(), label);
+            found.last().expect("a control").absolute_position().x
+        };
+        assert_eq!(x(&back) > x(&title), rtl, "placed mirrored");
+        let order = common::reading_order(page.view.window(), &[back.as_str(), title.as_str()]);
+        let walk = common::tab_walk(
+            page.view.window().window(),
+            || page.view.window().get_focus_id().to_string(),
+            || {
+                for _ in 0..2 {
+                    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(
+                        10,
+                    ));
+                    slint::platform::update_timers_and_animations();
+                }
+            },
+            6,
+        );
+        // Nothing declared later takes the pointer from the placed arrow:
+        // a tap on it closes the list.
+        let arrow = ElementHandle::find_by_accessible_label(page.view.window(), &back)
+            .last()
+            .expect("the arrow");
+        common::tap(page.view.window().window(), &arrow);
+        page.settle();
+        assert!(
+            !page.flow.reviewing(),
+            "the arrow closes the list (rtl {rtl})"
+        );
+        (walk, order, back, title)
+    };
+    let ((ltr, ltr_order, back, title), (rtl, rtl_order, _, _)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["identity-back", "identity-slot:0"]);
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [back, title]);
 }
