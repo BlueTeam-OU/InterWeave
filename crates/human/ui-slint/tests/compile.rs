@@ -541,9 +541,9 @@ fn no_focus_scope_takes_focus_on_a_press() {
         let source = std::fs::read_to_string(&path).expect("a view");
         let lines: Vec<&str> = source.lines().collect();
         let (checked, refused) = focus_scope_scan(&lines);
-        // 31 in app.slint and 8 in identities.slint when this was
-        // written: a floor, so a scan that stops finding them fails
-        // rather than checks nothing.
+        // A floor of 8, the smaller file's count when this was written
+        // (app.slint's is several times it), applied to both: a scan
+        // that stops finding scopes fails rather than checks nothing.
         assert!(checked >= 8, "{file}: the scan found only {checked} scopes");
         assert!(
             refused.is_empty(),
