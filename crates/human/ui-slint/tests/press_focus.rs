@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! A press and the focus ring (design/2026-10-16-android-look.md
+//! section 7): a press moves focus only onto a text field, and on
+//! Android a touch ends keyboard mode, so the ring is hidden until the
+//! next Tab or arrow, without moving focus. Pointer events and touch
+//! points dispatched to the window after a Tab, through the toolkit's own
+//! routing, on a phone-sized window.
+//!
+//! What this proves: routing -- where focus is, whether the window took
+//! a press, and `FocusMode.keyboard` -- on the testing backend, with
+//! `FocusMode.touch-ends-keyboard` set by the test as Android's
+//! `View::new` sets it. NOT proved: a device's event stream, and the
+//! desktop's winit filter, which the testing backend never calls
+//! (`only_a_press_ends_keyboard_mode` in lib.rs, desktop-e2e `ring.rs`).
+
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+mod common;
+
+use std::time::Duration;
+
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+use i_slint_core::input::TouchPhase;
+use i_slint_core::platform::InternalEvent;
+use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
+use interweave_human_client_api::{Origin, Received};
+use interweave_human_core::RowId;
+use interweave_human_ui_model::{ConversationKey, Intent, RuntimeHost, UiModel};
+use interweave_human_ui_slint::{FocusMode, View, ViewEvent};
+use interweave_profile_identity::ProfileIdentity;
+use interweave_test_support::endpoint_keys::endpoint_id;
+use interweave_transport_api::{EndpointId, TransportIdentity};
+use slint::platform::{Key, PointerEventButton, WindowEvent, WindowEventDispatchResult};
+use slint::{ComponentHandle as _, LogicalPosition};
+
+fn peer() -> TransportIdentity {
+    ProfileIdentity::generate()
+        .transport_identity()
+        .expect("a peer id")
+}
+
+fn human() -> EndpointId {
+    endpoint_id("human")
+}
+
+fn direct(peer: &TransportIdentity) -> ConversationKey {
+    ConversationKey::Direct {
+        peer: peer.clone(),
+        endpoint: Some(human()),
+    }
+}
+
+fn received(model: &mut UiModel, row: i64, from: &TransportIdentity, text: &str) {
+    model.received(Received {
+        row: RowId::from_stored(row),
+        origin: Origin::Direct {
+            peer: from.clone(),
+            endpoint: human(),
+        },
+        envelope: HumanChatV2 {
+            v: 2,
+            kind: MessageKind::Text,
+            app_message_id: format!("{:032x}", 1_000 + row),
+            text: text.to_owned(),
+            reply_to: None,
+            sent_at_ms: None,
+            from_endpoint: None,
+        },
+        received_at: u64::try_from(row).expect("positive"),
+    });
+}
+
+/// A phone-sized window with focus over Chats with two conversations,
+/// `android` as Android's `View::new` leaves `touch-ends-keyboard`.
+fn phone(android: bool) -> (View, UiModel, TransportIdentity) {
+    common::init_platform_once();
+    let mut view = View::new(RuntimeHost::Embedded).expect("a window");
+    view.window().show().expect("shown");
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 800.0));
+    view.set_window_focused(true);
+    view.window()
+        .global::<FocusMode<'_>>()
+        .set_touch_ends_keyboard(android);
+    let mut model = UiModel::new();
+    let (alice, bob) = (peer(), peer());
+    received(&mut model, 1, &alice, "Hello");
+    received(&mut model, 2, &bob, "Hi");
+    turn(&mut view, &mut model);
+    (view, model, alice)
+}
+
+/// The root's loop, as app-core's model side runs it.
+fn turn(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
+    let mut out = Vec::new();
+    loop {
+        let events = view.take_events(model);
+        if events.is_empty() {
+            break;
+        }
+        for event in events {
+            match event {
+                ViewEvent::Intent(Intent::MarkRead(row)) => model.read(row),
+                ViewEvent::Intent(intent) => out.push(intent),
+                ViewEvent::DraftChanged { key, draft } => model.draft_changed(key, draft),
+                _ => {}
+            }
+        }
+    }
+    view.render(model);
+    settle();
+    out
+}
+
+fn settle() {
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
+    slint::platform::update_timers_and_animations();
+}
+
+fn keyboard(view: &View) -> bool {
+    view.window().global::<FocusMode<'_>>().get_keyboard()
+}
+
+fn tab(view: &mut View, model: &mut UiModel) {
+    let text: slint::SharedString = Key::Tab.into();
+    let window = view.window().window();
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+    turn(view, model);
+}
+
+/// Where the one drawn ring is: focus, while the ring is shown.
+fn ring(view: &View) -> Option<(f32, f32)> {
+    common::shown_ring(view.window()).map(|r| {
+        let at = r.absolute_position();
+        (at.x, at.y)
+    })
+}
+
+/// Tab until a ring is drawn on a stop, and say where.
+fn tab_to_a_stop(view: &mut View, model: &mut UiModel) -> (f32, f32) {
+    for _ in 0..8 {
+        tab(view, model);
+        if let Some(at) = ring(view) {
+            return at;
+        }
+    }
+    panic!("no Tab drew a ring");
+}
+
+/// The Chats heading: a focus stop that takes no focus on a press.
+fn heading(view: &View) -> ElementHandle {
+    let label = view.window().get_conversations_heading();
+    ElementHandle::find_by_accessible_label(view.window(), label.as_str())
+        .find(|e| e.accessible_role() == Some(AccessibleRole::Text))
+        .expect("the Chats heading")
+}
+
+fn centre(e: &ElementHandle) -> LogicalPosition {
+    let (at, size) = (e.absolute_position(), e.size());
+    LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
+
+fn touch(view: &View, phase: TouchPhase, at: LogicalPosition) {
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+            id: 0,
+            position: i_slint_core::lengths::LogicalPoint::new(at.x, at.y),
+            phase,
+        }));
+}
+
+/// Where a Tab from the first stop goes, in a window no press reached.
+fn next_after_first_stop() -> (f32, f32) {
+    let (mut view, mut model, _) = phone(false);
+    tab_to_a_stop(&mut view, &mut model);
+    tab(&mut view, &mut model);
+    ring(&view).expect("a ring")
+}
+
+/// A mouse press on a heading after a Tab, on the desktop's path: the
+/// press is the heading's -- the window takes it, so it reaches nothing
+/// behind (the stop's own `TouchArea`) -- focus stays where the person
+/// was and the next Tab goes on from there. Mutations: the heading's
+/// `focus-on-click: false` taken off (focus moves to it); its
+/// `TouchArea` taken off (the window takes no press).
+#[test]
+fn a_press_on_a_stop_that_takes_no_focus_is_still_its_own() {
+    let (mut view, mut model, _) = phone(false);
+    let at = tab_to_a_stop(&mut view, &mut model);
+    let position = centre(&heading(&view));
+    let button = PointerEventButton::Left;
+    let window = view.window().window();
+    let taken = window
+        .dispatch_event_with_result(WindowEvent::PointerPressed { position, button })
+        .expect("dispatched");
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    turn(&mut view, &mut model);
+    assert_eq!(
+        taken,
+        WindowEventDispatchResult::Accepted,
+        "the heading took it"
+    );
+    assert_eq!(
+        ring(&view),
+        Some(at),
+        "focus stayed, and the desktop's ring"
+    );
+    tab(&mut view, &mut model);
+    assert_eq!(
+        ring(&view),
+        Some(next_after_first_stop()),
+        "Tab went on from there"
+    );
+}
+
+/// On Android a touch on a heading after a Tab hides the ring as the
+/// finger lifts -- not while it is down -- and moves no focus: the next
+/// Tab draws the ring where a Tab from the first stop goes. Mutation: the
+/// `changed has-hover` in `KeyboardScope` taken off (the ring stays).
+#[test]
+fn a_touch_hides_the_ring_as_it_lifts_and_moves_no_focus() {
+    let (mut view, mut model, _) = phone(true);
+    let at = tab_to_a_stop(&mut view, &mut model);
+    assert!(keyboard(&view), "control: a Tab drew the ring");
+    let position = centre(&heading(&view));
+    touch(&view, TouchPhase::Started, position);
+    turn(&mut view, &mut model);
+    assert_eq!(ring(&view), Some(at), "while the finger is down");
+    touch(&view, TouchPhase::Ended, position);
+    turn(&mut view, &mut model);
+    assert!(!keyboard(&view), "the lift ended keyboard mode");
+    assert_eq!(ring(&view), None);
+    tab(&mut view, &mut model);
+    assert_eq!(
+        ring(&view),
+        Some(next_after_first_stop()),
+        "Tab went on from there"
+    );
+}
+
+/// On Android a touch on a text field after a Tab gives it focus and
+/// hides the ring. Mutation: as above.
+#[test]
+fn a_touch_on_a_text_field_takes_focus_and_hides_the_ring() {
+    let (mut view, mut model, alice) = phone(true);
+    view.select(direct(&alice));
+    turn(&mut view, &mut model);
+    tab_to_a_stop(&mut view, &mut model);
+    assert_ne!(
+        view.window().get_focus_id(),
+        "composer",
+        "control: elsewhere"
+    );
+    let composer = ElementHandle::find_by_accessible_label(
+        view.window(),
+        interweave_human_ui_model::placeholder_en::text(
+            interweave_human_ui_model::UiText::Composer,
+        ),
+    )
+    .find(|e| e.accessible_role() == Some(AccessibleRole::TextInput))
+    .expect("the composer");
+    let position = centre(&composer);
+    touch(&view, TouchPhase::Started, position);
+    turn(&mut view, &mut model);
+    touch(&view, TouchPhase::Ended, position);
+    turn(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id(), "composer");
+    assert!(!keyboard(&view), "the ring is hidden");
+}
+
+/// A pointer that only hovers hides no ring, on Android or on the
+/// desktop's path. Mutation: `KeyboardScope` ending keyboard mode as
+/// `has-hover` rises rather than falls.
+#[test]
+fn a_hover_hides_no_ring() {
+    for android in [false, true] {
+        let (mut view, mut model, _) = phone(android);
+        let at = tab_to_a_stop(&mut view, &mut model);
+        let position = centre(&heading(&view));
+        for dx in [0.0, 10.0, 20.0] {
+            view.window()
+                .window()
+                .dispatch_event(WindowEvent::PointerMoved {
+                    position: LogicalPosition::new(position.x + dx, position.y),
+                });
+            turn(&mut view, &mut model);
+        }
+        assert!(keyboard(&view), "android {android}: the ring stays");
+        assert_eq!(ring(&view), Some(at), "android {android}");
+    }
+}

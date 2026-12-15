@@ -2245,6 +2245,54 @@ fn a_tap_on_a_disabled_key_leaves_the_mode_as_it_was() {
     assert_eq!(page.take(), [IdentityInput::Key('w')]);
 }
 
+/// On Android (`FocusMode.touch-ends-keyboard`, as its `View::new` sets
+/// it) a touch on a disabled key after a Tab hides the ring as the
+/// finger lifts, and leaves focus and the mode as they were: a press the
+/// disabled key's TapArea does not take is seen by the window's
+/// `KeyboardScope` all the same. Routing on the testing backend, not a
+/// device's touch. Mutation: `KeyboardScope`'s `changed has-hover` taken
+/// off (the ring stays).
+#[test]
+fn a_touch_on_a_disabled_key_hides_the_ring_and_leaves_the_mode() {
+    use i_slint_core::input::TouchPhase;
+    use i_slint_core::platform::InternalEvent;
+    use interweave_human_ui_slint::{FocusMode, IdentityInput};
+    use slint::platform::WindowEvent;
+    let mut page = Identity::at_r2();
+    page.view
+        .window()
+        .global::<FocusMode<'_>>()
+        .set_touch_ends_keyboard(true);
+    page.tab();
+    assert_eq!(page.last(), "ui-trace focus=identity-key", "control: w");
+    let keyboard = |page: &Identity| page.view.window().global::<FocusMode<'_>>().get_keyboard();
+    assert!(keyboard(&page), "control: the Tab drew the ring");
+    let x = ElementHandle::find_by_accessible_label(page.view.window(), "x")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .expect("the x key");
+    let (at, size) = (x.absolute_position(), x.size());
+    let position =
+        i_slint_core::lengths::LogicalPoint::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        page.view
+            .window()
+            .window()
+            .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                id: 0,
+                position,
+                phase,
+            }));
+        page.settle();
+    }
+    assert!(!keyboard(&page), "the ring is hidden");
+    page.enter();
+    assert_eq!(
+        page.take(),
+        [IdentityInput::Key('w')],
+        "focus and mode as they were"
+    );
+}
+
 /// A screen reader's activate is a press, not a tap (ux-designer,
 /// REPLY 01a1d262): after a tap on a key, delete or clear set typing,
 /// activating the same control sets navigating, so Enter presses the

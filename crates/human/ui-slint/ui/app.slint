@@ -827,12 +827,20 @@ export struct IdentityPage {
 // ring is for keyboard focus only (#304 F5): a touch user sees none, even
 // where a rule moves focus after an action, which it does for keyboard
 // and screen-reader users. A press on a control clears it in its
-// `TapArea`; a text field takes the press itself, and no element around
-// it sees one, so on the desktop the window's own event clears it at
-// every press (`press_ends_keyboard_mode` in lib.rs). Android has no such
-// event: there a press on a text field after a Tab leaves the ring.
+// `TapArea`; a text field takes the press itself and calls no callback
+// of an element around it, so on the desktop the window's own event
+// clears it at every press (`press_ends_keyboard_mode` in lib.rs), and
+// on Android each window's `KeyboardScope` as every touch ends
+// (`touch-ends-keyboard`; tests/press_focus.rs).
 export global FocusMode {
     in-out property <bool> keyboard;
+    // Android's: `KeyboardScope` ends keyboard mode as each touch ends.
+    // Set from Rust on Android alone (`View::new`); off, the scope's
+    // touch area is disabled and the desktop, whose winit filter ends it
+    // at the press itself, is routed as before
+    // (tests/press_observer.rs
+    // `the_children_are_given_the_same_with_the_area_and_without`).
+    in property <bool> touch-ends-keyboard;
     // How far a focus ring reaches outside its control: each use places
     // its `FocusRing` 5 px out, a 2 px gap and the 3 px stroke. Text laid
     // out nearer a focusable control than this is drawn over when it
@@ -1124,6 +1132,24 @@ component TallRing inherits Plain {
 // a text field, which in Slint 1.18 is told no reason, nor for a modal
 // whose Tab moves focus by a call (#546 F1). Capture sees the key first
 // and rejects it, so it still reaches whatever handles it.
+//
+// On Android a touch ends keyboard mode as the finger lifts (look
+// section 7): the ring is hidden until the next Tab or arrow, and focus
+// stays where it was. Slint tells a TouchArea every pointer event before
+// the elements inside it, a text field's press included, in a filter
+// that calls none of its callbacks but sets `has-hover`, true for each
+// event with a position and false for an exit; the touch area below
+// holds the whole window and acts on that property. A touch makes an
+// exit as it ends (i-slint-core 1.18.1 `TouchState::process_ended`), so
+// `has-hover` falls once per touch. A hover cannot lower it there: the
+// Android backend makes a hover a plain move and drops HoverExit
+// (i-slint-backend-android-activity 1.18.1, `MotionAction::HoverMove`,
+// `HoverEnter | HoverExit`), so a mouse that only hovers hides no ring,
+// and its button, which Android gives as a touch, hides it as it lifts.
+// The rise is no use: a touch and a hover raise it alike. The filter
+// changes nothing the elements inside are given, and a press none of
+// them takes is this area's, which does nothing with it. All of it is
+// tests/press_observer.rs' and tests/press_focus.rs'.
 component KeyboardScope inherits FocusScope {
     focus-on-click: false;
     focus-on-tab-navigation: false;
@@ -1132,6 +1158,13 @@ component KeyboardScope inherits FocusScope {
             FocusMode.keyboard = true;
         }
         reject
+    }
+    TouchArea {
+        enabled: FocusMode.touch-ends-keyboard;
+        changed has-hover => {
+            if (!self.has-hover) { FocusMode.keyboard = false; }
+        }
+        @children
     }
 }
 

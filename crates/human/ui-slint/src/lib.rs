@@ -1728,6 +1728,12 @@ impl View {
         set_labels(&window);
         slint::ComponentHandle::global::<generated::Touch<'_>>(&window)
             .set_slop(TouchSettings::default().slop);
+        // Android has no event before the toolkit routes a press: the
+        // window's `KeyboardScope` ends keyboard mode as a touch ends
+        // (app.slint `FocusMode.touch-ends-keyboard`). The desktop does
+        // it in its winit filter (`end_keyboard_mode_at_press`).
+        #[cfg(all(feature = "android", target_os = "android"))]
+        slint::ComponentHandle::global::<FocusMode<'_>>(&window).set_touch_ends_keyboard(true);
         wire_drawn(&slint::ComponentHandle::global::<generated::Drawn<'_>>(
             &window,
         ));
