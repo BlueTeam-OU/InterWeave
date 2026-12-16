@@ -8067,7 +8067,7 @@ fn focus_on_the_offer_goes_to_the_title_when_an_item_comes() {
     on_the_title(&view, "a message arrived");
 }
 
-/// Section 5.3 (contact-cards at c2963f01a): an Undo that
+/// Section 5.3 (contact-cards at 6308ef978): an Undo that
 /// brings an item back takes the offer away as an arrival does, and
 /// focus on its button goes to the header title. Mutation: the focus rule
 /// in `render_share` removed.
@@ -8094,7 +8094,7 @@ fn focus_on_the_offer_goes_to_the_title_when_an_undo_brings_an_item_back() {
     on_the_title(&view, "an Undo brought the item back");
 }
 
-/// Section 5.3 and section 9 item 1 (contact-cards at c2963f01a), the
+/// Section 5.3 and section 9 item 1 (contact-cards at 6308ef978), the
 /// sheet closed without Share, in any way: opened from the offer, Cancel
 /// and Escape each return focus to the offer's Share a card while the
 /// offer still shows; when an item arrived while the sheet was up, so the
@@ -8246,4 +8246,109 @@ fn the_offer_stands_while_the_identity_cannot_share_and_opens_the_sheet() {
         assert!(intents(&mut view, &mut model).is_empty(), "{case}");
         assert!(view.window().get_share_open(), "{case}: the sheet opens");
     }
+}
+
+/// The offer at 200 % text in a narrow window with the keyboard up and
+/// the composer focused, under a long title: taller than the area.
+fn tall_offer() -> (View, UiModel) {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(360.0, 720.0));
+    i_slint_core::window::WindowInner::from_pub(view.window().window())
+        .context()
+        .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(28.0)));
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.contacts_listed(vec![contact(
+        "c1",
+        "Augusta Ada King, Countess of Lovelace, née Byron, of the Royal Society",
+        P,
+    )]);
+    let _ = shown(&mut view, &mut model, P);
+    // The composer focused as a person reaches it, by Tab, then the
+    // keyboard up over it.
+    focus_on(&view, "h");
+    for _ in 0..4 {
+        if view.window().get_focus_id() == "composer" {
+            break;
+        }
+        key(&view, slint::platform::Key::Tab);
+        settle();
+    }
+    view.window().set_keyboard_overlap(300.0);
+    settle();
+    view.render(&model);
+    settle();
+    (view, model)
+}
+
+/// The offer's Flickable, and whether `e` lies wholly inside what it
+/// shows.
+fn inside_the_offer_area(view: &View, control: &ElementHandle) -> bool {
+    let area = ElementHandle::find_by_element_id(view.window(), "AppWindow::offer-flick")
+        .next()
+        .expect("the offer's area");
+    let (top, height) = (area.absolute_position().y, area.size().height);
+    let (at, size) = (control.absolute_position().y, control.size().height);
+    at >= top - 0.5 && at + size <= top + height + 0.5
+}
+
+/// Contact-cards §5.3 and §9 item 29 (d) (at 6308ef978): taller than the
+/// area -- 200 % text, narrow, the keyboard up -- the offer starts at the
+/// area's top and the area scrolls; Share a card, below the fold, is
+/// reached by Tab (Shift+Tab from the composer), which brings it inside
+/// the area, its ring neither cut nor over the line, and by scrolling.
+/// Mutations: the offer's area not scrolling (its content no taller than
+/// it: the button stays below its end); focus not showing the area's end
+/// (the toolkit's scroll brings the button in and cuts its ring).
+#[test]
+fn the_offer_scrolls_and_share_a_card_is_reached_in_a_short_pane_at_large_text() {
+    use slint::platform::Key;
+    let (view, model) = tall_offer();
+    let line = offer_text(&model, &direct(P));
+    let area = ElementHandle::find_by_element_id(view.window(), "AppWindow::offer-flick")
+        .next()
+        .expect("the offer's area");
+    let text_top = labelled(&view, &line)[0].absolute_position().y;
+    assert!(
+        (text_top - area.absolute_position().y).abs() < 12.0,
+        "starts at the area's top: {text_top} against {}",
+        area.absolute_position().y
+    );
+    // The testing tree leaves out what the area clips: below its end,
+    // Share a card is not found.
+    assert!(
+        offer_buttons(&view).is_empty(),
+        "control: Share a card starts below the area's end"
+    );
+    assert_eq!(view.window().get_focus_id(), "composer", "control: typing");
+    key(&view, Key::Backtab);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-offer", "Shift+Tab");
+    let button = offer_buttons(&view);
+    assert_eq!(button.len(), 1, "focused, drawn");
+    assert!(
+        inside_the_offer_area(&view, &button[0]),
+        "focused, inside the area"
+    );
+    if let Some(over) = common::ring_overdraws(view.window()) {
+        assert!(over.is_empty(), "the ring covers {over:#?}");
+        let cut = common::ring_cut(view.window()).expect("the ring");
+        assert!(cut.is_empty(), "the ring cut: {cut:#?}");
+    }
+
+    // By scrolling, the keyboard's focus left where it was.
+    let (view, _model) = tall_offer();
+    let area = ElementHandle::find_by_element_id(view.window(), "AppWindow::offer-flick")
+        .next()
+        .expect("the offer's area");
+    area.scroll(0.0, -2_000.0);
+    settle();
+    let button = offer_buttons(&view);
+    assert_eq!(button.len(), 1, "scrolled, drawn");
+    assert!(
+        inside_the_offer_area(&view, &button[0]),
+        "scrolled, inside the area"
+    );
 }

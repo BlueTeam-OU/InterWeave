@@ -2048,3 +2048,88 @@ fn a_render_that_changes_nothing_leaves_every_message_row_equal() {
         assert!(was == is, "row {index} made again differs");
     }
 }
+
+// --- the empty conversation's offer, shown again (contact-cards §5.3) -----
+
+/// The only row, pending, Cancelled from its menu by the keyboard; then
+/// its Undo restored. What the window holds after each: the offer's text
+/// and where focus is.
+fn cancel_the_only_row(
+    view: &mut View,
+    seed: fn(&mut UiModel, &TransportIdentity),
+) -> Vec<(String, String)> {
+    let mut model = UiModel::new();
+    let alice = peer();
+    seed(&mut model, &alice);
+    open(view, &mut model, &direct(&alice));
+    let shown = |view: &View| {
+        (
+            view.window().get_share_offer().to_string(),
+            view.window().get_focus_id().to_string(),
+        )
+    };
+    let mut drawn = vec![shown(view)];
+    let at = handle(view, 0);
+    let actions = view
+        .window()
+        .get_messages()
+        .row_data(0)
+        .expect("a row")
+        .actions;
+    let cancel = (0..actions.row_count())
+        .find(|i| {
+            actions
+                .row_data(*i)
+                .is_some_and(|a| a.text == text(UiText::Cancel))
+        })
+        .expect("Cancel in the row's menu");
+    menu_by_keyboard(view, at);
+    tab_to(view, &format!("action:{at}:{cancel}"));
+    press_focused(view);
+    let intents = turn(view, &mut model);
+    let Some(Intent::Cancel(row)) = intents.first().cloned() else {
+        panic!("Cancel: {intents:?}");
+    };
+    model.cancel_requested(row);
+    model.client_event(ClientEvent::Outbound(OutboundUpdate {
+        row,
+        app_message_id: AppMessageId::parse(format!("{:032x}", 2)).expect("id"),
+        status: OutboundStatus::Cancelled {
+            may_have_reached: false,
+        },
+        last_code: None,
+    }));
+    model.cancelled(row, true);
+    let _ = turn(view, &mut model);
+    elapse(50);
+    slint::platform::update_timers_and_animations();
+    drawn.push(shown(view));
+    let id = model.snackbar().expect("the Cancel's snackbar").id;
+    let _ = model.undo(id);
+    model.restored(row, RowId::from_stored(50));
+    let _ = turn(view, &mut model);
+    elapse(50);
+    slint::platform::update_timers_and_animations();
+    drawn.push(shown(view));
+    drawn
+}
+
+/// Contact-cards §5.3 and §9 item 29 (b) (at 6308ef978): a Cancel of the
+/// conversation's only pending message shows the offer again and it takes
+/// no focus -- focus follows message-swipe §7's removal rule, the header
+/// title with no row left -- and the Cancel's Undo brings the row back and
+/// takes the offer away. The same for one's own only card row. Mutation:
+/// the removal rule's header target handed to the offer's button.
+#[test]
+fn a_cancel_of_the_only_row_shows_the_offer_again_without_focus() {
+    let message: fn(&mut UiModel, &TransportIdentity) = |model, to| pending(model, 2, to, "out");
+    let card: fn(&mut UiModel, &TransportIdentity) = |model, to| own_card(model, 2, to, "Ada");
+    let mut view = view();
+    for (case, seed) in [("message", message), ("own card", card)] {
+        let seen = cancel_the_only_row(&mut view, seed);
+        assert_eq!(seen[0].0, "", "{case}: control, a row shown");
+        assert_ne!(seen[1].0, "", "{case}: cancelled, the offer");
+        assert_eq!(seen[1].1, "header-title", "{case}: the removal rule");
+        assert_eq!(seen[2].0, "", "{case}: the Undo's row, no offer");
+    }
+}
