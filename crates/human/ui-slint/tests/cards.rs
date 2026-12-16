@@ -8097,8 +8097,13 @@ fn the_offer_is_drawn_centred_in_an_empty_direct_conversation_and_opens_the_shee
 /// Section 5.3 and section 9 item 1: the offer takes no focus as the
 /// conversation opens, and Tab reaches Share a card after the header and
 /// before the composer; its focus ring covers nothing and is not cut.
-/// Mutations: the button given `focus-wanted: true`; the offer declared
-/// before the list; the spacing under the line below the ring's reach.
+/// Mutations: the button given `focus-wanted: true`; the spacing under
+/// the line below the ring's reach. Not one: the offer declared before
+/// the list -- the empty list holds no control, so the walk is the same,
+/// and that mutation passed every ui-slint test, the pointer tap on the
+/// button in
+/// `the_offer_is_drawn_centred_in_an_empty_direct_conversation_and_opens_the_sheet`
+/// included (#927 F8, 2026-12-16).
 #[test]
 fn the_offer_takes_no_focus_on_open_and_tab_reaches_it_between_header_and_composer() {
     let mut view = view();
@@ -8238,6 +8243,102 @@ fn the_sheet_closed_without_share_returns_to_the_offer_or_the_title() {
         vec![Intent::ShareCard(direct(P))]
     );
     on_the_title(&view, "after Share");
+}
+
+/// Section 5.3 and section 9 item 1 across the card page (#927 F6): a
+/// sheet the offer opened while the key cannot be used, left by Open your
+/// card and shown again by the card page's Back, closes without Share --
+/// Cancel or Escape -- to the offer's Share a card, as its first showing
+/// would; not to More options, which the sheet shown again would close to
+/// were its origin lost on the way. Mutation (as run): `return_from_cards`
+/// not setting `share-from-offer` -- fails on "more-options".
+#[test]
+fn a_sheet_the_offer_opened_closes_to_it_after_the_card_page() {
+    use interweave_human_ui_model::KeyProblem;
+    use slint::platform::Key;
+    /// One way the sheet closes without Share.
+    type Close = fn(&View);
+    let closes: [(&str, Close); 2] = [
+        ("Cancel", |view| press(view, text(UiText::Cancel))),
+        ("Escape", |view| key(view, Key::Escape)),
+    ];
+    for (how, close) in closes {
+        let mut view = self::view();
+        view.window()
+            .window()
+            .set_size(slint::PhysicalSize::new(900, 1400));
+        let mut model = UiModel::new();
+        model.identity_shown(keyless(KeyProblem::Damaged));
+        tabbed_to_the_offer(&mut view, &mut model);
+        key(&view, Key::Return);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{how}: opened from the offer"
+        );
+        press(&view, text(UiText::KeyOpenCard));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert_eq!(
+            view.window().get_cards_page(),
+            interweave_human_ui_slint::CardsPage::OwnCard,
+            "{how}: control: the card page, from the sheet"
+        );
+        press(&view, text(UiText::BackToConversations));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{how}: control: back to the sheet"
+        );
+        close(&view);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(!view.window().get_share_open(), "{how}: closed");
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-offer",
+            "{how}: the offer still shown: its button"
+        );
+    }
+}
+
+/// #927 F6's related risk: the sheet's origin goes with every close, so
+/// no sheet opened later inherits it -- the sheet closed from Rust
+/// (`render_share`, as the conversation shown stops offering Share) as
+/// much as by Cancel in app.slint. The overflow's Share sets the origin
+/// itself; a sheet Rust opens again (`return_from_cards`,
+/// `share_after_select`) sets it too, so what this pins is the reset on
+/// the close. Mutation (as run): `render_share` closing the sheet without
+/// clearing `share-from-offer` -- fails on "closed from Rust".
+#[test]
+fn a_sheet_closed_from_rust_leaves_no_origin_to_the_next() {
+    use slint::platform::Key;
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    tabbed_to_the_offer(&mut view, &mut model);
+    key(&view, Key::Return);
+    settle();
+    assert!(view.window().get_share_open(), "opened from the offer");
+    assert!(view.window().get_share_from_offer(), "control: its origin");
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(!view.window().get_share_from_offer(), "closed by Cancel");
+
+    key(&view, Key::Return);
+    settle();
+    assert!(view.window().get_share_from_offer(), "control: open again");
+    let room = ConversationKey::Channel(ChannelId::parse("room").expect("a channel"));
+    view.select(room);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(
+        !view.window().get_share_open(),
+        "control: closed from Rust in a channel"
+    );
+    assert!(!view.window().get_share_from_offer(), "closed from Rust");
 }
 
 /// Section 5.3 in a 360 px window, left to right and right to left, under

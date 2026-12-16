@@ -407,7 +407,8 @@ async fn page_to_top(
 
 /// The open conversation's `EarlierUnread` line, reached as a keyboard
 /// reaches it: from the message field, focus moved back one key at a
-/// time, the tree read after each, until the line is in the tree or a
+/// time, each key's move heard ([`FocusMoves`]) and then the tree read,
+/// until the line is in the tree or a
 /// `RowsNotShown` line is, whatever its count: the caller waits for the
 /// one it expects, so a wrong count fails there, naming it. The list exports only what is in
 /// view, and the line, above the oldest row, is out of view at the
@@ -430,18 +431,30 @@ async fn step_to_line(window: &Window<'_>, client: &App) -> Option<String> {
         .await;
     let (x, y, w, h) = window.extents(&field).await;
     let pid = client.child.id();
+    let mut moves = window.focus_moves().await;
     tokio::task::block_in_place(|| {
         Hand::new().click(pid, x + w / 2, y + h / 2);
     });
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while window.focused_now(&field).await != Some(true) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the click never focused the message field\n{}",
+            client.log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    moves.settle(MOVE_QUIET).await;
     // A row a stop or more, as in `page_to_top`. Bounded by keys, not by
     // a clock: a read of the tree after each key costs about half a
     // second here and more under load, past PATIENCE for a page of rows.
+    // Each key's move is heard before the tree is read and the next key
+    // pressed, as `page_to_top`'s are: a key pressed on a read alone can
+    // land past the line before a read shows it (#927 F3).
     let mut tree = Vec::new();
     for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
-        tokio::task::block_in_place(|| {
-            std::thread::sleep(KEY_SETTLE);
-            Hand::new().shift_tab();
-        });
+        tokio::task::block_in_place(|| Hand::new().shift_tab());
+        window.next_focused(&mut moves, || client.log()).await;
         tree = window.read().await;
         if let Some(line) = tree.iter().find(|e| any_earlier_unread(e)) {
             return Some(line.name.clone());
@@ -581,13 +594,10 @@ fn names_a_card(e: &Element) -> bool {
         || (e.role == "button" && e.name == text(UiText::CardAccept))
 }
 
-/// What a key is given to land before the next, where its move is not
-/// heard (`step_to_line`).
-const KEY_SETTLE: Duration = Duration::from_millis(150);
-
-/// The quiet that ends what a click moved before a walk's first key, and
-/// how long a walk that heard its target listens for a key's move after
-/// it (`page_to_top`): wide against a loaded host, paid once a walk.
+/// The quiet that ends what a click moved before a walk's first key
+/// (`page_to_top`, `step_to_line`), and how long a walk that heard its
+/// target listens for a key's move after it (`page_to_top`): wide
+/// against a loaded host, paid once a walk.
 const MOVE_QUIET: Duration = Duration::from_secs(1);
 
 /// The relist lines `log` holds, in order.

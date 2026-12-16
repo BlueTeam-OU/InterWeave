@@ -2104,13 +2104,19 @@ mod tests {
     }
 
     /// Contact-cards §5.3, "The offer in an empty conversation": a direct
-    /// conversation on a route that shows no item offers a card, and a
-    /// channel never does. Mutation: the offer asked of `share_card`
-    /// alone (a channel would not tell it apart, the first item would).
+    /// conversation on a route that shows no item offers a card, one that
+    /// shows a received message does not, and a channel never does.
+    /// Mutation (as run): the offer asked of `share_card` alone -- a
+    /// channel would not tell it apart; fails on "an item shown".
     #[test]
     fn the_offer_stands_in_an_empty_direct_conversation_and_never_in_a_channel() {
-        let model = UiModel::new();
+        let mut model = UiModel::new();
         assert!(model.share_card_offered(&direct(P, "human")));
+        received_on(&mut model, 1, P);
+        assert!(
+            !model.share_card_offered(&direct(P, "human")),
+            "an item shown"
+        );
         let channel = ConversationKey::Channel(
             interweave_transport_api::ChannelId::parse("room").expect("a channel"),
         );

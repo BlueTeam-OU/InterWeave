@@ -1470,8 +1470,9 @@ ui_texts! {
     /// the conversation's.
     // PLACEHOLDER (en)
     ShareCardOffer => "Let {title} see your name instead of a PeerId.",
-    /// Details: when this identity's card was shared here, this session;
-    /// `{date}` the day.
+    /// Details: when this identity's card was last shared here, as
+    /// stored (`card_shared_at`, told by the start and by each Accepted
+    /// since); `{date}` the day.
     // PLACEHOLDER (en)
     DetailsCardShared => "You shared your card here on {date}.",
     /// Details: no card shared here.
