@@ -5,7 +5,7 @@ topic: "en-conditions-kept-whole"
 description: "a wording pass never narrows or widens a condition: else branches, quoted conditions, a condition over two rules, a hypothetical's if, a note's says"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 12f200eeb125fe4c
+  - a47c22a02186c4da
   - fd42f5d3f518876e
 ---
 
@@ -110,6 +111,20 @@ On j536 (#855, cards §6.3, commit 41ab2182f), a sentence read "a contact given 
 **Why:** when a condition joins two moments with "or", a reader applies every result to both moments, even a result that exists at only one.
 
 **How to apply:** for each result of an "X or Y" condition, check that the result can happen at X and at Y. If it cannot, say at which moment it happens.
+
+### An added alternative drops the first one's qualifier
+On j545 (#859, commit af4f3acb7), the author added a second case to a condition in identity-key §10's preamble: "where the line names two identities with the same name, or is shown on the page of one and names the other". "With the same name" was inside the first case only, so the new case lost it. The parallel text in identities §6.1 had "and the two names are the same" after both cases, but "A, or B, and C" can bind C to B alone. Fixed in adc8e2bd5: "names another with the same name" in the preamble, and "and in either case the two names are the same" in §6.1.
+
+**Why:** a qualifier written inside the first case of an "or" does not carry over to a case added after it. A trailing "and C" after "A, or B" reads as belonging only to B.
+
+**How to apply:** when a case is added to a condition, check every place that states the condition (the rule, its table row, other specs' preambles). Each case either repeats the qualifier, or the qualifier follows "in either case".
+
+### "Counting toward" weakens a side limit
+On j596 (#916, commit 106f40d33), a draft rewrote "the nearest control ... on the action's side of where the anchor stood" as "nearest ... to where the anchor stood, counting from there toward the action". The cold read took "counting toward" as a preference, so a builder might search the other side when nothing is found. "On the action's side of" is a limit; it was kept.
+
+**Why:** a direction phrase ("counting toward", "starting from") reads as an order of search, not a boundary.
+
+**How to apply:** when a rule restricts a search to one side or set, keep the restricting phrase ("on the X side of", "only among"); do not rephrase it as a direction.
 
 *References: en-edits-move-nearby-meaning, en-new-case-rechecks-its-rule, en-or-pairs-and-frames, en-qualifiers-are-claims, interweave-test-step-prose, solution-carried-2026-10-10*
 

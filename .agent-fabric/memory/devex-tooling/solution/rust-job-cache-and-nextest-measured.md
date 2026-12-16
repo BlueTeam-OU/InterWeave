@@ -5,7 +5,7 @@ topic: "rust-job-cache-and-nextest-measured"
 description: "InterWeave rust CI job — cargo target cache sizes, nextest gains, and how a warm cache was measured before merge (PR #288, 2026-10-16)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-14"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 5dae63d84f29ef28
+  - bc80fb0a6e78e423
   - d0165dbbd8fbb99c
   - ff9031ac180165cb
 ---
@@ -30,7 +31,7 @@ Cache size:
 - `tools/ci/prune_cargo_target.sh` drops the workspace's own builds. That leaves 4.7 GB, which saves as about 1.24 GB compressed.
 - The repo's Actions cache was already over its 10 GB limit. Most of that is CodeQL default-setup java dependency caches, 508 MB each, mostly on pull refs.
 
-The remaining 3m36s of the warm test build is workspace crates plus linking 204 debuginfo binaries. Debuginfo is the next lever (for example `line-tables-only` in CI), and it was not tried.
+The remaining 3m36s of the warm test build is workspace crates plus linking 204 debuginfo binaries. Debuginfo: since 54e97f070 (2026-10-21) `[profile.dev] debug = "line-tables-only"` is on main for every build, CI included, so that lever is spent; `none` would drop file:line from a CI panic (j426 checked, 2026-12-12).
 
 How the warm run was measured before merge:
 1. A temporary commit saved the cache from `pull_request`.

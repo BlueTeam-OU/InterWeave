@@ -5,13 +5,14 @@ topic: "en-references-name-their-section"
 description: "a bare section number, the check, an exception, a locator, a before: each reference names its spec, check, rule or text"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 382a4de37d9d882c
   - 8343e2451153df0b
   - ccacb2436b294259
 ---
@@ -67,6 +68,13 @@ In the identity note's revision notes (design/2026-10-19-android-identity.md), a
 
 **Why:** a test case is not a speaker, and "it ... it" in one clause gives two referents.
 **How to apply:** in a revision note's "Before," sentence, make the acceptance, row or section the subject, and name the run inside the clause. See the section name-the-referent in [[en-pointers-name-their-target]].
+
+**a pointer's place word is checked against the cited section: "in the conversation's menu (swipe spec §10)" was the header**
+
+In look §5's "Back to Chats" bullet (7cf5df3c7, j576), "Hide conversation in the conversation's menu (swipe spec §10)" named a place the cited section does not give: swipe §10 puts the control in the conversation's header. Fixed to "header" in 018b0cff4 and named in the reply for the author to confirm.
+
+**Why:** a builder looks for the control where the pointer says, not where the cited section says.
+**How to apply:** for each "X in the Y (spec §N)", open §N and check that Y is its word for the place; a different place word is a second-pass finding, changed and named for the author.
 
 *References: cold-read, en-conditions-kept-whole, en-pointers-name-their-target, interweave-test-step-results-and-logs, jobs-messages-and-memory, supply-branches-and-commits*
 

@@ -5,13 +5,14 @@ topic: "jobs-notes-and-copies"
 description: "jobs: read the notes before redoing a job, stand in the job's copy before work, a memory description must parse"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 543362e03e29d697
   - 62cadc963b5fbca5
   - 7171be6ab1534720
   - b9644654d663936f
@@ -61,6 +62,8 @@ delivered), check the carrier's commit on origin and its reply, then `fabric-job
 reply:…` with the carrier's artifacts. Do not redo the work or send a second reply.
 Related: [[gzapp-english-holder]].
 
+The guard also covers a second for/ branch inside the same job. On 2026-12-07 (j542) I prepared range 2 in a scratch worktree (`git worktree add <scratchpad>/r2 <head>`), and the guard refused its commit: a path that is outside the copy, or that the guard cannot resolve (a `$W` variable), counts as outside. What worked: `git diff > patch` in the scratch worktree, `git worktree remove`, check out the second for/ branch in the job's copy, `git apply`, commit there. **How to apply:** when a job asks for two for/ branches, do them one after the other in the job's copy, not in parallel worktrees. Never put a scratch path or a variable in a command that commits or pushes.
+
 ### memory-description-parses
 
 **A memory description that holds quotes or ": " is one double-quoted YAML string with each inner quote escaped; an anchors: item with an apostrophe is double-quoted too; parse the front matter after writing it**
@@ -84,4 +87,4 @@ On 2026-12-03 the drain held 7 of my merged topics and listed 8 more as oversize
 
 *Anchors: `design/2026-10-22-add-a-peer.md::Onboarding's third step`, `agent-fabric:runtime/claude-code/hooks/job-copy-guard.py::outside J's working copy and worktree`, `agent-fabric:memory/README.md::description written as a retrieval cue`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-07 (language-culture)*
