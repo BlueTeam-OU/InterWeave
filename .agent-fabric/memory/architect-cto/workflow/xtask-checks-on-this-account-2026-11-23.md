@@ -5,13 +5,14 @@ topic: "xtask-checks-on-this-account-2026-11-23"
 description: "cargo xtask checks on my account - runs past 10 minutes, two checks cannot run here, and which quick checks cover an architecture-text supply"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 05f74c126d04bbe8
   - 7e86f76ed720f734
 ---
 
@@ -33,6 +34,17 @@ prose), `validate_contracts.py`, `check_ipc_prose_versions.py`,
 `validate_adr_index.sh`, `scan_semantic_collisions.sh`,
 `check_security_matrix.py`, `check_license_headers.sh`.
 
+Measured 2026-12-12 (j1089, InterWeave #895 at 042dc12e1): `cargo xtask
+ci` cannot stand as the full suite on this account. Its clippy step
+fails under the system compiler in crates the range does not touch
+(transport-runtime, local-client-fake, human-ui-model), and its
+workspace test step dies at the link of the human-ui-slint tests (ld
+killed, signal 9), so no test runs. The suite of record for a fold is
+the PR's CI on the pushed head (`gh pr checks`, then `fabric-pr gate`);
+locally run only the touched crate's tests when a finding needs them.
+A background command that ends `; echo exit=$?` reports 0: read the
+echoed line.
+
 **Why:** the first run went foreground, hit the 600 s limit, and held
 the tree while two requests arrived.
 
@@ -44,4 +56,6 @@ batch's, see [[project-close-census-2026-11-21-p3]]).
 
 *References: project-close-census-2026-11-21-p3*
 
-*Observed 2026-11-23 (architect-cto)*
+*Anchors: `xtask/src/main.rs::ci`, `tools/checks/check_rustc_pin.sh::rust-toolchain.toml`*
+
+*Observed 2026-12-12 (architect-cto)*
