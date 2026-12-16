@@ -8864,14 +8864,6 @@ fn add_your_name_returns_to_the_sheet_on_back_and_on_save() {
 #[test]
 fn every_share_sheet_form_fits_a_phone_with_large_text() {
     use interweave_human_ui_model::{CardFit, KeyProblem, OwnKey};
-    use slint::platform::Key;
-    fn flick(view: &View) -> ElementHandle {
-        ElementHandle::find_by_element_id(view.window(), "AppWindow::share-flick")
-            .next()
-            .expect("the sheet's scroll")
-    }
-    let (width, height) = (360.0_f32, 740.0_f32);
-    let long = "Adalovelacebyronkingnoelmilbankeoftheroyalsocietyofmathematicians Lovelace";
     let ready = || OwnKey::Ready {
         fingerprint: "0123456789abcdef".to_owned(),
     };
@@ -8883,7 +8875,7 @@ fn every_share_sheet_form_fits_a_phone_with_large_text() {
     };
     // Each form: its identity, its fit, and the sheet's controls in Tab
     // order with what each is labelled.
-    let forms: [(&str, bool, IdentityView, CardFit, Vec<(&str, &str)>); 7] = [
+    let forms: [SheetForm; 7] = [
         (
             "fits",
             false,
@@ -8960,7 +8952,36 @@ fn every_share_sheet_form_fits_a_phone_with_large_text() {
             ],
         ),
     ];
-    for (name, rtl, identity, fit, controls) in forms {
+    for form in forms {
+        the_sheet_fits_a_phone(form);
+    }
+}
+
+/// A form of the share sheet: its name, its direction, the identity and
+/// fit it is drawn for, and its controls in Tab order with what each is
+/// labelled ("" for the key's folder, which a field shows).
+type SheetForm = (
+    &'static str,
+    bool,
+    IdentityView,
+    interweave_human_ui_model::CardFit,
+    Vec<(&'static str, &'static str)>,
+);
+
+/// The share sheet's scroll.
+fn share_flick(view: &View) -> ElementHandle {
+    ElementHandle::find_by_element_id(view.window(), "AppWindow::share-flick")
+        .next()
+        .expect("the sheet's scroll")
+}
+
+/// [`every_share_sheet_form_fits_a_phone_with_large_text`] for one form.
+fn the_sheet_fits_a_phone((name, rtl, identity, fit, controls): SheetForm) {
+    use slint::platform::Key;
+    let flick = share_flick;
+    let (width, height) = (360.0_f32, 740.0_f32);
+    let long = "Adalovelacebyronkingnoelmilbankeoftheroyalsocietyofmathematicians Lovelace";
+    {
         let case = format!("{name}, rtl {rtl}");
         let mut view = view();
         i_slint_core::window::WindowInner::from_pub(view.window().window())
