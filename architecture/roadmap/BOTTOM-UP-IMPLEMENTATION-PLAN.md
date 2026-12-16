@@ -4797,10 +4797,10 @@ met and toolkit-limited: **acceptance 24's "a scrolled-out anchor has
 not left", its clause that focus is still on the row the wheel scrolled
 out of view**; in the run of 2026-12-14 focus did not stay on that row,
 and the next Tab started at the page's first control. ADR-0039's
-accessibility revisit trigger is NOT fired by it: the toolkit's own Tab
-navigation already holds the rule the patch would apply at two sites,
-and whether the clause is a release criterion is the owner's at that
-gate. The bullet's other clauses (the snackbar still
+accessibility revisit trigger is not ruled on here: it reads on what
+fails a release criterion, so it is the owner's to fire at that gate,
+if the clause is held a release criterion and is still unmet. The
+bullet's other clauses (the snackbar still
 shown after 10 s, the list not scrolled back by the app) are not
 carried by this record and are the run's to state. The test of the
 carried clause is on main, ignored
