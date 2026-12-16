@@ -966,7 +966,7 @@ pub struct Identities {
     /// Whether Add is drawn and whether it opens the form.
     add_gate: AddGate,
     /// The identities whose card Done did not write, each with the form's
-    /// values, until a held list gives each a card's name: kept for the
+    /// values, until a held list says each card saved: kept for the
     /// session.
     cards_not_saved: Vec<(IdentityKey, AddValues)>,
     /// The identity whose page is shown, opened from its row.
@@ -1184,13 +1184,13 @@ impl Identities {
         let had_page = self.page.is_some();
         self.record_departures(&held);
         self.held = held;
-        // A card saved since: its row no longer says that it was not.
+        // A card saved since: its row no longer says that it was not. The
+        // saved mark, never the name's text: the route label saved as the
+        // name is a saved card
+        // (`a_card_not_saved_then_saved_with_the_label_as_its_name_drops_the_note`).
         let held = &self.held;
-        self.cards_not_saved.retain(|(key, _)| {
-            !held
-                .iter()
-                .any(|h| &h.key == key && h.card_name.as_deref().is_some_and(|n| !n.is_empty()))
-        });
+        self.cards_not_saved
+            .retain(|(key, _)| !held.iter().any(|h| &h.key == key && h.card_saved));
         let mut change = HeldChange::default();
         if self.front_held().is_none() {
             self.front = self.fallback();
@@ -2918,7 +2918,7 @@ impl Identities {
     /// A Create ended Done with `key` (identities §6.2 step 4): Your
     /// identities opens on its row (F6). `kept` is the form's values when
     /// its card was not saved: the row then says so (F9) and its page
-    /// opens holding them, until a held list gives it a card's name;
+    /// opens holding them, until a held list says its card saved;
     /// `None` when the card was saved. A row not held yet is not waited
     /// for: the title takes focus.
     pub fn added(&mut self, key: &IdentityKey, kept: Option<AddValues>) {
@@ -5131,8 +5131,8 @@ mod tests {
 
     /// F6 and F9, identities §6.2's last outcome: Done opens the list on
     /// the new row; with its card not saved the row is named by its
-    /// alias and says `IdentityCardNotSaved` until a held list gives it a
-    /// card's name, whatever else that list changes. A row not held yet
+    /// alias and says `IdentityCardNotSaved` until a held list says its
+    /// card saved, whatever else that list changes. A row not held yet
     /// sends focus to the title (Q-U5). The marks are as many as a
     /// profile holds. Mutation: the mark kept when the card is saved.
     #[test]
@@ -5140,6 +5140,7 @@ mod tests {
         let mut m = model(&["a", "b"]);
         let mut held = holding(&["a", "b", "c"]);
         held[2].card_name = None;
+        held[2].card_saved = false;
         m.held_changed(held.clone()).expect("held");
         m.added(&key("c"), Some(AddValues::default()));
         assert_eq!(focus(&m), Some(IdentityFocus::Row));
@@ -5158,6 +5159,7 @@ mod tests {
             "still no card"
         );
         held[2].card_name = Some("Name c".to_owned());
+        held[2].card_saved = true;
         m.held_changed(held).expect("held");
         assert_eq!(row(&page(&m), "c").card_not_saved, None, "saved");
 
@@ -5175,6 +5177,46 @@ mod tests {
         assert!(m.kept_values(&key("x0")).is_none(), "the oldest went");
     }
 
+    /// F9 with contact-cards §5.7.6: a row whose add-form card was not
+    /// written, later saved by the person with its route label kept as
+    /// the name, is a saved card -- the note goes, and its page holds the
+    /// form's values no more -- though its row still shows the alias, the
+    /// label being no name to show. A card read back with a name but not
+    /// saved keeps the note. Mutations (as run): `held_changed` clearing
+    /// the note on a non-empty `card_name` in place of `card_saved` --
+    /// fails on "a name read back, not saved"; clearing it never -- fails
+    /// on "the label saved as the name".
+    #[test]
+    fn a_card_not_saved_then_saved_with_the_label_as_its_name_drops_the_note() {
+        let mut m = model(&["a", "b"]);
+        let mut held = holding(&["a", "b", "c"]);
+        held[2].card_name = None;
+        held[2].card_saved = false;
+        m.held_changed(held.clone()).expect("held");
+        m.added(&key("c"), Some(AddValues::default()));
+        assert_eq!(
+            row(&page(&m), "c").card_not_saved,
+            Some(UiText::IdentityCardNotSaved)
+        );
+
+        held[2].card_name = Some("Name c".to_owned());
+        m.held_changed(held.clone()).expect("held");
+        assert_eq!(
+            row(&page(&m), "c").card_not_saved,
+            Some(UiText::IdentityCardNotSaved),
+            "a name read back, not saved"
+        );
+
+        held[2].card_name = None;
+        held[2].card_saved = true;
+        m.held_changed(held).expect("held");
+        let p = page(&m);
+        let c = row(&p, "c");
+        assert_eq!(c.card_not_saved, None, "the label saved as the name");
+        assert_eq!(c.name, "alias-c", "the alias still shown");
+        assert!(m.kept_values(&key("c")).is_none(), "no values held");
+    }
+
     /// With one identity held before, Done may come before the new
     /// identity is held: the list it opened shows once that identity is,
     /// a held list of one in between closing nothing (identities §6.2
@@ -5190,6 +5232,7 @@ mod tests {
         m.held_changed(one).expect("held");
         let mut held = holding(&["a", "c"]);
         held[1].card_name = None;
+        held[1].card_saved = false;
         m.held_changed(held).expect("held");
         let p = page(&m);
         assert_eq!(
@@ -5336,14 +5379,15 @@ mod tests {
 
     /// F9 and cards §5.2: the page of a row whose card Done did not write
     /// opens holding the form's values, as unsaved changes; another
-    /// row's page holds none, and once a held list gives that identity a
-    /// card's name its page holds none either. Mutation: the values not
+    /// row's page holds none, and once a held list says that identity's
+    /// card saved its page holds none either. Mutation: the values not
     /// kept by `added`.
     #[test]
     fn a_page_opened_from_a_card_not_saved_row_holds_the_forms_values_unsaved() {
         let mut m = model(&["a", "b"]);
         let mut held = holding(&["a", "b", "c"]);
         held[2].card_name = None;
+        held[2].card_saved = false;
         m.held_changed(held.clone()).expect("held");
         let values = AddValues {
             name: "Anna".to_owned(),
@@ -5359,6 +5403,7 @@ mod tests {
 
         m.act(IdentityIntent::ClosePage, false);
         held[2].card_name = Some("Anna Rossi".to_owned());
+        held[2].card_saved = true;
         m.held_changed(held).expect("held");
         m.act(IdentityIntent::OpenRow(key("c")), false);
         assert_eq!(opened_page(&m).unsaved, None, "its card saved since");
