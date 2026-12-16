@@ -14091,7 +14091,8 @@ export component AppWindow inherits Window {
         // shows what goes before anything is sent. Focus opens on Cancel
         // whenever the primary would send or none is offered: a disclosure
         // has no undo; on the primary that only opens the card page (Open
-        // your card, Add your name) otherwise.
+        // your card, Add your name) otherwise (tests/cards.rs
+        // `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
         if root.share-open: share := FocusScope {
             focus-on-click: false;
             focus-gained(reason) => {
@@ -14257,7 +14258,8 @@ export component AppWindow inherits Window {
                                 HorizontalLayout {
                                     spacing: 12px;
                                     // Exactly what goes: the initials in the photo's
-                                    // place when it cannot go (section 5.3).
+                                    // place when it cannot go (section 5.3; tests/cards.rs
+                                    // `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
                                     PhotoCircle {
                                         has-photo: root.own-has-photo && root.share-photo-goes;
                                         photo: root.own-photo;
@@ -14298,7 +14300,9 @@ export component AppWindow inherits Window {
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             // Only while the primary sends the card: empty in
-                            // "no name yet" and when nothing fits (section 5.3).
+                            // "no name yet" and when nothing fits (section 5.3;
+                            // tests/cards.rs
+                            // `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
                             if share.named && root.share-note != "": Text {
                                 text: root.share-note;
                                 wrap: word-wrap;

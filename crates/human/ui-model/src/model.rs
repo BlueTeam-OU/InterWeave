@@ -550,8 +550,8 @@ pub enum Intent {
     ShareCard(ConversationKey),
     /// The same card without its photo: the share sheet's Share without
     /// the photo, confirmed while the card with its photo was over the
-    /// payload limit (contact-cards design 5.3). Only
-    /// [`UiModel::share_card_without_photo`] makes one.
+    /// payload limit (contact-cards design 5.3), made by
+    /// [`UiModel::share_card_without_photo`].
     ShareCardWithoutPhoto(ConversationKey),
     /// Open the identity in front's key once more
     /// (design/2026-10-24-identity-key.md section 6). No intent makes a

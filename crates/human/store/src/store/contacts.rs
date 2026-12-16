@@ -626,7 +626,8 @@ pub struct OwnCard {
     /// [`HumanStore::ensure_own_card`] made it with and was never saved
     /// since -- contact-cards design 5.3's "No name yet" -- `true` from the
     /// first write of a name the person typed, whatever the name, the
-    /// label included. Local: never a member of the card as sent.
+    /// label included. Local: never a member of the card as sent
+    /// (app-core's `the_card_as_sent_is_the_same_whatever_the_saved_mark`).
     pub person_saved: bool,
 }
 

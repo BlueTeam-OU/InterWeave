@@ -1256,9 +1256,8 @@ impl View {
             | CardsInput::ChoosePhoto
             | CardsInput::PhotoPicked(..)) => return self.take_own_photo(model, photo),
             CardsInput::Share(key, without_photo) => {
-                // Shared only for the conversation still shown, by the
-                // model's own offer: never a channel, never on its own;
-                // in the form the sheet showed.
+                // Shared for the conversation still shown, by the
+                // model's own offer, in the form the sheet showed.
                 if self.shown.as_ref() == Some(&key) {
                     let intent = if without_photo {
                         model.share_card_without_photo(&key)
@@ -3264,7 +3263,9 @@ impl View {
         window.set_share_limit(limit.map_or("", text).into());
         // The note says what the primary sends, and stands only while
         // there is one that sends (section 5.3): with the photo, or of
-        // the name alone; none in "no name yet" or when nothing fits.
+        // the name alone; none in "no name yet" or when nothing fits
+        // (tests/cards.rs
+        // `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
         let note = action.map(|_| {
             if photo_goes {
                 UiText::ShareCardNote

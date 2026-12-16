@@ -6620,7 +6620,7 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         Intent::ShareCard(_) => UiText::ShareCard,
         // A restore is an Undo's, never a button of its own.
         Intent::MarkRead(_)
-        // The share sheet's own primary, never an item's.
+        // The share sheet's own primary raises it (`CardsInput::Share`).
         | Intent::ShareCardWithoutPhoto(_)
         | Intent::Send { .. }
         | Intent::OpenLink(_)

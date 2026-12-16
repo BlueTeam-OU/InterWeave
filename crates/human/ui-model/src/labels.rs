@@ -1482,7 +1482,8 @@ ui_texts! {
     // PLACEHOLDER (en)
     ShareCardTooLarge => "This card is too large to send in this conversation.",
     /// The share sheet, under the name, when the card's photo goes too:
-    /// never beside `ShareCardNoPhoto`, whose preview shows the initials.
+    /// never beside `ShareCardNoPhoto`, whose preview shows the initials
+    /// (ui-slint's `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
     // PLACEHOLDER (en)
     ShareCardWithPhoto => "With your photo",
     /// The offer an empty direct conversation shows over its Share a
