@@ -216,8 +216,13 @@ pub(crate) fn contact_directory(store: &HumanStore) -> Result<Vec<DirectoryConta
 /// placeholder, not a name: a view that names the identity from its card
 /// reads `None` here and falls to the alias (identities §6.1)
 /// (`an_added_identity_is_named_by_its_alias_after_its_card_page_was_read`).
+/// The rule is ui-model's, which the share sheet's "no name yet" reads too.
 pub(crate) fn chosen_card_name(card: &OwnCard) -> Option<String> {
-    if card.surname.is_none() && card.name == card.endpoint.as_str() {
+    if interweave_human_ui_model::card_name_is_placeholder(
+        &card.endpoint,
+        &card.name,
+        card.surname.as_deref(),
+    ) {
         return None;
     }
     Some(

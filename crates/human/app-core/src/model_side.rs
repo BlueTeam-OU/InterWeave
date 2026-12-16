@@ -2188,6 +2188,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             | Update::ContactUndoWithdrawn(_)) => self.contact_update(update),
             Update::CardUndosWithdrawn => self.model.card_undos_withdrawn(),
             Update::IdentityShown(identity) => self.model.identity_shown(identity),
+            Update::CardFit(fit) => self.model.card_fit_told(fit),
             Update::OwnPhotoPrepared { seq, photo } => self.model.own_photo_prepared(seq, photo),
             Update::KeyRetried(identity) => self.model.key_retried(identity),
             Update::CardShared { key, at } => self.model.card_shared(key, at),
@@ -2856,6 +2857,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 return None;
             }
             Intent::ShareCard(key) => Command::ShareCard(key),
+            Intent::ShareCardWithoutPhoto(key) => Command::ShareCardWithoutPhoto(key),
             Intent::ChooseOwnPhoto(chosen) => {
                 let seq = self.model.own_photo_chosen();
                 let basis = self.model.own_photo_basis();

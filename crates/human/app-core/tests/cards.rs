@@ -125,6 +125,17 @@ fn facade_with_wall(
     key: Option<IdentityKey>,
     wall: impl Fn() -> u64 + Send + Sync + 'static,
 ) -> FacadeSide<FakeNode, FakeNode> {
+    facade_at_limit(node, profile, key, wall, 49_152)
+}
+
+/// As [`facade_with_wall`], under a payload limit of `limit` bytes.
+fn facade_at_limit(
+    node: &FakeNode,
+    profile: &Profile,
+    key: Option<IdentityKey>,
+    wall: impl Fn() -> u64 + Send + Sync + 'static,
+    limit: usize,
+) -> FacadeSide<FakeNode, FakeNode> {
     // The store opens as the profile's identity, the one the client
     // leases: a client leases the identity its store speaks as.
     let store = HumanStore::open_profile(
@@ -142,7 +153,7 @@ fn facade_with_wall(
             client_kind: "human-client".to_owned(),
             endpoints: vec![profile.key_id.clone()],
             channels: vec![],
-            max_payload_bytes: 49_152,
+            max_payload_bytes: limit,
         },
         Box::new(|| WALL),
         0,
@@ -784,6 +795,223 @@ async fn share_without_a_key_sends_nothing() {
     )
     .expect("reopen");
     assert!(store.pending_outbound().expect("read").is_empty());
+}
+
+/// A limit the card with a noise photo is over and the card without it
+/// fits, and one neither fits: a card's fixed fields (its ids, key and
+/// signature) alone are some 400 bytes.
+const NO_PHOTO_FITS: usize = 2_000;
+const NOTHING_FITS: usize = 100;
+
+/// A JPEG of noise written straight into the identity's own card, under
+/// the photo bound: an image that compresses little, as a photo does,
+/// so the card with it is over [`NO_PHOTO_FITS`] even compressed.
+fn own_noise_photo(profile: &Profile) {
+    let mut seed = 0x2545_f491_u32;
+    let image = image::RgbImage::from_fn(96, 96, |_, _| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let [r, g, b, _] = seed.to_le_bytes();
+        image::Rgb([r, g, b])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image)
+        .write_to(&mut bytes, image::ImageFormat::Jpeg)
+        .expect("encoded");
+    let photo = bytes.into_inner();
+    assert!(
+        photo.len() <= interweave_human_chat_protocol::MAX_CARD_PHOTO_BYTES,
+        "{} bytes",
+        photo.len()
+    );
+    let mut store = HumanStore::open_profile(
+        &profile.paths,
+        &FilesystemCustody,
+        &human(),
+        StoreOptions::default(),
+    )
+    .expect("store");
+    store
+        .set_own_card(
+            &OwnCard {
+                endpoint: human(),
+                name: "Ada".to_owned(),
+                surname: None,
+                photo: Some(photo),
+            },
+            WALL,
+        )
+        .expect("set");
+}
+
+/// Contact-cards §5.3, "Too large for this profile": the sheet knows the
+/// card's fit before any send, once the session says this node's
+/// `PeerId` -- the card with its photo fits, fits only without it, or
+/// does not fit at all, by the limit -- and measures again when a Save
+/// changes the card. Nothing is sent by measuring. Mutations (as run):
+/// `measure_card_fit` answering `Fits` without asking `card_fits` --
+/// fails on "over the limit with the photo"; the `FitDue::Owed` set
+/// dropped from `set_own_card` -- fails on "after the photo was
+/// removed".
+#[tokio::test]
+async fn the_sheet_knows_the_cards_fit_before_any_send() {
+    use interweave_human_ui_model::ShareForm;
+    for (limit, photo, form) in [
+        (49_152, true, ShareForm::Share),
+        (NO_PHOTO_FITS, true, ShareForm::WithoutPhoto),
+        (NO_PHOTO_FITS, false, ShareForm::Share),
+        (NOTHING_FITS, true, ShareForm::TooLarge),
+        (NOTHING_FITS, false, ShareForm::TooLarge),
+    ] {
+        let (a, _b) = FakeNetwork::pair(node(), node());
+        let pa = profile();
+        if photo {
+            own_noise_photo(&pa);
+        } else {
+            let mut store = HumanStore::open_profile(
+                &pa.paths,
+                &FilesystemCustody,
+                &human(),
+                StoreOptions::default(),
+            )
+            .expect("store");
+            store
+                .set_own_card(
+                    &OwnCard {
+                        endpoint: human(),
+                        name: "Ada".to_owned(),
+                        surname: None,
+                        photo: None,
+                    },
+                    WALL,
+                )
+                .expect("set");
+        }
+        let mut alice = Root::new(facade_at_limit(&a, &pa, Some(key_of(&pa)), || WALL, limit));
+        alice.pump(0).await;
+        assert_eq!(
+            alice.model().share_form(),
+            form,
+            "at {limit}, photo {photo}: {:?}",
+            alice.updates
+        );
+        let store = HumanStore::open_profile(
+            &pa.paths,
+            &FilesystemCustody,
+            &human(),
+            StoreOptions::default(),
+        )
+        .expect("reopen");
+        assert!(store.pending_outbound().expect("read").is_empty());
+    }
+
+    // Measured again on a Save: the photo removed, the card fits.
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    own_noise_photo(&pa);
+    let mut alice = Root::new(facade_at_limit(
+        &a,
+        &pa,
+        Some(key_of(&pa)),
+        || WALL,
+        NO_PHOTO_FITS,
+    ));
+    alice.pump(0).await;
+    assert_eq!(alice.model().share_form(), ShareForm::WithoutPhoto);
+    alice.will(Intent::SetOwnCard {
+        name: "Ada".to_owned(),
+        surname: None,
+        photo: PhotoEdit::Remove,
+    });
+    alice.pump(1).await;
+    assert_eq!(
+        alice.model().share_form(),
+        ShareForm::Share,
+        "after the photo was removed"
+    );
+}
+
+/// Contact-cards §5.3: Share confirmed with the photo goes with the
+/// photo or not at all -- over the limit it fails closed, nothing
+/// committed and no row shown, never the card without its photo in its
+/// place. Mutation (as run): `share_card` building the card without its
+/// photo whatever the form -- a row goes.
+#[tokio::test]
+async fn a_share_confirmed_with_the_photo_that_no_longer_fits_sends_nothing() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    own_noise_photo(&pa);
+    let mut alice = Root::new(facade_at_limit(
+        &a,
+        &pa,
+        Some(key_of(&pa)),
+        || WALL,
+        NO_PHOTO_FITS,
+    ));
+    alice.pump(0).await;
+    let to_bob = direct(b.peer());
+    alice.will(Intent::ShareCard(to_bob.clone()));
+    alice.pump(1).await;
+    assert_eq!(
+        alice.failed(),
+        vec![(Command::ShareCard(to_bob.clone()), Failure::CardNotSent)]
+    );
+    assert!(alice.model().messages(&to_bob).is_empty(), "no row");
+    let store = HumanStore::open_profile(
+        &pa.paths,
+        &FilesystemCustody,
+        &human(),
+        StoreOptions::default(),
+    )
+    .expect("reopen");
+    assert!(store.pending_outbound().expect("read").is_empty());
+}
+
+/// Contact-cards §5.3 and §5.5: Share without the photo sends the card
+/// without it, which arrives with no photo, and the own card row shows
+/// what went: no photo. Mutation (as run): the photo kept in the row's
+/// `SentCard` -- fails on "the row shows what went".
+#[tokio::test]
+async fn share_without_the_photo_sends_and_shows_the_card_without_it() {
+    use interweave_human_ui_model::SentCard;
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (pa, pb) = (profile(), profile());
+    own_noise_photo(&pa);
+    let mut alice = Root::new(facade_at_limit(
+        &a,
+        &pa,
+        Some(key_of(&pa)),
+        || WALL,
+        NO_PHOTO_FITS,
+    ));
+    let mut bob = Root::new(facade(&b, &pb, None));
+    alice.pump(0).await;
+    bob.pump(0).await;
+    bob.open(&direct(a.peer()), 0).await;
+    let to_bob = direct(b.peer());
+    alice.will(
+        alice
+            .model()
+            .share_card_without_photo(&to_bob)
+            .expect("offered"),
+    );
+    alice.pump(1).await;
+    alice.pump(2).await;
+    assert!(alice.failed().is_empty(), "{:?}", alice.failed());
+    let rows = alice.model().messages(&to_bob);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(
+        rows[0].card,
+        Some(SentCard {
+            name: "Ada".to_owned(),
+            photo: None,
+        }),
+        "the row shows what went"
+    );
+    bob.pump(3).await;
+    let proposal = bob.model().proposals(&direct(a.peer()))[0].clone();
+    assert!(!proposal.has_photo, "it arrived without the photo");
 }
 
 /// Plan §29 (b), ADR-0059 decision 4: two cards of one name from two
