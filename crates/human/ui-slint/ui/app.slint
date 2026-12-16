@@ -11158,12 +11158,25 @@ export component AppWindow inherits Window {
                 // so it costs the pane no row; declared after the list and
                 // before the snackbar, the place `snack_wait` ranks it, so Tab
                 // reaches it after the header and before the composer. It
-                // takes no focus when the conversation opens.
-                if root.share-offer != "": VerticalLayout {
-                    x: 16px;
-                    width: parent.width - 32px;
+                // takes no focus when the conversation opens. Taller than the
+                // area -- large text, the keyboard up -- it starts at the
+                // area's top and scrolls in its own Flickable, which the
+                // toolkit scrolls to bring a focused Share a card into view;
+                // the padding keeps its ring inside the Flickable's clip
+                // (tests/cards.rs
+                // `the_offer_scrolls_and_share_a_card_is_reached_in_a_short_pane_at_large_text`).
+                if root.share-offer != "": offer-flick := Flickable {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: max(self.height, offer-box.preferred-height);
+                offer-box := VerticalLayout {
+                    x: 16px - FocusMode.ring-reach;
+                    width: offer-flick.width - 32px + 2 * FocusMode.ring-reach;
                     height: self.preferred-height;
-                    y: max(0px, (parent.height - self.preferred-height) / 2);
+                    y: max(0px, (offer-flick.height - self.preferred-height) / 2);
+                    padding: FocusMode.ring-reach;
                     // Room for the button's ring above it and its own.
                     spacing: 2 * FocusMode.ring-reach;
                     Text {
@@ -11190,9 +11203,17 @@ export component AppWindow inherits Window {
                                 root.share-from-offer = true;
                                 root.share-open = true;
                             }
-                            focused(k) => { root.focus-id = k; }
+                            // Focused, the area shows its end: the button
+                            // is the offer's last control, and the toolkit's
+                            // own scroll brings the button in but not its
+                            // ring, which the padding below it holds.
+                            focused(k) => {
+                                root.focus-id = k;
+                                offer-flick.content-y = min(0px, offer-flick.height - offer-flick.content-height);
+                            }
                         }
                     }
+                }
                 }
                 }
                 // The snackbar (swipe spec section 6): above the composer,

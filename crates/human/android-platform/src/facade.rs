@@ -918,6 +918,7 @@ mod closing_tests {
             contacts: Ok(Vec::new()),
             identity: None,
             migrated: None,
+            cards_shared: Vec::new(),
             migrated_unread: None,
             channels: interweave_human_app_core::ChannelsStart::default(),
         }
