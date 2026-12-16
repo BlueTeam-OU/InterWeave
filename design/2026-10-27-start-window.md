@@ -1071,10 +1071,8 @@ its desktop counterpart, through Slint's accessibility tree, runs now.
     (e) Plant one as the only row of a third conversation C: at start
     C is on Chats with badge 1 and the preview `CardPreviewReceived`;
     opened, its badge reads 0, it shows no item, and it shows the
-    empty-conversation offer `ShareCardOffer` (§6.1). No client builds
-    that offer yet (contact-cards §5.3), so the clause on
-    `ShareCardOffer` is not met on any platform until the offer is
-    built; the rest of the step is checked without that clause. In
+    empty-conversation offer `ShareCardOffer` (§6.1, contact-cards
+    §5.3). In
     the narrow layout, go back to Chats: C is still listed. In the
     wide layout, open another conversation: C is still listed.
     (f) On Android, remake the window (rotate, or the app locale
