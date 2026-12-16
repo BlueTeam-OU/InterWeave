@@ -6573,6 +6573,12 @@ export component AppWindow inherits Window {
     in property <bool> share-offered;
     in property <string> share-label;
     in-out property <bool> share-open;
+    // The offer in an empty direct conversation (section 5.3): its line,
+    // empty while the conversation shows an item, and whether the open
+    // sheet was opened from its Share a card, which every close of the
+    // sheet asks (`close-share`).
+    in property <string> share-offer;
+    property <bool> share-from-offer;
     in property <string> share-title;
     in property <string> share-preview-heading;
     in property <string> share-preview-name;
@@ -6781,9 +6787,27 @@ export component AppWindow inherits Window {
             root.go-to-contacts();
         }
     }
+    // Every way the sheet closes without Share -- Cancel, Escape, Back, a
+    // press on the scrim -- comes here, and Share through
+    // `close-share-to(true)`: focus goes back to what opened the sheet.
+    // Opened from the empty conversation's offer, that is the offer's
+    // Share a card while it still stands, else -- Share, or an item shown
+    // while the sheet was up took the offer away -- the header title,
+    // never the composer, which would open the keyboard unasked (section
+    // 5.3; tests/cards.rs
+    // `the_sheet_closed_without_share_returns_to_the_offer_or_the_title`).
     function close-share() {
+        root.close-share-to(false);
+    }
+    function close-share-to(shared: bool) {
         root.share-open = false;
-        root.menu-closed-seq += 1;
+        if (root.share-from-offer) {
+            root.share-from-offer = false;
+            root.focus-target = !shared && root.share-offer != "" ? "share-offer" : "h";
+            root.focus-seq += 1;
+        } else {
+            root.menu-closed-seq += 1;
+        }
     }
 
     // Each way that puts another page in the editor's place asks first
@@ -11129,6 +11153,47 @@ export component AppWindow inherits Window {
                 }
                 }
                 }
+                // The offer in an empty direct conversation (contact-cards
+                // section 5.3): placed over the empty list and centred in it,
+                // so it costs the pane no row; declared after the list and
+                // before the snackbar, the place `snack_wait` ranks it, so Tab
+                // reaches it after the header and before the composer. It
+                // takes no focus when the conversation opens.
+                if root.share-offer != "": VerticalLayout {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    height: self.preferred-height;
+                    y: max(0px, (parent.height - self.preferred-height) / 2);
+                    // Room for the button's ring above it and its own.
+                    spacing: 2 * FocusMode.ring-reach;
+                    Text {
+                        text: root.share-offer;
+                        font-size: Type.body-large;
+                        wrap: word-wrap;
+                        min-width: 0px;
+                        min-height: self.preferred-height;
+                        horizontal-alignment: center;
+                        color: Palette.on-surface-variant;
+                        accessible-role: text;
+                        accessible-label: Drawn.spoken(self.text);
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        ActionButton {
+                            text: root.share-label;
+                            text-button: true;
+                            target: 48px;
+                            focus-key: "share-offer";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "share-offer";
+                            pressed => {
+                                root.share-from-offer = true;
+                                root.share-open = true;
+                            }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                    }
+                }
                 }
                 // The snackbar (swipe spec section 6): above the composer,
                 // never over it; one at a time.
@@ -12556,6 +12621,7 @@ export component AppWindow inherits Window {
                     rtl: root.rtl;
                     pressed => {
                         root.menu-open = false;
+                        root.share-from-offer = false;
                         root.share-open = true;
                     }
                     closed => { root.close-menu(); }
@@ -14105,7 +14171,7 @@ export component AppWindow inherits Window {
                             target: 48px;
                             focus-key: "share-confirm";
                             pressed => {
-                                root.close-share();
+                                root.close-share-to(true);
                                 root.share-confirmed();
                             }
                             focused(k) => { root.focus-id = k; }

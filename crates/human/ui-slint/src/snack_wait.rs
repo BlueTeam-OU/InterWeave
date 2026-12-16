@@ -621,6 +621,13 @@ impl Ranking for ConversationPage<'_> {
             "notice" => Rank(CONV_HEADER, 3, 0),
             "migrated-details" => Rank(CONV_HEADER, 4, 0),
             "unlock-details" => Rank(CONV_HEADER, 5, 0),
+            // The empty conversation's offer (contact-cards section 5.3),
+            // declared after the list and before the snackbar; it stands
+            // only while the list draws nothing, the end marks included.
+            // Not among `controls`: the order does not say whether it is
+            // drawn, and listed it would stand in for the last row leaving
+            // (`a_message_row_that_leaves_a_conversation_is_replaced_by_the_next_row`).
+            "share-offer" => Rank(CONV_BELOW, 0, 0),
             "channel-line" => Rank(CONV_BELOW, 1, 0),
             "channel-line-button" => Rank(CONV_BELOW, 2, 0),
             "identity-composer-try-again" => Rank(CONV_BELOW, 3, 0),
@@ -1780,6 +1787,9 @@ mod tests {
             "send",
         ];
         ascending(&page, &keys);
+        // The empty conversation's offer, after the rows and before the
+        // snackbar's action (it never stands beside an end mark).
+        ascending(&page, &["item:12", "share-offer", "undo", "composer"]);
         assert_eq!(page.rank("channel-snack-action"), page.rank("undo"));
         assert_eq!(page.rank("item:99"), None, "a row no longer drawn");
         // The notice card reports "notice" (NoticeCard's default

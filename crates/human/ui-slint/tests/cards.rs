@@ -152,6 +152,19 @@ fn press(view: &View, label: &str) {
     slint::platform::update_timers_and_animations();
 }
 
+/// The overflow menu's Share a card, open: in an empty conversation the
+/// offer's button reads the same (contact-cards section 5.3), and this is
+/// the menu's.
+fn press_overflow_share(view: &View) {
+    let found: Vec<ElementHandle> = labelled(view, text(UiText::ShareCard))
+        .into_iter()
+        .filter(|e| e.type_name().as_deref() == Some("MenuItem"))
+        .collect();
+    assert_eq!(found.len(), 1, "the overflow's Share a card");
+    found[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+}
+
 /// Let a view's one-shot timers run: a dialog's first focus. Two turns,
 /// since a row created on the first turn starts its own timer then.
 fn settle() {
@@ -1768,7 +1781,7 @@ fn closing_without_saving_after_a_pick_opens_no_share_sheet() {
     });
     let _ = shown(&mut view, &mut model, P);
     press(&view, text(UiText::MoreOptions));
-    press(&view, text(UiText::ShareCard));
+    press_overflow_share(&view);
     let _ = intents(&mut view, &mut model);
     settle();
     press(&view, text(UiText::KeyOpenCard));
@@ -2043,7 +2056,7 @@ fn share_shows_what_goes_first_and_sends_only_on_share_in_a_direct_conversation(
     });
     let _ = shown(&mut view, &mut model, P);
     press(&view, text(UiText::MoreOptions));
-    press(&view, text(UiText::ShareCard));
+    press_overflow_share(&view);
     assert!(
         intents(&mut view, &mut model).is_empty(),
         "opening the sheet sends nothing"
@@ -2063,7 +2076,7 @@ fn share_shows_what_goes_first_and_sends_only_on_share_in_a_direct_conversation(
     );
 
     press(&view, text(UiText::MoreOptions));
-    press(&view, text(UiText::ShareCard));
+    press_overflow_share(&view);
     assert!(
         intents(&mut view, &mut model).is_empty(),
         "opening the sheet sends nothing"
@@ -2999,7 +3012,7 @@ fn the_share_sheet_says_the_key_cannot_be_used_and_opens_the_card_page() {
     }));
     let _ = shown(&mut view, &mut model, P);
     press(&view, text(UiText::MoreOptions));
-    press(&view, text(UiText::ShareCard));
+    press_overflow_share(&view);
     let _ = intents(&mut view, &mut model);
     settle();
     for line in [
@@ -3664,7 +3677,7 @@ fn a_card_page_left_another_way_forgets_its_way_back() {
     let open_card_from_share = |view: &mut View, model: &mut UiModel| {
         let _ = shown(view, model, P);
         press(view, text(UiText::MoreOptions));
-        press(view, text(UiText::ShareCard));
+        press_overflow_share(view);
         let _ = intents(view, model);
         settle();
         press(view, text(UiText::KeyOpenCard));
@@ -7866,4 +7879,371 @@ fn bar_tab_order_contact_page_is_the_same_right_to_left() {
         &rtl,
         &["close-cards", "cards-title", "contact-options"],
     );
+}
+
+/// The identity whose card the offer's sheet shares: named, its key
+/// ready.
+fn sharer() -> IdentityView {
+    ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    )
+}
+
+/// The empty conversation's offer, as `key`'s title fills it.
+fn offer_text(model: &UiModel, key: &ConversationKey) -> String {
+    fill(
+        text(UiText::ShareCardOffer),
+        &[("title", &model.drawn_title(key))],
+    )
+}
+
+/// The offer's Share a card: the one button of that label, the overflow
+/// menu closed.
+fn offer_buttons(view: &View) -> Vec<ElementHandle> {
+    labelled(view, text(UiText::ShareCard))
+        .into_iter()
+        .filter(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .collect()
+}
+
+/// Put focus on the control `target` names, as a root's request does.
+fn focus_on(view: &View, target: &str) {
+    let window = view.window();
+    window.set_focus_target(target.into());
+    window.set_focus_seq(window.get_focus_seq().wrapping_add(1));
+    settle();
+}
+
+/// The empty conversation with P shown, Tab pressed from its header title
+/// to the offer's Share a card, which then holds keyboard focus.
+fn tabbed_to_the_offer(view: &mut View, model: &mut UiModel) {
+    let _ = shown(view, model, P);
+    settle();
+    focus_on(view, "h");
+    for _ in 0..4 {
+        if view.window().get_focus_id() == "share-offer" {
+            break;
+        }
+        key(view, slint::platform::Key::Tab);
+        settle();
+    }
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-offer",
+        "Tab reaches it"
+    );
+}
+
+/// Focus is on the conversation's header title, and not in the composer's
+/// field (contact-cards section 9 item 1: "the on-screen keyboard
+/// closed"), nor on a message row.
+fn on_the_title(view: &View, case: &str) {
+    settle();
+    // The composer's field reports "composer" as it gains focus, so a
+    // focus that reached it after the title would read so here.
+    assert_eq!(view.window().get_focus_id(), "header-title", "{case}");
+}
+
+/// Contact-cards section 5.3, "The offer in an empty conversation": an
+/// empty direct conversation shows `ShareCardOffer` with its title, and
+/// Share a card under it, centred where the empty list is; the button
+/// opens the share sheet and sends nothing. A channel shows no offer,
+/// and the first item takes it away. Mutations: the offer drawn for a
+/// channel; its button not opening the sheet; the button at the line's
+/// start.
+#[test]
+fn the_offer_is_drawn_centred_in_an_empty_direct_conversation_and_opens_the_sheet() {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(900.0, 700.0));
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    let _ = shown(&mut view, &mut model, P);
+    settle();
+    let line = offer_text(&model, &direct(P));
+    let drawn = labelled(&view, &line);
+    assert_eq!(drawn.len(), 1, "the offer's line once");
+    let buttons = offer_buttons(&view);
+    assert_eq!(buttons.len(), 1, "Share a card, the menu closed");
+    // Centred: the line's middle and the button's are one, and both are
+    // down in the empty list, between the header and the composer.
+    let middle = |e: &ElementHandle| e.absolute_position().x + e.size().width / 2.0;
+    let composer = ElementHandle::find_by_element_id(view.window(), "AppWindow::composer-box")
+        .next()
+        .expect("the composer");
+    let (line_mid, button_mid) = (middle(&drawn[0]), middle(&buttons[0]));
+    assert!(
+        (line_mid - button_mid).abs() < 1.0,
+        "the line's middle at {line_mid}, the button's at {button_mid}"
+    );
+    let composer_mid = middle(&composer);
+    assert!(
+        (line_mid - composer_mid).abs() < 40.0,
+        "in the pane's middle: {line_mid} against the composer's {composer_mid}"
+    );
+    let line_top = drawn[0].absolute_position().y;
+    assert!(
+        line_top > 200.0 && line_top < composer.absolute_position().y,
+        "down in the empty list, not at its top: {line_top}"
+    );
+    // A press of the pointer, as a person's mouse press makes it.
+    common::tap(view.window().window(), &buttons[0]);
+    slint::platform::update_timers_and_animations();
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "opening the sheet sends nothing"
+    );
+    assert!(view.window().get_share_open(), "the share sheet opens");
+    let title = model.drawn_title(&direct(P));
+    assert!(shows(
+        &view,
+        &fill(text(UiText::ShareCardTitle), &[("title", &title)])
+    ));
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+
+    let room = ConversationKey::Channel(ChannelId::parse("room").expect("a channel"));
+    view.select(room);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(view.window().get_share_offer(), "", "never in a channel");
+
+    view.select(direct(P));
+    let _ = intents(&mut view, &mut model);
+    assert!(shows(&view, &line), "control: back in P, the offer");
+    model.received(message(2, "hello", NOW));
+    let _ = intents(&mut view, &mut model);
+    assert!(!shows(&view, &line), "gone with the first item");
+    assert!(offer_buttons(&view).is_empty(), "its button with it");
+}
+
+/// Section 5.3 and section 9 item 1: the offer takes no focus as the
+/// conversation opens, and Tab reaches Share a card after the header and
+/// before the composer; its focus ring covers nothing and is not cut.
+/// Mutations: the button given `focus-wanted: true`; the offer declared
+/// before the list; the spacing under the line below the ring's reach.
+#[test]
+fn the_offer_takes_no_focus_on_open_and_tab_reaches_it_between_header_and_composer() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    let _ = shown(&mut view, &mut model, P);
+    settle();
+    assert_ne!(
+        view.window().get_focus_id(),
+        "share-offer",
+        "no focus on open"
+    );
+    focus_on(&view, "h");
+    let mut walk = Vec::new();
+    for _ in 0..3 {
+        key(&view, slint::platform::Key::Tab);
+        settle();
+        walk.push(view.window().get_focus_id().to_string());
+    }
+    assert_eq!(walk, ["more-options", "share-offer", "composer"]);
+    focus_on(&view, "h");
+    let checked = tab_each_ring_covers_nothing(&view, 3);
+    assert!(checked.contains("share-offer"), "{checked:?}");
+}
+
+/// Section 5.3 and section 9 item 1, "the offer's Share a card has focus
+/// and the offer goes": the counterparty's message arrives while the
+/// button holds focus, and focus goes to the header title -- not the
+/// composer, not the new row. Mutation: the focus rule in `render_share`
+/// removed (focus is left on the gone button).
+#[test]
+fn focus_on_the_offer_goes_to_the_title_when_an_item_comes() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    tabbed_to_the_offer(&mut view, &mut model);
+    model.received(message(2, "hello", NOW));
+    let _ = intents(&mut view, &mut model);
+    assert!(offer_buttons(&view).is_empty(), "the offer went");
+    on_the_title(&view, "a message arrived");
+}
+
+/// Section 5.3 (contact-cards at c2963f01a): an Undo that
+/// brings an item back takes the offer away as an arrival does, and
+/// focus on its button goes to the header title. Mutation: the focus rule
+/// in `render_share` removed.
+#[test]
+fn focus_on_the_offer_goes_to_the_title_when_an_undo_brings_an_item_back() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.received(message(2, "hello", NOW));
+    let _ = shown(&mut view, &mut model, P);
+    let item = model.messages(&direct(P))[0].key;
+    model.hide(item);
+    let _ = intents(&mut view, &mut model);
+    let line = offer_text(&model, &direct(P));
+    assert!(
+        shows(&view, &line),
+        "hidden: the conversation shows no item"
+    );
+    tabbed_to_the_offer(&mut view, &mut model);
+    let id = model.snackbar().expect("Hide's snackbar").id;
+    let _ = model.undo(id);
+    let _ = intents(&mut view, &mut model);
+    assert!(offer_buttons(&view).is_empty(), "the Undo brought it back");
+    on_the_title(&view, "an Undo brought the item back");
+}
+
+/// Section 5.3 and section 9 item 1 (contact-cards at c2963f01a), the
+/// sheet closed without Share, in any way: opened from the offer, Cancel
+/// and Escape each return focus to the offer's Share a card while the
+/// offer still shows; when an item arrived while the sheet was up, so the
+/// offer disappeared, each puts focus on the header title, never the
+/// composer. Back and a press on the scrim call the same `close-share`
+/// in app.slint, the one rule for every close. Share from the offer puts
+/// focus on the header title too. Mutations: `close-share` bumping the
+/// overflow's sequence alone (focus on More options); the offer's
+/// presence not asked (focus left on the gone button).
+#[test]
+fn the_sheet_closed_without_share_returns_to_the_offer_or_the_title() {
+    use slint::platform::Key;
+    /// One way the sheet closes without Share.
+    type Close = fn(&View);
+    let closes: [(&str, Close); 2] = [
+        ("Cancel", |view| press(view, text(UiText::Cancel))),
+        ("Escape", |view| key(view, Key::Escape)),
+    ];
+    for (n, (how, close)) in (2_i64..).zip(closes) {
+        let mut view = self::view();
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        tabbed_to_the_offer(&mut view, &mut model);
+        key(&view, Key::Return);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{how}: opened from the offer"
+        );
+        close(&view);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(!view.window().get_share_open(), "{how}: closed");
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-offer",
+            "{how}, the offer still shown: its button"
+        );
+
+        // Again, an item arriving under the sheet.
+        key(&view, Key::Return);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{how}: the sheet is up again"
+        );
+        model.received(message(n, "hello", NOW));
+        let _ = intents(&mut view, &mut model);
+        assert!(view.window().get_share_open(), "{how}: the sheet stays up");
+        assert_eq!(view.window().get_share_offer(), "", "{how}: the offer went");
+        close(&view);
+        let _ = intents(&mut view, &mut model);
+        assert!(!view.window().get_share_open(), "{how}: closed again");
+        on_the_title(&view, how);
+    }
+
+    // Share from the offer: the new row replaces the button.
+    let mut view = self::view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    tabbed_to_the_offer(&mut view, &mut model);
+    key(&view, Key::Return);
+    settle();
+    press(&view, text(UiText::ShareCardAction));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::ShareCard(direct(P))]
+    );
+    on_the_title(&view, "after Share");
+}
+
+/// Section 5.3 in a 360 px window, left to right and right to left, under
+/// a contact's long name with a word longer than the line: the offer's
+/// line wraps -- several lines tall where a short title's is one -- and
+/// it and its button stay inside the window. Mutation: the line's
+/// `wrap: word-wrap` dropped.
+#[test]
+fn the_offer_stays_inside_a_360_px_window_in_both_directions() {
+    let long = "Adalovelacebyronkingnoelmilbankeoftheroyalsocietyofmathematicians Lovelace";
+    let drawn = |name: &str, rtl: bool| {
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(360.0, 720.0));
+        view.window().set_rtl(rtl);
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        model.contacts_listed(vec![contact("c1", name, P)]);
+        let _ = shown(&mut view, &mut model, P);
+        settle();
+        let line = offer_text(&model, &direct(P));
+        (view, line)
+    };
+    for rtl in [false, true] {
+        let (short, short_line) = drawn("Bea", rtl);
+        let one_line = labelled(&short, &short_line)[0].size().height;
+        let (view, line) = drawn(long, rtl);
+        let parts: Vec<ElementHandle> = labelled(&view, &line)
+            .into_iter()
+            .chain(offer_buttons(&view))
+            .collect();
+        assert_eq!(parts.len(), 2, "rtl {rtl}: the line and the button");
+        assert!(
+            parts[0].size().height > 2.0 * one_line,
+            "rtl {rtl}: the long line wraps: {} against one line's {one_line}",
+            parts[0].size().height
+        );
+        for e in parts {
+            let (at, size) = (e.absolute_position(), e.size());
+            assert!(
+                at.x >= 0.0
+                    && at.x + size.width <= 360.5
+                    && at.y >= 0.0
+                    && at.y + size.height <= 720.5,
+                "rtl {rtl}: {:?} at {at:?} {size:?}",
+                e.accessible_label()
+            );
+        }
+    }
+}
+
+/// Section 5.3 (the ux-designer's ruling of 2026-12-15, point 2b): while
+/// the conversation's identity cannot share -- its key blocked, or no
+/// card read, so no name -- the offer still shows and its button still
+/// opens the sheet, which says why (identity-key design 4.3). Mutation:
+/// the offer asked of the identity's key or name.
+#[test]
+fn the_offer_stands_while_the_identity_cannot_share_and_opens_the_sheet() {
+    use interweave_human_ui_model::KeyProblem;
+    for (case, identity) in [
+        ("key blocked", Some(keyless(KeyProblem::Damaged))),
+        ("no card", None),
+    ] {
+        let mut view = view();
+        let mut model = UiModel::new();
+        if let Some(identity) = identity {
+            model.identity_shown(identity);
+        }
+        let _ = shown(&mut view, &mut model, P);
+        settle();
+        assert!(
+            shows(&view, &offer_text(&model, &direct(P))),
+            "{case}: the offer"
+        );
+        let buttons = offer_buttons(&view);
+        assert_eq!(buttons.len(), 1, "{case}: its Share a card");
+        buttons[0].invoke_accessible_default_action();
+        slint::platform::update_timers_and_animations();
+        assert!(intents(&mut view, &mut model).is_empty(), "{case}");
+        assert!(view.window().get_share_open(), "{case}: the sheet opens");
+    }
 }

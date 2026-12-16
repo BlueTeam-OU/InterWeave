@@ -26,9 +26,9 @@
 //! the page fetched again in (b) was fetched at all -- the store holds
 //! nothing older, and nothing the window exports tells a fetch that
 //! changes no count from none, so (b) shows only that no count changed;
-//! the empty conversation's `ShareCardOffer` in (e), which the desktop
-//! does not draw (no such string exists in `ui-model`'s labels), so (e)
-//! checks only that C opens with no item and its badge at 0; (a)'s and
+//! where (e)'s empty-conversation offer stands on the screen -- (e) reads
+//! its line and its Share a card over AT-SPI, and ui-slint's
+//! `tests/cards.rs` holds where it is drawn; (a)'s and
 //! (d)'s "focus as section 7's row for a count reaching zero" -- where
 //! focus stands when the page comes is a race these runs cannot pin (on
 //! CI it was on the line, on the oldest row, and on a row below it), so
@@ -767,7 +767,9 @@ async fn two_cards_on_one_route_leave_the_badge_together() {
 
 /// 13b (e) in one layout: C's only row is a planted card. At the start C
 /// is on Chats with badge 1 and the preview `CardPreviewReceived`;
-/// opened, it shows no item and its badge reads 0, `RowsNotShown` 1;
+/// opened, it shows no item and its badge reads 0, `RowsNotShown` 1, and
+/// the empty conversation's offer, `ShareCardOffer` and Share a card
+/// (contact-cards section 5.3);
 /// left -- Back to Chats in the narrow layout, another conversation
 /// opened in the wide one -- C is still listed.
 async fn only_row_of_c(narrow: bool) {
@@ -827,6 +829,23 @@ async fn only_row_of_c(narrow: bool) {
         "{layout}: C shows no item:\n{}",
         describe(&tree)
     );
+    // No item shown: the offer stands, its line and its button (contact-
+    // cards section 5.3: "no item" is what the conversation shows).
+    let offer = plain(&fill(text(UiText::ShareCardOffer), &[("title", "Cee")]));
+    window
+        .until(
+            &format!("{layout}: C's offer"),
+            |e| plain(&e.name) == offer,
+            || client.log(),
+        )
+        .await;
+    window
+        .until(
+            &format!("{layout}: the offer's Share a card"),
+            |e| e.role == "button" && e.name == text(UiText::ShareCard),
+            || client.log(),
+        )
+        .await;
     let back = |e: &Element| e.role == "button" && e.name == text(UiText::BackToConversations);
     if narrow {
         let control = window
