@@ -126,15 +126,14 @@ fn channel_inbound(n: u32, name: &str) -> NewInbound {
 
 // ----- schema v18 -----
 
-/// The version this build writes.
 /// A store at v17 holding a channel conversation (a pending post, an
-/// unread post) opens at v18 with the join table empty -- no row written
-/// for a channel the store already holds -- and every row it held kept.
-/// Mutations: `run_migrations` without `migration_18` -- the open is
-/// refused, "table `channel_joins` is missing"; the migration writing a
-/// row per stored channel -- the table is not empty.
+/// unread post) opens at this build's version with the join table empty
+/// -- no row written for a channel the store already holds -- and every
+/// row it held kept. Mutations: `run_migrations` without `migration_18`
+/// -- the open is refused, "table `channel_joins` is missing"; the
+/// migration writing a row per stored channel -- the table is not empty.
 #[test]
-fn a_v17_store_opens_at_v18_with_an_empty_join_table_and_every_row_kept() {
+fn a_v17_store_opens_at_the_current_version_with_an_empty_join_table_and_every_row_kept() {
     let dir = common::private_tempdir();
     let path = path_in(&dir);
     let mut store = open(&path);
@@ -159,11 +158,13 @@ fn a_v17_store_opens_at_v18_with_an_empty_join_table_and_every_row_kept() {
     assert_eq!(store.unread_inbound().expect("read").len(), 1, "kept");
 }
 
-/// A store already at v18 is opened as it is: the same schema text and
-/// the same join rows. Mutation: `migrate` running `migration_18` at v18
-/// -- the open fails, the table already existing.
+/// A store already at this build's version is opened as it is: the same
+/// schema text and the same join rows. Mutation (as run): `migrate`
+/// running `migration_19` at v19 (no early return at the current
+/// version, `migration_19` asked at `current <= 19`) -- the open fails,
+/// the column already existing.
 #[test]
-fn a_store_at_v18_is_opened_as_it_is() {
+fn a_store_at_the_current_version_is_opened_as_it_is() {
     let dir = common::private_tempdir();
     let path = path_in(&dir);
     let mut store = open(&path);

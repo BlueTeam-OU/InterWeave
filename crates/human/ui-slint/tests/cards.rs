@@ -8838,45 +8838,161 @@ fn add_your_name_returns_to_the_sheet_on_back_and_on_save() {
     );
 }
 
-/// The sheet's actions are one per line, each inside a 360 px window at
-/// 200 % text, in the order Cancel, Edit your card, the primary, the
-/// longest wrapping inside its button: three labels cannot sit side by
-/// side there. The preview's heading, "What {title} will see", under a
-/// contact's long name with a word longer than the line, wraps inside
-/// the actions' column -- taller than two of its own lines under a short
-/// title -- never clipped at the sheet's edge. Left to right and right to
-/// left. Mutations (as run): the actions back on one line
+/// Contact-cards section 5.3 on a phone: a 360 x 740 window at 200 %
+/// text, every form of the sheet, left to right and right to left. The
+/// sheet is never taller than the window: what does not fit scrolls.
+/// Every control is reached by Tab, in the order key folder, Cancel,
+/// Edit your card or Open your card or Add your name, the primary, and
+/// each one focused lies inside the sheet, its ring whole and uncut, the
+/// sheet inside the window; scrolled to its end the last action is
+/// shown, and to its start the title. The actions stand one a line, the
+/// column's full width: three labels cannot sit side by side there. The
+/// preview's heading, "What {title} will see", under a contact's long
+/// name with a word longer than the line, wraps inside the column --
+/// taller than two of its own lines under a short title -- never
+/// clipped at the sheet's edge. Mutations (as run): the sheet's height
+/// uncapped (`min(..., root.height - 48px)` dropped) -- fails on "the
+/// sheet inside the window"; no reveal on focus (the toolkit's own
+/// scroll alone) -- fails on "share-confirm's ring whole inside the
+/// scroll"; the scroll's `content-width` left to the toolkit -- fails
+/// on "the heading inside the column"; the actions back on one line
 /// (`HorizontalLayout`) -- fails on "one a line"; the heading's `wrap`
-/// dropped -- fails on "the heading wraps, not clipped". Its `min-width:
-/// 0px` dropped passes: the sheet's width is set, so the long word does
-/// not widen it here.
+/// dropped -- fails on "the heading wraps, not clipped". The
+/// `min-width: 0px` of the
+/// sheet's other wrapped Texts added passes: the scroll's width is
+/// set, so the long word does not widen it.
 #[test]
-fn every_share_sheet_form_fits_a_narrow_window_with_large_text() {
-    use interweave_human_ui_model::{CardFit, OwnKey};
-    let width = 360.0;
+fn every_share_sheet_form_fits_a_phone_with_large_text() {
+    use interweave_human_ui_model::{CardFit, KeyProblem, OwnKey};
+    let ready = || OwnKey::Ready {
+        fingerprint: "0123456789abcdef".to_owned(),
+    };
+    let keyed = IdentityView {
+        has_photo: true,
+        ..keyless(KeyProblem::DirUnsafe {
+            folder: "/home/ada/.local/state/interweave/default/identity-keys".to_owned(),
+        })
+    };
+    // Each form: its identity, its fit, and the sheet's controls in Tab
+    // order with what each is labelled.
+    let forms: [SheetForm; 7] = [
+        (
+            "fits",
+            false,
+            ada(true, ready()),
+            CardFit::Fits,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+                ("share-confirm", text(UiText::ShareCardAction)),
+            ],
+        ),
+        (
+            "fits",
+            true,
+            ada(true, ready()),
+            CardFit::Fits,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+                ("share-confirm", text(UiText::ShareCardAction)),
+            ],
+        ),
+        (
+            "without the photo",
+            false,
+            ada(true, ready()),
+            CardFit::WithoutPhoto,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+                ("share-confirm", text(UiText::ShareCardWithoutPhoto)),
+            ],
+        ),
+        (
+            "without the photo",
+            true,
+            ada(true, ready()),
+            CardFit::WithoutPhoto,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+                ("share-confirm", text(UiText::ShareCardWithoutPhoto)),
+            ],
+        ),
+        (
+            "nothing fits",
+            false,
+            ada(true, ready()),
+            CardFit::TooLarge,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+            ],
+        ),
+        (
+            "no name yet",
+            false,
+            nameless(),
+            CardFit::Fits,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-create", text(UiText::CreateCard)),
+            ],
+        ),
+        (
+            "the key cannot be used",
+            false,
+            keyed,
+            CardFit::Fits,
+            vec![
+                ("share-key-path", ""),
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-open-card", text(UiText::KeyOpenCard)),
+            ],
+        ),
+    ];
+    for form in forms {
+        the_sheet_fits_a_phone(form);
+    }
+}
+
+/// A form of the share sheet: its name, its direction, the identity and
+/// fit it is drawn for, and its controls in Tab order with what each is
+/// labelled ("" for the key's folder, which a field shows).
+type SheetForm = (
+    &'static str,
+    bool,
+    IdentityView,
+    interweave_human_ui_model::CardFit,
+    Vec<(&'static str, &'static str)>,
+);
+
+/// The share sheet's scroll.
+fn share_flick(view: &View) -> ElementHandle {
+    ElementHandle::find_by_element_id(view.window(), "AppWindow::share-flick")
+        .next()
+        .expect("the sheet's scroll")
+}
+
+/// [`every_share_sheet_form_fits_a_phone_with_large_text`] for one form.
+fn the_sheet_fits_a_phone((name, rtl, identity, fit, controls): SheetForm) {
+    use slint::platform::Key;
+    let flick = share_flick;
+    let (width, height) = (360.0_f32, 740.0_f32);
     let long = "Adalovelacebyronkingnoelmilbankeoftheroyalsocietyofmathematicians Lovelace";
-    for (rtl, fit) in [
-        (false, CardFit::Fits),
-        (true, CardFit::Fits),
-        (false, CardFit::WithoutPhoto),
-        (true, CardFit::WithoutPhoto),
-        (false, CardFit::TooLarge),
-    ] {
+    {
+        let case = format!("{name}, rtl {rtl}");
         let mut view = view();
         i_slint_core::window::WindowInner::from_pub(view.window().window())
             .context()
             .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(28.0)));
         view.window()
             .window()
-            .set_size(slint::LogicalSize::new(width, 2400.0));
+            .set_size(slint::LogicalSize::new(width, height));
         view.window().set_rtl(rtl);
         let mut model = UiModel::new();
-        model.identity_shown(ada(
-            true,
-            OwnKey::Ready {
-                fingerprint: "0123456789abcdef".to_owned(),
-            },
-        ));
+        model.identity_shown(identity);
         model.card_fit_told(fit);
         // The heading under a short title first: one line, the measure of
         // a line.
@@ -8888,45 +9004,141 @@ fn every_share_sheet_form_fits_a_narrow_window_with_large_text() {
                 &[("title", &model.drawn_title(&direct(P)))],
             )
         };
-        let one_line = bounds(&view, &heading(&model));
+        let named = controls.iter().any(|(k, _)| *k == "share-edit");
+        let one_line = if named {
+            flick(&view).scroll(0.0, 2_000.0);
+            settle();
+            Some(bounds(&view, &heading(&model)))
+        } else {
+            None
+        };
         model.contacts_listed(vec![contact("c1", long, P)]);
         view.render(&model);
         settle();
-        let (cancel, head) = (
-            bounds(&view, text(UiText::Cancel)),
-            bounds(&view, &heading(&model)),
+        let sheet = common::Edges::of(
+            &ElementHandle::find_by_element_id(view.window(), "AppWindow::share")
+                .next()
+                .expect("the sheet"),
         );
         assert!(
-            head.0 >= cancel.0 - 0.5 && head.2 <= cancel.2 + 0.5,
-            "{fit:?}, rtl {rtl}: the heading inside the column: {head:?}, column {cancel:?}"
+            sheet.top >= 0.0
+                && sheet.bottom <= height + 0.5
+                && sheet.left >= 0.0
+                && sheet.right <= width + 0.5,
+            "{case}: the sheet inside the window: ({}, {})-({}, {})",
+            sheet.left,
+            sheet.top,
+            sheet.right,
+            sheet.bottom
         );
+        // The premise of the scroll: under the long title every form
+        // needs more than the window here, so the sheet stands at its cap.
         assert!(
-            head.3 - head.1 > 2.0 * (one_line.3 - one_line.1),
-            "{fit:?}, rtl {rtl}: the heading wraps, not clipped: {head:?} against one line {one_line:?}"
+            sheet.bottom - sheet.top >= height - 48.5,
+            "{case}: at the cap: {} of {height}",
+            sheet.bottom - sheet.top
         );
-        let mut actions = vec![
-            bounds(&view, text(UiText::Cancel)),
-            bounds(&view, text(UiText::EditCard)),
-        ];
-        match fit {
-            CardFit::Fits => actions.push(bounds(&view, text(UiText::ShareCardAction))),
-            CardFit::WithoutPhoto => {
-                actions.push(bounds(&view, text(UiText::ShareCardWithoutPhoto)));
+        let inside_the_sheet = |e: &common::Edges| {
+            e.left >= sheet.left - 0.5
+                && e.right <= sheet.right + 0.5
+                && e.top >= sheet.top - 0.5
+                && e.bottom <= sheet.bottom + 0.5
+        };
+
+        // Scrolled to its start: the title, and the heading wrapped inside
+        // the column.
+        flick(&view).scroll(0.0, 2_000.0);
+        settle();
+        let title = fill(
+            text(UiText::ShareCardTitle),
+            &[("title", &model.drawn_title(&direct(P)))],
+        );
+        let shown_title = common::Edges::of(&labelled(&view, &title)[0]);
+        assert!(
+            inside_the_sheet(&shown_title),
+            "{case}: scrolled to its start, the title"
+        );
+        let column = (sheet.left + 24.0, sheet.right - 24.0);
+        if let Some(one_line) = one_line {
+            let head = bounds(&view, &heading(&model));
+            assert!(
+                head.0 >= column.0 - 0.5 && head.2 <= column.1 + 0.5,
+                "{case}: the heading inside the column: {head:?}, column {column:?}"
+            );
+            assert!(
+                head.3 - head.1 > 2.0 * (one_line.3 - one_line.1),
+                "{case}: the heading wraps, not clipped: {head:?} against one line {one_line:?}"
+            );
+        }
+        // Scrolled to its end: the last action.
+        flick(&view).scroll(0.0, -2_000.0);
+        settle();
+        let (_, last) = controls[controls.len() - 1];
+        let shown_last = common::Edges::of(&labelled(&view, last)[0]);
+        assert!(
+            inside_the_sheet(&shown_last),
+            "{case}: scrolled to its end, {last:?}"
+        );
+
+        // By Tab, from the sheet's start: back out of its first control,
+        // then forward through every one of them, each scrolled in.
+        flick(&view).scroll(0.0, 2_000.0);
+        settle();
+        let keys: Vec<&str> = controls.iter().map(|(k, _)| *k).collect();
+        for _ in 0..8 {
+            if !keys.contains(&view.window().get_focus_id().as_str()) {
+                break;
             }
-            CardFit::TooLarge => {}
+            key(&view, Key::Backtab);
+            settle();
         }
-        for b in &actions {
-            assert!(
-                b.0 >= 0.0 && b.2 <= width,
-                "{fit:?}, rtl {rtl}: inside the window: {b:?}"
+        let mut walked = Vec::new();
+        for _ in 0..8 {
+            key(&view, Key::Tab);
+            settle();
+            let at = view.window().get_focus_id().to_string();
+            let Some((k, label)) = controls.iter().find(|(k, _)| *k == at) else {
+                if walked.is_empty() {
+                    continue;
+                }
+                break;
+            };
+            walked.push(*k);
+            let ring = common::Edges::of(
+                &common::shown_ring(view.window())
+                    .unwrap_or_else(|| panic!("{case}: a ring at {k}")),
             );
-        }
-        for pair in actions.windows(2) {
+            // Whole inside the scroll, which clips what it draws.
+            let shows = common::Edges::of(&flick(&view));
             assert!(
-                pair[0].3 <= pair[1].1,
-                "{fit:?}, rtl {rtl}: one a line, in order: {actions:?}"
+                ring.left >= shows.left - 0.5
+                    && ring.right <= shows.right + 0.5
+                    && ring.top >= shows.top - 0.5
+                    && ring.bottom <= shows.bottom + 0.5,
+                "{case}: {k}'s ring whole inside the scroll: ({}, {})-({}, {}) in ({}, {})-({}, {})",
+                ring.left,
+                ring.top,
+                ring.right,
+                ring.bottom,
+                shows.left,
+                shows.top,
+                shows.right,
+                shows.bottom
             );
+            let cut = common::ring_cut(view.window()).expect("the ring");
+            assert!(cut.is_empty(), "{case}: {k}'s ring cut: {cut:#?}");
+            if !label.is_empty() {
+                let b = common::Edges::of(&labelled(&view, label)[0]);
+                assert!(inside_the_sheet(&b), "{case}: {k} inside the sheet");
+                assert!(
+                    (b.left - column.0).abs() < 0.5 && (b.right - column.1).abs() < 0.5,
+                    "{case}: {k} one a line, the column's width: ({}, {}) against {column:?}",
+                    b.left,
+                    b.right
+                );
+            }
         }
+        assert_eq!(walked, keys, "{case}: every control by Tab, in order");
     }
 }
 

@@ -1273,6 +1273,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         // The start tells the page its own view: the row reads the key as
         // that view does (`the_row_follows_a_start_after_a_stopped_remove`).
         self.own_view_told();
+        // A start may be a new model's first word -- the Android root
+        // makes one for a view attaching late -- and the fit told to the
+        // model before it went with that model: owed again, told by the
+        // next turn. Not in the start itself, which a store open makes
+        // before the session's `PeerId` the measure needs is known
+        // (`a_view_attaching_after_the_fit_is_told_it_at_its_start`).
+        self.card_fit = FitDue::Owed;
         Ok(Start {
             pending,
             summaries: summarised.summaries,

@@ -155,7 +155,7 @@ fn the_mark_holds_zero_or_one_and_nothing_else() {
 struct V18Row {
     what: &'static str,
     endpoint: &'static str,
-    name: Option<&'static str>,
+    name: Name,
     surname: Option<&'static str>,
     photo: Option<&'static [u8]>,
     created_at: i64,
@@ -163,21 +163,48 @@ struct V18Row {
     saved: bool,
 }
 
-/// A store at v18 opens at v19 with each own card marked by the rule:
-/// unsaved where the name is the identity's id with no surname, no photo
-/// and no write since its first, saved otherwise. Mutations (as run):
-/// `run_migrations` without `migration_19` -- the open is refused, the
-/// column missing; the `UPDATE` setting 0 -- fails on "the label with a
-/// photo"; each of its four conditions dropped in turn -- fails on the
-/// case that condition alone decides ("another name", "the label with a
-/// surname", "the label with a photo", "written since its first write").
+/// A v18 row's name.
+#[derive(Clone, Copy)]
+enum Name {
+    /// The row's own `EndpointId`, as a v14 or later build made it.
+    Own,
+    /// A name that is no derived `EndpointId`: a pre-v14 route label, or
+    /// one a person typed.
+    Text(&'static str),
+    /// Another identity's derived `EndpointId`.
+    IdOf(&'static str),
+}
+
+/// The first identity, as [`open`] hands it to the store.
+const FIRST: &str = "human";
+
+/// A store at v18 opens at v19 with each own card marked by the rule
+/// (STATE.md's Schema v19 paragraph): 0 where it has no surname, no
+/// photo and no write since its first, and the name the client gave it
+/// -- its own id on any row, or, on the first identity's row alone, a
+/// name that is no derived id: the route label a client before v14 gave
+/// it, which v14 rekeyed under the first identity's id; 1 otherwise, an
+/// added identity's card written once with a typed name, and a name that
+/// is another identity's id, included. Each row in its own store, since
+/// the first identity has one row. Mutations (as run): `run_migrations`
+/// without `migration_19` -- the open is refused, the column missing;
+/// the first `UPDATE`'s
+/// surname, photo and times conditions dropped in turn -- each fails on
+/// the case it alone decides ("the label with a surname", "the label
+/// with a photo", "written since its first write"); the first-identity
+/// clause dropped (`OR ?1 IS NULL` in its place) -- fails on "the first
+/// identity's card from before v14"; that clause asked of every row in
+/// place of the first identity's (`OR ?1 IS NOT NULL`) -- fails on
+/// "an added identity's card written once with a name"; the
+/// `parse_derived` step dropped -- fails on "the first identity's card
+/// named by another identity's id".
 #[test]
 fn a_v18_store_marks_each_card_by_the_rule() {
     let rows = [
         V18Row {
             what: "the label, never written since",
             endpoint: "unsaved",
-            name: None,
+            name: Name::Own,
             surname: None,
             photo: None,
             created_at: 5,
@@ -187,7 +214,7 @@ fn a_v18_store_marks_each_card_by_the_rule() {
         V18Row {
             what: "the label with a photo",
             endpoint: "photo",
-            name: None,
+            name: Name::Own,
             surname: None,
             photo: Some(&[0xFF, 0xD8]),
             created_at: 5,
@@ -197,18 +224,8 @@ fn a_v18_store_marks_each_card_by_the_rule() {
         V18Row {
             what: "the label with a surname",
             endpoint: "surname",
-            name: None,
+            name: Name::Own,
             surname: Some("Lovelace"),
-            photo: None,
-            created_at: 5,
-            updated_at: 5,
-            saved: true,
-        },
-        V18Row {
-            what: "another name",
-            endpoint: "named",
-            name: Some("Ada"),
-            surname: None,
             photo: None,
             created_at: 5,
             updated_at: 5,
@@ -217,27 +234,93 @@ fn a_v18_store_marks_each_card_by_the_rule() {
         V18Row {
             what: "written since its first write",
             endpoint: "rewritten",
-            name: None,
+            name: Name::Own,
             surname: None,
             photo: None,
             created_at: 5,
             updated_at: 6,
             saved: true,
         },
+        V18Row {
+            what: "an added identity's card written once with a name",
+            endpoint: "named",
+            name: Name::Text("Ada"),
+            surname: None,
+            photo: None,
+            created_at: 5,
+            updated_at: 5,
+            saved: true,
+        },
+        V18Row {
+            what: "another identity's id as the name",
+            endpoint: "foreign",
+            name: Name::IdOf("other"),
+            surname: None,
+            photo: None,
+            created_at: 5,
+            updated_at: 5,
+            saved: true,
+        },
+        V18Row {
+            what: "the first identity's card from before v14",
+            endpoint: FIRST,
+            name: Name::Text("human"),
+            surname: None,
+            photo: None,
+            created_at: 5,
+            updated_at: 5,
+            saved: false,
+        },
+        V18Row {
+            what: "the first identity's card from before v14, written since",
+            endpoint: FIRST,
+            name: Name::Text("human"),
+            surname: None,
+            photo: None,
+            created_at: 5,
+            updated_at: 6,
+            saved: true,
+        },
+        V18Row {
+            what: "the first identity's card from before v14, with a surname",
+            endpoint: FIRST,
+            name: Name::Text("human"),
+            surname: Some("Lovelace"),
+            photo: None,
+            created_at: 5,
+            updated_at: 5,
+            saved: true,
+        },
+        V18Row {
+            what: "the first identity's card named by another identity's id",
+            endpoint: FIRST,
+            name: Name::IdOf("other"),
+            surname: None,
+            photo: None,
+            created_at: 5,
+            updated_at: 5,
+            saved: true,
+        },
     ];
-    let dir = common::private_tempdir();
-    let path = path_in(&dir);
-    drop(open(&path));
-    let conn = rusqlite::Connection::open(&path).expect("a second connection");
-    conn.execute_batch(common::UNDO_V19).expect("back to v18");
     for row in &rows {
+        let dir = common::private_tempdir();
+        let path = path_in(&dir);
+        drop(open(&path));
+        let conn = rusqlite::Connection::open(&path).expect("a second connection");
+        conn.execute_batch(common::UNDO_V19).expect("back to v18");
+        // No open makes the first identity's card: none is
+        // there to collide with a row written here.
         let id = endpoint_id(row.endpoint);
         conn.execute(
             "INSERT INTO own_cards (endpoint_id, name, surname, photo, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             rusqlite::params![
                 id.as_str(),
-                row.name.unwrap_or(id.as_str()),
+                match row.name {
+                    Name::Own => id.as_str().to_owned(),
+                    Name::Text(name) => name.to_owned(),
+                    Name::IdOf(other) => endpoint_id(other).as_str().to_owned(),
+                },
                 row.surname,
                 row.photo,
                 row.created_at,
@@ -245,17 +328,12 @@ fn a_v18_store_marks_each_card_by_the_rule() {
             ],
         )
         .expect("a v18 row");
-    }
-    drop(conn);
-    assert_eq!(version(&path), 18);
+        drop(conn);
+        assert_eq!(version(&path), 18, "{}", row.what);
 
-    let store = open(&path);
-    assert_eq!(version(&path), SCHEMA_VERSION);
-    for row in &rows {
-        let card = store
-            .own_card(&endpoint_id(row.endpoint))
-            .expect("read")
-            .expect("kept");
+        let store = open(&path);
+        assert_eq!(version(&path), SCHEMA_VERSION, "{}", row.what);
+        let card = store.own_card(&id).expect("read").expect("kept");
         assert_eq!(card.person_saved, row.saved, "{}", row.what);
     }
 }

@@ -212,7 +212,7 @@ fn run_migrations(
         migration_18(&tx)?;
     }
     if current < 19 {
-        migration_19(&tx)?;
+        migration_19(&tx, first_identity)?;
     }
     // The version bump rides the SAME transaction as the DDL above, which
     // is what makes a crashed migration a no-op rather than a schema the
@@ -991,7 +991,7 @@ fn migration_17(tx: &Transaction<'_>) -> Result<(), StoreError> {
 /// A table build only: no row is written, not for `channels.desired`,
 /// which is the configuration's and no row's, and not for a channel
 /// conversation the store already holds
-/// (`a_v17_store_opens_at_v18_with_an_empty_join_table_and_every_row_kept`).
+/// (`a_v17_store_opens_at_the_current_version_with_an_empty_join_table_and_every_row_kept`).
 fn migration_18(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.execute_batch(
         "
@@ -1017,23 +1017,57 @@ fn migration_18(tx: &Transaction<'_>) -> Result<(), StoreError> {
 /// save the label as their name. Local to the row: no card that is sent
 /// and no log line carries it.
 ///
-/// A row from before is 0 only where it reads as the client made it --
-/// the label as its name, no surname, no photo, never written since its
-/// first write -- and 1 otherwise
+/// A row from before takes 0 where it reads as the client made it and
+/// the person has not saved it since (STATE.md's Schema v19 paragraph):
+/// no surname, no photo, its `updated_at` equal to its `created_at`, and
+/// the name the client gave it. That name has two forms. On any row it
+/// is the row's own `endpoint_id`. On the first identity's row it is
+/// also any name that is not a derived `EndpointId`
+/// (`EndpointId::parse_derived` fails on it): a client before v14 named
+/// the card it made by the route label, v14's `rekey_own_card` moved
+/// that row to the first identity's derived id and left its name, and
+/// no table holds the label since. The second form is read on the first
+/// identity's row alone: a store before v14 held no other card, and an
+/// identity added since by a Create that carried a name was written
+/// once, both times equal, with a name that is no id -- the person's,
+/// which takes 1. Every other row takes 1, a name that is a derived id
+/// other than the row's own included
 /// (`a_v18_store_marks_each_card_by_the_rule`).
-fn migration_19(tx: &Transaction<'_>) -> Result<(), StoreError> {
-    tx.execute_batch(
-        "
-        ALTER TABLE own_cards
-          ADD COLUMN person_saved INTEGER NOT NULL DEFAULT 0 CHECK (person_saved IN (0, 1));
-        UPDATE own_cards SET person_saved = 1
-          WHERE NOT (name = endpoint_id
-                     AND surname IS NULL
-                     AND photo IS NULL
-                     AND updated_at = created_at);
-        ",
+fn migration_19(tx: &Transaction<'_>, first_identity: &EndpointId) -> Result<(), StoreError> {
+    tx.execute(
+        "ALTER TABLE own_cards
+           ADD COLUMN person_saved INTEGER NOT NULL DEFAULT 0 CHECK (person_saved IN (0, 1))",
+        [],
     )
-    .map_err(migration_error)
+    .map_err(migration_error)?;
+    tx.execute(
+        "UPDATE own_cards SET person_saved = 1
+           WHERE NOT (surname IS NULL
+                      AND photo IS NULL
+                      AND updated_at = created_at
+                      AND (name = endpoint_id OR endpoint_id = ?1))",
+        params![first_identity.as_str()],
+    )
+    .map_err(migration_error)?;
+    // The first identity's row, left at 0 under a name not its own id:
+    // whether that name is a derived id is asked here, which SQL cannot.
+    let name: Option<String> = tx
+        .query_row(
+            "SELECT name FROM own_cards
+               WHERE endpoint_id = ?1 AND person_saved = 0 AND name <> endpoint_id",
+            params![first_identity.as_str()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(migration_error)?;
+    if name.is_some_and(|name| EndpointId::parse_derived(&name).is_ok()) {
+        tx.execute(
+            "UPDATE own_cards SET person_saved = 1 WHERE endpoint_id = ?1",
+            params![first_identity.as_str()],
+        )
+        .map_err(migration_error)?;
+    }
+    Ok(())
 }
 
 /// v13 — a reply's target by its id (STATE.md's v13 paragraph;
