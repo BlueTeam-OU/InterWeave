@@ -963,12 +963,12 @@ what the store holds: a conversation whose only stored row is a card
 that was set aside as damaged shows the offer (start-window §10 item 13b
 (e)). It is also about everything the message area shows, not items
 alone: while the area shows any line or row of start-window's (a
-`ReadNotShown` line, an `EarlierUnread` line, the limit row, the
-progress row, the failure row, for example), the list is not empty and
-the offer does not show. So the offer shows only once the
-conversation's first page has come back and reached its oldest stored
-row; until then, and when that page fails, the area shows what
-start-window gives those states, never the offer. The offer shows only
+`ReadNotShown` line, an `EarlierUnread` line or the limit row, for
+example), the list is not empty and the offer does not show. And it
+shows only once the read that opens the conversation (start-window §4)
+has come back and reached its oldest stored row, so it never shows
+while that read is in flight; what the area shows while it runs, or
+if it fails, is start-window §4's (as before it), never the offer. The offer shows only
 while the conversation's `card_shared_at` holds no value: once the
 card has been shared in this conversation, a conversation that is
 empty again (after a restart, for example) shows no
@@ -2165,7 +2165,7 @@ schemes; rust-ui-dev measures and reports the figures):
 | "As {identity}" line | the composer's surface | 4.5:1 |
 | `SwitchingTo` text | the transition's surface | 4.5:1 |
 
-**Motion**: the switcher slides in, the share sheet fades in, the proposal's in-place replacement
+**Motion**: the switcher slides in, the proposal's in-place replacement
 cross-fades, a switch's new rows fade in
 (`design/2026-11-04-identities.md` §5.4), and §5.7.5's transition
 fades; under
@@ -2658,10 +2658,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     and Share a card is reached by scrolling and by Tab, never cut
     off.
     (e) A conversation showing a `ReadNotShown` line and no item, and
-    one whose first page has not yet come back or failed, show no
-    offer. No way to bring either about on a running app is recorded,
-    so both are checked in tests through the model's state (ui-model
-    or ui-slint), not on a device.
+    one whose opening read has not yet come back, show no offer. No
+    way to bring either about on a running app is recorded (start-window
+    §10 item 7's hook fails a later page, not the opening read), so
+    both are checked in tests through the model's state (ui-model or
+    ui-slint), not on a device.
 
 ### 9.1 `human-client-ui.md` §13 criteria
 
