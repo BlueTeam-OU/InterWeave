@@ -288,13 +288,13 @@ the page where the name is added too, and a name alone would not make
 the card shareable.
 
 From §4.1, after Try again opened the key (§6), Back returns to the
-sheet, which then shows the state cards §5.3 gives the card: the
-preview and Share as usual, or, when the card has no name either
-(cards §5.7.6), No name yet with Add your name; in every other
-case Back returns to the sheet in this state. In the first case, focus
-goes where cards §5.3, "Focus when the sheet opens", puts it for the
-state the sheet now shows, and so never to Share (cards §5.2's rule
-for a sheet control that is no longer shown). The sheet does not show
+sheet, which then shows the state that cards §5.3 gives the card: the
+preview and Share as usual when the card has a name, or No name yet
+with Add your name when it has none (cards §5.7.6); in every other
+case Back returns to the sheet in this state. After Try again opened
+the key, focus goes where cards §5.3, "Focus when the sheet opens",
+puts it for the state the sheet now shows, and so never to Share
+(cards §5.2's rule for a sheet control that is no longer shown). The sheet does not show
 `KeyNoNewKey`: Open your card leads to the page that says it. The offer in an empty
 conversation (cards §5.3) stays: it opens this sheet.
 
