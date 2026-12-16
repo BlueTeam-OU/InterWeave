@@ -6585,9 +6585,15 @@ export component AppWindow inherits Window {
     // The offer in an empty direct conversation (section 5.3): its line,
     // empty while the conversation shows an item, and whether the open
     // sheet was opened from its Share a card, which every close of the
-    // sheet asks (`close-share`).
+    // sheet asks (`close-share`) and clears. In-out: Rust holds it across
+    // the card page that Open your card opens, and sets it again with the
+    // sheet it shows on the way back, and clears it when it closes the
+    // sheet itself (cards.rs `return_from_cards`, `render_share`;
+    // tests/cards.rs
+    // `a_sheet_the_offer_opened_closes_to_it_after_the_card_page` and
+    // `a_sheet_closed_from_rust_leaves_no_origin_to_the_next`).
     in property <string> share-offer;
-    property <bool> share-from-offer;
+    in-out property <bool> share-from-offer;
     in property <string> share-title;
     in property <string> share-preview-heading;
     in property <string> share-preview-name;
@@ -6604,7 +6610,9 @@ export component AppWindow inherits Window {
     in property <string> share-key-path;
     in property <string> share-key-blocked;
     in property <string> share-open-card-label;
-    callback share-open-card();
+    // Whether the sheet was opened from the offer (`share-from-offer`),
+    // read before the sheet closes and clears it.
+    callback share-open-card(bool);
     callback share-confirmed();
     // Details: whether this identity's card was shared here, and when.
     in property <string> details-card;
@@ -6799,8 +6807,9 @@ export component AppWindow inherits Window {
     // Every way the sheet closes without Share -- Cancel, Escape, Back, a
     // press on the scrim -- comes here, and Share through
     // `close-share-to(true)`: focus goes back to what opened the sheet.
-    // Opened from the empty conversation's offer, that is the offer's
-    // Share a card while it still stands, else -- Share, or an item shown
+    // Opened from the empty conversation's offer -- or shown again on the
+    // way back from the card page its Open your card opened -- that is
+    // the offer's Share a card while it still stands, else -- Share, or an item shown
     // while the sheet was up took the offer away -- the header title,
     // never the composer, which would open the keyboard unasked (section
     // 5.3; tests/cards.rs
@@ -14204,8 +14213,8 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "share-open-card";
                             pressed => {
+                                root.share-open-card(root.share-from-offer);
                                 root.close-share();
-                                root.share-open-card();
                             }
                             focused(k) => { root.focus-id = k; }
                         }
