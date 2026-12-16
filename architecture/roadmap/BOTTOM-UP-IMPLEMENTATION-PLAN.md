@@ -4760,6 +4760,7 @@ sits there; PeerId copy is not carried: the decided backend brings
 `arboard` into the Linux graph, so batch 4 proves a PeerId copies in its
 exact canonical form (human-client-ui.md §11) on the desktop, and
 Stage 17 proves it on Android. Added 2026-10-04: inline styling in drawn bodies, which waits for a Slint styled-text constructor that takes a tree, not markdown (§18 (15)) — carried with the next Slint bump, the revisit (14) already names. Carried to Stage 17 (§20): the audit sink for an embedded host.
+
 Found after the close, from ux-designer's run of the message-swipe
 design's acceptance 24 on the desktop (2026-12-14, OBSERVATION 01a274ab,
 finding F2; rust-ui-dev-01's REQUEST 01a275c3-c375 and architect-cto's
@@ -4774,36 +4775,45 @@ fails that test, while the same file's Tab navigation accepts
 `is_visible_or_clipped_by_flickable()`; the row's element stayed alive
 and listed. Ruled 2026-12-14 (architect-cto): the vendored patch of
 i-slint-core that would make both sites use the second test is
-DEFERRED, not refused, on three things nobody had established. The
-source's comment gives the drop's purpose as tearing input methods
+DEFERRED, not refused, on one thing nobody had measured and on the
+patch's weight. The source's comment gives the drop's purpose as tearing input methods
 down, so the patch would leave a focused text field scrolled out of any
 list or form with its focus, and on Android with its soft keyboard and
-input connection, which was not measured on a phone or on the desktop.
-Whether the Royalty-free licence the workspace admits Slint under
-(`deny.toml`) lets a modified i-slint-core be carried and distributed
-was not read from the licence text, and the trees under `third_party/`
-are under other licences. And the toolkit's core, pinned exactly with
-its sibling i-slint-* crates, is a tree of another weight than those,
+input connection, which was not measured on a phone or on the desktop. And
+the toolkit's core, pinned exactly with its sibling i-slint-* crates,
+is a tree of another weight than the three under `third_party/`,
 re-patched at each Slint bump, against one bullet on one path. The
+licence is not a ground: the DECISION named it as unread, and §20's
+record of 2026-10-18 had already answered it (the Slint Royalty-free
+2.0 licence grants a modified copy under the attribution duty already
+owed, so a patched Slint crate lands vendored in the
+ADR-0051/0053/0054 shape, by an ADR of its own). The
 design is not changed to fit the defect: the swipe design's §6 ("A
 control scrolled out of view has not left the page, and stays the
 anchor") and acceptance 24 stand as written, and re-focusing the row
 after each event stays rejected, because it undoes the person's scroll.
 So the bullet is CARRIED to the owner's release gate, by name, as not
 met and toolkit-limited: **acceptance 24's "a scrolled-out anchor has
-not left" — on the desktop, after the wheel scrolls the focused row out
-of view, focus is not still on that row, and the next Tab starts at the
-page's first control**. The bullet's other clauses (the snackbar still
+not left", its clause that focus is still on the row the wheel scrolled
+out of view**; in the run of 2026-12-14 focus did not stay on that row,
+and the next Tab started at the page's first control. ADR-0039's
+accessibility revisit trigger is NOT fired by it: the toolkit's own Tab
+navigation already holds the rule the patch would apply at two sites,
+and whether the clause is a release criterion is the owner's at that
+gate. The bullet's other clauses (the snackbar still
 shown after 10 s, the list not scrolled back by the app) are not
 carried by this record and are the run's to state. The test of the
-carried clause is on main, ignored with this cause
+carried clause is on main, ignored
 (`crates/human/ui-slint/tests/snack_wait.rs`,
 `the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it`, d1de4b4a0
-on #920), ready to be un-ignored. The deferral ends, and architect-cto
+on #920), ready to be un-ignored; its ignore reason and comment were
+written before this ruling and at this writing still named a decision
+for the designer and on the span's rule, and their rewording to this
+record is rust-ui-dev's. The deferral ends, and architect-cto
 rules again, when one of these is known: upstream's answer (a fix in a
 release, or a refusal; filing it is rust-ui-dev's and waits for the
-owner's word, being outward); the two readings above, which need the
-patch built locally and not merged; or the owner asking for the bullet
+owner's word, being outward); the input-method measurement above,
+which needs the patch built locally and not merged; or the owner asking for the bullet
 before a release.
 
 ## 19. Stage 16 — Claude Code Channel bridge
