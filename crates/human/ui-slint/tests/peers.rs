@@ -50,7 +50,7 @@ fn text(t: UiText) -> &'static str {
 }
 
 fn view() -> View {
-    i_slint_backend_testing::init_no_event_loop();
+    common::init_platform_once();
     let view = View::new(RuntimeHost::Daemon).expect("a window");
     view.window().show().expect("shown");
     view
@@ -601,8 +601,8 @@ fn an_unknown_removal_focuses_the_snackbars_try_again() {
 /// The back arrow of the add page and of Show is `AddClose` (design
 /// sections 5.3, 5.4, acceptance 7): each goes back to Peers, so it never
 /// reads "Back to conversations", which the same arrow reads on Peers
-/// itself, where it does go there. The bar draws the arrow once per
-/// direction, so each direction is walked.
+/// itself, where it does go there. Each direction is walked: the arrow is
+/// placed at the start side of the bar in each.
 #[test]
 fn the_add_and_show_pages_back_arrow_names_no_conversations() {
     let mut view = view();
@@ -3818,5 +3818,396 @@ fn a_row_handle_acts_nowhere_between_a_switch_and_its_render() {
     assert!(
         events.iter().all(|e| !matches!(e, ViewEvent::Peers(_))),
         "nothing under an identity that read no row: {events:?}"
+    );
+}
+
+// --- The wait of a snackbar with an action (message-swipe section 6) -----
+//
+// Acceptance 24: Peers' snackbar with Undo or Try again runs its time
+// only while focus is outside the span to its action and the pointer is
+// off it, and closes at two minutes whatever happens. NOT proved here:
+// that a platform reports the pointer on the snackbar (the test writes
+// `peers-snack-pointer-on`).
+
+type Clock = std::rc::Rc<std::cell::Cell<std::time::Instant>>;
+
+/// Step the view's monotonic clock `secs` one-second steps, the root's
+/// loop after each.
+fn wait(view: &mut View, model: &mut UiModel, clock: &Clock, secs: u64) {
+    for _ in 0..secs {
+        clock.set(clock.get() + std::time::Duration::from_secs(1));
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(150));
+        slint::platform::update_timers_and_animations();
+        let _ = intents(view, model);
+    }
+}
+
+/// An added address removed from its row's menu: its snackbar offers
+/// Undo, focus on Add an address, the clock's first look taken.
+fn removed() -> (View, UiModel, Clock) {
+    let clock: Clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let mut view = view();
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = UiModel::new();
+    let (me, a) = (peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a)]);
+    press(
+        &view,
+        &fill(text(UiText::PeerMenu), &[("peer", &short_peer(a.as_str()))]),
+    );
+    press(&view, text(UiText::RemoveAddress));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::RemoveAddress(at(&a))]
+    );
+    model.address_removed(
+        &at(&a),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList::default()),
+        }),
+    );
+    view.render(&model);
+    assert!(view.window().get_peers_snack_shown(), "control: it shows");
+    assert!(
+        view.window().get_peers_snack_action_shown(),
+        "control: Undo"
+    );
+    // Whatever focus the removal asked for lands before the anchor is read.
+    for _ in 0..12 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(35));
+        slint::platform::update_timers_and_animations();
+        let _ = intents(&mut view, &mut model);
+    }
+    view.window().set_focus_id("add-address".into());
+    wait(&mut view, &mut model, &clock, 1);
+    assert!(view.peers_snack_clock_running(), "control: on the clock");
+    (view, model, clock)
+}
+
+/// How the person came to the Remove.
+#[derive(Debug, Clone, Copy)]
+enum Visit {
+    /// The address was there as Peers opened.
+    Before,
+    /// The address was added in this visit of the page.
+    AfterAdd,
+    /// Peers was closed and opened again after both.
+    Reopened,
+}
+
+/// An added address removed from its row's menu with a configuration
+/// address left under it: Remove puts focus on that remaining row, and
+/// nothing else moves it (the snackbar's first look finds it there). The
+/// clock's first look is taken.
+fn removed_beside_a_configuration_row(visit: Visit) -> (View, UiModel, Clock) {
+    let clock: Clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let mut view = view();
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = UiModel::new();
+    let (me, t, a) = (peer(), peer(), peer());
+    let configured = PeerAddress {
+        origin: AddressOrigin::Configured,
+        ..added(&t)
+    };
+    let trusted = [t.clone(), a.clone()];
+    match visit {
+        Visit::Before => open_peers(
+            &mut view,
+            &mut model,
+            &me,
+            &trusted,
+            &[configured.clone(), added(&a)],
+        ),
+        Visit::AfterAdd => {
+            open_peers(
+                &mut view,
+                &mut model,
+                &me,
+                &trusted,
+                std::slice::from_ref(&configured),
+            );
+            press(&view, text(UiText::AddAddress));
+            assert!(intents(&mut view, &mut model).is_empty());
+            view.window().invoke_address_edited(at(&a).into());
+            press(&view, text(UiText::AddAction));
+            assert_eq!(
+                intents(&mut view, &mut model),
+                vec![Intent::AddAddresses(vec![at(&a)])]
+            );
+            model.addresses_added(
+                &[at(&a)],
+                Ok(AddressAnswer {
+                    outcome: AddressOutcome::Added {
+                        peer: Some(a.clone()),
+                    },
+                    list: Ok(AddressList {
+                        addresses: vec![configured.clone(), added(&a)],
+                    }),
+                }),
+            );
+            view.render(&model);
+        }
+        Visit::Reopened => {
+            open_peers(
+                &mut view,
+                &mut model,
+                &me,
+                &trusted,
+                &[configured.clone(), added(&a)],
+            );
+            press(&view, text(UiText::BackToConversations));
+            let _ = intents(&mut view, &mut model);
+            assert!(!view.window().get_peers_page(), "control: closed");
+            open_peers(
+                &mut view,
+                &mut model,
+                &me,
+                &trusted,
+                &[configured.clone(), added(&a)],
+            );
+        }
+    }
+    press(
+        &view,
+        &fill(text(UiText::PeerMenu), &[("peer", &short_peer(a.as_str()))]),
+    );
+    press(&view, text(UiText::RemoveAddress));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::RemoveAddress(at(&a))]
+    );
+    model.address_removed(
+        &at(&a),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList {
+                addresses: vec![configured],
+            }),
+        }),
+    );
+    view.render(&model);
+    assert!(view.window().get_peers_snack_shown(), "control: it shows");
+    assert!(
+        view.window().get_peers_snack_action_shown(),
+        "control: Undo"
+    );
+    // The focus the removal asked for lands before the anchor is read, and
+    // is left as it is.
+    for _ in 0..12 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(35));
+        slint::platform::update_timers_and_animations();
+        let _ = intents(&mut view, &mut model);
+    }
+    wait(&mut view, &mut model, &clock, 1);
+    (view, model, clock)
+}
+
+/// Acceptance 24 on Peers (Remove), as a person meets it: Remove leaves
+/// focus on the row that remains, the configuration address, which is in
+/// the span (the row stands before the Undo it is on its way to), so the
+/// snackbar is still up 10 s later whether the address was there as Peers
+/// opened, was added in the same visit, or Peers was reopened after
+/// both. Mutation: the peer row's own focus key (`row:<handle>`) left
+/// unranked -- the anchor never taken, the row read outside the span, and
+/// the snackbar closes 6 s after it appeared.
+#[test]
+fn a_remove_snackbar_waits_while_focus_is_on_the_row_that_remains() {
+    for visit in [Visit::Before, Visit::AfterAdd, Visit::Reopened] {
+        let (mut view, mut model, clock) = removed_beside_a_configuration_row(visit);
+        let focus = view.window().get_focus_id().to_string();
+        assert!(
+            focus.starts_with("row:"),
+            "control ({visit:?}): focus is on the remaining row, got {focus}"
+        );
+        assert!(
+            view.peers_snack_clock_running(),
+            "control ({visit:?}): on the clock"
+        );
+        wait(&mut view, &mut model, &clock, 10);
+        assert!(
+            view.window().get_peers_snack_shown(),
+            "{visit:?}: up 10 s later"
+        );
+    }
+}
+
+/// The rule behind `a_remove_snackbar_waits_while_focus_is_on_the_row_that_remains`:
+/// every stop Tab visits on a populated Peers page -- a configuration row,
+/// an added row needing trust -- is a control the snackbar's span ranks
+/// (a stop it does not rank reads as outside every span, so a snackbar
+/// whose anchor is there closes 6 s on). Mutation: `row:` left out of
+/// `PEERS_ROW_KEYS`.
+#[test]
+fn every_stop_tab_visits_on_a_populated_peers_page_is_ranked() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, t, u) = (peer(), peer(), peer());
+    let configured = PeerAddress {
+        origin: AddressOrigin::Configured,
+        ..added(&t)
+    };
+    open_peers(
+        &mut view,
+        &mut model,
+        &me,
+        std::slice::from_ref(&t),
+        &[configured, added(&u)],
+    );
+    bar_settle();
+    let walk = common::tab_walk(
+        view.window().window(),
+        || view.window().get_focus_id().to_string(),
+        bar_settle,
+        40,
+    );
+    let line = walk.line();
+    assert!(
+        line.iter().any(|k| k.starts_with("row:"))
+            && line.iter().any(|k| k.starts_with("row-menu:")),
+        "control: the walk reached the rows: {line:?}"
+    );
+    // The Chats pane beside the page in a window this wide is another
+    // page's: Tab walks on to it and round again.
+    let unranked: Vec<&str> = interweave_human_ui_slint::rank_probe::unranked_on_peers(&line)
+        .into_iter()
+        .filter(|key| !matches!(*key, "conversations-heading" | "app-options"))
+        .collect();
+    assert!(
+        unranked.is_empty(),
+        "unranked stops {unranked:?} in {line:?}"
+    );
+}
+
+/// Acceptance 24 on Peers (Remove): focus left where Remove put it, the
+/// snackbar is up 10 s later, and focus at its Undo is in the span too; it
+/// closes two minutes after it appeared. Mutations: the fixed
+/// single-shot timer kept; the cap dropped; the Undo's key unranked.
+#[test]
+fn a_remove_snackbar_waits_while_focus_stays_and_closes_at_two_minutes() {
+    let (mut view, mut model, clock) = removed();
+    wait(&mut view, &mut model, &clock, 10);
+    assert!(view.window().get_peers_snack_shown(), "up 10 s later");
+    view.window().set_focus_id("peers-snack-action".into());
+    wait(&mut view, &mut model, &clock, 50);
+    assert!(view.window().get_peers_snack_shown(), "on its Undo");
+    wait(&mut view, &mut model, &clock, 60);
+    assert!(
+        !view.window().get_peers_snack_shown(),
+        "two minutes after it appeared"
+    );
+    assert!(!view.peers_snack_clock_running(), "its poll stops");
+}
+
+/// Focus moved before the control Remove left it on: the snackbar closes
+/// 6 s later; coming back into the span before then starts the 6 s again
+/// in full; the pointer on it holds it. Mutations: the pointer ignored;
+/// every control ranked in the span; the deadline never cleared.
+#[test]
+fn a_remove_snackbar_closes_six_seconds_after_focus_moves_before_its_anchor() {
+    let (mut view, mut model, clock) = removed();
+    view.window().set_focus_id("peers-title".into());
+    wait(&mut view, &mut model, &clock, 5);
+    assert!(view.window().get_peers_snack_shown(), "5 s of 6");
+    view.window().set_focus_id("peers-done".into());
+    wait(&mut view, &mut model, &clock, 20);
+    view.window().set_focus_id("peers-title".into());
+    wait(&mut view, &mut model, &clock, 5);
+    assert!(view.window().get_peers_snack_shown(), "5 s of the new 6");
+    view.window().set_peers_snack_pointer_on(true);
+    wait(&mut view, &mut model, &clock, 30);
+    assert!(view.window().get_peers_snack_shown(), "held by the pointer");
+    view.window().set_peers_snack_pointer_on(false);
+    wait(&mut view, &mut model, &clock, 5);
+    assert!(view.window().get_peers_snack_shown(), "5 s since it left");
+    wait(&mut view, &mut model, &clock, 2);
+    assert!(
+        !view.window().get_peers_snack_shown(),
+        "6 s after the pointer left"
+    );
+}
+
+/// A snackbar with no action keeps its fixed time and runs no clock: the
+/// superseded removal's, whose view clock is never stepped. Mutation:
+/// every Peers snackbar given the clock.
+#[test]
+fn a_peers_snackbar_without_an_action_runs_no_clock_and_closes_at_ten_seconds() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a) = (peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a)]);
+    let _ = model.peers_input(interweave_human_ui_model::PeersInput::Remove(at(&a)));
+    model.address_removed(&at(&a), superseded(&[added(&a)]));
+    view.render(&model);
+    assert!(view.window().get_peers_snack_shown());
+    assert!(!view.window().get_peers_snack_action_shown(), "no action");
+    assert!(!view.peers_snack_clock_running(), "no clock");
+    for ms in [6_100, 3_000] {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(ms));
+        let _ = intents(&mut view, &mut model);
+        assert!(view.window().get_peers_snack_shown(), "{ms}");
+    }
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1_000));
+    let _ = intents(&mut view, &mut model);
+    assert!(!view.window().get_peers_snack_shown(), "gone at 10 s");
+}
+
+/// Two short turns, as a focus move takes to be reported.
+fn bar_settle() {
+    for _ in 0..2 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. On
+/// Peers, Close comes first and the title next in both directions, the
+/// arrow standing at the right right to left. Mutation: Close declared
+/// after the title under `root.rtl` again.
+#[test]
+fn bar_tab_order_peers_is_the_same_right_to_left() {
+    let back = text(UiText::BackToConversations);
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        open_peers(&mut view, &mut model, &peer(), &[], &[]);
+        bar_settle();
+        let arrow = labelled(&view, back);
+        assert_eq!(arrow.len(), 1, "one arrow");
+        let title = labelled(&view, text(UiText::PeersTitle));
+        assert_eq!(
+            arrow[0].absolute_position().x > title.last().expect("a title").absolute_position().x,
+            rtl,
+            "placed mirrored"
+        );
+        let order = common::reading_order(view.window(), &[back, text(UiText::PeersTitle)]);
+        let walk = common::tab_walk(
+            view.window().window(),
+            || view.window().get_focus_id().to_string(),
+            bar_settle,
+            6,
+        );
+        // Nothing declared later takes the pointer from the placed arrow.
+        common::tap(view.window().window(), &arrow[0]);
+        let _ = intents(&mut view, &mut model);
+        assert!(
+            !view.window().get_peers_page(),
+            "a tap on the arrow closes Peers (rtl {rtl})"
+        );
+        (walk, order)
+    };
+    let ((ltr, ltr_order), (rtl, rtl_order)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["close-peers", "peers-title"]);
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [back, text(UiText::PeersTitle)]);
+    // The snackbar wait ranks by this walk, right to left too.
+    common::assert_ranking_follows(
+        interweave_human_ui_slint::rank_probe::Page::Peers,
+        &rtl,
+        &["close-peers", "peers-title"],
     );
 }

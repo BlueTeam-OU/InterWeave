@@ -178,14 +178,40 @@ From the top:
   they were in the list, and a person who uses a keyboard or switch
   access does not start again from the top of the list (WCAG 2.4.3,
   focus order). This placement holds whichever control in the
-  conversation had focus. It also holds when no control had focus, as
-  after a touch in the app (for example, on the back arrow): the row takes
-  focus all the same. Wherever focus goes, its ring follows §7, which
-  ties the ring to keyboard focus: the ring is drawn when a control
-  held keyboard focus as the person left, however they left (the back
-  arrow by Enter, Android's Back by key or gesture, or a notification
-  opened), and it is not drawn when no control held keyboard focus, as
-  after a touch in the app (Android review F5). If the conversation
+  conversation had focus. It also holds when no control had focus, and
+  when a touch in the app hid the ring (for example, a touch on the
+  back arrow): the row takes focus all the same. Wherever focus goes,
+  its ring follows §7, which ties the ring to keyboard use: the ring is drawn on the row when a
+  ring was drawn as the person left, however they left (the back
+  arrow by Enter, Android's Back key or the navigation bar's Back
+  button, or a notification opened), and it is not drawn when no ring
+  was drawn, as after a touch in the app, because a touch hides the
+  ring (Android review F5). There are two exceptions to "however they
+  left". The first is a press on the
+  back arrow that the app itself receives, by a finger or by a mouse or trackpad, on the phone or on
+  the desktop: it counts as a touch in the app, so the ring is not drawn
+  after it, even when another control, such as the snackbar's Undo,
+  showed its ring until the press. The press is the person's most
+  recent input, and Android's touch mode hides focus after a touch in
+  the same way. The second is Android's Back gesture: it starts as a
+  touch in the app, which the system stops sending to the app once it
+  sees a gesture, so the gesture hides the ring as any touch does (§7),
+  and the ring is not drawn after it. Android's own apps are expected to
+  hide focus after the Back gesture, as this app does, since Android
+  enters touch mode as a touch goes down, before the system stops
+  sending it (rust-ui-dev-01's reading of Android's source, message
+  01a27976). That expectation is a hypothesis, which acceptance 13
+  checks on the phone. Every other way of leaving keeps the rule above:
+  Enter
+  on the back arrow; a screen reader's activate on it (TalkBack's
+  double tap, Orca's activate), which counts as Enter, because the
+  person moved focus to the arrow first, as
+  `design/2026-10-19-android-identity.md` §8 says of a key; Android's
+  Back key and the navigation bar's Back button, which reach the app
+  as Back, not as a touch on its window; and a
+  notification opened. After any of these,
+  the ring is drawn when a ring was drawn as the person left, and it
+  is not drawn when none was. If the conversation
   has no row on Chats when the person comes back, focus goes to the
   "Conversations" title (§9). Whether a direct conversation has a row
   is decided by `design/2026-10-27-start-window.md` §3's rule for what
@@ -280,10 +306,15 @@ From the top:
   unseen (found on the Pixel 9a, 2026-10-16, running swipe spec §11
   item 17). A preview must not add a second way to do that.
 - A conversation is listed only while the app holds one of its
-  messages, so every row has a last message to show. After a restart,
-  a conversation whose messages were all read and not kept is not
-  listed at all. (If contacts later list a conversation with no
-  message, its subtitle will need words then.)
+  messages, with one exception: a channel that the identity in front
+  has joined is listed before its first post arrives (channel join and
+  leave note §5.3). Such a channel's row shows no time, so its
+  description uses a separate template (§9). That row's second line is
+  what the row shows in the preview's place: `ChannelNoPostsYet`, or
+  `ChannelNotJoinedNow` if the channel's stored join was refused when
+  the identity's session opened (join and leave note §8). After a
+  restart, any other conversation whose messages were all read and
+  not kept is not listed at all.
 - Every time on these screens is the local time the message reached
   this app (`local_at`), never the time a sender asserts
   (`sent_at_ms`), which a peer chooses. Day separators and the
@@ -451,8 +482,68 @@ From the top:
   button in `inverse-primary`, with a 48 × 48 dp target. Its behaviour
   follows swipe spec §6.
 - **Focus.** Every focusable control draws a 3 dp ring 2 dp outside its
-  edge when it holds keyboard focus. The ring sits on the control's
-  container, so its colour depends on that container: `primary` on the
+  edge when it holds focus while the person uses the keyboard: a Tab
+  or an arrow key shows the ring, and a touch or a pointer press hides
+  it. The ring stays hidden until the next Tab or arrow key. A pointer
+  that only moves over a control, without a press, hides no ring. On
+  the desktop the ring hides as the press goes down. On Android, it
+  hides as the finger goes down on most presses, and as the finger lifts
+  on a press that the app is told about only when the press ends. In
+  rust-ui-dev's j405 build, not yet on main (message 01a27971), the
+  presses that the app is told about only when they end are a press on a
+  text field, on the identity switcher's title, on the long-message
+  reader's scroll area, and on a disabled identity key or a disabled
+  primary button, and a press on no control, such as one on empty
+  surface (any other heading, note or line that is a focus stop counts
+  as a control here, and its press hides the ring as the finger goes
+  down); the build's delivery message lists each of them, and acceptance
+  13 checks each of them on the phone with a finger held on it. On those
+  presses the ring stays drawn while the finger is held, and during a
+  drag that scrolls the reader, and is hidden once the finger lifts, so
+  what the person sees after the press is the same as after a press
+  whose ring hides as the finger goes down. A mouse or trackpad click on
+  Android arrives as a touch and follows the same timing as a finger
+  (read from the toolkit's source, not yet run). A touch that the system
+  stops sending to the app before it ends, as it does with Android's
+  Back gesture, ends for the app when the system stops sending it: the
+  touch hides the ring like any other touch (§5), at the latest at that
+  moment, wherever it started and whether or not the gesture then goes
+  back. So in a check that any design note runs with a keyboard and
+  whose result is read from the ring, "Android's Back" means the Back
+  key or the navigation bar's Back button, never the gesture. The timing
+  at the lift is a limit of Slint 1.18.1, carried by name: its Android
+  backend gives the app no sign of a press before the toolkit routes it,
+  and the only sign it gives that a touch began is a sign it also gives
+  for a hover. The limit no longer applies once the toolkit gives the
+  app either of two signs: a sign of a press before the toolkit routes
+  the press, or a sign, at the moment a touch begins, that a hover does
+  not also give. Either sign lets the ring hide as the finger goes
+  down. Whether the toolkit will give either sign is tracked by
+  rust-ui-dev's job j401. These
+  rules for the ring hold on every screen, including the screens of
+  `design/2026-10-19-android-identity.md` (§8 there). Hiding the ring
+  does not move focus. A press, by touch or by pointer, moves focus
+  onto the pressed control if that control takes focus on a press;
+  otherwise the press itself does not move focus. A control takes
+  focus on a press if it holds text that the person can edit or
+  select, and only while it is enabled. Such a control is a text
+  field, whether editable or read-only (the composer, a name field, a
+  field that shows a PeerId). On Android, such a control takes focus
+  when the finger lifts, as Android's own text fields do. No other control
+  takes focus on a press: not a button, a menu item, a list row or a
+  bubble, whether enabled or disabled, and not a heading, a note or a
+  line of text that is a focus stop only so that the keyboard and the
+  screen reader reach it. This rule is the same as Android's touch
+  mode, in which a touch gives focus only to a view that is focusable
+  in touch mode, as Android's text fields are. It matches what a
+  person expects: a person who taps a field expects to type into it,
+  and a person who taps a title expects nothing to change. Where a
+  press opens, closes or changes something,
+  the rule for what the press opens, closes or changes says where
+  focus goes, as it does after any other input. A touch swipe does not
+  move focus by itself (`design/2026-10-16-message-swipe.md` §7). The
+  ring sits on the
+  control's container, so its colour depends on that container: `primary` on the
   surfaces and bubbles, `focus-ring-on-inverse` on the snackbar,
   `focus-ring-on-notice` on a notice banner (§3, each 3:1 or more). Today the Chats list
   draws none and a conversation's buttons only thicken a grey border
@@ -470,7 +561,7 @@ From the top:
   is read as one item too: its name (the row's label), then its
   description: the kind (direct or channel, in words), the unread count
   when there is one, the last message as the list shows it, then its
-  time. The
+  time when the row shows one. The
   preview is what a sighted person reads first after the name, so a
   TalkBack user hears it in the same place (§9's templates). This needs a new
   description template in place of today's `ConversationDescription`
@@ -486,6 +577,16 @@ From the top:
   right. The snackbar mirrors too: text at the start, Undo at the end
   (on main 761d72b3 it did not, swipe spec §11 item 16's run of
   2026-10-16).
+  What mirrors is where a control stands, never the order it is
+  reached in, on every screen and dialog of the app: Tab, Shift+Tab
+  and a screen reader go in the logical order, the one the same screen
+  has left to right (identities §11 gave the rule for its own screens;
+  this is the one statement for all of them). A page's app bar stands
+  the back arrow at the start edge (the right), the title beside it,
+  and every action, the overflow ⋮ included, at the end edge (the
+  left), never beside the back arrow: a contact's page, an identity's
+  page and a conversation alike. A dialog's buttons stand at its end
+  edge in mirrored places and keep their Tab order. Acceptance 25.
 
 ## 8. Edge cases
 
@@ -557,6 +658,7 @@ that exist.
 | `TimePm` | {hour}:{minute} PM | the same, from noon: "1:05 PM", "12:30 PM" |
 | `ConversationDescription` (exists, new value) | {kind}, {unread}, {preview}, {time} | a list row's description as TalkBack reads it (§7), with unread messages. `{kind}` is `DirectConversation` or `ChannelConversation` as today, `{unread}` is `UnreadCount` ("{count} unread"), `{preview}` the subtitle as shown (with "You: " for one's own), `{time}` the list's time as spoken: the time of day for today, "Yesterday", and `DateFull` for any earlier day ("Saturday, 17 October 2026"), never the short row form (§5.2) |
 | `ConversationDescriptionRead` | {kind}, {preview}, {time} | the same, with nothing unread; `{time}` as in `ConversationDescription` |
+| `ConversationDescriptionNoTime` (new) | {kind}, {preview} | the same, for a row that shows no time: a channel listed before its first post arrives (§5.2). `{kind}` is `ChannelConversation`, and `{preview}` is the row's second line as shown: `ChannelNoPostsYet`, or `ChannelNotJoinedNow` for a channel whose stored join was refused. The two descriptions read "Channel, No posts yet" and "Channel, Not joined now". Such a row holds no message, so it has nothing unread, and this template alone covers it. Each of the three templates is filled whole: an empty `{time}` or `{unread}` is never left in a template that names it, so the description never ends with a comma. The English is final (language-culture, 2026-12-14) |
 | `Item` (exists, new value) | {author}: {body}. {status}, {time} | a message bubble's label, as TalkBack reads it (§7), on every platform: "You: See you at six. Kept, 01:18". `{time}` is the time of day that the bubble shows, whatever day the message is from. The day is read once, from the separator before that day's messages, not on every bubble |
 
 The weekday, month, date and time values are final (language-culture,
@@ -684,6 +786,106 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     list, in a conversation, on the snackbar's Undo and on a notice
     banner's buttons, in the colour §7 gives its container, and the
     ring measures 3:1 or more against it.
+    A press moves focus only onto a text field (§7). This is checked
+    on the phone with a hardware keyboard and a finger, and on the
+    desktop with the keyboard and a mouse. In a conversation, Tab to a
+    bubble, then press the header title: no ring shows, and one Tab
+    draws the ring on the control after the bubble in Tab order, not
+    on the control after the title. Tab to a bubble, then press the
+    composer's field: no ring shows, and typed letters go into the
+    field. The check with the header title ends with a press, so its
+    result is read as message-swipe §11 item 21 reads a case that ends
+    with a touch: by the one Tab that item names. The result of the
+    check with the composer is read from the typed letters. A press on
+    a disabled button leaves focus where it was. The ui-slint view
+    tests check that a press on a disabled button leaves focus where
+    it was (message-swipe §11 item 21), with a disabled text button
+    pressed after a Tab to another control.
+    The timing of §7's limit is checked on the phone with a hardware
+    keyboard. Tab to a bubble, then hold a finger on the composer's
+    field: the ring stays drawn while the finger is held (§7's limit), no ring
+    shows once the finger lifts, and typed letters go into the field.
+    Tab to a bubble, then hold a finger on the conversation's header
+    title: no ring shows while the finger is held. After a Tab each
+    time, hold a finger on the identity switcher's title, on a disabled
+    identity key, on a disabled primary button and on empty surface. In
+    the long-message reader, press Tab until the ring is on the
+    reader's Back control, which does not scroll, then drag the
+    reader's text. In each of these five checks, the ring stays drawn
+    while the finger is held or drags, and no ring shows once the
+    finger lifts. In a conversation, Tab to a bubble,
+    then make Android's Back gesture from a point over the bubbles: the
+    Chats list shows the conversation's row with no ring drawn (§5), and
+    one Tab draws the ring on the row after that conversation's row. Tab
+    to a bubble, then make an abandoned Back gesture. Every check in this
+    item that makes a Back gesture is made with the phone set to gesture
+    navigation (in Android's Settings, System, Navigation mode): the
+    check above whose Back gesture goes back to the Chats list, and each
+    check with an abandoned Back gesture. If the phone has no gesture
+    navigation, each of these checks is blocked, not met, and the run's
+    record says so. Make an abandoned Back gesture this way, here and in
+    every check below that names it:
+    put a finger down at the left or right edge of the screen, slide it
+    inward until Android's Back indicator shows (the arrow that the
+    system draws beside the finger, not the conversation's back arrow),
+    then slide the finger, without lifting it, to the edge where it
+    started, and lift it there. A try counts only when both of these are
+    true: the indicator showed, and the screen that the try started on
+    still shows after the finger lifts. If the indicator did not show,
+    the system may not have taken the touch as a gesture; a touch that
+    the system does not take as a gesture reaches the app as an ordinary
+    touch. If another screen shows after the finger lifts, the gesture
+    went back. In either case, the try is not counted, and the check is
+    made again from the Tab that starts the check. If five tries at a
+    check with an abandoned Back gesture are made and none of them
+    counts, that check is blocked, not met, and the run's record says
+    so. Three things here are read from Android's gesture
+    navigation, not from this tree. Each is a hypothesis until a run
+    shows it: that sliding the finger back to the edge before lifting it
+    keeps Android from going back (each try shows this by the screen
+    that it ends on); that the indicator shows only once the system has
+    taken the touch as a gesture (no method recorded in this tree can
+    check this on the phone yet); and that a Back gesture can start
+    anywhere in a strip along each side edge of the screen (the system's
+    gesture inset, message-swipe §4), not only on the edge's last pixel.
+    After a try that counts, no ring shows. Two checks have a further
+    rule: the first check with an abandoned Back gesture (Tab to a
+    bubble, then the gesture), and the composer check, which comes next. In
+    these two checks, an ordinary touch would also leave no ring, so a
+    try that counts and leaves no ring does not show that the system
+    took the touch as a gesture. When a try that counts leaves no ring,
+    the run records the check as "no ring; not shown that the system
+    took the touch". Until a method recorded in this tree shows on the
+    phone that the system had taken the touch as a gesture, both checks
+    stay not met. If a ring shows after a try that counts, the check
+    fails. The check whose Back gesture goes back to the Chats list has
+    no such rule: its results above (the Chats list with no ring drawn,
+    and the ring on the next row after one Tab) are met when a run shows
+    them. Tab to a bubble, then make an abandoned Back gesture with the
+    finger put down on the composer's field, as near the left or right
+    edge of the screen as the field reaches: no ring shows once the
+    gesture is over. If the indicator does not show in five tries from
+    the field, no part of the field lies in the strip along the side
+    edge, and this check is blocked by the five-try rule above. The
+    hypothesis behind §5's rule for the Back gesture is checked in one
+    of the phone's own apps (Settings): move focus with Tab until a
+    focus highlight shows, make an abandoned Back gesture, check that
+    the same Settings page still shows, and see whether the highlight is
+    gone. A try in which the page closed is not counted: a closed page
+    shows no highlight, whether or not Android hides it. A try in which
+    the indicator did not show is not counted either: an ordinary touch
+    also hides the highlight. If the highlight stays on the same page
+    after a try that counts, §5's rule for the gesture is revised. This
+    result does not depend on whether the system had taken the touch as
+    a gesture, since an ordinary touch would have hidden the highlight.
+    Until a method recorded in this tree shows on the phone that the
+    system had taken the touch as a gesture, a highlight that is gone
+    after a try that counts is written in the run's record as consistent
+    with §5's hypothesis, not as confirming it. With a
+    mouse, on the desktop and on the phone where a mouse is available,
+    move the pointer over controls after a Tab without pressing: the
+    ring stays drawn. These checks are owed by a device run and are not
+    met until that run.
 14. The selected conversation on a wide screen shows its start bar as
     well as its fill.
 15. The snackbar is Material's (§7), sits above the composer, or 12 dp
@@ -700,7 +902,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     conversation row as name, kind, unread count, last message, time,
     the name once, and never the avatar: a person's
     check, as swipe spec §11 item 12, blocked until TalkBack reaches the
-    app.
+    app. The text of a row's description is checked now, without
+    TalkBack, by a view test of the rendered row (as
+    `crates/human/ui-slint/tests/views.rs` checks the unread and read
+    templates), in two cases. (a) The row of a channel listed before
+    its first post arrives is described by
+    `ConversationDescriptionNoTime` with its placeholders filled: the
+    kind, then the row's second line, and nothing after that line.
+    This is checked on two rows: a joined channel, whose second line is
+    `ChannelNoPostsYet`, and a channel whose stored join was refused when
+    the session opened (join and leave note §8), whose second line is
+    `ChannelNotJoinedNow`. (b) A row whose last message is from any day
+    before yesterday reads its time as `DateFull`, not as the row's
+    short date (§9).
 20. With the list and a conversation side by side, Back leaves the app.
     Back in the app afterwards shows the same conversation selected,
     with its draft.
@@ -730,8 +944,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     accessibility tree (§7), so no tool reads focus there. A keyboard
     run reaches the control it starts from with Tab, so focus is
     keyboard focus and the item in the "Focus goes to" column draws
-    its ring (§5), whether the run then uses Android's Back (key or
-    gesture) or opens the notification. "Tests" means a ui-slint view
+    its ring (§5), whether the run then uses Android's Back (the key or
+    the navigation bar's button) or opens the notification; the Back
+    gesture is a touch, and is the case of the row that begins "a touch
+    on the back arrow while no ring is drawn". "Tests" means a ui-slint
+    view
     test that asserts the focused item after the person leaves the
     conversation or opens the notification, as the case says. On main
     2f318a135, no code places focus after Back in a narrow window
@@ -745,14 +962,17 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | Case | Focus goes to | Check |
     |---|---|---|
     | the back arrow pressed with Enter, focus on it | that conversation's row, its ring drawn | keyboard, on the phone and the desktop; tests |
-    | Android's Back, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
-    | a touch on the back arrow, or a Back gesture, while no control has keyboard focus | that conversation's row, no ring drawn (§7, Android review F5) | tests; on the phone, a screenshot shows no ring |
+    | Android's Back key or the navigation bar's Back button, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
+    | a touch on the back arrow while no ring is drawn, or Android's Back gesture whether a ring is drawn or not | that conversation's row, no ring drawn (§5, §7, Android review F5) | tests; on the phone, a screenshot shows no ring |
+    | a press on the back arrow by a finger, a mouse or a trackpad, while another control shows its ring: the snackbar's Undo of a Keep, reached by Tab, so that the conversation stays listed | that conversation's row, no ring drawn (§5) | tests; on the desktop, Tab to the Undo, then a click on the back arrow: no ring in a screenshot, and then one Tab draws the ring on the row after that conversation's row; on the phone, the same with a hardware keyboard and a tap |
+    | a screen reader's activate on the back arrow, with the same setup | that conversation's row, its ring drawn (§5) | tests, by the arrow's accessible action while the Undo shows its ring; no person's check: on the desktop, Orca moves keyboard focus to the arrow before it activates the arrow, so an Orca activate is the case of the first row (the back arrow pressed with Enter), and an Orca flat-review click is a pointer press, the case of the row before this one; on the phone, TalkBack is blocked until the build has an accessibility tree (§7) |
+    | Tab to a bubble, then a touch elsewhere in the conversation that does not move focus (a touch swipe Keep on another row), then Android's Back key, the navigation bar's Back button or a notification opened | that conversation's row, no ring drawn (§5, §7) | tests; on the phone, a screenshot shows no ring, and then one Tab draws the ring on the row after that conversation's row |
     | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
     | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
     | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
     | every message row of a direct conversation dismissed, the conversation holding no card, then Back | the "Conversations" title | keyboard; tests |
     | every message row of a direct conversation dismissed, the conversation still holding a card the person sent into it, then Back | that conversation's row | keyboard; tests |
-    | a direct conversation whose only row is a received card that a page sets aside as damaged (start-window §6.1; planted as start-window §10 item 13b(e) plants it), opened, then Back | that conversation's row | tests: a view test over a conversation that Chats lists and whose page shows no item, because app-core, not the view, sets the damaged card aside, and app-core's recorded test (`crates/human/app-core/tests/window.rs`, `a_damaged_route_key_sets_its_proposal_aside_not_the_page`) checks that app-core sets it aside; keyboard, on the phone and the desktop, blocked (not failed) until the builder's test hook that plants such a card exists (start-window §10 item 13b) |
+    | a direct conversation whose only row is a received card that a page sets aside as damaged (start-window §6.1; planted as start-window §10 item 13b(e) plants it), opened, then Back | that conversation's row | tests: a view test over a conversation that Chats lists and whose page shows no item, because app-core, not the view, sets the damaged card aside, and app-core's recorded test (`crates/human/app-core/tests/window.rs`, `a_damaged_route_key_sets_its_proposal_aside_not_the_page`) checks that app-core sets it aside; keyboard, on the phone, blocked (not failed) until a way to plant such a card on Android is recorded (start-window §10 item 13b); on the desktop, such a card is planted as 13b says, and no recorded case checks this row's focus yet |
     | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
     | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |
     | on Android, a notification of the identity in front opened while the conversation is open, focus on a bubble | that conversation's row, else the "Conversations" title | keyboard, on the phone, raising the notification as channel join/leave F17's check does; the desktop has no system notification (identities §9) |
@@ -762,3 +982,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | the list and the conversation side by side, Back | cannot occur: Back leaves the app (§8, item 20) | — |
     | the list and the conversation side by side, on Android, a notification of the identity in front opened, focus on a bubble | the conversation stays shown and focus stays on the bubble (§5) | tests; keyboard, on a phone window wide enough for both panes, raising the notification as channel join/leave F17's check does |
     | TalkBack | the same targets as above | a person's check, blocked until TalkBack reaches the app (item 19) |
+
+25. **Right to left, places mirror and order does not** (§7's RTL
+    item). On each of Chats, a conversation (its app bar, and the
+    long-message reader's bar), a contact's page, an identity's page,
+    Your identities, Peers, Trust and its confirmation, and a channel's
+    join page: Tab from the first stop, then Shift+Tab back, reaches the
+    same controls in the same order right to left as left to right; a
+    bar's back arrow, where it has one, stands at the start edge
+    (right), and each bar's overflow ⋮ at the end edge (left), not
+    beside the back arrow; a dialog's buttons stand at its end edge. Check: ui-slint view tests
+    with the layout set right to left, at a phone width and a two-pane
+    width, assert the order (the `bar_tab_order_*` tests) and each
+    control's edge; on the Pixel 9a in an RTL locale, the same walk with
+    a hardware keyboard, the ring seen in a screenshot at each stop.
+    TalkBack's order is blocked, not failed, until the app has an
+    accessibility tree (§7).

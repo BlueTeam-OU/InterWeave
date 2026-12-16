@@ -646,6 +646,11 @@ pub(super) struct Cards {
     /// proposals (contact-cards design 5.4.2), up to [`READ_PROPOSAL_CAP`],
     /// the oldest going first.
     answers: BTreeMap<RowId, CardAnswer>,
+    /// The answers left since the contacts were last listed: each row's
+    /// contact may not be held yet, the directory that holds it being on
+    /// its way after the Accept, so the row is not drawn, and still the
+    /// conversation has an item (`Cards::answer_unlisted`).
+    unlisted: std::collections::BTreeSet<RowId>,
     /// Try again, on the card page.
     key_step: Option<KeyStep>,
     /// The editor's chosen photo, until it is saved or the editor closes.
@@ -698,6 +703,14 @@ impl Cards {
             .filter(|p| &p.peer == peer && &p.endpoint == endpoint && !self.read.contains(&p.row))
             .map(|p| p.row)
             .collect()
+    }
+
+    /// Every proposal held, with whether it was read: what a conversation
+    /// is listed by, unread or read (start-window design §3).
+    pub(super) fn held(&self) -> impl Iterator<Item = (&Proposal, bool)> {
+        self.proposals
+            .values()
+            .map(|p| (p, self.read.contains(&p.row)))
     }
 
     /// Stop holding `conversation`'s unread proposals, which stay unread in
@@ -766,12 +779,25 @@ impl Cards {
         proposal
     }
 
+    /// Whether an Accept on `peer`'s `endpoint` left an answer since the
+    /// contacts were last listed: its contact is not held until they are,
+    /// so [`UiModel::card_answers`] leaves it out, and the conversation is
+    /// still not empty (contact-cards section 5.3: the offer never shows
+    /// between an Accept and the contacts it writes;
+    /// app-core's `an_accepted_card_never_lets_the_offer_show_between_its_updates`).
+    pub(super) fn answer_unlisted(&self, peer: &TransportIdentity, endpoint: &EndpointId) -> bool {
+        self.answers
+            .values()
+            .any(|a| &a.peer == peer && &a.endpoint == endpoint && self.unlisted.contains(&a.row))
+    }
+
     /// Whether a proposal or its confirmation row stands at `row`.
     pub(super) fn shows(&self, row: RowId) -> bool {
         self.proposals.contains_key(&row) || self.answers.contains_key(&row)
     }
 
     fn answered(&mut self, answer: CardAnswer) {
+        self.unlisted.insert(answer.row);
         self.answers.insert(answer.row, answer);
         while self.answers.len() > self.read_cap() {
             self.answers.pop_first();
@@ -1089,12 +1115,15 @@ impl UiModel {
         list
     }
 
-    /// This identity's card was shared on `key` at `at`.
+    /// This identity's card was shared on `key` at `at`: its Accepted
+    /// wrote `card_shared_at`, this session or before it (a start tells
+    /// what is stored).
     pub fn card_shared(&mut self, key: ConversationKey, at: u64) {
         self.cards.shared.insert(key, at);
     }
 
-    /// When this identity's card was last shared on `key`, this session.
+    /// When this identity's card was last shared on `key`, as told: by an
+    /// Accepted this session, or by the start from the store.
     #[must_use]
     pub fn card_shared_at(&self, key: &ConversationKey) -> Option<u64> {
         self.cards.shared.get(key).copied()
@@ -1107,6 +1136,7 @@ impl UiModel {
         contacts.sort_by(crate::contact_order);
         self.cards.name_keys = contacts.iter().map(|c| NameKeys::of(&c.name)).collect();
         self.cards.contacts = contacts;
+        self.cards.unlisted.clear();
     }
 
     /// The identity in front, as the facade read it.
@@ -1404,6 +1434,24 @@ impl UiModel {
             } => Some(Intent::ShareCard(key.clone())),
             _ => None,
         }
+    }
+
+    /// Whether `key` shows the empty conversation's offer of a card
+    /// (design section 5.3): a conversation
+    /// [`share_card`](Self::share_card) offers Share in, while it shows
+    /// no item -- no message and no card row, its own card's included,
+    /// whichever way it went -- and while its card was never shared
+    /// there ([`card_shared_at`](Self::card_shared_at) holds no value,
+    /// `the_offer_goes_once_the_card_was_shared_there`); Share stays in
+    /// the overflow either way. Nothing is stored for the offer itself:
+    /// it is back whenever the conversation shows no item again. Whether
+    /// the identity can share (its key, its card's name) does not hide it:
+    /// the sheet it opens says that.
+    #[must_use]
+    pub fn share_card_offered(&self, key: &ConversationKey) -> bool {
+        self.share_card(key).is_some()
+            && self.card_shared_at(key).is_none()
+            && self.shows_no_item(key)
     }
 
     /// Delete a contact the model holds, by the person's act alone.
@@ -1959,11 +2007,23 @@ mod tests {
     }
 
     #[test]
-    fn a_card_never_reaches_the_conversation_list() {
+    fn a_card_lists_its_conversation_but_never_by_the_name_it_claims() {
         let mut model = UiModel::new();
         model.card_received(proposal(1, P, "Ada", context()));
+        let listed = model.conversations();
+        assert_eq!(
+            listed.len(),
+            1,
+            "start-window §3: it lists its conversation"
+        );
         assert!(
-            model.conversations().is_empty(),
+            !listed[0]
+                .last
+                .as_ref()
+                .unwrap()
+                .preview
+                .shown()
+                .contains("Ada"),
             "no summary carries its name"
         );
         assert_eq!(model.proposal_conversations(), vec![direct(P, "human")]);
@@ -2041,6 +2101,152 @@ mod tests {
             endpoint: None,
         };
         assert_eq!(model.share_card(&no_route), None);
+    }
+
+    /// Contact-cards §5.3, "The offer in an empty conversation": a direct
+    /// conversation on a route that shows no item offers a card, one that
+    /// shows a received message does not, and a channel never does.
+    /// Mutation (as run): the offer asked of `share_card` alone -- a
+    /// channel would not tell it apart; fails on "an item shown".
+    #[test]
+    fn the_offer_stands_in_an_empty_direct_conversation_and_never_in_a_channel() {
+        let mut model = UiModel::new();
+        assert!(model.share_card_offered(&direct(P, "human")));
+        received_on(&mut model, 1, P);
+        assert!(
+            !model.share_card_offered(&direct(P, "human")),
+            "an item shown"
+        );
+        let channel = ConversationKey::Channel(
+            interweave_transport_api::ChannelId::parse("room").expect("a channel"),
+        );
+        assert!(!model.share_card_offered(&channel));
+        let no_route = ConversationKey::Direct {
+            peer: peer(P),
+            endpoint: None,
+        };
+        assert!(!model.share_card_offered(&no_route), "no sheet to open");
+    }
+
+    /// §5.3: the offer goes with the first item either way -- a message
+    /// received, a message sent, a card received, one's own card row --
+    /// and is back when the conversation shows no item again (nothing
+    /// stored), and goes again when an Undo brings the item back.
+    /// Mutations: `shows_no_item` not asking the drawn rows (every case
+    /// fails), or not asking the proposals (the card case fails).
+    #[test]
+    fn the_offer_goes_with_the_first_item_either_way_and_is_back_with_none() {
+        let key = direct(P, "human");
+        let mut received = UiModel::new();
+        received_on(&mut received, 1, P);
+        assert!(!received.share_card_offered(&key), "a message received");
+
+        let mut sent = UiModel::new();
+        sent.sent(
+            row(2),
+            &interweave_human_client_api::Destination::Direct {
+                peer: peer(P),
+                endpoint: Some(endpoint("human")),
+            },
+            interweave_human_chat_protocol::HumanChatV2 {
+                v: 2,
+                kind: interweave_human_chat_protocol::MessageKind::Text,
+                app_message_id: "2".repeat(32),
+                text: "hi".to_owned(),
+                reply_to: None,
+                sent_at_ms: None,
+                from_endpoint: None,
+            },
+            2,
+        );
+        assert!(!sent.share_card_offered(&key), "a message sent");
+
+        let mut card = UiModel::new();
+        card.card_received(proposal(3, P, "Ada", context()));
+        assert!(!card.share_card_offered(&key), "a card received");
+        card.card_resolved(row(3), CardOutcome::Declined);
+        assert!(card.share_card_offered(&key), "no item again: back");
+
+        let mut own = UiModel::new();
+        own.card_queued(
+            row(4),
+            key.clone(),
+            "4".repeat(32),
+            SentCard {
+                name: "Ada".to_owned(),
+                photo: None,
+            },
+            4,
+        );
+        assert!(!own.share_card_offered(&key), "one's own card row");
+
+        // Hidden, the conversation shows no item; the Undo shows it again.
+        received.read(row(1));
+        let item = received.messages(&key)[0].key;
+        received.hide(item);
+        assert!(received.share_card_offered(&key), "hidden: no item shown");
+        let id = received.snackbar().expect("Hide's snackbar").id;
+        let _ = received.undo(id);
+        assert!(
+            !received.share_card_offered(&key),
+            "the Undo brings it back"
+        );
+    }
+
+    /// §5.3: an Accept's answer row is an item from the Accept on, before
+    /// the contacts listed again hold its contact; once a listing has come
+    /// without the contact (deleted since), the row is not drawn and the
+    /// offer is back. Mutation: `answer_unlisted` not asked (the offer
+    /// shows between the Accept and the listing).
+    #[test]
+    fn an_answer_is_an_item_until_a_listing_leaves_its_contact_out() {
+        let key = direct(P, "human");
+        let mut model = UiModel::new();
+        model.card_received(proposal(1, P, "Ada", context()));
+        model.card_resolved(row(1), saved("c1"));
+        assert!(model.card_answers(&key).is_empty(), "not drawn yet");
+        assert!(!model.share_card_offered(&key), "and still an item");
+        model.contacts_listed(vec![contact("c1", "Ada", P)]);
+        assert!(!model.share_card_offered(&key), "drawn");
+        model.contacts_listed(Vec::new());
+        assert!(model.share_card_offered(&key), "its contact gone: no item");
+    }
+
+    /// §5.3 (contact-cards at 6308ef978): the offer shows only while the
+    /// conversation's `card_shared_at` holds no value -- once told, an
+    /// empty conversation offers none, and Share stays offered in the
+    /// overflow; a card queued and not yet accepted is no share, so its
+    /// Cancel brings the offer back. Mutation: the gate on
+    /// `card_shared_at` dropped.
+    #[test]
+    fn the_offer_goes_once_the_card_was_shared_there() {
+        let key = direct(P, "human");
+        let mut model = UiModel::new();
+        model.card_queued(
+            row(4),
+            key.clone(),
+            "4".repeat(32),
+            SentCard {
+                name: "Ada".to_owned(),
+                photo: None,
+            },
+            4,
+        );
+        assert!(!model.share_card_offered(&key), "control: its row shows");
+        assert!(model.card_shared_at(&key).is_none(), "queued is no share");
+        model.cancel_requested(row(4));
+        model.cancelled(row(4), true);
+        assert!(model.share_card_offered(&key), "cancelled: back");
+
+        let mut model = UiModel::new();
+        assert!(model.share_card_offered(&key), "control: never shared");
+        model.card_shared(key.clone(), 7);
+        assert!(!model.share_card_offered(&key), "shared: no offer");
+        assert_eq!(
+            model.share_card(&key),
+            Some(Intent::ShareCard(key.clone())),
+            "the overflow's Share stays"
+        );
     }
 
     #[test]

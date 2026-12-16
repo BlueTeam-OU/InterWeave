@@ -655,6 +655,7 @@ mod tests {
                 contacts: Ok(Vec::new()),
                 identity: None,
                 migrated: None,
+                cards_shared: Vec::new(),
                 migrated_unread: None,
                 channels: ChannelsStart {
                     joined: vec![(channel.clone(), 1)],

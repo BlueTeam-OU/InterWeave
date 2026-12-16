@@ -682,6 +682,26 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.client.hold_attempts_while(file);
     }
 
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): what a
+    /// real [`ClientEvent::UnreadInStore`] does, raised here because the
+    /// client raises it only when a session closes over more handed-back
+    /// rows than it holds, which no test can bring about in a running
+    /// app: the event itself handed to [`Self::on_event`], so the updates
+    /// are the event and the conversation summaries listed again (or
+    /// [`Update::UnreadNotListed`]) exactly as the real one gives them --
+    /// what a start-window step that lists the summaries again needs
+    /// (design/2026-10-27-start-window.md section 10, 13b (c) and (g);
+    /// `the_relist_hook_hands_on_what_a_real_unread_in_store_does`).
+    #[cfg(feature = "test-hooks")]
+    pub fn relist_as_unread_in_store(&mut self) -> Vec<Update> {
+        let mut updates = Vec::new();
+        self.on_event(
+            ClientEvent::UnreadInStore { not_handed_over: 0 },
+            &mut updates,
+        );
+        updates
+    }
+
     /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
     /// race of Move's dialog at `moment` -- laid by the test's faults, else the
     /// environment's, once in the process, at a moment of its kind -- carried
@@ -1225,6 +1245,21 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         let rows = pending.len() + undecodable_pending;
         self.rows_read += u64::try_from(rows).unwrap_or(u64::MAX) + summarised.read;
         let channels = self.channels_start()?;
+        let cards_shared = self
+            .client
+            .store_mut()
+            .cards_shared()?
+            .into_iter()
+            .map(|(peer, endpoint, at)| {
+                (
+                    ConversationKey::Direct {
+                        peer,
+                        endpoint: Some(endpoint),
+                    },
+                    at,
+                )
+            })
+            .collect();
         self.read_card_rows()?;
         let identity = self.own_view()?;
         // The start tells the page its own view: the row reads the key as
@@ -1245,6 +1280,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             migrated,
             migrated_unread,
             channels,
+            cards_shared,
         })
     }
 
@@ -3582,6 +3618,33 @@ mod tests {
                 Connectivity::Unknown
             ))]
         );
+    }
+
+    /// The test build's relist hook hands on the event itself and the
+    /// summaries read again from the store, as a real report does: the
+    /// unread message is counted in its conversation, and the row it
+    /// cannot show is counted as such. Mutations (as run): the hook returning
+    /// no updates -- the match fails; the hook pushing the event alone,
+    /// without `on_event` -- no summaries.
+    #[test]
+    fn the_relist_hook_hands_on_what_a_real_unread_in_store_does() {
+        let mut side = held_back_side();
+        side.start().expect("started");
+        match side.relist_as_unread_in_store().as_slice() {
+            [
+                Update::Client(ClientEvent::UnreadInStore { not_handed_over: 0 }),
+                Update::SummariesListed {
+                    summaries,
+                    undecodable,
+                    ..
+                },
+            ] => {
+                assert_eq!(summaries.len(), 1);
+                assert_eq!(summaries[0].unread, 1);
+                assert_eq!(*undecodable, 1);
+            }
+            other => panic!("expected the event and the summaries: {other:?}"),
+        }
     }
 
     /// The start and each relist count the kept rows of a kind shown,

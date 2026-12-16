@@ -1611,7 +1611,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | case | focus goes to | check |
 |---|---|---|
 | §4.1 opened | the page title (focusable heading), as cards §9's table for Your card | keyboard |
-| the share sheet opens in this state | Open your card (cards §9's "Share, else Add your name" has neither here) | keyboard |
+| the share sheet opens in this state | Open your card: it sends nothing and only opens the card page (§4.1), so the rule in cards §5.3, "Focus when the sheet opens", puts focus on Open your card | keyboard |
 | §4.1, a kind with `KeyNoNewKey` | the page title, as above; `KeyNoNewKey` is text, read in order, not a stop of its own; Tab from the block goes to Replace with a new identity where §5.1 offers it, otherwise to the page's next control | keyboard; desktop screen reader reads it once, after `KeyCannotShare` |
 | §4.1 with `KeyReplaceNeedsName` (§5.1, a page whose card has no name) | the page title, as above; `KeyReplaceNeedsName` is text, read in order after `KeyNoNewKey` (after Try again for "temporarily unusable"), not a stop of its own; Tab from the block goes to the page's next control. A Save of a name closes the page, and focus goes where cards §5.2 puts it after a valid Save. When the page is opened again, it shows Replace in the line's place, and Replace is a Tab stop of the block, as the row above says | keyboard; desktop screen reader reads it once, after `KeyNoNewKey` (after Try again for "temporarily unusable") |
 | Replace with a new identity pressed | the dialog's Cancel | keyboard; screen reader reads the title, then the body in §5.2's order |

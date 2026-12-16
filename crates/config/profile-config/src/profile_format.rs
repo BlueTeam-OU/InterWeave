@@ -44,7 +44,13 @@ pub const PROFILE_FORMAT_FILE: &str = "profile-format.json";
 /// This build's profile format. Raised by the change that adds an
 /// artefact an older build would silently ignore -- a new overlay, a new
 /// strictly-parsed file, a new member a strict format would not refuse
-/// -- in that same change (ADR-0028 A 2026-10-20).
+/// -- in that same change (ADR-0028 A 2026-10-20). "Silently ignore" is
+/// judged on the effect, on a profile the newer build has served
+/// (ADR-0028 A 2026-12-13): a raise is owed where the older build would
+/// start on that profile and lose what the artefact does, and none where
+/// every way the older build could reach the artefact is a member its
+/// own strict formats refuse, since that refusal is already the refusal
+/// of the start.
 ///
 /// 1: the marker itself, written first by the build that carries the
 /// trust overlay, the endpoint overlay and the availability overlay.
@@ -53,6 +59,26 @@ pub const PROFILE_FORMAT_FILE: &str = "profile-format.json";
 /// 3: the human store encrypted at rest (ADR-0060 decision 6, A
 /// 2026-10-21): a build before it would read the encrypted store as a
 /// corrupt file, so it refuses the profile by this marker instead.
+///
+/// Stage 22 (ADR-0061, ADR-0067) left it at 3, by that reading. The
+/// published builds before it that a release owes anything, `v0.2.0` to
+/// `v0.4.0`, are at 3 too (`v0.1.0` is at 3 as well and owed nothing,
+/// ADR-0065 A 2026-11-05) and have no reader of the endpoint key files
+/// under `<state>/endpoint-keys/`; what would give one an effect is the
+/// `key:` member of an endpoint entry, an `EndpointId` derived from a key,
+/// and the endpoint overlay's `inbound`, `outbound`, `added` and
+/// `advertise` members, and each of those builds refuses every one by its
+/// own strict formats, the human store's newer schema likewise. The `key:`
+/// member, a derived id and `inbound` were run against `v0.4.0` (the rest,
+/// and `v0.2.0` and `v0.3.0`, read at their tags): the published `v0.4.0`
+/// daemon refused every profile the published `v0.5.0` daemon had served
+/// and changed, and the one it started on in that run was a
+/// `config.yaml` rewritten by hand to an `id:` entry naming a label
+/// (`id: claude`; the derived id was refused) with no Stage 22 endpoint
+/// overlay beside it, where the unreferenced key file changes nothing (the
+/// run is in ADR-0028's history). What the unraised number costs is the
+/// wording: the refusal names the member it does not know, not that a newer
+/// build wrote the profile.
 pub const PROFILE_FORMAT: u32 = 3;
 
 /// The most a marker may hold on disk; its one shape is a few dozen

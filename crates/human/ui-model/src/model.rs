@@ -1541,7 +1541,9 @@ impl UiModel {
             last,
             channel: None,
         };
-        let mut by: BTreeMap<&ConversationKey, ConversationSummary> = BTreeMap::new();
+        let mut by: BTreeMap<ConversationKey, ConversationSummary> = BTreeMap::new();
+        // Conversations whose stored newest a Hide dismissed, with that row.
+        let mut newest_hidden: BTreeMap<ConversationKey, LastMessage> = BTreeMap::new();
         // The windowed mode lists every conversation the store shows a row
         // of, held or not, but those hidden for the session, counted as the
         // store counts it: a held unread row is among the store's, so it is
@@ -1554,11 +1556,30 @@ impl UiModel {
                 if let Some(newest) = &stored.newest {
                     let last = newest.last();
                     let at = last.local_at;
-                    let mut summary = row(&stored.conversation, Some(last), at);
+                    // A Hide that leaves the summary in place (another
+                    // read message, or a held proposal, remains) leaves
+                    // its newest the dismissed one, which the summaries
+                    // remember past the snackbar
+                    // (`Summaries::newest_dismissed`). The preview then
+                    // comes from the newest held shown row or proposal,
+                    // chosen below; when nothing held replaces it, the
+                    // stored newest stays the preview, as it was before
+                    // the Hide, because the rows that would replace it
+                    // are only in the store (unread rows the window has
+                    // not loaded, a card set aside as corrupt). The
+                    // store-backed fix, a relist on the model's request,
+                    // is job j407
+                    // (`a_dismissed_newest_with_nothing_held_keeps_its_preview`).
+                    let dismissed = windowed.newest_dismissed(&stored.conversation);
+                    let mut summary =
+                        row(&stored.conversation, (!dismissed).then(|| last.clone()), at);
+                    if dismissed {
+                        newest_hidden.insert(stored.conversation.clone(), last);
+                    }
                     summary.unread =
                         usize::try_from(windowed.shown_unread_of(&stored.conversation))
                             .unwrap_or(usize::MAX);
-                    by.insert(&stored.conversation, summary);
+                    by.insert(stored.conversation.clone(), summary);
                 }
             }
         }
@@ -1576,7 +1597,7 @@ impl UiModel {
                     .clone(),
             };
             let summary = by
-                .entry(&item.conversation)
+                .entry(item.conversation.clone())
                 .or_insert_with(|| row(&item.conversation, Some(last()), item.local_at));
             if self.windowed.is_none() && item.outbound.is_none() && item.has(Table::Unread) {
                 summary.unread += 1;
@@ -1590,6 +1611,55 @@ impl UiModel {
                 .is_none_or(|l| (item.local_at, *key) > (l.local_at, l.key))
             {
                 summary.last = Some(last());
+            }
+        }
+        // A received card proposal is a row of its conversation the app can
+        // show, so it lists the conversation, read or not, and an unread
+        // one is counted (start-window §3). The windowed mode's summaries
+        // stand for it already, so the listed mode adds it to the list and
+        // the counts here (`a_received_card_proposal_alone_lists_its_conversation_in_both_modes`);
+        // the windowed mode takes it as the row's last when the summary's
+        // newest was hidden
+        // (`a_received_proposal_keeps_its_conversation_listed_once_its_last_message_is_hidden`).
+        {
+            for (proposal, was_read) in self.cards.held() {
+                let conversation = ConversationKey::Direct {
+                    peer: proposal.peer.clone(),
+                    endpoint: Some(proposal.endpoint.clone()),
+                };
+                let newest = summaries::NewestRow::card(proposal.row, proposal.received_at);
+                if self.windowed.is_some() {
+                    if newest_hidden.contains_key(&conversation)
+                        && let Some(summary) = by.get_mut(&conversation)
+                        && summary.last.as_ref().is_none_or(|l| {
+                            (proposal.received_at, newest.last().key) > (l.local_at, l.key)
+                        })
+                    {
+                        summary.last = Some(newest.last());
+                    }
+                    continue;
+                }
+                let summary = by.entry(conversation.clone()).or_insert_with(|| {
+                    row(&conversation, Some(newest.last()), proposal.received_at)
+                });
+                if !was_read {
+                    summary.unread += 1;
+                }
+                summary.last_activity = summary.last_activity.max(proposal.received_at);
+                if summary
+                    .last
+                    .as_ref()
+                    .is_none_or(|l| (proposal.received_at, newest.last().key) > (l.local_at, l.key))
+                {
+                    summary.last = Some(newest.last());
+                }
+            }
+        }
+        for (conversation, stored) in newest_hidden {
+            if let Some(summary) = by.get_mut(&conversation)
+                && summary.last.is_none()
+            {
+                summary.last = Some(stored);
             }
         }
         let mut list: Vec<_> = by.into_values().collect();

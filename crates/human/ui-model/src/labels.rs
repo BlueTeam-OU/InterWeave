@@ -172,11 +172,22 @@ ui_texts! {
     /// its name, with unread messages (design/2026-10-16-android-look.md
     /// sections 7 and 9): `{kind}` is what the conversation is, `{unread}`
     /// its unread count's text, `{preview}` the last message as the list
-    /// shows it, `{time}` the list's time. Three whole templates rather than
-    /// one with optional parts, so a translation can reorder each.
+    /// shows it, `{time}` the list's time as spoken: the clock time today,
+    /// `Yesterday`, else `DateFull`, not the short row form
+    /// (`a_row_before_yesterday_reads_its_time_as_the_whole_date` in
+    /// `ui-slint`'s `tests/views.rs`). Three whole
+    /// templates rather than
+    /// one with optional parts, so a translation can reorder each, and no
+    /// placeholder is ever filled with nothing.
     ConversationDescription => "{kind}, {unread}, {preview}, {time}",
     /// The same, with nothing unread.
     ConversationDescriptionRead => "{kind}, {preview}, {time}",
+    /// The same for a row with no message and so no time: only a channel
+    /// listed before any post (`only_a_channel_is_listed_with_no_message`),
+    /// whose `{preview}` is the words in the preview's place:
+    /// `ChannelNoPostsYet`, or `ChannelNotJoinedNow` for a stored join the
+    /// session refused.
+    ConversationDescriptionNoTime => "{kind}, {preview}",
     /// The list's preview of one's own last message: `{message}` is the
     /// preview text. A template, not a prefix.
     OwnLastMessage => "You: {message}",
@@ -191,7 +202,7 @@ ui_texts! {
     /// The list's time, and a day separator, for yesterday.
     Yesterday => "Yesterday",
     /// A weekday: the list's time, and a day separator, within the last
-    /// seven days.
+    /// seven days; and the weekday of `DateFull`.
     Monday => "Monday",
     /// A weekday.
     Tuesday => "Tuesday",
@@ -236,6 +247,36 @@ ui_texts! {
     DateThisYear => "{month} {day}",
     /// The same, in another year: `{year}` the four-digit year.
     DateOtherYear => "{month} {day}, {year}",
+    /// A month's full name, in `DateFull`.
+    JanuaryFull => "January",
+    /// A month's full name.
+    FebruaryFull => "February",
+    /// A month's full name.
+    MarchFull => "March",
+    /// A month's full name.
+    AprilFull => "April",
+    /// A month's full name; the short name reads the same in English.
+    MayFull => "May",
+    /// A month's full name.
+    JuneFull => "June",
+    /// A month's full name.
+    JulyFull => "July",
+    /// A month's full name.
+    AugustFull => "August",
+    /// A month's full name.
+    SeptemberFull => "September",
+    /// A month's full name.
+    OctoberFull => "October",
+    /// A month's full name.
+    NovemberFull => "November",
+    /// A month's full name.
+    DecemberFull => "December",
+    /// A date before yesterday as it is read aloud (look spec section 9):
+    /// a list row's time in its description, and the reader's sent line
+    /// in its accessible label. `{weekday}` a weekday, `{month}` a month's
+    /// full name, `{day}` the day's number with no leading zero, `{year}`
+    /// the four-digit year, always: "Saturday, 17 October 2026".
+    DateFull => "{weekday}, {day} {month} {year}",
     /// A clock time on a phone set to 24 hours: `{hour}` 00 to 23 and
     /// `{minute}` 00 to 59, each two digits, in ASCII digits.
     Time24 => "{hour}:{minute}",
@@ -1424,8 +1465,14 @@ ui_texts! {
     /// The share sheet, the card's photo going too.
     // PLACEHOLDER (en)
     ShareCardWithPhoto => "With your photo",
-    /// Details: when this identity's card was shared here, this session;
-    /// `{date}` the day.
+    /// The offer an empty direct conversation shows over its Share a
+    /// card (design/2026-10-21-contact-cards.md section 5.3); `{title}`
+    /// the conversation's.
+    // PLACEHOLDER (en)
+    ShareCardOffer => "Let {title} see your name instead of a PeerId.",
+    /// Details: when this identity's card was last shared here, as
+    /// stored (`card_shared_at`, told by the start and by each Accepted
+    /// since); `{date}` the day.
     // PLACEHOLDER (en)
     DetailsCardShared => "You shared your card here on {date}.",
     /// Details: no card shared here.
@@ -3289,6 +3336,7 @@ mod tests {
             ("message", "hi"),
             ("month", "Oct"),
             ("day", "9"),
+            ("weekday", "Thursday"),
             ("year", "2025"),
             ("hour", "01"),
             ("minute", "18"),
@@ -3453,6 +3501,9 @@ mod tests {
         // A trust step's done line; a contact's route row's trust in words
         // (contact-cards design section 6.3).
         (UiText::TrustStepDone, UiText::ContactRouteTrusted),
+        // A month's short name in a row's date; its full name in DateFull.
+        // English does not shorten May; another language may.
+        (UiText::May, UiText::MayFull),
     ];
 
     #[test]

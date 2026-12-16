@@ -2152,7 +2152,8 @@ can, and the TalkBack rows of §14 are blocked until it does.
   a menu, a sheet's choice rows and a dialog's buttons, as the toolkit's
   menus already do, and do not leave them. The reading order is the
   logical one: a right-to-left window mirrors where the controls stand,
-  but their Tab order is not mirrored.
+  but their Tab order is not mirrored (look spec §7's RTL item, which
+  holds it for every screen of the app).
 - Enter and Space press the focused control. In a text field, Enter
   presses the form's primary (Create on the add form, Save on a card)
   and Space types a space.
@@ -2180,7 +2181,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | switcher (sheet or dialog) | its title (a focus stop, so the reading starts there), the identity rows, Your identities |
 | Your identities | back arrow, title, the shared-device statement, `IdentitiesUnlisted`, the rows in order (a row is one stop; its Try again, when shown, the next), Add an identity or `IdentityLimit` |
 | add form | back arrow, title, photo buttons, Name, Family name, `IdentityNewNote`, the line above Create when one shows, then Create or, in its place, `IdentityLimit`, `IdentityAddKeyGone`, or `IdentityAddWaitsSeed` and its Try again |
-| an identity's page | as cards §5.2, then `IdentityAlias` and its Copy, then the overflow button when it is drawn (it is drawn only while the overflow holds an item, §6.2's settle) |
+| an identity's page | as cards §5.2, then `IdentityAlias` and its Copy, then a snackbar's action when one shows, then the overflow button when it is drawn (it is drawn only while the overflow holds an item, §6.2's settle) |
 | Trust | back arrow, title and subtitle, `TrustScope`, then as today |
 | Peers | back arrow, title and subtitle, Show my address, Add an address, `PeersShared`, `PeersNoTrust`, the rows as today |
 | a contact | as cards §6.3; on each route row, Open conversation, then the route menu button |

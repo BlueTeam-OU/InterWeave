@@ -91,8 +91,14 @@ pub(crate) enum CardsInput {
     ShareAgainRow(i32),
     /// Done under the share-again list.
     ShareAgainDone,
-    /// The share sheet's Open your card, while the key cannot be used.
-    OpenCardFromShare,
+    /// The share sheet's Open your card, while the key cannot be used,
+    /// and whether the empty conversation's offer opened that sheet
+    /// (app.slint `share-from-offer`).
+    OpenCardFromShare {
+        /// The sheet's origin, which the sheet shown again on the way
+        /// back takes up.
+        from_offer: bool,
+    },
     /// An identity's page's Copy beside its alias.
     CopyAlias,
     /// A contact page's route row's Open conversation, by the row's place
@@ -340,7 +346,13 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     window.on_own_share_done_pressed(on(shared, CardsInput::ShareAgainDone));
     let s = Rc::clone(shared);
     window.on_own_share_row(move |at| enqueue(&s, Input::Cards(CardsInput::ShareAgainRow(at))));
-    window.on_share_open_card(on(shared, CardsInput::OpenCardFromShare));
+    let s = Rc::clone(shared);
+    window.on_share_open_card(move |from_offer| {
+        enqueue(
+            &s,
+            Input::Cards(CardsInput::OpenCardFromShare { from_offer }),
+        );
+    });
     let s = Rc::clone(shared);
     window.on_share_confirmed(move || {
         let key = s.borrow().cards.shareable.clone();
@@ -349,6 +361,10 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
         }
     });
 }
+
+/// The empty conversation offer's Share a card (app.slint's
+/// `share-offer`), as it reports focus.
+const OFFER_FOCUS: &str = "share-offer";
 
 /// Where focus goes once the share-again list leaves Your card
 /// (identity-key §8): the fingerprint row where the page draws it, else
@@ -647,7 +663,7 @@ enum Entry {
 }
 
 /// The message each drawn card row follows, by its handle, for the reading
-/// order an Accept's snackbar's span is judged in.
+/// order a snackbar's span is judged in (`snack_wait`).
 fn shared_after(shared: &RefCell<crate::Shared>, places: &[(i32, String)]) {
     shared.borrow_mut().order.card_after = places.iter().map(|(after, _)| *after).collect();
 }
@@ -725,15 +741,24 @@ pub(crate) struct CardScreens {
     share_asked: Option<IdentityKey>,
     /// A row's conversation to open the share sheet on, once it is shown.
     share_after_select: Option<ConversationKey>,
+    /// The conversation the empty conversation's offer was last drawn in
+    /// (section 5.3): the offer going there while its button holds focus
+    /// sends focus to the header title.
+    offer_on: Option<ConversationKey>,
+    /// The conversation whose offer this render took away from under its
+    /// focused button, sending focus to the header title: the render's
+    /// outcome places no focus of its own.
+    pub(crate) offer_left_focused: Option<ConversationKey>,
     /// The row that opened a conversation, by place, with the list's
     /// length then: where focus returns on the card page (section 8).
     share_opened: Option<(usize, interweave_human_ui_model::ShareAgainEntry)>,
     /// The row focus was put on as the page showed again, by place.
     share_focused: Option<usize>,
-    /// The conversation whose share sheet opened the card page: Back
-    /// returns to its sheet (design/2026-10-24-identity-key.md section
-    /// 4.3).
-    return_to_share: Option<ConversationKey>,
+    /// The conversation whose share sheet opened the card page, and
+    /// whether the offer had opened that sheet: Back returns to its sheet
+    /// (design/2026-10-24-identity-key.md section 4.3), which then closes
+    /// where its first showing would have (contact-cards section 5.3).
+    return_to_share: Option<(ConversationKey, bool)>,
     /// The proposal link that opened the contact page: its conversation,
     /// its card and the note's place (contact-cards design section 9's
     /// focus table: Back returns to the control that opened it).
@@ -1081,10 +1106,10 @@ impl View {
             // (`View::route_move_event`).
             CardsInput::RouteMove(_) => {}
             CardsInput::CopyAlias => self.copy_alias(),
-            CardsInput::OpenCardFromShare => {
+            CardsInput::OpenCardFromShare { from_offer } => {
                 let raised = self.take_cards(model, CardsInput::Open(Opened::OwnCard));
                 // After the open, which forgets every earlier way back.
-                self.cards.return_to_share = self.shown.clone();
+                self.cards.return_to_share = self.shown.clone().map(|key| (key, from_offer));
                 return raised;
             }
             // Your card while its editor is open leaves nothing: the
@@ -1514,9 +1539,10 @@ impl View {
             window.set_list_shown(false);
             self.cards.focus_link = Some((row, note));
         }
-        if let Some(key) = self.cards.return_to_share.take()
+        if let Some((key, from_offer)) = self.cards.return_to_share.take()
             && self.shown.as_ref() == Some(&key)
         {
+            window.set_share_from_offer(from_offer);
             window.set_share_open(true);
         }
     }
@@ -3093,13 +3119,20 @@ impl View {
         let offered = key.as_ref().and_then(|k| model.share_card(k)).is_some();
         window.set_share_offered(offered);
         window.set_share_label(text(UiText::ShareCard).into());
+        // Closed here, the sheet's origin goes with it, as every close in
+        // app.slint clears it: a sheet shown later from Rust is not the
+        // offer's unless it says so (tests/cards.rs
+        // `a_sheet_closed_from_rust_leaves_no_origin_to_the_next`).
         if !offered {
             window.set_share_open(false);
+            window.set_share_from_offer(false);
         }
         // A share-again row's conversation, now shown: its share sheet
-        // opens (design/2026-10-24-identity-key.md section 5.4).
+        // opens (design/2026-10-24-identity-key.md section 5.4), not the
+        // offer's.
         if offered && key.is_some() && self.cards.share_after_select == key {
             self.cards.share_after_select = None;
+            window.set_share_from_offer(false);
             window.set_share_open(true);
         }
         self.shared.borrow_mut().cards.shareable = key.clone().filter(|_| offered);
@@ -3107,6 +3140,31 @@ impl View {
             .as_ref()
             .map(|k| model.drawn_title(k))
             .unwrap_or_default();
+        // The offer in an empty direct conversation (section 5.3): gone
+        // because the conversation starts to show an item -- one arrived,
+        // or an Undo brought one back -- while its button held focus,
+        // focus goes to the conversation's header title, never the
+        // composer and never the item, over the Undo's own focus on its
+        // restored row, which `render_swipe` then leaves alone
+        // (`focus_on_the_offer_goes_to_the_title_when_an_item_comes`,
+        // `focus_on_the_offer_goes_to_the_title_when_an_undo_brings_an_item_back`).
+        let offer_on = key.clone().filter(|k| model.share_card_offered(k));
+        self.cards.offer_left_focused = self
+            .cards
+            .offer_on
+            .clone()
+            .filter(|_| offer_on.is_none() && window.get_focus_id() == OFFER_FOCUS)
+            .filter(|was| key.as_ref() == Some(was));
+        if self.cards.offer_left_focused.is_some() {
+            self.focus_new_control(crate::channels::HEADER_FOCUS.to_owned(), false);
+        }
+        self.cards.offer_on.clone_from(&offer_on);
+        window.set_share_offer(
+            offer_on
+                .map(|_| fill(text(UiText::ShareCardOffer), &[("title", &title)]))
+                .unwrap_or_default()
+                .into(),
+        );
         window.set_share_title(fill(text(UiText::ShareCardTitle), &[("title", &title)]).into());
         window.set_share_preview_heading(
             fill(text(UiText::ShareCardPreview), &[("title", &title)]).into(),

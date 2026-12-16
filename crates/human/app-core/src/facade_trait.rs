@@ -127,6 +127,14 @@ pub trait Facade {
         let _ = (identity, moment);
         None
     }
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): every held
+    /// identity does what a real `ClientEvent::UnreadInStore` does
+    /// ([`Roster::relist_as_unread_in_store`]), its updates routed to it;
+    /// none from a facade with no store.
+    #[cfg(feature = "test-hooks")]
+    fn relist_as_unread_in_store(&mut self) -> Routed {
+        Vec::new()
+    }
 }
 
 impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
@@ -203,6 +211,10 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
     ) -> Option<(Routed, String)> {
         Roster::race_move(self, identity, moment)
     }
+    #[cfg(feature = "test-hooks")]
+    fn relist_as_unread_in_store(&mut self) -> Routed {
+        Roster::relist_as_unread_in_store(self)
+    }
 }
 
 /// One facade side alone: one identity, the one its store speaks as,
@@ -259,5 +271,10 @@ impl<B: SessionBinding, A: AdminBinding> Facade for FacadeSide<B, A> {
         }
         let (updates, line) = FacadeSide::race_move(self, moment)?;
         Some((vec![(identity.clone(), updates)], line))
+    }
+    #[cfg(feature = "test-hooks")]
+    fn relist_as_unread_in_store(&mut self) -> Routed {
+        let updates = FacadeSide::relist_as_unread_in_store(self);
+        vec![(self.speaks_as().clone(), updates)]
     }
 }

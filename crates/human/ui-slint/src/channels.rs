@@ -21,7 +21,7 @@ use interweave_human_ui_model::{
 use slint::{Model as _, ModelRc, SharedString, VecModel};
 
 use crate::generated::{AppWindow, ChannelLineShown, JoinPageShown, LeaveDialogShown};
-use crate::{Input, Shared, View, enqueue};
+use crate::{Input, Shared, View, enqueue, snack_wait};
 
 fn text(t: UiText) -> &'static str {
     placeholder_en::text(t)
@@ -45,7 +45,7 @@ const LEAVE_CANCEL_FOCUS: &str = "leave-cancel";
 /// The conversation's header title: app.slint's `FocusHeading` that takes
 /// focus when `focus-target` is "h" and reports itself as "header-title".
 /// Focused while a Leave from a snackbar's Try again runs (F10).
-const HEADER_FOCUS: &str = "h";
+pub(crate) const HEADER_FOCUS: &str = "h";
 
 /// The Join page's callbacks and the channel snackbar's: each becomes an
 /// input, taken as the others are.
@@ -104,6 +104,9 @@ pub(crate) struct ChannelViews {
     open_seen: Option<u64>,
     /// The channel snackbar whose timeout runs, by its id.
     snack_timed: Option<u64>,
+    /// Polls the clock of a channel snackbar with Try again
+    /// (`snack_wait`).
+    pub(crate) wait_timer: slint::Timer,
     /// The channel snackbar last announced, by its id.
     snack_announced: Option<u64>,
     /// Join could be chosen at the last render: one disabled under focus
@@ -351,7 +354,22 @@ impl View {
             .as_ref()
             .is_some_and(|s| self.shown.as_ref() == Some(&s.conversation));
         let window = &self.window;
-        window.set_chan_snack_shown(snack.is_some() && on_screen && !closing);
+        let shown = snack.is_some() && on_screen && !closing;
+        window.set_chan_snack_shown(shown);
+        // The pointer's report goes with the snackbar it was on, and only
+        // then: a replacement may reuse the same Slint instance, whose
+        // hover does not change, so a newly created instance syncs the
+        // report in its `init` (app.slint).
+        if !shown {
+            window.set_chan_snack_pointer_on(false);
+        }
+        snack_wait::follow(
+            &self.shared,
+            &self.channels.wait_timer,
+            snack_wait::Kind::Channel,
+            snack.as_ref().map(|s| s.id),
+            |_| {},
+        );
         let snack = snack?;
         window.set_chan_snack_id(i32::try_from(snack.id).unwrap_or(i32::MAX));
         window.set_chan_snack_text(snack.said.english().into());
@@ -367,9 +385,36 @@ impl View {
             self.channels.snack_timed = Some(snack.id);
             let (shared, id) = (Rc::clone(&self.shared), snack.id);
             let ms = self.shared.borrow().touch.snackbar_ms;
-            slint::Timer::single_shot(Duration::from_millis(ms), move || {
-                enqueue(&shared, Input::Channels(ChannelsInput::SnackbarClosed(id)));
-            });
+            if snack.try_again {
+                // Its time waits while focus is between the control the
+                // failure left it on and Try again (channel join-leave
+                // acceptance 9f); the pointer's report stands as it is, for
+                // the instance it is on may be the one it was on.
+                let wait = snack_wait::SnackWait::new(
+                    id,
+                    ms,
+                    (self.monotonic)(),
+                    snack_wait::Anchor::Untaken,
+                );
+                snack_wait::start(
+                    &self.shared,
+                    window,
+                    &self.channels.wait_timer,
+                    &self.monotonic,
+                    snack_wait::Kind::Channel,
+                    snack_wait::Running {
+                        wait,
+                        surface: snack_wait::Surface::Conversation,
+                    },
+                    snack_wait::enqueue_closer(&self.shared, |id| {
+                        Input::Channels(ChannelsInput::SnackbarClosed(id))
+                    }),
+                );
+            } else {
+                slint::Timer::single_shot(Duration::from_millis(ms), move || {
+                    enqueue(&shared, Input::Channels(ChannelsInput::SnackbarClosed(id)));
+                });
+            }
         }
         if self.channels.snack_announced == Some(snack.id) {
             return None;

@@ -55,6 +55,12 @@ mod reader;
 mod refusal;
 #[cfg(feature = "desktop")]
 mod scan_images;
+mod snack_wait;
+/// The snackbar waits' rankings held against a real window's Tab walk, for
+/// the tests (`snack_wait::probe`); for test builds, which
+/// `tools/checks/check_shipped_test_hooks.sh` holds the shipped ones to.
+#[cfg(feature = "ui-trace")]
+pub use snack_wait::probe as rank_probe;
 mod store_screen;
 mod swipe;
 #[cfg(feature = "ui-trace")]
@@ -453,6 +459,11 @@ enum Input {
     Move(interweave_human_ui_model::MoveInput),
     /// The root's: Chats, with nothing open over it ([`View::show_chats`]).
     Chats,
+    /// The root's, for a notification of the identity in front
+    /// ([`View::show_front_chats`]): Chats as [`Input::Chats`] in a narrow
+    /// window, and where Chats shows beside the conversation, the
+    /// conversation stays.
+    FrontChats,
 }
 
 /// Whether focus key `id` names a control of the identity page: its own
@@ -529,6 +540,25 @@ struct Pressable {
 #[derive(Default)]
 struct Shared {
     inputs: VecDeque<Input>,
+    /// Where the mouse pointer last was and whether a button is down
+    /// (`PointerState`), replayed when a snackbar appears (`replay_pointer`).
+    pointer: PointerState,
+    /// The snackbars drawn at the last render, one slot per Slint
+    /// instance site (conversation, channel, identity, Peers) as
+    /// `(id, a flag, a flag, a flag)`; a change is an instance created or
+    /// replaced. Slint draws one slot's snackbar at several sites that
+    /// differ in a window flag, and a flag change creates a new instance
+    /// with its pointer report reset, so each flag that picks a site is in
+    /// the key: the conversation's `on the card pages, on the list,
+    /// reader open`, the channel's `reader open`, the identity's `on the
+    /// card pages`. The channel snackbar's site also sits inside the pane's
+    /// own condition (no Trust, Peers or card page over it), which is not
+    /// in the key because no channel snackbar outlives such a page: the
+    /// take closes it once its conversation is not on screen
+    /// (`a_channel_snackbar_does_not_outlive_a_page_over_its_pane`,
+    /// `tests/channels.rs`). Covered by
+    /// `a_snackbar_site_change_under_a_resting_pointer_still_waits`.
+    snacks_drawn: [Option<(i32, bool, bool, bool)>; 4],
     refused: u64,
     conversations: HashMap<i32, ConversationKey>,
     items: HashMap<i32, Pressable>,
@@ -604,10 +634,11 @@ struct Shared {
     haptic: Option<Rc<dyn Fn()>>,
     /// The model's snackbar as last rendered, drawn or not.
     snack: Option<SnackUp>,
-    /// An Accept's snackbar whose timeout waits on focus (#416).
-    accept_snack: Option<AcceptSnack>,
-    /// The conversation's rows in the reading order, which an Accept's
-    /// snackbar's span is judged in.
+    /// The clocks of the snackbars with an action, whose timeout waits on
+    /// focus and the pointer (`snack_wait`, #416).
+    waits: snack_wait::Waits,
+    /// The conversation's rows and the list's in the reading order, which
+    /// a snackbar's span is judged in.
     order: swipe::Order,
     /// The window, to take a snackbar off screen when an input that closes
     /// it is queued.
@@ -638,22 +669,6 @@ struct Shared {
     window_view: window_marks::WindowReports,
 }
 
-/// An Accept's snackbar's clock (contact-cards design section 5.4.2):
-/// its full timeout runs only while focus is outside the span from its
-/// confirmation row to its Undo, starting again in full each time focus
-/// leaves the span, and it closes by `cap` whatever focus does.
-struct AcceptSnack {
-    id: u64,
-    /// The confirmation row's handle as last drawn.
-    handle: Option<i32>,
-    /// The time up, from the platform's setting.
-    ms: u64,
-    /// When its timeout ends, while focus is outside the span.
-    deadline: Option<Instant>,
-    /// Two minutes after the Accept (message-swipe section 6's cap).
-    cap: Instant,
-}
-
 /// A snackbar, as the queue judges what closes it.
 #[derive(Clone)]
 struct SnackUp {
@@ -673,9 +688,12 @@ impl SnackUp {
     /// Whether `input`, once taken, closes this snackbar: its own closing,
     /// and for a conversation's, each input that leaves it (§5) -- Back, a
     /// pick of another conversation, the trust settings opened in its
-    /// place. What [`View::take_events`] resolves each to.
-    fn closed_by(&self, input: &Input) -> bool {
+    /// place, and a notification of the identity in front where it closes
+    /// the conversation, in a `narrow` window. What [`View::take_events`]
+    /// resolves each to.
+    fn closed_by(&self, input: &Input, narrow: bool) -> bool {
         match input {
+            Input::FrontChats => narrow && self.conversation.is_some(),
             Input::SnackClosed(id) => *id == self.id,
             Input::Left
             | Input::Chats
@@ -702,7 +720,11 @@ impl Shared {
     /// (`a_refused_pick_leaves_the_undo_on_screen`).
     #[must_use]
     fn push(&mut self, input: Input) -> Option<Rc<dyn Fn()>> {
-        let closes = self.snack.as_ref().is_some_and(|s| s.closed_by(&input));
+        let narrow = self.narrow();
+        let closes = self
+            .snack
+            .as_ref()
+            .is_some_and(|s| s.closed_by(&input, narrow));
         let refused = self.refused;
         let photo = self.cards.changes_own_photo(&input);
         let wake = self.queue(input);
@@ -721,7 +743,13 @@ impl Shared {
     /// off screen
     /// (`no_undo_is_offered_after_picking_another_conversation_and_coming_back`).
     fn closing(&self, snack: &SnackUp) -> bool {
-        self.inputs.iter().any(|i| snack.closed_by(i))
+        let narrow = self.narrow();
+        self.inputs.iter().any(|i| snack.closed_by(i, narrow))
+    }
+
+    /// Whether the window shows one pane at a time, as it is now.
+    fn narrow(&self) -> bool {
+        self.window.upgrade().is_some_and(|w| w.get_narrow())
     }
 
     /// Queue `input` by the rules below, or refuse it at the cap.
@@ -806,9 +834,18 @@ impl Shared {
         }
         // The root's Chats is not a press: a discard's restart that the
         // cap refused would leave the person in a conversation whose data
-        // is gone. One waits at a time.
-        if let Input::Chats = input {
-            if !self.inputs.contains(&input) {
+        // is gone. One waits at a time, of either kind: a Chats closes
+        // everything a notification's would, so a waiting notification is
+        // dropped and the Chats queued at the back -- after whatever the
+        // person did meanwhile, which it must close too -- and a
+        // notification behind a waiting Chats adds nothing
+        // (`a_queue_with_leavings_holds_at_most_six_times_the_cap_plus_eleven`,
+        // `a_roots_chats_takes_a_waiting_notifications_place`).
+        if matches!(input, Input::Chats | Input::FrontChats) {
+            if input == Input::Chats {
+                self.inputs.retain(|i| *i != Input::FrontChats);
+            }
+            if !self.inputs.contains(&Input::Chats) && !self.inputs.contains(&input) {
                 self.inputs.push_back(input);
             }
             return self.wake.clone();
@@ -873,6 +910,7 @@ impl Shared {
                         | Input::SnackClosed(_)
                         | Input::Left
                         | Input::Chats
+                        | Input::FrontChats
                 )
             })
             .count();
@@ -1294,6 +1332,18 @@ pub struct View {
     /// A take changed the conversation shown and has not rendered it yet.
     selection_unrendered: bool,
     shown: Option<ConversationKey>,
+    /// The conversation a narrow window's person just left for Chats, until
+    /// the render that draws Chats places focus on its row. Kept apart from
+    /// `shown`, which a Back leaves set (the pane is only hidden), so a
+    /// stale `shown` is not mistaken for a conversation just left
+    /// (`tests/back_to_chats.rs`).
+    left_for_chats: Option<ConversationKey>,
+    /// The identity page going put focus on Chats' heading for a Chats
+    /// still queued, which `take_chats_asked` then leaves to it
+    /// (`a_front_notification_queued_behind_the_identity_page_focuses_the_heading`):
+    /// the conversation that Chats closes was covered by that page, not
+    /// left.
+    heading_for_chats: Cell<bool>,
     focused: bool,
     /// What the right-hand pane shows.
     page: Page,
@@ -1373,8 +1423,8 @@ pub struct View {
     outcome_seen: Option<u64>,
     /// The snackbar whose timeout is running.
     snack_timed: Option<u64>,
-    /// Polls an Accept's snackbar's clock while it is up.
-    accept_timer: slint::Timer,
+    /// Polls the clock of the model's snackbar while it has one running.
+    snack_timer: slint::Timer,
     /// Rows whose Keep or Unkeep was raised by the row's own button and
     /// not answered yet: its outcome moves focus to the row wherever
     /// focus is (§7). Only rows still drawn are kept.
@@ -1678,6 +1728,12 @@ impl View {
         set_labels(&window);
         slint::ComponentHandle::global::<generated::Touch<'_>>(&window)
             .set_slop(TouchSettings::default().slop);
+        // Android has no event before the toolkit routes a press: the
+        // window's `KeyboardScope` ends keyboard mode as a touch ends
+        // (app.slint `FocusMode.touch-ends-keyboard`). The desktop does
+        // it in its winit filter (`end_keyboard_mode_at_press`).
+        #[cfg(all(feature = "android", target_os = "android"))]
+        slint::ComponentHandle::global::<FocusMode<'_>>(&window).set_touch_ends_keyboard(true);
         wire_drawn(&slint::ComponentHandle::global::<generated::Drawn<'_>>(
             &window,
         ));
@@ -1805,6 +1861,8 @@ impl View {
             selection_unrendered: false,
             opened_from_chats: 0,
             shown: None,
+            left_for_chats: None,
+            heading_for_chats: Cell::new(false),
             focused: false,
             page: Page::Conversation,
             trusted,
@@ -1835,7 +1893,7 @@ impl View {
             rendered_shown: None,
             outcome_seen: None,
             snack_timed: None,
-            accept_timer: slint::Timer::default(),
+            snack_timer: slint::Timer::default(),
             pressed: HashSet::new(),
             undo_closed_seen: None,
             #[cfg(feature = "ui-trace")]
@@ -2030,6 +2088,9 @@ impl View {
             if let WindowEvent::Focused(now) = event {
                 focused(*now);
             }
+            if let Some(view) = view.upgrade() {
+                feed_pointer(&shared, &view, event);
+            }
             if minimised_closes_show(event, || {
                 window
                     .with_winit_window(winit::window::Window::is_minimized)
@@ -2087,6 +2148,18 @@ impl View {
         let _ = self.shared.borrow_mut().push(Input::Chats);
     }
 
+    /// A notification of the identity in front opened: its Chats. In a
+    /// narrow window as [`Self::show_chats`], focus then going to the
+    /// conversation's row (design/2026-10-16-android-look.md section 5).
+    /// Beside the list the conversation stays -- shown, selected, its
+    /// reader and snackbar, and focus where it is -- since the list is
+    /// already on screen; a page in the conversation's place is closed as
+    /// ever, in either width. Apart from [`Self::show_chats`], which a
+    /// store discard's restart and the switcher need to close everything.
+    pub fn show_front_chats(&self) {
+        let _ = self.shared.borrow_mut().push(Input::FrontChats);
+    }
+
     /// The identity in front changed (app-core's `Surface::front_changed`,
     /// before the next render, which is of the new front's): what the
     /// view holds of the old identity closes at once, so none of it is
@@ -2119,9 +2192,10 @@ impl View {
         self.shared
             .borrow_mut()
             .inputs
-            .retain(|input| matches!(input, Input::Focus(_) | Input::Chats));
+            .retain(|input| matches!(input, Input::Focus(_) | Input::Chats | Input::FrontChats));
         self.close_reader();
         self.shown = None;
+        self.left_for_chats = None;
         self.shared.borrow_mut().selected = None;
         self.selection_unrendered = true;
         self.window.set_draft(SharedString::new());
@@ -2376,13 +2450,19 @@ impl View {
             // Chats already: the root hides a screen before it takes its
             // inputs, so a discard's restart reaches here with the
             // conversation it is about to close still shown.
-            let chats_queued = self.shared.borrow().inputs.contains(&Input::Chats);
+            let chats_queued = {
+                let shared = self.shared.borrow();
+                shared.inputs.contains(&Input::Chats)
+                    || shared.inputs.contains(&Input::FrontChats)
+                        && (self.window.get_narrow() || self.page != Page::Conversation)
+            };
             if focused_on_it
                 && (chats_queued || self.page == Page::Conversation && self.reader.is_none())
             {
                 let on_chats =
                     chats_queued || self.window.get_narrow() && self.window.get_list_shown();
                 let header = self.shown.is_some() && !on_chats;
+                self.heading_for_chats.set(chats_queued && !header);
                 self.focus_key_after_draw(if header { "h" } else { "heading" }.to_owned());
             }
         }
@@ -2862,8 +2942,8 @@ impl View {
                     }
                 }
                 Input::Undo(id) => out.push(ViewEvent::Undo(id)),
-                Input::Chats => {
-                    if self.take_chats(model, &mut out) {
+                Input::Chats | Input::FrontChats => {
+                    if self.take_chats_asked(&input, model, &mut out) {
                         return out;
                     }
                 }
@@ -2878,12 +2958,7 @@ impl View {
                         self.shared.borrow_mut().inputs.push_front(Input::Left);
                         return out;
                     }
-                    if let Some(snack) = model.snackbar()
-                        && snack.conversation.is_some()
-                        && !out.contains(&ViewEvent::SnackbarClosed(snack.id))
-                    {
-                        out.push(ViewEvent::SnackbarClosed(snack.id));
-                    }
+                    self.take_left(model, &mut out);
                 }
                 Input::SnackClosed(id) => out.push(ViewEvent::SnackbarClosed(id)),
                 // Said only where the platform confirms nothing itself:
@@ -3137,10 +3212,88 @@ impl View {
         Some(FocusTarget::Item(*key))
     }
 
+    /// A Back was taken, no press before it waiting for the root: its
+    /// snackbar closes, and the conversation it left is kept for
+    /// [`Self::place_focus_after_leaving`]. Back clears nothing of
+    /// `shown`: the conversation left is the one it still names, and the
+    /// window is on its list by now (`handle-back` shows the list first).
+    fn take_left(&mut self, model: &UiModel, out: &mut Vec<ViewEvent>) {
+        if let Some(snack) = model.snackbar()
+            && snack.conversation.is_some()
+            && !out.contains(&ViewEvent::SnackbarClosed(snack.id))
+        {
+            out.push(ViewEvent::SnackbarClosed(snack.id));
+        }
+        if self.page == Page::Conversation
+            && self.window.get_narrow()
+            && self.window.get_list_shown()
+        {
+            // A notification taken before this Back in the same take
+            // closed the conversation and recorded it, so `shown` is
+            // already clear: the first leaving's key stays
+            // (`a_front_notification_then_back_in_one_take_focuses_the_row`).
+            self.left_for_chats = self.shown.clone().or(self.left_for_chats.take());
+            self.wake_after(Duration::ZERO);
+        }
+    }
+
+    /// Take the root's Chats `input` ([`Input::Chats`], or a notification of
+    /// the identity in front, [`View::show_front_chats`]): as
+    /// [`Self::take_chats`], except that beside the list a notification
+    /// leaves the open conversation, which it does not replace.
+    ///
+    /// Only the notification is a way of leaving for Chats (design
+    /// 2026-10-16-android-look section 5): in a narrow window it keeps the
+    /// conversation on screen for [`Self::place_focus_after_leaving`].
+    /// The root's own Chats -- the switcher a notification opens, a
+    /// discard's restart -- keeps its own target and places nothing
+    /// (`show_chats_places_nothing_and_the_switcher_keeps_its_title`).
+    fn take_chats_asked(
+        &mut self,
+        input: &Input,
+        model: &UiModel,
+        out: &mut Vec<ViewEvent>,
+    ) -> bool {
+        // Taken whatever happens next: a flag left set by a take that
+        // closed nothing would drop the next notification's placement.
+        let covered = self.heading_for_chats.take();
+        let front = *input == Input::FrontChats;
+        if front && !self.window.get_narrow() && self.page == Page::Conversation {
+            return false;
+        }
+        // Read before `take_chats` clears `shown` and `left_for_chats`.
+        // A Back pressed before the notification was queued has hidden the
+        // pane already while its own take waits behind this one: that
+        // conversation is the one left, though no longer on screen
+        // (`a_front_notification_then_back_in_one_take_focuses_the_row`).
+        let back_waiting = self.page == Page::Conversation
+            && self.window.get_list_shown()
+            && self.shared.borrow().inputs.contains(&Input::Left);
+        let left = self
+            .on_screen()
+            .or_else(|| self.shown.as_ref().filter(|_| back_waiting))
+            .filter(|_| front && self.window.get_narrow() && !covered)
+            .cloned();
+        // A Back taken before this notification in the same take already
+        // left the conversation, which is no longer on screen: its
+        // placement stays (`back_then_a_front_notification_in_one_take_focuses_the_row`).
+        // The root's own Chats replaces it, as `take_chats` says.
+        let left_by_back = self.left_for_chats.take().filter(|_| front);
+        let ended = self.take_chats(model, out);
+        self.left_for_chats = left.or(left_by_back);
+        if self.left_for_chats.is_some() {
+            self.wake_after(Duration::ZERO);
+        }
+        ended
+    }
+
     /// Take the root's Chats ([`View::show_chats`]) into `out`: true when
     /// the take ends here, as a page it closes hands the root its close.
     fn take_chats(&mut self, model: &UiModel, out: &mut Vec<ViewEvent>) -> bool {
         self.close_reader();
+        // A Back taken before it in this take placed nothing yet: the root's
+        // Chats replaces what that Back would have focused.
+        self.left_for_chats = None;
         self.shown = None;
         self.shared.borrow_mut().selected = None;
         self.window.set_list_shown(true);
@@ -3519,14 +3672,21 @@ impl View {
         let moving = self.render_move(model);
         let window = self.render_window();
         let outcome = self.render_swipe(model, focused.as_ref(), on_undo);
+        // After render_swipe, so a row that is gone sends focus to the
+        // heading instead of the Undo path's cleared focus.
+        self.place_focus_after_leaving();
         let identities::Rendered {
             said: identities,
             focus: identity_focus,
             page_focus,
             appears,
-        } = self
-            .identities
-            .render(&self.window, model, &self.shared, self.host);
+        } = self.identities.render(
+            &self.window,
+            model,
+            &self.shared,
+            self.host,
+            &self.monotonic,
+        );
         if let Some(target) = identity_focus {
             self.focus_key(target.to_owned());
         }
@@ -3565,6 +3725,7 @@ impl View {
         if let Some(said) = said {
             self.announce(said);
         }
+        self.replay_pointer();
         #[cfg(feature = "ui-trace")]
         self.trace_render(model);
         if let Some(key) = self.on_screen() {
@@ -3579,6 +3740,93 @@ impl View {
         }
     }
 
+    /// Tell the view where the mouse pointer is, from the platform's own
+    /// report (the desktop's winit hook, `on_window_focus`), in logical
+    /// pixels; `None` when it left the window. A position alone: a move
+    /// is dispatched when a snackbar appears (`replay_pointer`,
+    /// `a_snackbar_appearing_under_a_resting_pointer_holds`).
+    pub fn set_pointer(&self, at: Option<slint::LogicalPosition>) {
+        self.shared.borrow_mut().pointer.at = at;
+    }
+
+    /// Tell the view a mouse button is down or up: no move is replayed
+    /// while one is down.
+    pub fn set_pointer_pressed(&self, pressed: bool) {
+        self.shared.borrow_mut().pointer.pressed = pressed;
+    }
+
+    /// When a snackbar was created or replaced since the last render,
+    /// deliver the pointer's last position to the window as a move, so
+    /// Slint works out whether the snackbar is under it. Slint sets a
+    /// touch area's `has-hover` only from a pointer event, so without this
+    /// a snackbar drawn under a pointer that rests reports it off, and its
+    /// wait (`snack_wait`) runs out under it. The move is the position the
+    /// platform last reported, so it changes nothing a real one would not
+    /// have; it is not sent while a button is down (it would be a drag's),
+    /// and not once the pointer left the window. A move starts no swipe and
+    /// no keyboard-mode change: both come from a press
+    /// (`a_replayed_pointer_starts_no_swipe_and_changes_no_focus_mode`).
+    fn replay_pointer(&self) {
+        let w = &self.window;
+        let drawn = [
+            w.get_snack_shown().then(|| {
+                (
+                    w.get_snack_id(),
+                    w.get_snack_on_cards(),
+                    w.get_snack_on_list(),
+                    w.get_reader_open(),
+                )
+            }),
+            w.get_chan_snack_shown()
+                .then(|| (w.get_chan_snack_id(), false, false, w.get_reader_open())),
+            w.get_id_snack_shown()
+                .then(|| (w.get_id_snack_id(), w.get_id_snack_on_cards(), false, false)),
+            w.get_peers_snack_shown()
+                .then(|| (w.get_peers_snack_id(), false, false, false)),
+        ];
+        let at = {
+            let mut shared = self.shared.borrow_mut();
+            let changed =
+                (0..drawn.len()).any(|i| drawn[i].is_some() && drawn[i] != shared.snacks_drawn[i]);
+            shared.snacks_drawn = drawn;
+            if shared.pointer.pressed || !changed {
+                return;
+            }
+            shared.pointer.at
+        };
+        if let Some(position) = at {
+            slint::ComponentHandle::window(w)
+                .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+        }
+    }
+
+    /// Focus after the person left a conversation for Chats in a narrow
+    /// window (design/2026-10-16-android-look.md section 5, "Back to
+    /// Chats"): the conversation's row wherever the list now draws it, else
+    /// the "Conversations" heading. Whichever control held focus, or none.
+    /// Dropped when Chats is not what shows: a page over it (an identity
+    /// page, the trust settings) or another conversation picked in the same
+    /// take keeps its own focus.
+    fn place_focus_after_leaving(&mut self) {
+        // The render after the one that took the Back or the notification:
+        // a turn renders before it takes, so without the wake asked where
+        // it was recorded this waits for the next unrelated one.
+        let Some(key) = self.left_for_chats.take() else {
+            return;
+        };
+        let on_chats = self.window.get_narrow()
+            && self.window.get_list_shown()
+            && self.page == Page::Conversation
+            && !self.window.get_identity_active();
+        if on_chats {
+            // A row the render just removed is still in `conversation_keys`
+            // as a zero-height leaving row until its slide is over.
+            let leaving = self.leaving_conversations.iter().any(|(k, ..)| *k == key);
+            let _ = !leaving && self.focus_on(&FocusTarget::Conversation(key))
+                || self.focus_on(&FocusTarget::ConversationsHeading);
+        }
+    }
+
     fn render_conversations(&mut self, model: &UiModel) {
         let summaries = model.conversations();
         let keys: Vec<ConversationKey> = summaries.iter().map(|s| s.key.clone()).collect();
@@ -3590,10 +3838,19 @@ impl View {
                     ConversationKey::Channel(_) => UiText::ChannelConversation,
                 });
                 let (preview, tag) = self.channel_preview(summary);
-                let time = summary
+                // Drawn short in the narrow time column, read whole: a
+                // weekday or "Oct 24" alone is no date to a listener
+                // (tests/views.rs
+                // `a_row_before_yesterday_reads_its_time_as_the_whole_date`).
+                let (time, said_time) = summary
                     .last
                     .as_ref()
-                    .map(|l| self.clock.list_time(l.local_at))
+                    .map(|l| {
+                        (
+                            self.clock.list_time(l.local_at),
+                            self.clock.said_list_time(l.local_at),
+                        )
+                    })
                     .unwrap_or_default();
                 // A channel's tag is said where it is drawn, after the
                 // preview: in words, never seen alone (tests/channels.rs
@@ -3604,11 +3861,30 @@ impl View {
                 };
                 // A count of zero is read aloud on every row and says
                 // nothing, so a row with nothing unread has its own
-                // template, without one.
-                let description = if summary.unread == 0 {
+                // template, without one; and a row with no message has no
+                // time, so its own template, without one, rather than a
+                // dangling ", " (tests/channels.rs
+                // `an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation`).
+                // No template says an unread count without a time, so a row
+                // with a count has a `last` to take it from: the model gives
+                // a windowed row with unread rows the stored newest at the
+                // least, even when a Hide dismissed it
+                // (`a_dismissed_newest_with_nothing_held_keeps_its_preview`
+                // and `a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide`,
+                // ui-model `tests/swipe.rs`).
+                let description = if summary.last.is_none() {
+                    fill(
+                        placeholder_en::text(UiText::ConversationDescriptionNoTime),
+                        &[("kind", kind), ("preview", &said_preview)],
+                    )
+                } else if summary.unread == 0 {
                     fill(
                         placeholder_en::text(UiText::ConversationDescriptionRead),
-                        &[("kind", kind), ("preview", &said_preview), ("time", &time)],
+                        &[
+                            ("kind", kind),
+                            ("preview", &said_preview),
+                            ("time", &said_time),
+                        ],
                     )
                 } else {
                     let count = summary.unread.to_string();
@@ -3622,7 +3898,7 @@ impl View {
                             ("kind", kind),
                             ("unread", &unread),
                             ("preview", &said_preview),
-                            ("time", &time),
+                            ("time", &said_time),
                         ],
                     )
                 };
@@ -3751,6 +4027,12 @@ impl View {
                 .zip(&rows)
                 .filter(|(_, row)| !row.leaving)
                 .map(|(key, row)| (row.handle, key.clone()))
+                .collect();
+            shared.order.list = keys
+                .iter()
+                .zip(&rows)
+                .filter(|(_, row)| !row.leaving)
+                .map(|(_, row)| row.handle)
                 .collect();
             shared.swipes.retain(|k, _| !k.starts_with("c:"));
             for (key, row) in keys.iter().zip(&rows) {
@@ -4379,6 +4661,13 @@ impl View {
                 }
         });
         window.set_snack_shown(shown.is_some());
+        // The pointer's report goes with the snackbar it was on, and only
+        // then: a replacement may reuse the same Slint instance, whose
+        // hover does not change, so the report is left as it stands and a
+        // newly created instance syncs it in its `init` (app.slint).
+        if shown.is_none() {
+            window.set_snack_pointer_on(false);
+        }
         if let Some(s) = shown {
             window.set_snack_on_cards(s.contact.is_some());
             window.set_snack_on_list(s.conversation.is_none() && s.contact.is_none());
@@ -4392,44 +4681,59 @@ impl View {
         {
             // Its timeout: a later snackbar's replaces it, and a stale one
             // names an id the model no longer holds, which closes nothing.
+            // One with an action waits for the person on their way to it
+            // (message-swipe section 6, `snack_wait`); one without keeps
+            // its fixed time.
             self.snack_timed = Some(s.id);
             let (shared, id) = (Rc::clone(&self.shared), s.id);
             let ms = self.shared.borrow().touch.snackbar_ms;
-            if swipe::is_accept(s.confirms) && s.card.is_some() {
-                self.start_accept_clock(id, ms);
+            let accept = swipe::is_accept(s.confirms) && s.card.is_some();
+            if s.undo || accept {
+                let surface = if s.contact.is_some() {
+                    snack_wait::Surface::Contact
+                } else if s.conversation.is_some() {
+                    snack_wait::Surface::Conversation
+                } else {
+                    snack_wait::Surface::ChatList
+                };
+                // An Accept's span starts at its confirmation row, any
+                // other's at the control focus is on once the render's
+                // focus request has been applied.
+                let anchor = if accept {
+                    snack_wait::Anchor::Row(None)
+                } else {
+                    snack_wait::Anchor::Untaken
+                };
+                let wait = snack_wait::SnackWait::new(id, ms, (self.monotonic)(), anchor);
+                snack_wait::start(
+                    &self.shared,
+                    window,
+                    &self.snack_timer,
+                    &self.monotonic,
+                    snack_wait::Kind::Model,
+                    snack_wait::Running { wait, surface },
+                    snack_wait::enqueue_closer(&self.shared, Input::SnackClosed),
+                );
             } else {
                 slint::Timer::single_shot(Duration::from_millis(ms), move || {
                     enqueue(&shared, Input::SnackClosed(id));
                 });
             }
         }
-        // The Accept clock follows its snackbar: the row's handle as drawn
+        // The clock follows its snackbar: an Accept's row handle as drawn
         // now, and nothing once another snackbar or none is up.
         let row_handle = snack
             .as_ref()
             .and_then(|s| s.card)
             .and_then(|row| self.cards.drawn_rows.get(&row))
             .map(|(handle, _)| *handle);
-        let current = snack.as_ref().map(|s| s.id);
-        let stale = {
-            let mut shared = self.shared.borrow_mut();
-            match shared.accept_snack.as_mut() {
-                Some(a) if Some(a.id) == current => {
-                    a.handle = row_handle;
-                    false
-                }
-                Some(_) => {
-                    shared.accept_snack = None;
-                    true
-                }
-                // Closed by its own clock, or never started: no poll runs
-                // with nothing to time (#414 F5).
-                None => true,
-            }
-        };
-        if stale {
-            self.accept_timer.stop();
-        }
+        snack_wait::follow(
+            &self.shared,
+            &self.snack_timer,
+            snack_wait::Kind::Model,
+            snack.as_ref().map(|s| s.id),
+            |wait| wait.set_row(row_handle),
+        );
         window.set_hide_conversation_shown(
             self.on_screen()
                 .is_some_and(|key| model.conversation_hide_offered(key)),
@@ -4486,7 +4790,12 @@ impl View {
                     focused == Some(from)
                         || header.map(FocusTarget::Conversation).as_ref() == Some(from)
                 });
-            if let Some(focus) = outcome.focus.as_ref().filter(|_| moves) {
+            // The empty conversation's offer, gone from under its focused
+            // button this render, sent focus to the header title, over the
+            // Undo's restored row (contact-cards section 5.3).
+            if self.cards.offer_left_focused.is_some() {
+                focus_moved = true;
+            } else if let Some(focus) = outcome.focus.as_ref().filter(|_| moves) {
                 focus_moved = self.focus_on(focus);
             }
             outcome.announce.map(|announce| match announce {
@@ -4544,64 +4853,32 @@ impl View {
         input::arrived(at);
     }
 
-    /// Whether an Accept snackbar's clock is polling: for a test.
+    /// Whether the model's snackbar's clock is polling: for a test.
     #[doc(hidden)]
     #[must_use]
-    pub fn accept_clock_running(&self) -> bool {
-        self.accept_timer.running()
+    pub fn snack_clock_running(&self) -> bool {
+        self.snack_timer.running()
     }
 
-    /// Run Accept snackbar `id`'s clock (contact-cards design section
-    /// 5.4.2, #416): a poll that closes it once focus has spent its full
-    /// time up `ms` outside the span from the confirmation row to the
-    /// Undo, or two minutes after the Accept whatever focus does
-    /// (`an_accept_snackbar_waits_while_focus_is_in_its_span`).
-    fn start_accept_clock(&self, id: u64, ms: u64) {
-        let now = (self.monotonic)();
-        self.shared.borrow_mut().accept_snack = Some(AcceptSnack {
-            id,
-            handle: None,
-            ms,
-            deadline: None,
-            cap: now + Duration::from_millis(gesture::SNACKBAR_MAX_MS),
-        });
-        let (shared, window, monotonic) = (
-            Rc::clone(&self.shared),
-            swipe::weak(&self.window),
-            Rc::clone(&self.monotonic),
-        );
-        self.accept_timer.start(
-            slint::TimerMode::Repeated,
-            Duration::from_millis(100),
-            move || {
-                let Some(window) = window.upgrade() else {
-                    return;
-                };
-                let focus = window.get_focus_id();
-                let now = monotonic();
-                let closes = {
-                    let mut held = shared.borrow_mut();
-                    let s = &mut *held;
-                    let Some(a) = s.accept_snack.as_mut() else {
-                        return;
-                    };
-                    if swipe::in_accept_span(focus.as_str(), a.handle, &s.order) {
-                        a.deadline = None;
-                    } else if a.deadline.is_none() {
-                        a.deadline = Some(now + Duration::from_millis(a.ms));
-                    }
-                    let due = now >= a.cap || a.deadline.is_some_and(|d| now >= d);
-                    let id = a.id;
-                    if due {
-                        s.accept_snack = None;
-                    }
-                    due.then_some(id)
-                };
-                if let Some(id) = closes {
-                    enqueue(&shared, Input::SnackClosed(id));
-                }
-            },
-        );
+    /// Whether the channel snackbar's clock is polling: for a test.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn channel_snack_clock_running(&self) -> bool {
+        self.channels.wait_timer.running()
+    }
+
+    /// Whether an identity snackbar's clock is polling: for a test.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn identity_snack_clock_running(&self) -> bool {
+        self.identities.wait_timer.running()
+    }
+
+    /// Whether Peers' snackbar's clock is polling: for a test.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn peers_snack_clock_running(&self) -> bool {
+        self.peer_lists.wait_timer.running()
     }
 
     /// Move focus to `focus` once the rows it names are drawn: whether it
@@ -6455,12 +6732,77 @@ fn minimised_closes_show(
     ) && minimised() == Some(true)
 }
 
+/// Where the mouse pointer is, as the platform last reported it. `at` is
+/// in the window's logical pixels, `None` once the pointer left the window
+/// or none was ever seen (a phone's touch is not reported here,
+/// `winit_events_say_where_the_pointer_is`). Slint
+/// sets a control's hover only from a pointer event, so a snackbar that
+/// appears under a resting pointer would never see it; the view replays
+/// `at` when one appears (`View::replay_pointer`). `pressed`: a mouse
+/// button is down, and a replayed move would be a drag's.
+#[derive(Default)]
+struct PointerState {
+    at: Option<slint::LogicalPosition>,
+    pressed: bool,
+}
+
+/// What a winit event says of the mouse pointer, for `View::set_pointer`
+/// and `View::set_pointer_pressed`.
+#[cfg(feature = "desktop")]
+#[derive(Debug, PartialEq)]
+enum PointerReport {
+    At(slint::LogicalPosition),
+    Left,
+    Button(bool),
+}
+
+#[cfg(feature = "desktop")]
+fn pointer_report(
+    event: &slint::winit_030::winit::event::WindowEvent,
+    scale: f32,
+) -> Option<PointerReport> {
+    use slint::winit_030::winit::event::{ElementState, WindowEvent};
+    match event {
+        WindowEvent::CursorMoved { position, .. } => {
+            let logical = position.to_logical::<f32>(f64::from(scale));
+            Some(PointerReport::At(slint::LogicalPosition::new(
+                logical.x, logical.y,
+            )))
+        }
+        WindowEvent::CursorLeft { .. } => Some(PointerReport::Left),
+        WindowEvent::MouseInput { state, .. } => {
+            Some(PointerReport::Button(*state == ElementState::Pressed))
+        }
+        _ => None,
+    }
+}
+
+/// Feed the view's pointer from the window's own winit events: what
+/// `replay_pointer` replays. Not a touch: a finger rests nowhere.
+#[cfg(feature = "desktop")]
+fn feed_pointer(
+    shared: &Rc<RefCell<Shared>>,
+    window: &AppWindow,
+    event: &slint::winit_030::winit::event::WindowEvent,
+) {
+    let scale = slint::ComponentHandle::window(window).scale_factor();
+    let mut shared = shared.borrow_mut();
+    match pointer_report(event, scale) {
+        Some(PointerReport::At(at)) => shared.pointer.at = Some(at),
+        Some(PointerReport::Left) => shared.pointer.at = None,
+        Some(PointerReport::Button(down)) => shared.pointer.pressed = down,
+        None => {}
+    }
+}
+
 /// Whether `event` is a press, of any button or a finger, which ends
 /// keyboard mode (`FocusMode.keyboard`, #304 F5): the person is using the
 /// pointer, and a focused control draws no ring. A control's `TapArea`
 /// clears it too, but a text field takes the press itself and Slint 1.18
-/// shows it to no element around the field, so a field clicked after a
-/// Tab kept its ring. The window's own event sees every press first.
+/// calls no callback of an element around the field, so a field clicked
+/// after a Tab kept its ring. The window's own event sees every press
+/// first. Android has none, and ends it as a touch ends instead (app.slint
+/// `KeyboardScope`).
 /// `only_a_press_ends_keyboard_mode`.
 #[cfg(feature = "desktop")]
 pub(crate) fn press_ends_keyboard_mode(
@@ -6891,6 +7233,51 @@ mod tests {
         for event in &others {
             assert!(!super::press_ends_keyboard_mode(event), "{event:?}");
         }
+    }
+
+    /// The view's pointer follows winit: a move is taken in logical pixels
+    /// by the scale factor, leaving the window clears it, a button's state
+    /// is kept, and a touch says nothing of a pointer.
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn winit_events_say_where_the_pointer_is() {
+        use super::PointerReport::{At, Button, Left};
+        use slint::winit_030::winit::dpi::PhysicalPosition;
+        use slint::winit_030::winit::event::{
+            DeviceId, ElementState, MouseButton, Touch, TouchPhase, WindowEvent,
+        };
+        let device_id = DeviceId::dummy();
+        let moved = WindowEvent::CursorMoved {
+            device_id,
+            position: PhysicalPosition::new(300.0, 150.0),
+        };
+        assert_eq!(
+            super::pointer_report(&moved, 2.0),
+            Some(At(slint::LogicalPosition::new(150.0, 75.0)))
+        );
+        assert_eq!(
+            super::pointer_report(&WindowEvent::CursorLeft { device_id }, 2.0),
+            Some(Left)
+        );
+        for (state, down) in [
+            (ElementState::Pressed, true),
+            (ElementState::Released, false),
+        ] {
+            let event = WindowEvent::MouseInput {
+                device_id,
+                state,
+                button: MouseButton::Left,
+            };
+            assert_eq!(super::pointer_report(&event, 1.0), Some(Button(down)));
+        }
+        let touch = WindowEvent::Touch(Touch {
+            device_id,
+            phase: TouchPhase::Started,
+            location: PhysicalPosition::new(1.0, 1.0),
+            force: None,
+            id: 0,
+        });
+        assert_eq!(super::pointer_report(&touch, 1.0), None);
     }
 
     /// Each desktop window's filter ends its own keyboard mode at a press

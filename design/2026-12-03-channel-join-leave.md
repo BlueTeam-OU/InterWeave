@@ -600,9 +600,9 @@ last bullet's.
   shows.
   **The posts the Leave cancelled** are treated as the posts of a
   single Cancel are (STATE.md, A 2026-12-05). Each is gone from the
-  conversation at once, as a cancelled post is gone at once after a
-  Cancel (the swipe note §5:
-  "slides out, then the space closes"), whether or not it may have
+  conversation at once, as a cancelled post is gone at once when its
+  Cancel succeeds (the swipe note §5: "the space closes when the
+  Cancel succeeds"), whether or not it may have
   reached the channel. A Cancel says "may have reached" in its
   snackbar, not on the post (the swipe note §8). The Leave says so in
   its dialog, before the act (`LeavePendingMayHaveReached`,
@@ -863,7 +863,7 @@ Identities §11's keys hold. Tab order:
 | F13 | Leave ends with `LeaveFailed` or `LeaveFailedMorePending`, or Leave channel is chosen and the counts cannot be read (no dialog) | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete; with the count made to fail; with a post added by the test build's `post` race while the dialog is open (9d) |
 | F14 | Join of a stored join the session does not hold (§5.1, step 4) | the Try again at the end of `ChannelNotJoinedLine` in the conversation that opens | keyboard, with acceptance 11b |
 | F15 | a §7.3 "Leave failed" snackbar closes while its Try again has focus (its 2 minutes, swipe away, replaced, the app to the background) | the conversation's overflow button | keyboard, both layouts |
-| F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list, else the "Conversations" heading (look spec §5, "Back to Chats") | keyboard, narrow layout, with focus on Try again: on Android, Back; on the desktop, Escape, which closes the conversation as the conversation's back arrow does (identities §11). The wide layout has no way to close the conversation (there is no back arrow, and Back in that layout closes the app's window, and the snackbar closes with it), so this case does not occur in the wide layout. On the desktop, Escape does not yet close a conversation in the narrow layout (Escape reaches the back action only on card pages), so the desktop check is blocked, not failed, until that Escape is built |
+| F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list, else the "Conversations" heading (look spec §5, "Back to Chats") | keyboard, narrow layout, with focus on Try again: on Android, the Back key or the navigation bar's Back button (the Back gesture is a touch and hides the ring, look spec §5); on the desktop, Escape, which closes the conversation as the conversation's back arrow does (identities §11). The wide layout has no way to close the conversation (there is no back arrow, and Back in that layout closes the app's window, and the snackbar closes with it), so this case does not occur in the wide layout. On the desktop, Escape does not yet close a conversation in the narrow layout (Escape reaches the back action only on card pages), so the desktop check is blocked, not failed, until that Escape is built |
 | F17 | a notification is opened while a §7.3 "Leave failed" snackbar shows with focus on its Try again, and opening it no longer shows the conversation (§7.3) | a notification of the identity in front, when opening the notification shows that identity's Chats: the conversation's row on the Chats list, else the "Conversations" heading, as F16; a notification of another identity: identities F18; the summary that shows the switcher: identities F19 (the lock-screen entry is opened only after the screen turned off, which closed the snackbar: F15). Where the conversation stays shown, opening the notification does not close the snackbar, and focus stays on Try again | keyboard, on Android, with focus on Try again: the notification shade is pulled down (which is not the app going to the background, §7.3, so the snackbar stays), a post arrives while the shade is down and raises a notification, and that notification is then opened. In the narrow layout: once a notification of the identity in front, once one of another identity, and once the summary with news in two identities (the switcher shown). In the wide layout, one run with a notification of the identity in front: where the conversation stays shown, the snackbar and focus stay. The desktop has no system notification (identities §9), so this case does not occur there until a system notification is built |
 
 TalkBack does not reach the app yet (identities §11), so the TalkBack
@@ -1099,9 +1099,11 @@ observable on the running build, on the desktop and on Android.
    `a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reached`
    shows the same count, read from the attempt the post's row holds.
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
-   timeout, 6 s after focus left the span from where the failure left
-   focus to Try again with the pointer off the snackbar, or at 2
-   minutes while either stays (the swipe note §6); and when its Try again had focus, focus then goes to the
+   timeout, 6 s after focus has left the span (between the control
+   that held focus after the failure and Try again) while the pointer
+   is off the snackbar; or, if focus stays in the span or the pointer
+   stays on the snackbar, at 2 minutes (the swipe note §6); and when
+   its Try again had focus, focus then goes to the
    conversation's overflow button. After it closes, Leave channel in
    the overflow opens the dialog as before.
 9g. "Left" ends with a join (§7.3): after Leave under B, Join again

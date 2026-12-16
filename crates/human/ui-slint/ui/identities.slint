@@ -255,6 +255,7 @@ component IdProgress inherits Rectangle {
 // Disabled, it keeps its stop and presses nothing (identities section
 // 5.2: Try again through its own retry).
 component IdTextButton inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <string> label;
     in property <string> detail;
@@ -270,7 +271,6 @@ component IdTextButton inherits FocusScope {
     callback keyboard-mode(bool);
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
@@ -329,6 +329,17 @@ component IdTextButton inherits FocusScope {
                 vertical-alignment: center;
                 accessible-role: none;
             }
+        }
+    }
+    // Disabled, this area is the button's own: it is enabled exactly
+    // while the button is not, and a press on it starts nothing and ends
+    // keyboard mode at the down, as app.slint's ActionButton's twin does
+    // (trace.rs `a_press_on_held_no_moves_no_focus_and_acts_on_nothing`
+    // presses that one). No test presses this one.
+    TouchArea {
+        enabled: !root.enabled-action;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
         }
     }
     TouchArea {
@@ -393,6 +404,7 @@ component IdOneLine inherits Rectangle {
 // `a_wide_name_never_ellipsises_the_switch_below_its_three_graphemes`), the
 // whole name in its accessible name.
 export component IdentitySwitch inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdSwitch> view;
     in property <bool> rtl;
@@ -406,7 +418,6 @@ export component IdentitySwitch inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identity-switch"); }
@@ -554,6 +565,7 @@ export component IdentitySwitch inherits FocusScope {
 // A switcher row: one stop, a single choice (cards 5.7.1). Arrows move
 // between rows; Enter, Space, a tap or a screen reader's activate choose.
 component IdSwitcherRow inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdRow> item;
     in property <int> index;
@@ -569,7 +581,6 @@ component IdSwitcherRow inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identity-row:" + root.index); }
@@ -814,6 +825,7 @@ export component IdentitySwitcher inherits Rectangle {
                     padding-bottom: 16px;
                     spacing: root.look.ring-reach;
                     title := FocusScope {
+                        focus-on-click: false;
                         accessible-role: text;
                         accessible-label: root.view.title;
                         focus-gained(reason) => {
@@ -927,48 +939,64 @@ export component IdentitySwitcher inherits Rectangle {
     }
 }
 
-// The "As" line above Send (cards 5.7.2 N2): text, not a control -- a
-// conversation never changes identity -- at the line's end side, with the
-// 24 px avatar; or the state's text in its place, with Try again at its
-// end (identities 5.2). It wraps rather than truncates (section 12).
-export component ComposerAs inherits HorizontalLayout {
+// Try again is declared once, after the line's text, and placed at the
+// line's end side -- the right, or the left right to left -- with a spacer
+// of its width in the layout, so a screen reader reads the line and then its
+// Try again in both directions (the `bar_tab_order_*` tests).
+export component ComposerAs inherits Rectangle {
     in property <IdLook> look;
     in property <IdComposer> view;
     in property <bool> rtl;
     callback try-again();
     callback focused(string);
     callback keyboard-mode(bool);
-    alignment: root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
-    spacing: 8px;
-    if root.rtl && root.view.try-again != "": IdTextButton {
-        look: root.look;
-        label: root.view.try-again;
-        detail: root.view.line-said;
-        focus-key: "identity-composer-try-again";
-        enabled-action: root.view.try-enabled;
-        progress: root.view.try-progress;
-        pressed => { root.try-again(); }
-        focused(k) => { root.focused(k); }
-        keyboard-mode(on) => { root.keyboard-mode(on); }
+    min-height: as-row.min-height;
+    preferred-height: as-row.preferred-height;
+    // Try again's width, from its label as IdTextButton draws it (its
+    // 48 px target, 8 px each side, 40 px with the progress ring); the
+    // spacers keep it free in the layout.
+    property <length> try-width: max(48px, try-measure.preferred-width
+        + (root.view.try-progress ? 40px : 16px));
+    try-measure := Text {
+        text: root.view.try-again;
+        font-size: root.look.label-large;
+        font-weight: 500;
+        visible: false;
+        accessible-role: none;
     }
-    VerticalLayout {
-        alignment: center;
-        IdAvatar { look: root.look; }
+    as-row := HorizontalLayout {
+        spacing: 8px;
+        if root.rtl && root.view.try-again != "": Rectangle {
+            width: root.try-width;
+            min-height: 48px;
+        }
+        VerticalLayout {
+            alignment: center;
+            IdAvatar { look: root.look; }
+        }
+        Text {
+            text: root.view.line;
+            font-size: root.look.body-small;
+            color: root.look.on-surface-variant;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            horizontal-alignment: root.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+            accessible-role: text;
+            accessible-label: root.view.line-said;
+        }
+        if !root.rtl && root.view.try-again != "": Rectangle {
+            width: root.try-width;
+            min-height: 48px;
+        }
     }
-    Text {
-        text: root.view.line;
-        font-size: root.look.body-small;
-        color: root.look.on-surface-variant;
-        wrap: word-wrap;
-        min-height: self.preferred-height;
-        min-width: 0px;
-        horizontal-stretch: 1;
-        vertical-alignment: center;
-        horizontal-alignment: root.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
-        accessible-role: text;
-        accessible-label: root.view.line-said;
-    }
-    if !root.rtl && root.view.try-again != "": IdTextButton {
+    if root.view.try-again != "": IdTextButton {
+        x: root.rtl ? 0px : parent.width - self.width;
+        y: 0px;
+        width: root.try-width;
+        height: parent.height;
         look: root.look;
         label: root.view.try-again;
         detail: root.view.line-said;
@@ -987,6 +1015,7 @@ export component ComposerAs inherits HorizontalLayout {
 // a word wider than the line breaks inside it, and its height is its own
 // (a wrapped Text under a conditional layout is measured a line short).
 export component IdNote inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <string> text;
     in property <string> said;
@@ -1003,7 +1032,6 @@ export component IdNote inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
@@ -1022,6 +1050,20 @@ export component IdNote inherits FocusScope {
             accessible-role: none;
         }
     }
+    // A press here is this stop's: the stop takes no focus on a press
+    // (focus-on-click) and the press ends keyboard mode, as a control's
+    // TapArea does. Placed, so it sizes nothing.
+    // FocusHeading's is pressed by tests/press_focus.rs; this one is
+    // not pressed by a test.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
+        }
+    }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1037,6 +1079,7 @@ export component IdNote inherits FocusScope {
 // on the default's row, the check mark on the identity in front, and the
 // lines that say what the row cannot do now.
 component IdListItem inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdListRow> item;
     in property <int> index;
@@ -1051,7 +1094,6 @@ component IdListItem inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identities-row:" + root.index); }

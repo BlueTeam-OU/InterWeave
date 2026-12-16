@@ -805,3 +805,99 @@ operator who removed the two entries by mistake would find the
 identity's trusted peers gone with nothing said. Reading it as
 inheriting was refused outright: it widens an identity to every peer
 the operator trusts.
+
+### Amendment 2026-12-13 — Stage 22's artefacts owed no raise of the profile format: the build before them refuses every member that reaches them
+
+Stage 22 (ADR-0061, ADR-0067) added the endpoint keys under
+`<state>/endpoint-keys/`, the `key:` member of an endpoint entry in
+`config.yaml`, and the endpoint overlay's `inbound`, `outbound`, `added`
+and `advertise` members with ids derived from those keys, and left
+`PROFILE_FORMAT` at 3. The 2026-10-20 rule asks for a raise "in any
+change adding an artefact an older build would silently ignore", and no
+record said why none was made. This amendment is that record, taken
+after the fact, and the reading of the rule it rests on: the question is
+the effect, on a profile the newer build has served. A file an older
+build reaches only through a member it refuses owes no raise.
+
+**What was run** (architect-cto, 2026-12-13, one host, x86_64 Linux):
+the two published archives, `interweave-0.4.0-x86_64-unknown-linux-gnu`
+(`transportctl 0.4.0+1b285844952b`) and
+`interweave-0.5.0-x86_64-unknown-linux-gnu`
+(`transportctl 0.5.0+bdb6095d0ca4`), each hashing to its published
+`.sha256`. The `v0.5.0` programs made a profile (`identity init`,
+`endpoint init --alias claude`, an entry `key: <id>.key`), its daemon
+served it, and `transportctl` changed it into four states. On a copy of
+each state the `v0.4.0` daemon was started three times: on the
+`config.yaml` `v0.5.0` read, on one rewritten by hand to `id: claude`,
+and on one rewritten to `id: <the derived id>`. The marker read 3 in
+every state.
+
+| State `v0.5.0` left | `key:` entry | `id: claude` | `id: <derived id>` |
+|---|---|---|---|
+| served, nothing changed (one key file, no overlay) | refused | **started** | refused |
+| `endpoints disable claude` (overlay `enabled` names the derived id) | refused | refused | refused |
+| `trust allow <peer> --endpoint claude` (overlay `inbound`, `outbound`) | refused | refused | refused |
+| `trust allow <peer>` alone (`trust-overlay.json`, the shape `v0.4.0` knows) | refused | **started** | refused |
+
+The refusals, as `v0.4.0` printed them:
+
+- the `key:` entry: `the profile document is not a valid profile:
+  endpoints.entries[0]: unknown field `key`, expected one of `id`,
+  `enabled`, `advertise`, `allowed_client_kinds`, `inbound`, `outbound``;
+- a derived id anywhere `v0.4.0` reads an EndpointId, in `config.yaml`
+  or the overlay: `leading byte 0x31 is outside the grammar` (every
+  derived id begins with `1`, and `v0.4.0`'s EndpointId grammar does
+  not), from the overlay as `the runtime: the endpoint overlay does not
+  parse`;
+- the overlay's own sets: `the endpoint overlay does not parse: unknown
+  field `inbound`, expected `enabled` or `default``.
+
+The two starts are the cases where no Stage 22 artefact has an effect.
+In both the person had rewritten `config.yaml` to an entry of their own
+naming, `v0.4.0` listed `claude` enabled and default as that file says,
+the operator's allowed peer was listed as `administered` in the second,
+and the state directory after the run held what it held before, the key
+file included. An unreferenced key file is what the fleet's cutover
+leaves beside a running `v0.4.0` when keys are minted ahead of the
+update, and that is the first row's start. The control: `v0.4.0` on a
+profile only it had touched started, so a refusal above is the
+profile's and not the host's.
+
+**What follows.** No raise was owed, and none is asked for now. A raise
+in a later change would add nothing against `v0.4.0`, which already
+refuses, and the cost of the one not made is the wording: `v0.4.0` names
+the member it does not know, where the marker would have said that a
+newer build wrote the profile and to start that build or a later one.
+
+**Read, not run.** The `added` and `advertise` members, which
+`transportctl` has no verb for: `v0.4.0`'s overlay is
+`deny_unknown_fields` over `enabled` and `default` alone
+(`crates/config/profile-config/src/endpoint_overlay.rs` at the tag), the
+refusal measured for `inbound`. The human store: `v0.5.0` writes
+`user_version` 18 into the same `human.sqlite`, and `v0.4.0`'s `migrate`
+refuses anything above its 13 ("newer than this build's 13; refusing to
+downgrade", `crates/human/store/src/schema.rs` at the tag). Android,
+where the document is the app's: once the first identity's key is sealed
+it names that identity by `key:` (form 2,
+`crates/config/profile-config/src/provision.rs` at `v0.5.0`), the
+first-run form before it names no endpoint, which `v0.4.0` refuses for
+its Android endpoint `human` not being a configured one
+(`AndroidEndpointNotEnabled`), and the platform refuses the older
+package over the newer.
+
+**Not verified.** What a refused `v0.4.0` start wrote before it refused
+at the overlay (the lock was taken by then; the state was listed only
+after the starts that succeeded); the desktop client and
+`interweave-human` of `v0.4.0` on these trees, which load through the
+same `profile-config`; any build between the two tags.
+
+**The releases before `v0.4.0`** are at format 3 too (`v0.2.0`,
+`v0.3.0`) and were read, not run: at both tags the endpoint entry and
+the endpoint overlay are `deny_unknown_fields` over the members
+`v0.4.0` has, and `EndpointId` refuses the same leading byte, so the
+refusals above are theirs as well; their stores are at 10 and 13.
+`v0.1.0` is owed nothing (ADR-0065 A 2026-11-05).
+
+`v0.4.0` has no code that names `endpoint-keys` (grep at the tag): it
+refuses no key file, it never opens one. What it refuses is each member
+through which a key file would have an effect.

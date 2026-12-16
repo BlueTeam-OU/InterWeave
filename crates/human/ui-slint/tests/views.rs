@@ -102,7 +102,7 @@ fn update(model: &mut UiModel, row: i64, id: &AppMessageId, status: OutboundStat
 }
 
 fn view() -> View {
-    i_slint_backend_testing::init_no_event_loop();
+    common::init_platform_once();
     let view = View::new(RuntimeHost::Daemon).expect("a window");
     view.window().show().expect("shown");
     view
@@ -1899,6 +1899,53 @@ fn an_image_without_alt_text_is_named_without_an_empty_alt() {
     }
 }
 
+/// Look spec acceptance 19 (b): a row whose last message is from a day
+/// before yesterday reads its time as `DateFull` in its description, never
+/// the short form the row draws -- a weekday within the week, a short date
+/// before it. Mutation: the description filled with `list_time` -- it
+/// reads "Thursday" and "Jan 1".
+#[test]
+fn a_row_before_yesterday_reads_its_time_as_the_whole_date() {
+    const DAY: u64 = 86_400_000;
+    let alice = peer();
+    let kind = text(UiText::DirectConversation);
+    let own = interweave_human_ui_model::fill(text(UiText::OwnLastMessage), &[("message", "hi")]);
+    // The message reaches this app at 1 ms: Thursday, 1 January 1970, UTC.
+    // Seen from the Sunday after, the row draws "Thursday"; a month on,
+    // "Jan 1". Both are read whole.
+    for (now, drawn) in [(3 * DAY + 60_000, "Thursday"), (31 * DAY, "Jan 1")] {
+        let mut view = view();
+        view.set_clock(move || now, |_| 0);
+        let mut model = UiModel::new();
+        sent(&mut model, 1, &alice, "hi");
+        view.render(&model);
+        let read = interweave_human_ui_model::fill(
+            text(UiText::ConversationDescriptionRead),
+            &[
+                ("kind", kind),
+                ("preview", &own),
+                ("time", "Thursday, 1 January 1970"),
+            ],
+        );
+        let descriptions: Vec<String> = all(&view)
+            .iter()
+            .filter_map(ElementHandle::accessible_description)
+            .map(|d| d.to_string())
+            .collect();
+        assert!(
+            descriptions.contains(&read),
+            "{drawn}: read whole, in {descriptions:?}"
+        );
+        // The control: the row still draws the short form.
+        let row = view
+            .window()
+            .get_conversations()
+            .row_data(0)
+            .expect("a row");
+        assert_eq!(row.time.as_str(), drawn);
+    }
+}
+
 /// A conversation with nothing unread says what it is and no count; once
 /// a message is unread, the count joins it.
 #[test]
@@ -2462,7 +2509,47 @@ fn a_queue_with_leavings_holds_at_most_six_times_the_cap_plus_eleven() {
     view.set_window_focused(false);
     view.show_chats();
     assert_eq!(view.queued_inputs(), 6 * INPUT_CAP + 3, "one Chats waits");
+    // A notification's Chats behind it shares its one place: it adds
+    // nothing, so the focus change after it replaces the last one.
+    view.show_front_chats();
+    view.set_window_focused(true);
+    assert_eq!(
+        view.queued_inputs(),
+        6 * INPUT_CAP + 3,
+        "one root Chats of either kind"
+    );
     assert!(view.queued_inputs() <= 6 * INPUT_CAP + 11);
+}
+
+/// A root Chats asked after a notification's, before a take, drops it and
+/// waits at the back of the queue, after a pick made in between: one
+/// waits, and the Chats closes what the pick opened (#909 F2, F5).
+/// Mutations: each kind coalesced apart -- two wait; the Chats put in the
+/// notification's place -- the pick, taken after it, leaves bob open.
+#[test]
+fn a_roots_chats_takes_a_waiting_notifications_place() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (alice, bob) = (peer(), peer());
+    model.received(received(1, &alice, "hi"));
+    model.received(received(2, &bob, "hello"));
+    open(&mut view, &mut model, &direct(&alice));
+    let queued = view.queued_inputs();
+    view.show_front_chats();
+    view.show_front_chats();
+    assert_eq!(view.queued_inputs(), queued + 1, "one notification waits");
+    view.select(direct(&bob));
+    let picked = view.queued_inputs();
+    view.show_chats();
+    assert_eq!(view.queued_inputs(), picked, "the Chats in its stead");
+    while !view.take_events(&model).is_empty() {}
+    view.render(&model);
+    assert!(view.window().get_list_shown(), "Chats");
+    assert_eq!(
+        view.window().get_header_title().as_str(),
+        text(UiText::NoConversation),
+        "closed after the pick, as Chats does"
+    );
 }
 
 /// The root's Chats is not a press: a full queue never refuses it, so a
@@ -5637,9 +5724,10 @@ fn opening_something_from_chats_moves_its_count() {
 }
 
 /// A right-to-left window draws each menu's button in another place, a
-/// conversation's as an element of its own (app.slint `if root.rtl`), the
-/// Chats bar's as the same element mirrored: each moves the count as it
-/// does left to right (add-a-peer section 5.1). Mutation: either of those
+/// conversation's More placed at its bar's left end (app.slint, the
+/// header's More `IconButton`), the Chats bar's as the same element
+/// mirrored: each moves the count as it does left to right (add-a-peer
+/// section 5.1). Mutation: either of those
 /// buttons setting its menu open itself fails here.
 #[test]
 fn a_right_to_left_menu_button_moves_the_count_too() {
@@ -6015,4 +6103,146 @@ fn the_busy_notice_waits_for_chats_on_a_page_without_one() {
     view.render(&model);
     settle();
     the(&view, text(UiText::IdStartBusy));
+}
+
+/// Two short turns, as a focus move takes to be reported.
+fn bar_settle() {
+    for _ in 0..2 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+/// The Tab walk of `view` from where focus stands.
+fn bar_walk(view: &View, steps: usize) -> common::TabWalk {
+    common::tab_walk(
+        view.window().window(),
+        || view.window().get_focus_id().to_string(),
+        bar_settle,
+        steps,
+    )
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. The
+/// Trust pane's bar holds the arrow and a title that is no stop, so its
+/// order is the tree's reading order. Mutation: the arrow declared after
+/// the title under `root.rtl` again (the title read before it).
+#[test]
+fn bar_tab_order_trust_pane_is_the_same_right_to_left() {
+    let back = text(UiText::BackToConversations);
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        trust_settings(&mut view, &mut model, &peer(), &[peer()]);
+        bar_settle();
+        let order = common::reading_order(view.window(), &[back, text(UiText::TrustHeading)]);
+        (bar_walk(&view, 6), order)
+    };
+    let ((ltr, ltr_order), (rtl, rtl_order)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["close-trust"]);
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [back, text(UiText::TrustHeading)]);
+}
+
+/// The trust dialog's two buttons: "Do not change" before the act in both
+/// directions, while right to left they stand mirrored. Mutation: the
+/// buttons declared in the other order under `root.rtl` again.
+#[test]
+fn bar_tab_order_trust_dialog_buttons_are_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        let (me, carol) = (peer(), peer());
+        trust_settings(&mut view, &mut model, &me, std::slice::from_ref(&carol));
+        removal_of(&view, &carol).invoke_accessible_default_action();
+        let _ = intents(&mut view, &mut model);
+        view.render(&model);
+        assert!(view.window().get_has_pending(), "asked");
+        bar_settle();
+        let cancel = labelled(&view, text(UiText::CancelChange));
+        let confirm = confirm_button(&view);
+        let (cancel_x, confirm_x) = (
+            cancel[0].absolute_position().x,
+            confirm.absolute_position().x,
+        );
+        assert_eq!(
+            cancel_x < confirm_x,
+            !rtl,
+            "placed mirrored: cancel {cancel_x}, confirm {confirm_x}"
+        );
+        // Two stops in a dialog that keeps Tab inside it cycle the same
+        // whichever is declared first: the tree's order is what is held.
+        let question = view.window().get_pending_text();
+        let tree = all(&view);
+        let cancel_at = tree
+            .iter()
+            .position(|e| e.accessible_label().as_deref() == Some(text(UiText::CancelChange)))
+            .expect("Do not change in the tree");
+        let confirm_at = tree
+            .iter()
+            .position(|e| {
+                e.accessible_description().as_deref() == Some(question.as_str())
+                    && e.accessible_label().as_deref() != Some(text(UiText::CancelChange))
+            })
+            .expect("the act in the tree");
+        assert!(
+            cancel_at < confirm_at,
+            "Do not change is read before the act"
+        );
+        bar_walk(&view, 3)
+    };
+    let (ltr, rtl) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(&ltr, &rtl, &["trust-cancel", "trust-confirm"]);
+}
+
+/// The conversation's header: Back (on a phone), the title, More options,
+/// the same Tab order in both directions while Back stands at the line's
+/// start and More at its end (look.rs'
+/// `the_conversation_bar_and_its_menu_mirror_right_to_left` holds the
+/// places). Mutation: More declared before the title under `root.rtl`
+/// again.
+#[test]
+fn bar_tab_order_conversation_header_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        let alice = peer();
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        view.window().set_rtl(rtl);
+        model.received(received(1, &alice, "hi"));
+        model.read(RowId::from_stored(1));
+        let _ = open(&mut view, &mut model, &direct(&alice));
+        bar_settle();
+        let back = the(&view, text(UiText::BackToConversations));
+        let more = the(&view, text(UiText::MoreOptions));
+        assert_eq!(
+            back.absolute_position().x > more.absolute_position().x,
+            rtl,
+            "placed mirrored"
+        );
+        let order = common::reading_order(
+            view.window(),
+            &[text(UiText::BackToConversations), text(UiText::MoreOptions)],
+        );
+        (bar_walk(&view, 8), order)
+    };
+    let ((ltr, ltr_order), (rtl, rtl_order)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(
+        &ltr,
+        &rtl,
+        &["back-to-list", "header-title", "more-options"],
+    );
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    // The snackbar wait ranks by this walk, right to left too.
+    let page = interweave_human_ui_slint::rank_probe::Page::Conversation { reader_open: false };
+    common::assert_ranking_follows(
+        page,
+        &rtl,
+        &["back-to-list", "header-title", "more-options"],
+    );
 }
