@@ -29,7 +29,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use crate::StoreError;
 
 /// The schema version this build writes and expects.
-pub const SCHEMA_VERSION: i64 = 18;
+pub const SCHEMA_VERSION: i64 = 19;
 
 /// The three tables ADR-0044 lets hold content.
 const RETENTION_TABLES: &[&str] = &["pending_outbound", "unread_inbound", "kept_inbound"];
@@ -210,6 +210,9 @@ fn run_migrations(
     }
     if current < 18 {
         migration_18(&tx)?;
+    }
+    if current < 19 {
+        migration_19(&tx)?;
     }
     // The version bump rides the SAME transaction as the DDL above, which
     // is what makes a crashed migration a no-op rather than a schema the
@@ -998,6 +1001,36 @@ fn migration_18(tx: &Transaction<'_>) -> Result<(), StoreError> {
             joined_at          INTEGER  NOT NULL,
             PRIMARY KEY (local_endpoint_id, channel_id)
         );
+        ",
+    )
+    .map_err(migration_error)
+}
+
+/// v19 -- whether the person has saved an own card (contact-cards design
+/// 5.3 and 5.7.6, "No name yet"; architect-cto's ruling of 2026-12-16,
+/// REPLY 01a27f24).
+///
+/// `own_cards.person_saved`, 0 or 1 and nothing else: 0 while the card
+/// holds the route label the client made for it and the person has not
+/// saved it since, 1 from the first Save, whatever name it holds, the
+/// label included. A name alone cannot tell the two apart: a person may
+/// save the label as their name. Local to the row: no card that is sent
+/// and no log line carries it.
+///
+/// A row from before is 0 only where it reads as the client made it --
+/// the label as its name, no surname, no photo, never written since its
+/// first write -- and 1 otherwise
+/// (`a_v18_store_marks_each_card_by_the_rule`).
+fn migration_19(tx: &Transaction<'_>) -> Result<(), StoreError> {
+    tx.execute_batch(
+        "
+        ALTER TABLE own_cards
+          ADD COLUMN person_saved INTEGER NOT NULL DEFAULT 0 CHECK (person_saved IN (0, 1));
+        UPDATE own_cards SET person_saved = 1
+          WHERE NOT (name = endpoint_id
+                     AND surname IS NULL
+                     AND photo IS NULL
+                     AND updated_at = created_at);
         ",
     )
     .map_err(migration_error)
@@ -2374,6 +2407,7 @@ const EXPECTED_SCHEMA: &[TableShape] = &[
             col("photo", "BLOB", false),
             col("created_at", "INTEGER", true),
             col("updated_at", "INTEGER", true),
+            col("person_saved", "INTEGER", true),
         ],
         unique_keys: &[&["endpoint_id"]],
         generated: &[],

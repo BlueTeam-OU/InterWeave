@@ -586,6 +586,10 @@ async fn a_create_that_lands_deletes_the_record_holds_the_identity_and_writes_it
         (card.name.as_str(), card.surname.as_deref()),
         ("Anna", Some("Rossi"))
     );
+    // The name is the person's, typed in the form: no "No name yet"
+    // (contact-cards §5.7.6). Mutation (as run): the roster's `ended`
+    // writing `person_saved: false` -- the card reads unsaved.
+    assert!(card.person_saved, "the form's name is saved");
     assert_eq!(roster.front(), &human(), "the front does not change");
     let more = roster.take_held_more();
     assert_eq!(more.len(), 1);

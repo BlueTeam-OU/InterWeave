@@ -2099,6 +2099,7 @@ mod tests {
             .map(|(i, name)| HeldIdentity {
                 key: interweave_human_ui_model::IdentityKey::new(*name),
                 card_name: None,
+                card_saved: false,
                 alias: (*name).to_owned(),
                 state: interweave_human_ui_model::IdentityState::Ready,
                 is_first: i == 0,
@@ -3291,6 +3292,7 @@ mod tests {
         HeldIdentity {
             key: interweave_human_ui_model::IdentityKey::new(identity.as_str()),
             card_name: Some(name.to_owned()),
+            card_saved: true,
             alias: String::new(),
             state: interweave_human_ui_model::IdentityState::Ready,
             is_first: false,

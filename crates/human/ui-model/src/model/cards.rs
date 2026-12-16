@@ -528,18 +528,6 @@ impl ContactRowTitle {
     }
 }
 
-/// Whether a card's name is the placeholder the store gives an identity
-/// whose card was never saved -- its own `EndpointId` string, with no
-/// surname (`HumanStore::ensure_own_card`) -- rather than a name the
-/// person chose. One rule for every reader: the facade's
-/// `chosen_card_name`, which names an identity from its card, and the
-/// share sheet's "no name yet" ([`UiModel::share_form`];
-/// `a_card_never_named_is_the_sheets_no_name_form`).
-#[must_use]
-pub fn card_name_is_placeholder(endpoint: &EndpointId, name: &str, surname: Option<&str>) -> bool {
-    surname.is_none() && name == endpoint.as_str()
-}
-
 /// Whether the identity's own card fits the profile's payload limit, as
 /// the facade side measured it with the encoding a share sends
 /// (`card_fits`, contact-cards design 5.3, "Too large for this
@@ -594,6 +582,12 @@ pub struct IdentityView {
     pub key: OwnKey,
     /// This node's `PeerId`, beside the fingerprint, once known.
     pub peer: Option<TransportIdentity>,
+    /// Whether the person has saved its own card (the store's
+    /// `own_cards.person_saved`): `false` is the share sheet's "No name
+    /// yet" whatever the card's name reads, `true` from the first Save,
+    /// the route label kept as the name included (contact-cards design
+    /// 5.3; `the_sheets_no_name_form_follows_the_saved_mark_not_the_name`).
+    pub person_saved: bool,
 }
 
 /// An identity's own key as the client can use it
@@ -1503,15 +1497,16 @@ impl UiModel {
     }
 
     /// What the share sheet offers (contact-cards design 5.3): no name
-    /// yet -- no card read, or a card never named, whose name is the
-    /// store's placeholder -- else by the card's fit, Share while it is
-    /// not known (`the_sheets_form_follows_the_name_and_the_fit`).
+    /// yet -- no card read, or a card the person has not saved, whatever
+    /// its name reads -- else by the card's fit, Share while it is not
+    /// known (`the_sheets_form_follows_the_name_and_the_fit`;
+    /// `the_sheets_no_name_form_follows_the_saved_mark_not_the_name`).
     #[must_use]
     pub fn share_form(&self) -> ShareForm {
         let Some(own) = self.cards.identity.as_ref() else {
             return ShareForm::NoName;
         };
-        if card_name_is_placeholder(&own.endpoint, &own.given, own.surname.as_deref()) {
+        if !own.person_saved {
             return ShareForm::NoName;
         }
         match self.cards.fit {
@@ -2221,28 +2216,44 @@ mod tests {
         assert_eq!(model.share_form(), ShareForm::Share, "fits again");
     }
 
-    /// Contact-cards §5.3, "No name yet": a card the store made for an
-    /// identity never named carries its `EndpointId` string as its name
-    /// and no surname, which is the sheet's no-name form whatever its
-    /// fit; that string with a surname, or any other name, is a name.
-    /// Mutations (as run): the placeholder check dropped from
-    /// `share_form` -- fails on "never named"; the surname condition
-    /// dropped from `card_name_is_placeholder` -- fails on "with a
-    /// surname".
+    /// Contact-cards §5.3 and §5.7.6, "No name yet": the card holds the
+    /// route label the client made for it and the person has not saved
+    /// it since -- the sheet's no-name form whatever its fit -- and it
+    /// ends at the first Save, whatever the name, the label included. The
+    /// form reads the saved mark, never the name: the label saved as the
+    /// name is Share, and a card unsaved under any name is no name yet.
+    /// Mutations (as run): the mark check dropped from `share_form` --
+    /// fails on "never saved"; `share_form` asking the name's text again
+    /// (`given == endpoint && surname.is_none()`) in place of the mark --
+    /// fails on "the label saved as the name".
     #[test]
-    fn a_card_never_named_is_the_sheets_no_name_form() {
+    fn the_sheets_no_name_form_follows_the_saved_mark_not_the_name() {
         let mut model = UiModel::new();
         let mut view = own(OwnKey::Ready {
             fingerprint: "0".repeat(16),
         });
         view.given = endpoint("human").as_str().to_owned();
         view.name.clone_from(&view.given);
+        view.person_saved = false;
         model.identity_shown(view.clone());
         model.card_fit_told(CardFit::Fits);
-        assert_eq!(model.share_form(), ShareForm::NoName, "never named");
-        view.surname = Some("Lovelace".to_owned());
+        assert_eq!(model.share_form(), ShareForm::NoName, "never saved");
+        view.person_saved = true;
+        model.identity_shown(view.clone());
+        assert_eq!(
+            model.share_form(),
+            ShareForm::Share,
+            "the label saved as the name"
+        );
+        view.given = "Ada".to_owned();
+        view.name = "Ada".to_owned();
+        view.person_saved = false;
         model.identity_shown(view);
-        assert_eq!(model.share_form(), ShareForm::Share, "with a surname");
+        assert_eq!(
+            model.share_form(),
+            ShareForm::NoName,
+            "unsaved under another name"
+        );
     }
 
     /// Contact-cards §5.3, "The offer in an empty conversation": a direct
@@ -3926,6 +3937,7 @@ mod tests {
             photo: None,
             key,
             peer: None,
+            person_saved: true,
         }
     }
 
@@ -4193,6 +4205,7 @@ mod tests {
                 fingerprint: "0123456789abcdef".to_owned(),
             },
             peer: None,
+            person_saved: true,
         };
         let mut model = UiModel::new();
         model.identity_shown(identity(false));

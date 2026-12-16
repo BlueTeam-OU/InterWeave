@@ -1065,6 +1065,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                     name: card.name,
                     surname: card.surname,
                     photo: card.photo,
+                    // The old card's mark with its name: a label the person
+                    // never saved stays "No name yet" on the new identity.
+                    person_saved: card.person_saved,
                 },
                 (self.wall)(),
             )

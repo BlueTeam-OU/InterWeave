@@ -323,6 +323,7 @@ fn card(store: &mut HumanStore, endpoint: &EndpointId, at: u64) {
                 name: "x".to_owned(),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             at,
         )
@@ -1257,6 +1258,48 @@ async fn an_added_identity_is_named_by_its_alias_after_its_card_page_was_read() 
     assert_ne!(work.name(), second().as_str());
     let home = told(&held, &third());
     assert_eq!(home.name(), "x", "a chosen name wins over the alias");
+}
+
+/// The held row says whether the person saved the card, apart from the
+/// name it shows (contact-cards §5.7.6; identity-key §5.1's
+/// `NeedsName`): the card the page read made is unsaved, and a Save that
+/// keeps the route label as the name is saved -- what brings Replace --
+/// while the row still shows the alias, the label being no name to show.
+/// Mutations (as run): `held_identities` telling `card_saved` from
+/// `chosen_card_name` (`is_some`) -- fails on "the label saved";
+/// telling it `true` for every card -- fails on "made by the page read".
+#[tokio::test]
+async fn the_held_row_tells_a_saved_label_saved_and_still_shows_the_alias() {
+    let (a, _b) = FakeNetwork::pair(node(&[human(), second()]), node(&[human()]));
+    let spy = Spy::new(a);
+    let mut config = config(vec![second()], None);
+    config.aliases.insert(second(), "work".to_owned());
+    let mut roster = build(&spy, memory(), config);
+    let (_dir, paths) = key_paths();
+    roster
+        .side_mut(&second())
+        .expect("held")
+        .set_key_source(KeySource::new(paths, second(), Box::new(FilesystemCustody)));
+    let start = roster
+        .side_mut(&second())
+        .expect("held")
+        .start()
+        .expect("start");
+    assert!(start.identity.is_some(), "the premise: the page was read");
+    roster.execute(&human(), Command::Reopen, 1).await;
+    let held = roster.held_if_changed().expect("told");
+    assert!(!told(&held, &second()).card_saved, "made by the page read");
+
+    let save = Command::SetOwnCard {
+        name: second().as_str().to_owned(),
+        surname: None,
+        photo: interweave_human_ui_model::PhotoEdit::Keep,
+    };
+    roster.execute(&second(), save, 2).await;
+    let held = roster.held_if_changed().expect("told");
+    let work = told(&held, &second());
+    assert!(work.card_saved, "the label saved");
+    assert_eq!(work.name(), "work", "the alias still shown");
 }
 
 /// Try again re-opens the identity it names and no other: refused, it

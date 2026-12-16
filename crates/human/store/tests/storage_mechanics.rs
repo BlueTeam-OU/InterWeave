@@ -4024,7 +4024,8 @@ fn a_v8_database_gains_the_card_columns_keeping_its_rows() {
             "surname",
             "photo",
             "created_at",
-            "updated_at"
+            "updated_at",
+            "person_saved"
         ]
     );
 }

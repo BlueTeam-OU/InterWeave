@@ -1991,6 +1991,7 @@ fn the_fingerprint_shows_beside_the_peer_id_and_a_typed_route_shows_none() {
             fingerprint: fingerprint.clone(),
         },
         peer: Some(peer(P)),
+        person_saved: true,
     });
     let mut carded = contact("c1", "Ada", Q);
     carded.routes[0].fingerprint = Some(fingerprint.clone());
@@ -2053,6 +2054,7 @@ fn share_shows_what_goes_first_and_sends_only_on_share_in_a_direct_conversation(
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     let _ = shown(&mut view, &mut model, P);
     press(&view, text(UiText::MoreOptions));
@@ -2120,6 +2122,7 @@ fn the_own_card_refuses_an_empty_name_in_place_and_saves_a_valid_one() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     press(&view, text(UiText::AppOptions));
@@ -2926,6 +2929,7 @@ fn keyless(problem: interweave_human_ui_model::KeyProblem) -> IdentityView {
         photo: None,
         key: interweave_human_ui_model::OwnKey::Unusable(problem),
         peer: Some(peer(Q)),
+        person_saved: true,
     }
 }
 
@@ -3144,6 +3148,7 @@ fn the_unsaved_changes_dialog_fits_a_narrow_window_with_large_text() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     press(&view, text(UiText::AppOptions));
@@ -3833,6 +3838,7 @@ fn the_editor_chooses_a_photo_through_the_platforms_picker() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     press(&view, text(UiText::AppOptions));
@@ -3986,6 +3992,7 @@ fn the_editor_draws_the_saved_photo_and_follows_a_new_one() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     };
     model.identity_shown(identity(Some(photo())));
     view.render(&model);
@@ -4032,6 +4039,7 @@ fn while_a_photo_is_prepared_the_editor_stays_as_it_was_before() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     press(&view, text(UiText::AppOptions));
@@ -4114,6 +4122,7 @@ fn ada(has_photo: bool, key: interweave_human_ui_model::OwnKey) -> IdentityView 
         photo: has_photo.then(photo),
         key,
         peer: Some(peer(Q)),
+        person_saved: true,
     }
 }
 
@@ -4643,6 +4652,7 @@ fn back_with_unsaved_changes_asks_before_the_editor_closes() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     let open = |view: &mut View, model: &mut UiModel| {
@@ -5686,6 +5696,7 @@ fn held_model(n: usize) -> UiModel {
         .map(|i| HeldIdentity {
             key: IdentityKey::new(endpoint_id(&format!("id{i}")).as_str()),
             card_name: Some(format!("Name {i}")),
+            card_saved: true,
             alias: format!("alias-{i}"),
             state: IdentityState::Ready,
             is_first: i == 0,
@@ -6743,6 +6754,7 @@ fn behind_model() -> UiModel {
             fingerprint: "fedcba9876543210".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     behind
 }
@@ -8344,14 +8356,24 @@ fn a_sheet_closed_from_rust_leaves_no_origin_to_the_next() {
     assert!(!view.window().get_share_from_offer(), "closed from Rust");
 }
 
-/// An identity whose card was never named: the store's placeholder, its
-/// own `EndpointId` string and no surname (contact-cards section 5.3, "No
-/// name yet").
+/// An identity whose card the person never saved: the route label the
+/// store made it with, its own `EndpointId` string, and the saved mark
+/// unset (contact-cards section 5.3, "No name yet").
 fn nameless() -> IdentityView {
     let mut view = sharer();
     human().as_str().clone_into(&mut view.given);
     view.name.clone_from(&view.given);
+    view.person_saved = false;
     view
+}
+
+/// [`nameless`] once the person saved it with the label kept as the name:
+/// the label's text, the saved mark set.
+fn label_saved() -> IdentityView {
+    IdentityView {
+        person_saved: true,
+        ..nameless()
+    }
 }
 
 /// The sheet opened from the overflow of the conversation with P, its
@@ -8376,7 +8398,12 @@ fn sheet_from_the_overflow(view: &mut View, model: &mut UiModel) {
 /// your name opens. Over the limit the preview draws the initials, never
 /// "With your photo", and says the photo cannot go. The note stands only
 /// while the primary sends the card, saying whether the photo goes
-/// (`ShareCardNote`) or not (`ShareCardNoteNoPhoto`). Mutations (as run):
+/// (`ShareCardNote`) or not (`ShareCardNoteNoPhoto`). "No name yet" is
+/// the card's saved mark, never its text: the route label saved as the
+/// name draws the preview and Share, focus on Cancel (section 9's "a
+/// card saved" row, the label left as the name). Mutations (as run):
+/// `share_form` asking the name's text (`given == endpoint`, no surname)
+/// in place of the mark -- fails on "the label saved as the name";
 /// `render_share` drawing Share for `WithoutPhoto` -- fails on its
 /// primary; the sheet's opening putting focus on Cancel in "no name
 /// yet" -- fails there; Edit your card drawn in "no name yet" -- fails
@@ -8494,6 +8521,24 @@ fn every_share_sheet_form_draws_its_controls_and_opens_its_focus() {
             ],
             focus: "share-create",
             sends: None,
+        },
+        Form {
+            name: "the label saved as the name",
+            identity: label_saved(),
+            fit: Some(CardFit::Fits),
+            shown: &[
+                UiText::Cancel,
+                UiText::EditCard,
+                UiText::ShareCardAction,
+                UiText::ShareCardNoteNoPhoto,
+            ],
+            absent: &[
+                UiText::CreateCard,
+                UiText::ShareCardNoName,
+                UiText::ShareCardTooLarge,
+            ],
+            focus: "share-cancel",
+            sends: Some(Intent::ShareCard(direct(P))),
         },
     ];
     for form in forms {
@@ -8771,7 +8816,7 @@ fn add_your_name_returns_to_the_sheet_on_back_and_on_save() {
         "the Save writes: {raised:?}"
     );
     // The sheet takes its focus before the facade answers, while the card
-    // still reads as never named.
+    // still reads as never saved.
     settle();
     assert!(view.window().get_share_open(), "after Save: the sheet");
     assert_eq!(

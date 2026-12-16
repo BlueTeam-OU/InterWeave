@@ -62,6 +62,7 @@ fn held(e: &EndpointId, alias: &str, is_first: bool) -> HeldIdentity {
     HeldIdentity {
         key: IdentityKey::new(e.as_str()),
         card_name: None,
+        card_saved: false,
         alias: alias.to_owned(),
         state: IdentityState::Ready,
         is_first,
@@ -84,6 +85,7 @@ fn card(e: &EndpointId, name: &str, at: &str) -> IdentityView {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(at)),
+        person_saved: true,
     }
 }
 

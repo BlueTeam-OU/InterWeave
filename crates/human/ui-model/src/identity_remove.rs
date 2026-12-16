@@ -254,6 +254,7 @@ mod tests {
             .map(|(i, t)| HeldIdentity {
                 key: key(t),
                 card_name: Some(format!("Name {t}")),
+                card_saved: true,
                 alias: format!("alias-{t}"),
                 state: IdentityState::Ready,
                 is_first: i == 0,

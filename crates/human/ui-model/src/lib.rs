@@ -85,7 +85,7 @@ pub use model::cards::{
     ContactTrustLine, ContactView, IdentityView, KeyProblem, KeyStep, KeyView, MoveRefusal,
     NameProblem, OwnKey, OwnPhotoStep, Photo, PhotoBasis, PhotoChange, PhotoEdit, Proposal,
     ProposalContext, ProposalItem, ProposalNote, READ_PROPOSAL_CAP, RouteActions, RouteView,
-    SentCard, ShareForm, ValueChanges, card_name_is_placeholder, name_problem,
+    SentCard, ShareForm, ValueChanges, name_problem,
 };
 pub use model::directory::{ContactsState, DirectoryContact, PHOTO_CAP, PhotoAsk, PhotoState};
 pub use model::replies::ReplyAsk;

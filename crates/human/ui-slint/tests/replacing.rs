@@ -63,6 +63,7 @@ fn held(problem: Option<&KeyProblem>) -> Vec<HeldIdentity> {
         .map(|(i, tag)| HeldIdentity {
             key: key(tag),
             card_name: Some(format!("Name {tag}")),
+            card_saved: true,
             alias: format!("alias-{tag}"),
             state: IdentityState::Ready,
             is_first: i == 0,
@@ -204,6 +205,7 @@ fn paged_at(
         photo: None,
         key: own,
         peer: None,
+        person_saved: true,
     });
     let mut view = view_at(size);
     turn(&mut view, &mut model);
@@ -471,6 +473,7 @@ fn show_carded(
         if h.key == key(front) {
             h.key_problem = Some(problem.clone());
             h.card_name = card.map(str::to_owned);
+            h.card_saved = card.is_some();
         }
     }
     ids.held_changed(list).expect("held");
@@ -484,6 +487,7 @@ fn show_carded(
         photo: None,
         key: OwnKey::Unusable(problem.clone()),
         peer: None,
+        person_saved: card.is_some(),
     });
     turn(view, model);
     let ids = model.identities_mut();
