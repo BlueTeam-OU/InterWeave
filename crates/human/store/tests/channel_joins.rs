@@ -127,11 +127,6 @@ fn channel_inbound(n: u32, name: &str) -> NewInbound {
 // ----- schema v18 -----
 
 /// The version this build writes.
-#[test]
-fn this_build_writes_v18() {
-    assert_eq!(SCHEMA_VERSION, 18);
-}
-
 /// A store at v17 holding a channel conversation (a pending post, an
 /// unread post) opens at v18 with the join table empty -- no row written
 /// for a channel the store already holds -- and every row it held kept.
@@ -157,7 +152,7 @@ fn a_v17_store_opens_at_v18_with_an_empty_join_table_and_every_row_kept() {
     assert_eq!(version(&path), 17);
 
     let store = open(&path);
-    assert_eq!(version(&path), 18);
+    assert_eq!(version(&path), SCHEMA_VERSION);
     assert_eq!(count(&path, "channel_joins"), 0, "no row written");
     assert_eq!(store.channel_joins().expect("read"), Vec::new());
     assert_eq!(store.pending_outbound().expect("read").len(), 1, "kept");
@@ -178,7 +173,7 @@ fn a_store_at_v18_is_opened_as_it_is() {
     drop(store);
     let before = schema_text(&path);
     let store = open(&path);
-    assert_eq!(version(&path), 18);
+    assert_eq!(version(&path), SCHEMA_VERSION);
     assert_eq!(schema_text(&path), before, "the schema unchanged");
     assert_eq!(store.channel_joins().expect("read"), [join("team", 7)]);
 }

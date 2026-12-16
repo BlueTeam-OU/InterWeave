@@ -3466,6 +3466,7 @@ fn own(front: &str) -> UiModel {
         .map(|(i, tag)| HeldIdentity {
             key: ident(tag),
             card_name: None,
+            card_saved: false,
             alias: (*tag).to_owned(),
             state: IdentityState::Ready,
             is_first: i == 0,
@@ -3655,6 +3656,7 @@ fn held_one(tag: &str) -> HeldIdentity {
     HeldIdentity {
         key: ident(tag),
         card_name: None,
+        card_saved: false,
         alias: tag.to_owned(),
         state: IdentityState::Ready,
         is_first: tag == "a",

@@ -2878,6 +2878,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                     name: name.to_owned(),
                     surname: surname.map(str::to_owned),
                     photo,
+                    // The editor's Save: a name the person typed, whatever
+                    // it is, the label included, ends "No name yet".
+                    person_saved: true,
                 },
                 at,
             )
@@ -3640,6 +3643,40 @@ mod tests {
     use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork, FakeNode};
     use interweave_profile_identity::ProfileIdentity;
     use interweave_transport_api::MediaType;
+
+    /// The own card's saved mark is local (contact-cards §5.7.6;
+    /// architect-cto's ruling of 2026-12-16): the card a share sends is
+    /// the same text, signature included, whether the person saved it or
+    /// not, so no receiver can learn the mark. Mutation (as run):
+    /// `own_card_text` giving the draft a surname when the mark is set --
+    /// the texts differ.
+    #[test]
+    fn the_card_as_sent_is_the_same_whatever_the_saved_mark() {
+        let key = IdentityKey::generate().expect("a key");
+        let own = ProfileIdentity::generate()
+            .transport_identity()
+            .expect("peer");
+        let from = key.endpoint().clone();
+        let text = |person_saved: bool| {
+            own_card_text(
+                &key,
+                &own,
+                &from,
+                &interweave_human_store::OwnCard {
+                    endpoint: from.clone(),
+                    name: from.as_str().to_owned(),
+                    surname: None,
+                    photo: None,
+                    person_saved,
+                },
+                true,
+                &"0".repeat(32),
+                1,
+            )
+            .expect("built")
+        };
+        assert_eq!(text(false), text(true));
+    }
 
     /// The session's start classifies rows no client has classified --
     /// every row `other`, as schema v10 leaves them -- before anything

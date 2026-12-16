@@ -743,6 +743,7 @@ fn own_card_raw(profile: &Profile, name: &str, width: u32, height: u32) {
                 name: name.to_owned(),
                 surname: None,
                 photo: Some(bytes.into_inner()),
+                person_saved: true,
             },
             WALL,
         )
@@ -839,6 +840,7 @@ fn own_noise_photo(profile: &Profile) {
                 name: "Ada".to_owned(),
                 surname: None,
                 photo: Some(photo),
+                person_saved: true,
             },
             WALL,
         )
@@ -883,6 +885,7 @@ async fn the_sheet_knows_the_cards_fit_before_any_send() {
                         name: "Ada".to_owned(),
                         surname: None,
                         photo: None,
+                        person_saved: true,
                     },
                     WALL,
                 )
@@ -929,6 +932,62 @@ async fn the_sheet_knows_the_cards_fit_before_any_send() {
         alice.model().share_form(),
         ShareForm::Share,
         "after the photo was removed"
+    );
+}
+
+/// Contact-cards §5.7.6 and §5.3, "No name yet", with section 9's "a
+/// card saved" row (the route label left as the name) and acceptance 16:
+/// the card the client made holds the route label and is no name yet;
+/// a Save that keeps the label as the name ends it, the page's view told
+/// saved; after a discard the next open makes the label card again, and
+/// it is no name yet again. Mutations (as run): the facade's Save writing
+/// `person_saved: false` -- fails on "the label saved as the name";
+/// `ensure_own_card` making its card saved -- fails on "never saved";
+/// `identity_view` telling `person_saved: true` whatever the card --
+/// fails on "never saved".
+#[tokio::test]
+async fn a_save_of_the_label_ends_no_name_yet_and_a_discard_brings_it_back() {
+    use interweave_human_ui_model::ShareForm;
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let label = pa.key_id.as_str().to_owned();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    let own = alice.model().identity().expect("the identity").clone();
+    assert_eq!(own.given, label, "the premise: the card holds the label");
+    assert!(!own.person_saved);
+    assert_eq!(alice.model().share_form(), ShareForm::NoName, "never saved");
+
+    alice.will(Intent::SetOwnCard {
+        name: label.clone(),
+        surname: None,
+        photo: PhotoEdit::Keep,
+    });
+    alice.pump(1).await;
+    assert!(alice.failed().is_empty(), "{:?}", alice.failed());
+    let own = alice.model().identity().expect("the identity").clone();
+    assert_eq!(own.given, label, "the name is still the label");
+    assert!(own.person_saved, "told saved");
+    assert_eq!(
+        alice.model().share_form(),
+        ShareForm::Share,
+        "the label saved as the name"
+    );
+    drop(alice);
+
+    let plan = interweave_human_store::at_rest::plan_discard(&pa.paths, &FilesystemCustody)
+        .expect("a plan");
+    interweave_human_store::at_rest::discard(&pa.paths, &FilesystemCustody, plan.confirm())
+        .expect("discarded");
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(2).await;
+    let own = alice.model().identity().expect("the identity").clone();
+    assert_eq!(own.given, label, "named by its label again");
+    assert!(!own.person_saved);
+    assert_eq!(
+        alice.model().share_form(),
+        ShareForm::NoName,
+        "no name yet after a discard"
     );
 }
 

@@ -40,15 +40,33 @@ pub(crate) fn private_tempdir_in(dir: impl AsRef<Path>) -> tempfile::TempDir {
     temp
 }
 
+/// What v19 added (the own card's saved mark), undone on a file this
+/// build made, back at v18. A macro, so every earlier undo begins with the
+/// same text: a file faked at v17 that kept v19's column would refuse the
+/// migration that adds it.
+macro_rules! undo_v19 {
+    () => {
+        "ALTER TABLE own_cards DROP COLUMN person_saved;
+     PRAGMA user_version = 18;
+     "
+    };
+}
+
+/// [`undo_v19!`] as a string: a file this build made, back at v18.
+pub(crate) const UNDO_V19: &str = undo_v19!();
+
 /// What v18 added (an identity's joined channels: STATE.md's paragraph on
-/// them), undone on a file this build made, back at v17. A macro, so every
-/// earlier undo begins with the same text: a file faked at v16 that kept
-/// v18's table would refuse the migration that builds it.
+/// them), undone after v19's on a file this build made, back at v17. A
+/// macro, so every earlier undo begins with the same text: a file faked at
+/// v16 that kept v18's table would refuse the migration that builds it.
 macro_rules! undo_v18 {
     () => {
-        "DROP TABLE channel_joins;
+        concat!(
+            undo_v19!(),
+            "DROP TABLE channel_joins;
      PRAGMA user_version = 17;
      "
+        )
     };
 }
 

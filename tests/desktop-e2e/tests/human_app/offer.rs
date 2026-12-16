@@ -229,8 +229,8 @@ fn sheet_button(label: UiText) -> impl Fn(&Element) -> bool {
 
 /// Section 9 item 1's row "the share sheet opens" (contact-cards §5.3,
 /// "Focus when the sheet opens"), by keys through XTEST in the shipped
-/// client: for an identity whose card was never named the sheet opens on
-/// Add your name; once named (written while the app is stopped), it
+/// client: for an identity whose card was never saved the sheet opens on
+/// Add your name; once saved (written while the app is stopped), it
 /// opens on Cancel, so a second Enter closes it and nothing is sent --
 /// the empty conversation still shows the offer, which an own card row
 /// would replace -- and, opened again, Tab lands on Edit your card, then
@@ -249,7 +249,7 @@ async fn the_share_sheet_opens_on_cancel_and_tabs_to_edit_then_share() {
     let bus = crate::a11y::Bus::connect().await;
     let offer = plain(&fill(text(UiText::ShareCardOffer), &[("title", "Bea")]));
 
-    // The card never named: Add your name.
+    // The card never saved: Add your name.
     {
         let mut client = app::start(&world.a);
         let binding = world.a.binding();
@@ -291,6 +291,7 @@ async fn the_share_sheet_opens_on_cancel_and_tabs_to_edit_then_share() {
                 name: "Ann".to_owned(),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             crate::world::wall_ms(),
         )

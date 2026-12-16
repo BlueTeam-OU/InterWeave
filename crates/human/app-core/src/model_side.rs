@@ -4053,6 +4053,7 @@ mod tests {
         interweave_human_ui_model::HeldIdentity {
             key: interweave_human_ui_model::IdentityKey::new(key),
             card_name: None,
+            card_saved: false,
             alias: key.to_owned(),
             state: interweave_human_ui_model::IdentityState::Ready,
             is_first,
@@ -5435,6 +5436,7 @@ mod tests {
                 fingerprint: "0123456789abcdef".to_owned(),
             },
             peer: None,
+            person_saved: true,
         }
     }
 
@@ -5635,6 +5637,7 @@ mod tests {
 
         // Its Save landed: the facade side reads the card's name.
         list[2].card_name = Some("Anna".to_owned());
+        list[2].card_saved = true;
         side.held_changed(&list).expect("three held");
         assert_eq!(row(&side).card_not_saved, None);
         assert!(
@@ -5835,8 +5838,10 @@ mod tests {
             held(third().as_str(), false),
         ];
         list[1].card_name = Some("Bea".to_owned());
+        list[1].card_saved = true;
         list[1].key_problem = Some(interweave_human_ui_model::KeyProblem::Missing);
         list[2].card_name = Some("Cy".to_owned());
+        list[2].card_saved = true;
         side.held_changed(&list).expect("three held");
         side
     }
@@ -5945,6 +5950,7 @@ mod tests {
         ];
         list[0].key_problem = Some(KeyProblem::Missing);
         list[0].card_name = Some("Ann".to_owned());
+        list[0].card_saved = true;
         side.held_changed(&list).expect("three held");
         let offered = model_of_key(&side, &first())
             .identities()
@@ -6015,6 +6021,7 @@ mod tests {
         ];
         list[0].key_problem = Some(KeyProblem::Missing);
         list[0].card_name = Some("Ann".to_owned());
+        list[0].card_saved = true;
         side.held_changed(&list).expect("three held");
         for front in [first(), third()] {
             if front != first() {
@@ -6094,6 +6101,7 @@ mod tests {
         ];
         list[1].state = interweave_human_ui_model::IdentityState::PartlyRemoved;
         list[2].card_name = Some(new_name.unwrap_or("Bea").to_owned());
+        list[2].card_saved = true;
         side.held_changed(&list).expect("three held");
         side.change_told(IdentityTold::Replaced {
             new: third(),
@@ -6173,6 +6181,7 @@ mod tests {
         ];
         list[1].state = interweave_human_ui_model::IdentityState::PartlyRemoved;
         list[2].card_name = Some("Cy".to_owned());
+        list[2].card_saved = true;
         side.held_changed(&list).expect("three held");
         let items = |side: &ModelSide<Person, Nothing>, of: &EndpointId, e: &EndpointId| {
             model_of_key(side, of)

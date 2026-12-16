@@ -107,11 +107,22 @@ pub enum IdentityState {
 
 /// One identity as the root reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact of the row, told and read apart"
+)]
 pub struct HeldIdentity {
     /// The identity.
     pub key: IdentityKey,
-    /// Its card's name, once it has a card.
+    /// Its card's name to show, once it has a card: `None` where the card
+    /// holds only the route label, so the alias is shown
+    /// ([`Self::name`]).
     pub card_name: Option<String>,
+    /// Whether the person has saved its card (the store's
+    /// `own_cards.person_saved`), whatever the name: what Replace asks
+    /// before it is offered, never what the row shows
+    /// (`a_page_whose_card_has_no_name_says_a_saved_name_brings_replace`).
+    pub card_saved: bool,
     /// Its alias, local, the name it takes with no card (identities §6.1);
     /// empty for an identity with none, a first identity authored without
     /// one, which is then named by its short key ([`Self::name`]).
@@ -2336,8 +2347,9 @@ impl Identities {
     /// (`the_first_identity_is_offered_replace_alone_or_among_others`;
     /// `a_root_that_does_not_replace_the_first_offers_it_no_replace`) --
     /// whose key cannot be used, and is not partly removed (whose page
-    /// allows no Save). Offered only once the card has a name for the new
-    /// card and the new alias to take; before that,
+    /// allows no Save). Offered only once the person has saved the card --
+    /// its saved mark, whatever the name, the route label kept as the
+    /// name included -- which gives the new card its name; before that,
     /// [`crate::identity_replace::Offer::NeedsName`], whose line says a
     /// saved name brings Replace
     /// (`a_page_whose_card_has_no_name_says_a_saved_name_brings_replace`).
@@ -2349,7 +2361,7 @@ impl Identities {
             && h.key_problem.is_some();
         if !replaceable {
             Offer::No
-        } else if h.card_name.as_deref().is_some_and(|n| !n.is_empty()) {
+        } else if h.card_saved {
             Offer::Yes
         } else {
             Offer::NeedsName
@@ -3677,6 +3689,7 @@ mod tests {
         HeldIdentity {
             key: key(tag),
             card_name: Some(format!("Name {tag}")),
+            card_saved: true,
             alias: format!("alias-{tag}"),
             state: IdentityState::Ready,
             is_first: false,

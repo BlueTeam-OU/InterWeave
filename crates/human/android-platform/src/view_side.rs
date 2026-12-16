@@ -1180,6 +1180,7 @@ mod tests {
                 fingerprint: "0123456789abcdef".to_owned(),
             },
             peer: None,
+            person_saved: true,
         };
         let save = || Command::SetOwnCard {
             name: "Bettina".to_owned(),
@@ -1248,6 +1249,7 @@ mod tests {
                 fingerprint: "0123456789abcdef".to_owned(),
             },
             peer: None,
+            person_saved: true,
         };
         let mut side = view_side();
         side.apply(ToView::Running(true)).expect("applied");
@@ -2969,6 +2971,7 @@ mod tests {
             .map(|(i, (id, name))| HeldIdentity {
                 key: interweave_human_ui_model::IdentityKey::new(id.as_str()),
                 card_name: None,
+                card_saved: false,
                 alias: (*name).to_owned(),
                 state: interweave_human_ui_model::IdentityState::Ready,
                 is_first: i == 0,
@@ -3445,6 +3448,7 @@ mod tests {
         let lost = || {
             let mut rows = rows(&[(me(), "mine"), (other(), "work")]);
             rows[0].card_name = Some("Mine".to_owned());
+            rows[0].card_saved = true;
             rows[0].key_problem = Some(interweave_human_ui_model::KeyProblem::Missing);
             rows
         };
@@ -3500,6 +3504,7 @@ mod tests {
             let mut rows = rows(&[(me(), "mine"), (other(), "work")]);
             for row in &mut rows {
                 row.card_name = named.then(|| "A name".to_owned());
+                row.card_saved = named;
                 row.key_problem = Some(interweave_human_ui_model::KeyProblem::Missing);
             }
             rows

@@ -6881,6 +6881,7 @@ mod tests {
             .map(|(i, tag)| interweave_human_ui_model::HeldIdentity {
                 key: id(tag),
                 card_name: None,
+                card_saved: false,
                 alias: (*tag).to_owned(),
                 state: interweave_human_ui_model::IdentityState::Ready,
                 is_first: i == 0,

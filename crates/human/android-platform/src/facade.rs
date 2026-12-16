@@ -990,6 +990,7 @@ mod closing_tests {
             .map(|(i, name)| HeldIdentity {
                 key: interweave_human_ui_model::IdentityKey::new(*name),
                 card_name: None,
+                card_saved: false,
                 alias: (*name).to_owned(),
                 state: interweave_human_ui_model::IdentityState::Ready,
                 is_first: i == 0,
