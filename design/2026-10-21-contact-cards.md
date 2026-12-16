@@ -933,17 +933,20 @@ and the primary reads **Share without the photo**
 limit below a name's size could do this), the primary is not offered and
 `ShareCardTooLarge` says so; Cancel stays.
 
-**Where focus opens.** The sheet opens with focus on **Cancel**
-whenever its primary would send the card (Share, Share without the
-photo) or it offers no primary (`ShareCardTooLarge`). The person came
-to the sheet to see what goes, and a disclosure has no undo: the key
-press that opened the sheet, held down or pressed twice, must land on
-Cancel, never on a send, as Remove's dialog opens on Cancel (§5.2).
+**Focus when the sheet opens.** The sheet opens with focus on
+**Cancel** whenever its primary would send the card (Share, Share
+without the photo) or the sheet offers no primary
+(`ShareCardTooLarge`). The person came to the sheet to see what will
+be sent, and a disclosure has no undo: if the key press that opened
+the sheet is held down or pressed twice, that key press must land on
+Cancel, never on a control that sends, just as Remove's dialog opens on
+Cancel (§5.2).
 When the primary sends nothing and only opens a page, the sheet opens
-on that primary, since it is the only way on: **Add your name** here, and **Open your
+with focus on that primary, since it is the only step forward the
+sheet offers: **Add your name** in this specification, and **Open your
 card** in identity-key §4.3. (Revised 2026-12-16: this note first
-named Share as where the sheet opens, which put a send one key
-press from the overflow.)
+named Share as where focus is when the sheet opens, which put sending
+the card one key press away from the overflow.)
 
 **After Share.** The sheet closes, focus returns to the control that
 opened it (the overflow button, or the offer's Share a card button,
@@ -980,16 +983,17 @@ not items alone: while the area shows any line or row that
 start-window gives it (a `ReadNotShown` line, an `EarlierUnread` line
 or the limit row, for example), the area is not empty and the offer
 does not show. The offer shows only once the read that opens the
-conversation (start-window §4) has returned its rows and no stored row of the
-conversation is older than the rows it returned, so the offer never
-shows while that read is still running. Start-window designs no
-loading state for that read (its §3, and its §12 until a measurement
-says one is visible) and no failure of it, and the offer adds neither:
-while the read runs, or if it fails, the area shows what the build
-shows there today, never the offer. (Revised 2026-12-16: this sentence
-first pointed at start-window §4 for what the area shows then, and §4
-defines neither state.) The offer also shows only while the
-conversation's `card_shared_at` holds no value: once a card has been
+conversation (start-window §4) has returned its rows and no stored row
+of the conversation is older than the rows it returned, so the offer
+never shows while that read is still running. Start-window designs no
+loading state for that read (its §3; its §12 leaves one out until a
+measurement shows that one would be visible) and no failure state for
+it, and the offer adds neither: while the read runs, or if it fails,
+the area shows what the build showed there before the offer existed,
+never the offer. (Revised 2026-12-16: this sentence first pointed at
+start-window §4 for what the area shows while the read runs or if it
+fails, and §4 defines neither state.) The offer also shows only while
+the conversation's `card_shared_at` holds no value: once a card has been
 shared in the conversation, the conversation shows no offer when it is
 empty again (after a restart, for example), since the offer's text
 would ask for what was already done; Share a card stays in the
@@ -1004,11 +1008,11 @@ a Dismiss of the only item, or after a Cancel of the only pending
 message (one's own card row included). When the offer shows again, it
 takes no focus: focus follows the rule of the action that removed the
 item (message-swipe §7's removal rule, which puts focus on the header
-title when no row is left; §9 item 1's table). It is never a dialog and sends nothing;
-it has no control that closes it, so the app stores no flag that
-keeps it hidden. The offer
-takes no focus when the conversation opens; in the Tab order it comes
-after the header and before the composer. When the offer disappears
+title when no row is left; §9 item 1's table). The offer is never a
+dialog and sends nothing. It has no control that closes it, so the app
+stores no flag that keeps the offer hidden. The offer takes no focus
+when the conversation opens; in the Tab order it comes after the
+header and before the composer. When the offer disappears
 because the conversation starts to show an item (one arrives, or an
 Undo brings one back), focus goes to the conversation's header title in
 two cases. In the first, the offer's button has focus at that moment.
@@ -2243,7 +2247,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | a switch, from the switcher or Switch back | the switch, naming the new identity | keyboard |
    | a notification of another identity opened | the transition's text, then the conversation's header title | keyboard; TalkBack blocked (§8) |
    | Switch back inside that conversation | the switch on the previous identity's Chats | keyboard |
-   | the share sheet opens | Cancel when the primary would send the card (Share, Share without the photo) or no primary is offered; Add your name when the card has no name (§5.3, "Where focus opens") | keyboard: open the sheet from the overflow with Enter, press Enter again: the sheet closes and nothing is sent (no own card row appears); open it again, Tab: focus on Edit your card, Tab: focus on Share; the same open for an identity whose card has no name: focus on Add your name |
+   | the share sheet opens | Cancel when the primary would send the card (Share, Share without the photo) or no primary is offered; Add your name when the card has no name (§5.3, "Focus when the sheet opens") | keyboard: open the sheet from the overflow with Enter, press Enter again: the sheet closes and nothing is sent (no own card row appears); open it again, Tab: focus on Edit your card, Tab: focus on Share; open the sheet in the same way for an identity whose card has no name: focus on Add your name |
    | the sheet closes after Share | the control that opened it; the header title when that was the empty conversation's offer | keyboard |
    | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape) | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
    | the offer's Share a card has focus and the offer disappears (the conversation starts to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
