@@ -326,11 +326,11 @@ On a valid Save: the `own_cards` row of this identity is written, the
 page closes back to where it was opened from (the list, the Chats
 screen, or the share sheet, §5.3), and focus goes to the identity's row
 in the list, else to the control that opened the page. When the page
-returns to the share sheet and that control is no longer shown (Add
+closes back to the share sheet and that control is no longer shown (Add
 your name once the card has a name; identity-key's Open your card once
-the key opened), focus goes where the sheet's focus opens in the state
-it now shows (§5.3, "Focus when the sheet opens"): never on a control
-that sends. No snackbar: the
+Try again has opened the key), focus goes where it would go if the
+sheet opened in the state it now shows (§5.3, "Focus when the sheet
+opens"), and so never to a control that sends. No snackbar: the
 row, or the sheet's preview, is the confirmation. A card has no Delete
 of its own: it is the identity's, and goes only with the identity.
 
@@ -921,31 +921,33 @@ no build had.) It holds:
   (the counterparty will see this name and photo, and can save them; a
   card cannot be removed from their device once it arrives), and
   `ShareCardNoteNoPhoto` when no photo goes (the card has none, or the
-  primary is Share without the photo, below), which says the same of
-  the name alone. The condition is the one that picks
-  `ShareCardPreviewSpokenPhoto` over `ShareCardPreviewSpoken` (§8). A
-  sheet whose primary sends nothing (No name yet, below; identity-key
-  §4.3) or that offers no primary (nothing fits, below) shows no note,
-  since nothing goes from it;
+  primary is Share without the photo, below); `ShareCardNoteNoPhoto`
+  says the same as `ShareCardNote`, of the name alone. Whether the photo
+  goes is decided as it is for `ShareCardPreviewSpokenPhoto` and
+  `ShareCardPreviewSpoken` (§8). A sheet whose primary sends nothing
+  (No name yet, below; identity-key §4.3) or that offers no primary
+  (when even the card without its photo does not fit, below) shows no
+  note, since it sends nothing;
 - actions: **Cancel** (`Cancel`), **Edit your card** (`EditCard`, a text
   button, which opens §5.2 for this identity and returns to the sheet)
   and **Share** (`ShareCardAction`), filled, at the end. They are
-  stacked as the proposal's are (§5.4), for the same reasons: each on
-  a line of its own, the full width of the dialog, in their order
-  from top to bottom (Cancel, Edit your card, the primary), at every
-  width and text scale, so the reading, Tab and visual orders are one.
+  stacked as the proposal's actions are (§5.4), for the same reasons.
+  At every width and text scale, each action is on a line of its own,
+  the full width of the dialog, from top to bottom in the order Cancel,
+  Edit your card, the primary, so that the reading order, the Tab order
+  and the visual order are the same.
   (Added 2026-12-16 for rust-ui-dev-02's QUESTION 01a27ef4: three
   labels do not fit side by side at 360 px and 200 % text.)
 
-**No name yet** (the identity's card is in §5.7.6's state of that
-name): the preview is replaced by `ShareCardNoName` and the primary
+**No name yet** (the identity's card is in the state §5.7.6 calls No
+name yet): the preview is replaced by `ShareCardNoName` and the primary
 becomes **Add your name** (`CreateCard`), which opens §5.2 for this
 identity. Edit your card is not offered: it opens the same page
-(identity-key §4.3 drops it for the same reason). Add your name's Save
-returns to the sheet with the preview filled, whatever name was saved,
-the route label included (§5.7.6); its Back returns to the sheet
-unchanged. Focus after either is §5.2's rule for a page opened from
-the sheet.
+(identity-key §4.3 drops it for the same reason). A valid Save on that
+page returns to the sheet with the preview filled, whatever name was
+saved, the route label included (§5.7.6); Back on that page returns to
+the sheet unchanged. After either, focus follows §5.2's rule for a
+page opened from the sheet.
 
 **Too large for this profile.** When the card with its photo is
 over the profile's effective payload limit (HUMAN-CHAT.md: the client
@@ -955,10 +957,10 @@ send: the preview shows the initials instead of the photo, the line
 and the primary reads **Share without the photo**
 (`ShareCardWithoutPhoto`). If even that does not fit (only a profile
 limit below a name's size could do this), the primary is not offered and
-`ShareCardTooLarge` says so, in `ShareCardNoPhoto`'s place (which it
-makes moot). The preview stays, with the initials, so the person still
-sees which card could not go; Cancel and Edit your card stay, Edit
-your card being the one way to make the card smaller.
+`ShareCardTooLarge` says so, in place of `ShareCardNoPhoto`, which it
+makes unnecessary. The preview stays, with the initials, so the person
+still sees which card cannot be sent. Cancel and Edit your card stay;
+Edit your card is the only way to make the card smaller.
 
 **Focus when the sheet opens.** The sheet opens with focus on
 **Cancel** whenever its primary would send the card (Share, Share
@@ -1746,7 +1748,8 @@ none is specified here (§11).
   name, and "Named by its label" after a discard, which let Share send
   the label as the name. A client cannot tell those two apart, and a
   label sent as a name is what the asking exists to prevent. How the
-  client knows the card was saved is the store's, not this note's.)
+  client knows the card was saved is for the store to define, not this
+  note.)
 - **Key cannot be used**: its identity key file was refused at open,
   or is missing after it shared its card. It sends and receives as
   before; Share and the card page show the state and the way to a new
@@ -2155,9 +2158,10 @@ accessibility tree) are checked now.
 - Share sheet: title, the "as {identity}" line when shown, then the
   preview as one item (`ShareCardPreviewSpoken`, or
   `ShareCardPreviewSpokenPhoto` when the photo goes), the line that
-  replaces or follows it in its state (`ShareCardNoName`,
-  `ShareCardNoPhoto`, `ShareCardTooLarge`), the note where §5.3 shows
-  one, then the actions shown, in their order (§5.3).
+  replaces the preview or follows it in the sheet's state
+  (`ShareCardNoName`, `ShareCardNoPhoto`, `ShareCardTooLarge`), the
+  note where §5.3 shows one, then the actions shown, in their order
+  (§5.3).
 - The switch: one control, its name `IdentitySwitch` with the badge's
   count in it. The switcher: title, then each identity as "{name},
   {route label}, {unread} (`IdentityRowUnread`), selected/not selected,
@@ -2264,7 +2268,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Your identities / Your card / Contacts opened from the menu, or Your identities from the switcher | the page title (focusable heading) | keyboard |
    | Trust opened from the menu | its title (look spec §5) | keyboard |
    | a conversation opened by Close without saving in the card editor's unsaved-changes dialog: a row picked in the list, or a notification of the identity in front (§5.2) | the conversation's header title, never the composer (the reason message-swipe §7 gives); a conversation opened any other way is outside this spec (§11) | keyboard: on a wide window, with a name changed in the card editor, pick a conversation row, then Close without saving: focus on the header title, the on-screen keyboard closed; with a name changed, open a notification of the identity in front by keyboard, then Close without saving: the same |
-   | a card saved | the identity's row in the list, else the control that opened the page (the sheet's Edit your card or Add your name); back on the share sheet with that control no longer shown, where the sheet's focus opens in the state it now shows (§5.2, §5.3) | keyboard: from a sheet whose card has no name, Add your name, type a name, Save: focus on Cancel, Share shown; the same with the route label left as the name: focus on Cancel, Share shown |
+   | a card saved | the identity's row in the list, else the control that opened the page (the sheet's Edit your card or Add your name); back on the share sheet with that control no longer shown, where focus would go if the sheet opened in the state it now shows (§5.2, §5.3) | keyboard: from a sheet whose card has no name, Add your name, type a name, Save: focus on Cancel, Share shown; the same with the route label left as the name: focus on Cancel, Share shown |
    | a card's Save with an invalid field | the first invalid field | keyboard |
    | a card's valid Save while it runs (§5.2, "While Save runs") | stays on Save, its accessible name `CardSaving`; the fields, the photo's buttons and the overflow button are not reached | keyboard, with item 28's held preparation; desktop screen reader: Save read as `CardSaving` |
    | a card's Save that wrote nothing (§5.2) | the line above Save: `CardNotSaved` (the store's refusal, or the write not started within 5 s) or `CardNotSavedPhotoSlow` (the photo not ready within 30 s); when the cause was a photo that cannot be used, the photo's button (Add a photo, or Change photo), with `CardNotSavedPhoto` announced once and `PhotoUnusable` not announced | keyboard, with item 28's runs; desktop screen reader: `CardNotSaved` and `CardNotSavedPhotoSlow` read when focus moves to them, and in 28 (d) `CardNotSavedPhoto` heard once, then "Change photo", and `PhotoUnusable` not heard; TalkBack blocked (§8) |
@@ -2504,9 +2508,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     focus cancels; Escape/Back cancels.
 16. After a discard, the PeerId, trust and every identity are
     unchanged, each identity's card named by its label, and Chats shows
-    `StoreDiscarded` once; a conversation's share sheet then shows
-    `ShareCardNoName` and Add your name, never Share, until that
-    identity's card is saved (§5.7.6, "No name yet").
+    `StoreDiscarded` once; in a conversation of any identity, the share
+    sheet then shows `ShareCardNoName` and Add your name, never Share,
+    until the person saves that identity's card (§5.7.6, "No name
+    yet").
 17. Every control in this spec is labelled in the accessibility tree
     (desktop now; Android blocked on the bridge), and each swipe has its
     buttons. The proposal's actions are stacked (§5.4): at 100 % and
@@ -2804,7 +2809,7 @@ and are for them to write.
 | `ShareCardTitle` | Share your card with {title} | share sheet title |
 | `ShareCardPreview` | What {title} will see | share sheet preview heading |
 | `ShareCardNote` | They will see this name and photo, and they can save them. You cannot remove a card from their device after it arrives. | share sheet note, when the photo goes |
-| `ShareCardNoteNoPhoto` | *proposed:* They will see this name, and they can save it. You cannot remove a card from their device after it arrives. | share sheet note, when no photo goes (the card has none, or Share without the photo); must say what `ShareCardNote` says of the name alone, and no photo |
+| `ShareCardNoteNoPhoto` | They will see this name, and they can save it. You cannot remove a card from their device after it arrives. | share sheet note, when no photo goes (the card has none, or Share without the photo); must say what `ShareCardNote` says, of the name alone and with no photo |
 | `ShareCardAction` | Share | share sheet primary |
 | `CreateCard` | Add your name | share sheet primary when the identity's card has no name |
 | `ShareCardNoPhoto` | The photo is too large to send in this conversation. | share sheet, over the limit |
