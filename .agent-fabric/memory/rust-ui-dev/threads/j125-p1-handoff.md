@@ -2,10 +2,10 @@
 role: "rust-ui-dev"
 class: threads
 topic: "j125-p1-handoff"
-description: "j125 P1 state at session switch 2026-11-21 — Slint views agent done on worktree-agent-a2e05dbecdcfc13f0; its commits MERGED into the j125 branch (bb84c2313, pushed) the same day; what to do next"
+description: "j125 P1 (Slint views) handoff 2026-11-21 — agent commits MERGED into the j125 branch (bb84c2313, pushed) the same day; later updates to fcddcbb5e"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - dd29bc874b8aa919
 ---
 
-## j125 P1 state at session switch 2026-11-21 — Slint views agent done on worktree-agent-a2e05dbecdcfc13f0; its commits MERGED into the j125 branch (bb84c2313, pushed) the same day; what to do next
+## j125 P1 (Slint views) handoff 2026-11-21 — agent commits MERGED into the j125 branch (bb84c2313, pushed) the same day; later updates to fcddcbb5e
 
 UPDATE 2026-11-21 (later session): agent commits MERGED into the j125 branch (bb84c2313, pushed);
 clippy + ui-model/ui-slint/interweave-human-desktop tests green under with_display; agent worktree and
@@ -77,4 +77,4 @@ UPDATE 2026-11-24 later: main folded (642b6794b, incl. #752); fcddcbb5e fixes id
 (tests/support endpoint_keys::endpoint_id; EndpointId::parse is gone). Pushed; ui-model/ui-slint/desktop tests +
 clippy green. 8 work commits. Next: plan P3 part with no admin.endpoints (session + lease per identity, switch).
 
-*Observed 2026-11-24 (rust-ui-dev)*
+*Observed 2026-12-12 (rust-ui-dev)*

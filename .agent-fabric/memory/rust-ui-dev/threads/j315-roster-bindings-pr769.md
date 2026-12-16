@@ -2,10 +2,10 @@
 role: "rust-ui-dev"
 class: threads
 topic: "j315-roster-bindings-pr769"
-description: "j315 (Stage 22 step 3, Android identities) builds on rust-ui-dev-02's roster bindings in PR #769 -- build on main after it merges, never on their branch"
+description: "j315 built on rust-ui-dev-02 roster bindings after PR #769 merged 6580777f1; the start facts now live in RootFacts"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - dc1521c74672f97b
 ---
 
-## j315 (Stage 22 step 3, Android identities) builds on rust-ui-dev-02's roster bindings in PR #769 -- build on main after it merges, never on their branch
+## j315 built on rust-ui-dev-02 roster bindings after PR #769 merged 6580777f1; the start facts now live in RootFacts
 
 rust-ui-dev-02 INFO 01a215de (2026-11-26): the generic bindings j315 builds on are BlueTeam-OU/InterWeave#769
 (Stage 22 step 1, 8 work commits, open and unarmed then, head 1f14da8cb under blind review). Names may change in review.

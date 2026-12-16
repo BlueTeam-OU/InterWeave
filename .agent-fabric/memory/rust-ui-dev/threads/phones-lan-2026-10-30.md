@@ -5,7 +5,7 @@ topic: "phones-lan-2026-10-30"
 description: "Where the test phones are since the LAN moved on 2026-10-30, their lease names, and whose adb key the Pixel accepts"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 1825e8c484a045ed
   - 735301f070489532
+  - 7d081cec74717b6b
   - 97c6999e2d9679bd
   - d0726b46d5bf459e
 ---
@@ -52,4 +53,4 @@ Update 2026-10-30 later: the A40 accepts rust-ui-dev-01's key too (j158 install 
 
 *References: pixel-install-r-keeps-data, pixel-no-destructive*
 
-*Observed 2026-12-06 (rust-ui-dev)*
+*Observed 2026-12-10 (rust-ui-dev)*

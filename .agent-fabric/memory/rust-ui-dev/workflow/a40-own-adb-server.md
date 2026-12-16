@@ -5,7 +5,7 @@ topic: "a40-own-adb-server"
 description: "Driving the Samsung A40 (InterWeave Stage 17 device, API 30): no phone-run for it; lease samsung-a40 + own adb server port, address only from the owner"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -16,6 +16,7 @@ derived_from:
   - 44040ae9eab6dfd2
   - 474afb8246bdb027
   - 8d67d36204234c9d
+  - cfc77e017ed60a50
 ---
 
 ## Driving the Samsung A40 (InterWeave Stage 17 device, API 30): no phone-run for it; lease samsung-a40 + own adb server port, address only from the owner
@@ -24,8 +25,11 @@ The remit's `.agent-fabric/bin/phone-run` holds only the `pixel-9a` lease. For
 the Samsung A40 (SM-A405FN, API 30; destructive steps allowed at the owner's
 word, unlike the Pixel, see [[pixel-no-destructive]]) I ran under
 `fabric-lease samsung-a40 -- <script>` with a script that exports
-`ANDROID_ADB_SERVER_PORT=$((15037 + uid % 1000 + 1))` (phone-run's port + 1,
-so the two never share a server), `ANDROID_SERIAL=<addr:port>`, starts the
+`ANDROID_ADB_SERVER_PORT=$((16037 + uid % 1000))` (since 2026-12-12; a range
+phone-run's 15037 + uid % 1000 never reaches, so no login's A40 server is
+another login's phone-run server: the old phone-run port + 1 was, for two
+logins one uid apart -- fabric-h2 OBSERVATION 01a26ad0, #897 review R1;
+no adjacent phone-driving uids then: 1001 1009 1016 1019 1022 1027 1031), `ANDROID_SERIAL=<addr:port>`, starts the
 server, connects, runs, and `adb kill-server` on EXIT (2026-10-22, j131).
 
 - The address and port come from the owner each time (the A40's DHCP address
