@@ -942,9 +942,11 @@ the sheet is held down or pressed twice, that key press must land on
 Cancel, never on a control that sends, just as Remove's dialog opens on
 Cancel (§5.2).
 When the primary sends nothing and only opens a page, the sheet opens
-with focus on that primary, since it is the only step forward the
-sheet offers: **Add your name** in this specification, and **Open your
-card** in identity-key §4.3. (Revised 2026-12-16: this note first
+with focus on that primary, since the card cannot be shared until
+the person takes that step (Edit your card, where the sheet offers
+it, is optional: the card can be shared without it): **Add your
+name** in this specification, and **Open your card** in identity-key
+§4.3. (Revised 2026-12-16: this note first
 named Share as where focus is when the sheet opens, which put sending
 the card one key press away from the overflow.)
 
