@@ -62,6 +62,7 @@ fn held(e: &EndpointId, alias: &str, is_first: bool) -> HeldIdentity {
     HeldIdentity {
         key: IdentityKey::new(e.as_str()),
         card_name: None,
+        card_saved: false,
         alias: alias.to_owned(),
         state: IdentityState::Ready,
         is_first,
@@ -84,6 +85,7 @@ fn card(e: &EndpointId, name: &str, at: &str) -> IdentityView {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(at)),
+        person_saved: true,
     }
 }
 
@@ -672,7 +674,7 @@ fn a_switch_closes_the_card_editor_as_its_back_does() {
         }
     });
     open_the_conversation(&mut side);
-    window(&side).invoke_share_open_card(false);
+    window(&side).invoke_share_open_card(false, "share-open-card".into());
     pump(&mut side);
     assert_eq!(window(&side).get_cards_page(), CardsPage::OwnCard);
     assert!(

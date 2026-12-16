@@ -269,7 +269,7 @@ const fn command_name(command: &Command) -> &'static str {
         // A page, the contacts, a photo or a reply's target, read as a walk
         // or the start asks.
         Command::Window(_) => "reading the store",
-        Command::ShareCard(_) => "sharing the card",
+        Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_) => "sharing the card",
         Command::SetOwnCard { .. } => "editing the own card",
         Command::RenameContact { .. } => "renaming a contact",
         Command::DeleteContact(_) => "deleting a contact",

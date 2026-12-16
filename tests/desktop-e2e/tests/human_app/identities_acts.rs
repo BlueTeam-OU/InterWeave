@@ -59,6 +59,7 @@ fn own_card(home: &Home, identity: &EndpointId, name: &str, photo: Option<Vec<u8
                 name: name.to_owned(),
                 surname: None,
                 photo,
+                person_saved: true,
             },
             wall_ms(),
         )

@@ -620,6 +620,7 @@ impl Device {
                         name: format!("Added {n}"),
                         surname: None,
                         photo: None,
+                        person_saved: true,
                     },
                     WALL + u64::try_from(n).expect("small"),
                 )

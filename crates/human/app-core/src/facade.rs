@@ -313,6 +313,11 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// changed it: told at the next turn, and again at each turn while the
     /// store cannot read it.
     key_view_owed: bool,
+    /// Whether the own card's fit is owed to the model
+    /// ([`Self::card_fit_due`]): from the start, and again whenever the
+    /// card, the key or the session's `PeerId` -- each a part of the
+    /// signed card the fit is measured on -- may have changed.
+    card_fit: FitDue,
     /// What the identity's row read of its key when [`Self::key_removed`]
     /// or [`Self::retry_key`] changed it, held while the view it owes is
     /// untold: the row follows the page in the act that tells it, never a
@@ -619,6 +624,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             key_source: None,
             key_problem: None,
             key_view_owed: false,
+            card_fit: FitDue::Owed,
             key_row_before: None,
             card_undo: None,
             contact_undo: None,
@@ -998,6 +1004,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     pub fn set_identity_key(&mut self, key: IdentityKey) {
         self.identity = Some(key);
         self.key_problem = None;
+        self.card_fit = FitDue::Owed;
     }
 
     /// Where the identity's key lives: it is opened now, by the root's
@@ -1085,6 +1092,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         let Some(source) = &self.key_source else {
             return;
         };
+        self.card_fit = FitDue::Owed;
         match source.open(self.client.store_mut()) {
             Ok(key) => {
                 self.identity = Some(key);
@@ -1265,6 +1273,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         // The start tells the page its own view: the row reads the key as
         // that view does (`the_row_follows_a_start_after_a_stopped_remove`).
         self.own_view_told();
+        // A start may be a new model's first word -- the Android root
+        // makes one for a view attaching late -- and the fit told to the
+        // model before it went with that model: owed again, told by the
+        // next turn. Not in the start itself, which a store open makes
+        // before the session's `PeerId` the measure needs is known
+        // (`a_view_attaching_after_the_fit_is_told_it_at_its_start`).
+        self.card_fit = FitDue::Owed;
         Ok(Start {
             pending,
             summaries: summarised.summaries,
@@ -1479,6 +1494,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             updates.push(Update::Diagnostics(diagnostics));
         }
         self.own_photo_turn(&mut updates);
+        // After the events, so a session that became ready in this turn
+        // measures on its PeerId now.
+        self.card_fit_due(&mut updates);
         updates
     }
 
@@ -1703,6 +1721,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             && let Some(peer) = self.client.local_peer()
         {
             updates.push(Update::ThisDevice(peer.clone()));
+            // The card a share signs names this node's PeerId.
+            self.card_fit = FitDue::Owed;
         }
         updates.push(Update::Client(event));
         if relist {
@@ -1904,7 +1924,12 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 }
                 Ok(())
             }
-            Command::ShareCard(key) => Box::pin(self.share_card(key, now, &mut updates)).await,
+            Command::ShareCard(key) => {
+                Box::pin(self.share_card(key, true, now, &mut updates)).await
+            }
+            Command::ShareCardWithoutPhoto(key) => {
+                Box::pin(self.share_card(key, false, now, &mut updates)).await
+            }
             Command::PrepareOwnPhoto { .. }
             | Command::ForgetOwnPhoto
             | Command::RemoveOwnPhoto
@@ -1946,6 +1971,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 self.move_route(source, peer, endpoint, target, *said_last, &mut updates)
             }
         };
+        // A Save measured with what it wrote, so the sheet it returns to
+        // shows the new card's fit with the card.
+        self.card_fit_due(&mut updates);
         updates.push(match outcome {
             Ok(()) => Update::Done(command),
             Err(why) => Update::Failed { command, why },
@@ -2484,13 +2512,88 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// Share: the identity's own card, signed by its key for the route it
-    /// leaves on, this node's `PeerId` and the leased endpoint, sent to
-    /// the conversation's route; the share is recorded when its row is
-    /// accepted ([`Self::card_accepted`]).
+    /// The own card's fit, told once owed and measurable: with no key, no
+    /// session's `PeerId` or the store unread it stays owed, and is
+    /// measured at the next turn or command that can.
+    fn card_fit_due(&mut self, updates: &mut Vec<Update>) {
+        if self.card_fit == FitDue::Settled {
+            return;
+        }
+        match self.measure_card_fit() {
+            Measured::Fit(fit) => {
+                self.card_fit = FitDue::Settled;
+                updates.push(Update::CardFit(fit));
+            }
+            // A card the build refuses is sent by no Share either, which
+            // says so (`Failure::CardNotSent`): no fit to tell, and no
+            // build tried again at every turn.
+            Measured::Unbuildable => self.card_fit = FitDue::Settled,
+            Measured::NotYet => {}
+        }
+    }
+
+    /// Whether the own card fits the payload limit, with its photo,
+    /// without it, or not at all: each built and signed as
+    /// [`Self::share_card`] builds it, and asked of the encoding a share
+    /// sends ([`TransportClient::card_fits`]), never an estimate
+    /// (`the_sheet_knows_the_cards_fit_before_any_send`).
+    fn measure_card_fit(&mut self) -> Measured {
+        use interweave_human_ui_model::CardFit;
+        let (Some(identity), Some(own), Some(from)) = (
+            self.identity.as_ref(),
+            self.client.local_peer().cloned(),
+            self.client.endpoint().cloned(),
+        ) else {
+            return Measured::NotYet;
+        };
+        if &from != identity.endpoint() {
+            return Measured::NotYet;
+        }
+        let Ok(card) = self
+            .client
+            .store_mut()
+            .ensure_own_card(&from, (self.wall)())
+        else {
+            return Measured::NotYet;
+        };
+        let app_message_id = format!("{:032x}", rand::random::<u128>());
+        let fits = |with_photo: bool| {
+            own_card_text(
+                identity,
+                &own,
+                &from,
+                &card,
+                with_photo,
+                &app_message_id,
+                (self.wall)(),
+            )
+            .map(|text| self.client.card_fits(&text))
+        };
+        let Ok(whole) = fits(true) else {
+            return Measured::Unbuildable;
+        };
+        if whole {
+            return Measured::Fit(CardFit::Fits);
+        }
+        match (card.photo.is_some(), fits(false)) {
+            (true, Ok(true)) => Measured::Fit(CardFit::WithoutPhoto),
+            (_, Ok(_)) => Measured::Fit(CardFit::TooLarge),
+            (_, Err(_)) => Measured::Unbuildable,
+        }
+    }
+
+    /// Share: the identity's own card -- with its photo, or without it as
+    /// the share sheet's Share without the photo confirmed -- signed by
+    /// its key for the route it leaves on, this node's `PeerId` and the
+    /// leased endpoint, sent to the conversation's route; the share is
+    /// recorded when its row is accepted ([`Self::card_accepted`]). The
+    /// form confirmed is the form sent: a card with its photo that no
+    /// longer fits sends nothing, never the card without it
+    /// (`a_share_confirmed_with_the_photo_that_no_longer_fits_sends_nothing`).
     async fn share_card(
         &mut self,
         key: &ConversationKey,
+        with_photo: bool,
         now: u64,
         updates: &mut Vec<Update>,
     ) -> Result<(), Failure> {
@@ -2518,20 +2621,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             .ensure_own_card(&from, at)
             .map_err(|e| store_failure(&e))?;
         let app_message_id = format!("{:032x}", rand::random::<u128>());
-        let text = interweave_human_chat_protocol::build_card(
+        let text = own_card_text(
+            identity,
+            &own,
+            &from,
+            &own_card,
+            with_photo,
             &app_message_id,
-            interweave_human_chat_protocol::CardDraft {
-                name: &own_card.name,
-                surname: own_card.surname.as_deref(),
-                photo: own_card.photo.as_deref().map(|p| ("image/jpeg", p)),
-            },
-            identity.public_key(),
-            interweave_human_chat_protocol::CardRoute {
-                source_peer: &own,
-                source_endpoint: &from,
-            },
-            Some(at),
-            |message| identity.sign(message),
+            at,
         )
         .map_err(|_| Failure::CardNotSent)?;
         let row = Box::pin(self.client.send_card(peer.clone(), to.clone(), &text, now))
@@ -2540,11 +2637,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.card_rows.insert(row, key.clone());
         // What went, for its own card row: never the card as edited later
         // (contact-cards section 5.5, `CardSharedStays`; tests/cards.rs
-        // `a_shared_card_is_its_own_card_row_as_it_went`).
+        // `a_shared_card_is_its_own_card_row_as_it_went`), and without
+        // its photo when it went without
+        // (`share_without_the_photo_sends_and_shows_the_card_without_it`).
         let card = cards::sent_card(
             &own_card.name,
             own_card.surname.as_deref(),
-            own_card.photo.as_deref(),
+            own_card.photo.as_deref().filter(|_| with_photo),
         );
         updates.push(Update::CardQueued {
             key: key.clone(),
@@ -2786,10 +2885,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                     name: name.to_owned(),
                     surname: surname.map(str::to_owned),
                     photo,
+                    // The editor's Save: a name the person typed, whatever
+                    // it is, the label included, ends "No name yet".
+                    person_saved: true,
                 },
                 at,
             )
             .map_err(|e| store_failure(&e))?;
+        self.card_fit = FitDue::Owed;
         // The card is written, so the Save is done whatever the view's
         // read does: a failed command must have changed nothing. A view
         // that cannot be read now is owed, and the next turn that reads it
@@ -3246,6 +3349,62 @@ const fn migrated_counts(
     }
 }
 
+/// Whether the own card's fit is owed to the model
+/// ([`FacadeSide::card_fit_due`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FitDue {
+    /// To be measured and told at the next turn or command that can.
+    Owed,
+    /// Told, or not measurable for good (the card cannot be built).
+    Settled,
+}
+
+/// What measuring the own card's fit came to
+/// ([`FacadeSide::card_fit_due`]).
+enum Measured {
+    /// The fit.
+    Fit(interweave_human_ui_model::CardFit),
+    /// The card cannot be built: no share could send it.
+    Unbuildable,
+    /// Not measurable now: no key, no session's `PeerId`, a lease that is
+    /// not the key's, or the card not read.
+    NotYet,
+}
+
+/// The own card's text as a share sends it: its name and surname, its
+/// photo when `with_photo` and it has one, signed by the identity's key
+/// for the route `own` / `from`. Both the share and the fit build through
+/// this, so the fit is measured on the card a share would send.
+fn own_card_text(
+    identity: &IdentityKey,
+    own: &TransportIdentity,
+    from: &EndpointId,
+    card: &interweave_human_store::OwnCard,
+    with_photo: bool,
+    app_message_id: &str,
+    at: u64,
+) -> Result<String, interweave_human_chat_protocol::CardBuildError> {
+    interweave_human_chat_protocol::build_card(
+        app_message_id,
+        interweave_human_chat_protocol::CardDraft {
+            name: &card.name,
+            surname: card.surname.as_deref(),
+            photo: card
+                .photo
+                .as_deref()
+                .filter(|_| with_photo)
+                .map(|p| ("image/jpeg", p)),
+        },
+        identity.public_key(),
+        interweave_human_chat_protocol::CardRoute {
+            source_peer: own,
+            source_endpoint: from,
+        },
+        Some(at),
+        |message| identity.sign(message),
+    )
+}
+
 /// A store error's class: what a person or a log may be told.
 pub(crate) fn store_failure(error: &StoreError) -> Failure {
     match error {
@@ -3491,6 +3650,40 @@ mod tests {
     use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork, FakeNode};
     use interweave_profile_identity::ProfileIdentity;
     use interweave_transport_api::MediaType;
+
+    /// The own card's saved mark is local (contact-cards §5.7.6;
+    /// architect-cto's ruling of 2026-12-16): the card a share sends is
+    /// the same text, signature included, whether the person saved it or
+    /// not, so no receiver can learn the mark. Mutation (as run):
+    /// `own_card_text` giving the draft a surname when the mark is set --
+    /// the texts differ.
+    #[test]
+    fn the_card_as_sent_is_the_same_whatever_the_saved_mark() {
+        let key = IdentityKey::generate().expect("a key");
+        let own = ProfileIdentity::generate()
+            .transport_identity()
+            .expect("peer");
+        let from = key.endpoint().clone();
+        let text = |person_saved: bool| {
+            own_card_text(
+                &key,
+                &own,
+                &from,
+                &interweave_human_store::OwnCard {
+                    endpoint: from.clone(),
+                    name: from.as_str().to_owned(),
+                    surname: None,
+                    photo: None,
+                    person_saved,
+                },
+                true,
+                &"0".repeat(32),
+                1,
+            )
+            .expect("built")
+        };
+        assert_eq!(text(false), text(true));
+    }
 
     /// The session's start classifies rows no client has classified --
     /// every row `other`, as schema v10 leaves them -- before anything

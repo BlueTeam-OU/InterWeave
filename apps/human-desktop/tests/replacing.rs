@@ -281,6 +281,7 @@ fn first_alone_over(options: StoreOptions) -> Desk {
                 name: FIRST_NAME.to_owned(),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             WALL,
         )

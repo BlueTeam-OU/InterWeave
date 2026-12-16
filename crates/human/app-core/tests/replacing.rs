@@ -919,6 +919,7 @@ async fn an_owed_settle_runs_for_an_old_identity_not_held() {
                     name: "Old one".to_owned(),
                     surname: None,
                     photo: None,
+                    person_saved: true,
                 },
                 WALL,
             )
@@ -1009,6 +1010,7 @@ async fn the_rule_takes_no_new_identity_a_record_names() {
                 name: "Kept".to_owned(),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             WALL,
         )
@@ -1054,6 +1056,7 @@ async fn the_first_turn_settles_a_record_and_finish_writes_a_card_only_where_non
                         name: "Renamed".to_owned(),
                         surname: None,
                         photo: None,
+                        person_saved: true,
                     },
                     WALL,
                 )
@@ -1087,6 +1090,51 @@ async fn the_first_turn_settles_a_record_and_finish_writes_a_card_only_where_non
         }));
         let expected = if has_card { "Renamed" } else { "Added 0" };
         assert_eq!(card_name(&device, &new).as_deref(), Some(expected));
+    }
+}
+
+/// The new identity's card is the old one's name with the old one's
+/// saved mark (contact-cards §5.7.6, "No name yet"; architect-cto's
+/// ruling of 2026-12-16): an old card holding its label, never saved,
+/// gives a new card that is no name yet though its text is not the new
+/// identity's label; an old card the person saved gives a saved one.
+/// Mutations (as run): `card_for` writing `person_saved: true` -- fails
+/// on "never saved"; writing `false` -- fails on "saved".
+#[tokio::test]
+async fn the_new_card_carries_the_old_cards_saved_mark() {
+    for saved in [false, true] {
+        let what = if saved { "saved" } else { "never saved" };
+        let device = Device::new(1);
+        let a = device.added(0);
+        let new = identity_key::create(&device.paths, &FilesystemCustody)
+            .expect("a key")
+            .endpoint()
+            .clone();
+        device
+            .sql()
+            .execute(
+                "UPDATE own_cards SET name = endpoint_id, person_saved = ?2
+                 WHERE endpoint_id = ?1",
+                rusqlite::params![a.as_str(), saved],
+            )
+            .expect("the old card set by hand");
+        device
+            .open(StoreOptions::default())
+            .write_replaces(&a, &new)
+            .expect("a record");
+        device.script(|s| s.trust = trust_of(Vec::new()));
+        let mut roster = device.roster(None);
+        for now in 0..5 {
+            roster.turn(now).await;
+        }
+        let _ = act(&mut roster, finish(&a, None), 10).await;
+        let card = device
+            .open(StoreOptions::default())
+            .own_card(&new)
+            .expect("the card reads")
+            .expect("a card written");
+        assert_eq!(card.name, a.as_str(), "{what}: the old card's name");
+        assert_eq!(card.person_saved, saved, "{what}");
     }
 }
 
