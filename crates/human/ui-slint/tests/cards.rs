@@ -8097,8 +8097,13 @@ fn the_offer_is_drawn_centred_in_an_empty_direct_conversation_and_opens_the_shee
 /// Section 5.3 and section 9 item 1: the offer takes no focus as the
 /// conversation opens, and Tab reaches Share a card after the header and
 /// before the composer; its focus ring covers nothing and is not cut.
-/// Mutations: the button given `focus-wanted: true`; the offer declared
-/// before the list; the spacing under the line below the ring's reach.
+/// Mutations: the button given `focus-wanted: true`; the spacing under
+/// the line below the ring's reach. Not one: the offer declared before
+/// the list -- the empty list holds no control, so the walk is the same,
+/// and that mutation passed every ui-slint test, the pointer tap on the
+/// button in
+/// `the_offer_is_drawn_centred_in_an_empty_direct_conversation_and_opens_the_sheet`
+/// included (#927 F8, 2026-12-16).
 #[test]
 fn the_offer_takes_no_focus_on_open_and_tab_reaches_it_between_header_and_composer() {
     let mut view = view();

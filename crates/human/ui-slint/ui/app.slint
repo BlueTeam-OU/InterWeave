@@ -11187,9 +11187,13 @@ export component AppWindow inherits Window {
                 }
                 // The offer in an empty direct conversation (contact-cards
                 // section 5.3): placed over the empty list and centred in it,
-                // so it costs the pane no row; declared after the list and
-                // before the snackbar, the place `snack_wait` ranks it, so Tab
-                // reaches it after the header and before the composer. It
+                // so it costs the pane no row. Tab reaches it after the header
+                // and before the composer (tests/cards.rs
+                // `the_offer_takes_no_focus_on_open_and_tab_reaches_it_between_header_and_composer`):
+                // that is the list being empty, which holds no control while
+                // the offer shows, not this declaration's place, which only
+                // keeps the tree in the order `snack_wait` ranks (declared
+                // before the list, every ui-slint test still passed). It
                 // takes no focus when the conversation opens. Taller than the
                 // area -- large text, the keyboard up -- it starts at the
                 // area's top and scrolls in its own Flickable, which the
