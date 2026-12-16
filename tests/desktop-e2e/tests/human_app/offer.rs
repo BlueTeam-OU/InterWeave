@@ -9,7 +9,9 @@
 //! conversation opens from the contact's page with nothing in it; Tab
 //! reaches the offer's Share a card; B's daemon then delivers a message,
 //! and focus lands on the conversation's header title, not in the
-//! composer.
+//! composer. A second case starts over a conversation whose card was
+//! shared before the start: it shows no offer, its overflow still offers
+//! Share a card (section 9 item 29 (c)).
 //!
 //! What this does NOT prove: the sheet's closes over an item that came
 //! while it was up, an Undo bringing an item back, the Tab order around
@@ -163,4 +165,123 @@ async fn focus_on_the_offer_lands_on_the_title_when_the_peer_writes() {
         "{}",
         world.logs()
     );
+}
+
+/// The conversation of the contact named `name`, from App options,
+/// Contacts, its row and its route's Open conversation (§6.3).
+async fn open_from_contact(window: &Window<'_>, name: &str, log: &dyn Fn() -> String) {
+    let press = |what: &'static str, found: Box<dyn Fn(&Element) -> bool>| async move {
+        let control = window.until(what, found, log).await;
+        window.activate(&control, "click").await;
+    };
+    press(
+        "App options",
+        Box::new(|e: &Element| e.role == "button" && e.name == text(UiText::AppOptions)),
+    )
+    .await;
+    press(
+        "Contacts",
+        Box::new(|e: &Element| e.name == text(UiText::ContactsTitle) && !e.actions.is_empty()),
+    )
+    .await;
+    let name = name.to_owned();
+    press(
+        "the contact's row",
+        Box::new(move |e: &Element| e.role == "button" && plain(&e.name) == name),
+    )
+    .await;
+    press(
+        "the route's Open conversation",
+        Box::new(|e: &Element| e.role == "button" && e.name == text(UiText::OpenConversation)),
+    )
+    .await;
+}
+
+/// Section 9 item 29 (c) (contact-cards at 6308ef978), from the start
+/// on: the card was shared with Bea before this start -- the
+/// conversation's `card_shared_at` written while the app is stopped, the
+/// value an Accepted writes -- and nothing of it is held. Opened from
+/// her contact's page it shows no offer, and its overflow still offers
+/// Share a card. Cee, never shared, opened first the same way, shows the
+/// offer: the control that a conversation opened so does show it.
+/// What it does not prove: the share's own run to Accepted, which
+/// app-core's facade tests and `CardShared` carry; the wait after Bea's
+/// header is a time (a page is a local read), not an event the window
+/// tells. Mutation: the start's `cards_shared` not applied (the offer
+/// shows in Bea's).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_card_shared_before_the_start_leaves_no_offer_and_share_in_the_overflow() {
+    let _focus = display::exclusive().await;
+    let world = two_daemons().await;
+    let (bea, cee) = (
+        world.b_peer.clone(),
+        interweave_test_support::e2e::stranger(),
+    );
+    crate::moving::seed(
+        &world.a,
+        &[
+            ("Bea", &[(bea.clone(), human())]),
+            ("Cee", &[(cee.clone(), human())]),
+        ],
+    );
+    {
+        let mut store = interweave_human_store::HumanStore::open_profile(
+            &world.a.paths,
+            &interweave_human_store::key_custody::FilesystemCustody,
+            &human(),
+            interweave_human_store::StoreOptions::default(),
+        )
+        .expect("the app's store");
+        store
+            .mark_card_shared(&bea, &human(), crate::world::wall_ms())
+            .expect("card_shared_at written");
+    }
+    let bus = crate::a11y::Bus::connect().await;
+    let mut client = app::start(&world.a);
+    let binding = world.a.binding();
+    until_lease(&binding, true, &client).await;
+    until_seeded(&binding, &human(), &client).await;
+    let pid = client.child.id();
+    let window = bus.window_of(pid, || client.log()).await;
+    display::focus(pid, &|| client.log()).await;
+    let log = || client.log();
+
+    open_from_contact(&window, "Cee", &log).await;
+    let offer = |name: &str| plain(&fill(text(UiText::ShareCardOffer), &[("title", name)]));
+    let cee_offer = offer("Cee");
+    window
+        .until(
+            "Cee's offer (control)",
+            |e: &Element| plain(&e.name) == cee_offer,
+            &log,
+        )
+        .await;
+
+    open_from_contact(&window, "Bea", &log).await;
+    let header = |e: &Element| plain(&e.name) == "Bea" && e.description == bea.as_str();
+    window.until("Bea's header", header, &log).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let bea_offer = offer("Bea");
+    let tree = window.read().await;
+    assert!(
+        !tree.iter().any(|e| plain(&e.name) == bea_offer),
+        "no offer in Bea's:\n{}",
+        describe(&tree)
+    );
+    let more = window
+        .until(
+            "the overflow",
+            |e: &Element| e.role == "button" && e.name == text(UiText::MoreOptions),
+            &log,
+        )
+        .await;
+    window.activate(&more, "click").await;
+    window
+        .until(
+            "the overflow's Share a card",
+            |e: &Element| e.name == text(UiText::ShareCard) && !e.actions.is_empty(),
+            &log,
+        )
+        .await;
+    assert!(client.terminate().success(), "{}", client.log());
 }
