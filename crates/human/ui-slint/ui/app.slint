@@ -6599,6 +6599,8 @@ export component AppWindow inherits Window {
     in property <string> share-preview-heading;
     in property <string> share-preview-name;
     in property <string> share-preview-photo;
+    // `ShareCardNote` or `ShareCardNoteNoPhoto` by whether the photo goes;
+    // empty while no primary sends the card.
     in property <string> share-note;
     // The primary that sends: Share, or Share without the photo; empty
     // when nothing fits and no primary is offered (section 5.3).
@@ -14259,7 +14261,9 @@ export component AppWindow inherits Window {
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);
                     }
-                    if !share.keyed: Text {
+                    // Only while the primary sends the card: empty in
+                    // "no name yet" and when nothing fits (section 5.3).
+                    if share.named && root.share-note != "": Text {
                         text: root.share-note;
                         wrap: word-wrap;
                         min-height: self.preferred-height;

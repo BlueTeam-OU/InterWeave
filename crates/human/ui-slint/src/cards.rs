@@ -3213,7 +3213,6 @@ impl View {
         window.set_share_preview_heading(
             fill(text(UiText::ShareCardPreview), &[("title", &title)]).into(),
         );
-        window.set_share_note(text(UiText::ShareCardNote).into());
         window.set_share_edit_label(text(UiText::EditCard).into());
         window.set_share_create_label(text(UiText::CreateCard).into());
         // The key cannot be used: the sheet says why and leads to the card
@@ -3263,6 +3262,17 @@ impl View {
             SharedString::new()
         });
         window.set_share_limit(limit.map_or("", text).into());
+        // The note says what the primary sends, and stands only while
+        // there is one that sends (section 5.3): with the photo, or of
+        // the name alone; none in "no name yet" or when nothing fits.
+        let note = action.map(|_| {
+            if photo_goes {
+                UiText::ShareCardNote
+            } else {
+                UiText::ShareCardNoteNoPhoto
+            }
+        });
+        window.set_share_note(note.map_or("", text).into());
         window.set_share_action(action.map_or("", text).into());
         self.shared.borrow_mut().cards.share_without_photo = form == ShareForm::WithoutPhoto;
         // Details: whether this identity's card was shared here, and when.
