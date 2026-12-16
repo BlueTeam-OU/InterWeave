@@ -672,7 +672,7 @@ fn a_switch_closes_the_card_editor_as_its_back_does() {
         }
     });
     open_the_conversation(&mut side);
-    window(&side).invoke_share_open_card(false);
+    window(&side).invoke_share_open_card(false, "share-open-card".into());
     pump(&mut side);
     assert_eq!(window(&side).get_cards_page(), CardsPage::OwnCard);
     assert!(

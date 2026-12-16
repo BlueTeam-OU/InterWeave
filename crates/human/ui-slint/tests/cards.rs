@@ -8341,6 +8341,450 @@ fn a_sheet_closed_from_rust_leaves_no_origin_to_the_next() {
     assert!(!view.window().get_share_from_offer(), "closed from Rust");
 }
 
+/// An identity whose card was never named: the store's placeholder, its
+/// own `EndpointId` string and no surname (contact-cards section 5.3, "No
+/// name yet").
+fn nameless() -> IdentityView {
+    let mut view = sharer();
+    human().as_str().clone_into(&mut view.given);
+    view.name.clone_from(&view.given);
+    view
+}
+
+/// The sheet opened from the overflow of the conversation with P, its
+/// first focus taken.
+fn sheet_from_the_overflow(view: &mut View, model: &mut UiModel) {
+    let _ = shown(view, model, P);
+    press(view, text(UiText::MoreOptions));
+    press_overflow_share(view);
+    assert!(
+        intents(view, model).is_empty(),
+        "opening the sheet sends nothing"
+    );
+    settle();
+    assert!(view.window().get_share_open(), "the sheet is up");
+}
+
+/// Contact-cards section 5.3, every form of the sheet drawn: its texts,
+/// its controls, what its primary sends and where focus opens -- Cancel
+/// whenever the primary would send or none is offered, Add your name
+/// when the card has no name. Edit your card stands in every form with a
+/// name, and never in "no name yet", where it would open the page Add
+/// your name opens. Over the limit the preview draws the initials, never
+/// "With your photo", and says the photo cannot go. Mutations (as run):
+/// `render_share` drawing Share for `WithoutPhoto` -- fails on its
+/// primary; the sheet's opening putting focus on Cancel in "no name
+/// yet" -- fails there; Edit your card drawn in "no name yet" -- fails
+/// there; `share-photo-goes` set from the card alone -- fails on "the
+/// initials, not the photo".
+#[test]
+fn every_share_sheet_form_draws_its_controls_and_opens_its_focus() {
+    use interweave_human_ui_model::{CardFit, OwnKey};
+    struct Form {
+        name: &'static str,
+        identity: IdentityView,
+        fit: Option<CardFit>,
+        shown: &'static [UiText],
+        absent: &'static [UiText],
+        focus: &'static str,
+        sends: Option<Intent>,
+    }
+    let ready = || OwnKey::Ready {
+        fingerprint: "0123456789abcdef".to_owned(),
+    };
+    let forms = [
+        Form {
+            name: "fits, with its photo",
+            identity: ada(true, ready()),
+            fit: Some(CardFit::Fits),
+            shown: &[
+                UiText::Cancel,
+                UiText::EditCard,
+                UiText::ShareCardAction,
+                UiText::ShareCardWithPhoto,
+                UiText::ShareCardNote,
+            ],
+            absent: &[
+                UiText::CreateCard,
+                UiText::ShareCardNoName,
+                UiText::ShareCardNoPhoto,
+                UiText::ShareCardWithoutPhoto,
+                UiText::ShareCardTooLarge,
+            ],
+            focus: "share-cancel",
+            sends: Some(Intent::ShareCard(direct(P))),
+        },
+        Form {
+            name: "fit not measured yet",
+            identity: sharer(),
+            fit: None,
+            shown: &[UiText::Cancel, UiText::EditCard, UiText::ShareCardAction],
+            absent: &[UiText::ShareCardNoPhoto, UiText::ShareCardTooLarge],
+            focus: "share-cancel",
+            sends: Some(Intent::ShareCard(direct(P))),
+        },
+        Form {
+            name: "over the limit with the photo",
+            identity: ada(true, ready()),
+            fit: Some(CardFit::WithoutPhoto),
+            shown: &[
+                UiText::Cancel,
+                UiText::EditCard,
+                UiText::ShareCardWithoutPhoto,
+                UiText::ShareCardNoPhoto,
+                UiText::ShareCardNote,
+            ],
+            absent: &[
+                UiText::ShareCardAction,
+                UiText::ShareCardWithPhoto,
+                UiText::ShareCardTooLarge,
+                UiText::CreateCard,
+            ],
+            focus: "share-cancel",
+            sends: Some(Intent::ShareCardWithoutPhoto(direct(P))),
+        },
+        Form {
+            name: "nothing fits",
+            identity: ada(true, ready()),
+            fit: Some(CardFit::TooLarge),
+            shown: &[UiText::Cancel, UiText::EditCard, UiText::ShareCardTooLarge],
+            absent: &[
+                UiText::ShareCardAction,
+                UiText::ShareCardWithoutPhoto,
+                UiText::ShareCardWithPhoto,
+                UiText::ShareCardNoPhoto,
+                UiText::CreateCard,
+            ],
+            focus: "share-cancel",
+            sends: None,
+        },
+        Form {
+            name: "no name yet",
+            identity: nameless(),
+            fit: Some(CardFit::Fits),
+            shown: &[UiText::Cancel, UiText::CreateCard, UiText::ShareCardNoName],
+            absent: &[
+                UiText::EditCard,
+                UiText::ShareCardAction,
+                UiText::ShareCardWithoutPhoto,
+                UiText::ShareCardNoPhoto,
+                UiText::ShareCardTooLarge,
+            ],
+            focus: "share-create",
+            sends: None,
+        },
+    ];
+    for form in forms {
+        let name = form.name;
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::PhysicalSize::new(900, 1600));
+        let mut model = UiModel::new();
+        let photo_held = form.identity.has_photo;
+        model.identity_shown(form.identity);
+        if let Some(fit) = form.fit {
+            model.card_fit_told(fit);
+        }
+        sheet_from_the_overflow(&mut view, &mut model);
+        for t in form.shown {
+            assert!(shows(&view, text(*t)), "{name}: {t:?} shown");
+        }
+        for t in form.absent {
+            assert!(!shows(&view, text(*t)), "{name}: no {t:?}");
+        }
+        assert_eq!(view.window().get_focus_id(), form.focus, "{name}: focus");
+        if photo_held {
+            assert_eq!(
+                view.window().get_share_photo_goes(),
+                form.fit == Some(CardFit::Fits),
+                "{name}: the initials, not the photo, when it cannot go"
+            );
+        }
+        if let Some(sends) = form.sends {
+            let primary = if matches!(sends, Intent::ShareCardWithoutPhoto(_)) {
+                UiText::ShareCardWithoutPhoto
+            } else {
+                UiText::ShareCardAction
+            };
+            press(&view, text(primary));
+            assert_eq!(intents(&mut view, &mut model), vec![sends], "{name}");
+        }
+    }
+}
+
+/// Section 9 item 1's row "the share sheet opens", in a window: opened
+/// from the overflow by Enter, a second Enter lands on Cancel and the
+/// sheet closes with nothing sent; opened again, Tab goes to Edit your
+/// card, then to Share -- the order Cancel, Edit your card, Share; and for
+/// a card with no name, the sheet opens on Add your name. Mutations (as
+/// run): Edit your card after Share in the sheet -- fails on the first
+/// Tab; the opening focus on Share (a focus request on it) -- fails on
+/// the opening focus.
+#[test]
+fn the_sheet_opens_on_cancel_and_tabs_cancel_edit_then_share() {
+    use slint::platform::Key;
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id(), "share-cancel");
+    key(&view, Key::Return);
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "Enter closes: nothing sent"
+    );
+    settle();
+    assert!(!view.window().get_share_open(), "Enter closes");
+    press(&view, text(UiText::MoreOptions));
+    press_overflow_share(&view);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-cancel");
+    key(&view, Key::Tab);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-edit", "first Tab");
+    key(&view, Key::Tab);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-confirm", "second Tab");
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "focus on Share sends nothing"
+    );
+
+    let mut view = self::view();
+    let mut model = UiModel::new();
+    model.identity_shown(nameless());
+    sheet_from_the_overflow(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id(), "share-create", "no name");
+}
+
+/// Contact-cards sections 5.2, 5.3 and section 9 ("a card saved"): Edit
+/// your card opens the identity's card page; its Back and its valid Save
+/// each return to the sheet, focus on Edit your card, the sheet keeping
+/// its origin -- opened from the offer, its Cancel still closes to the
+/// offer's Share a card (#927 F6) -- and the Save writing the card. No
+/// return puts focus on Share. Mutations (as run): `save_own` not
+/// returning to the sheet (`return_from_cards` dropped there) -- fails
+/// on "after Save: the sheet"; `return_from_cards` not setting
+/// `share-focus-back` -- fails on "after Back: Edit your card".
+#[test]
+fn edit_your_card_returns_to_the_sheet_on_back_and_on_save() {
+    use slint::platform::Key;
+    for from_offer in [false, true] {
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::PhysicalSize::new(900, 1600));
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        if from_offer {
+            tabbed_to_the_offer(&mut view, &mut model);
+            key(&view, Key::Return);
+            settle();
+        } else {
+            sheet_from_the_overflow(&mut view, &mut model);
+        }
+        let case = if from_offer { "offer" } else { "overflow" };
+        press(&view, text(UiText::EditCard));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert_eq!(
+            view.window().get_cards_page(),
+            interweave_human_ui_slint::CardsPage::OwnCard,
+            "{case}: the card page"
+        );
+        assert!(
+            !view.window().get_share_open(),
+            "{case}: in the sheet's place"
+        );
+        press(&view, text(UiText::BackToConversations));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{case}: after Back: the sheet"
+        );
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-edit",
+            "{case}: after Back: Edit your card"
+        );
+        assert_eq!(view.window().get_share_from_offer(), from_offer, "{case}");
+
+        press(&view, text(UiText::EditCard));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        view.window().set_own_given("Grace".into());
+        press(&view, text(UiText::Save));
+        let raised = intents(&mut view, &mut model);
+        assert!(
+            raised
+                .iter()
+                .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Grace")),
+            "{case}: the Save writes: {raised:?}"
+        );
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{case}: after Save: the sheet"
+        );
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-edit",
+            "{case}: after Save: Edit your card"
+        );
+        press(&view, text(UiText::Cancel));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(!view.window().get_share_open(), "{case}: closed");
+        if from_offer {
+            assert_eq!(
+                view.window().get_focus_id(),
+                "share-offer",
+                "{case}: Cancel closes to the offer"
+            );
+        } else {
+            assert_ne!(
+                view.window().get_focus_id(),
+                "share-offer",
+                "{case}: never the offer"
+            );
+        }
+    }
+}
+
+/// Contact-cards section 5.3, "No name yet": Add your name opens the
+/// card page; its Back returns to the sheet unchanged, focus on Add your
+/// name; its Save returns to the sheet, which shows the preview once the
+/// card is named, focus on Cancel -- Add your name gone with the form it
+/// stood in, and Share, which the name brings, never focused. Mutations
+/// (as run): `return_from_cards` keeping Add your name as the focus after
+/// its Save -- fails on "after Save, before the answer: Cancel"; the
+/// page's Back not returning to the sheet -- fails on "after Back".
+#[test]
+fn add_your_name_returns_to_the_sheet_on_back_and_on_save() {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::PhysicalSize::new(900, 1600));
+    let mut model = UiModel::new();
+    model.identity_shown(nameless());
+    sheet_from_the_overflow(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id(), "share-create");
+    press(&view, text(UiText::CreateCard));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "the card page"
+    );
+    press(&view, text(UiText::BackToConversations));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(view.window().get_share_open(), "after Back");
+    assert!(shows(&view, text(UiText::ShareCardNoName)), "unchanged");
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-create",
+        "after Back: Add your name"
+    );
+
+    press(&view, text(UiText::CreateCard));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    view.window().set_own_given("Ada".into());
+    press(&view, text(UiText::Save));
+    let raised = intents(&mut view, &mut model);
+    assert!(
+        raised
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Ada")),
+        "the Save writes: {raised:?}"
+    );
+    // The sheet takes its focus before the facade answers, while the card
+    // still reads as never named.
+    settle();
+    assert!(view.window().get_share_open(), "after Save: the sheet");
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-cancel",
+        "after Save, before the answer: Cancel"
+    );
+    // The facade's answer: the card as saved.
+    model.identity_shown(sharer());
+    view.render(&model);
+    settle();
+    assert!(view.window().get_share_open(), "after Save: the sheet");
+    assert!(shows(&view, &isolated("Ada")), "the preview filled");
+    assert!(shows(&view, text(UiText::ShareCardAction)));
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-cancel",
+        "after Save: Cancel"
+    );
+}
+
+/// The sheet's actions are one per line, each inside a 360 px window at
+/// 200 % text, in the order Cancel, Edit your card, the primary, the
+/// longest wrapping inside its button: three labels cannot sit side by
+/// side there. Left to right and right to left. Mutation (as run): the
+/// actions back on one line (`HorizontalLayout`) -- fails on "one a
+/// line".
+#[test]
+fn every_share_sheet_form_fits_a_narrow_window_with_large_text() {
+    use interweave_human_ui_model::{CardFit, OwnKey};
+    let width = 360.0;
+    for (rtl, fit) in [
+        (false, CardFit::Fits),
+        (false, CardFit::WithoutPhoto),
+        (true, CardFit::WithoutPhoto),
+        (false, CardFit::TooLarge),
+    ] {
+        let mut view = view();
+        i_slint_core::window::WindowInner::from_pub(view.window().window())
+            .context()
+            .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(28.0)));
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(width, 2400.0));
+        view.window().set_rtl(rtl);
+        let mut model = UiModel::new();
+        model.identity_shown(ada(
+            true,
+            OwnKey::Ready {
+                fingerprint: "0123456789abcdef".to_owned(),
+            },
+        ));
+        model.card_fit_told(fit);
+        sheet_from_the_overflow(&mut view, &mut model);
+        let mut actions = vec![
+            bounds(&view, text(UiText::Cancel)),
+            bounds(&view, text(UiText::EditCard)),
+        ];
+        match fit {
+            CardFit::Fits => actions.push(bounds(&view, text(UiText::ShareCardAction))),
+            CardFit::WithoutPhoto => {
+                actions.push(bounds(&view, text(UiText::ShareCardWithoutPhoto)));
+            }
+            CardFit::TooLarge => {}
+        }
+        for b in &actions {
+            assert!(
+                b.0 >= 0.0 && b.2 <= width,
+                "{fit:?}, rtl {rtl}: inside the window: {b:?}"
+            );
+        }
+        for pair in actions.windows(2) {
+            assert!(
+                pair[0].3 <= pair[1].1,
+                "{fit:?}, rtl {rtl}: one a line, in order: {actions:?}"
+            );
+        }
+    }
+}
+
 /// Section 5.3 in a 360 px window, left to right and right to left, under
 /// a contact's long name with a word longer than the line: the offer's
 /// line wraps -- several lines tall where a short title's is one -- and

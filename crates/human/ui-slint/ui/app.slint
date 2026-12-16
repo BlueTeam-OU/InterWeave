@@ -6586,11 +6586,12 @@ export component AppWindow inherits Window {
     // empty while the conversation shows an item, and whether the open
     // sheet was opened from its Share a card, which every close of the
     // sheet asks (`close-share`) and clears. In-out: Rust holds it across
-    // the card page that Open your card opens, and sets it again with the
-    // sheet it shows on the way back, and clears it when it closes the
-    // sheet itself (cards.rs `return_from_cards`, `render_share`;
-    // tests/cards.rs
-    // `a_sheet_the_offer_opened_closes_to_it_after_the_card_page` and
+    // the card page that Open your card, Edit your card or Add your name
+    // opens, and sets it again with the sheet it shows on the way back,
+    // and clears it when it closes the sheet itself (cards.rs
+    // `return_from_cards`, `render_share`; tests/cards.rs
+    // `a_sheet_the_offer_opened_closes_to_it_after_the_card_page`,
+    // `edit_your_card_returns_to_the_sheet_on_back_and_on_save` and
     // `a_sheet_closed_from_rust_leaves_no_origin_to_the_next`).
     in property <string> share-offer;
     in-out property <bool> share-from-offer;
@@ -6599,10 +6600,29 @@ export component AppWindow inherits Window {
     in property <string> share-preview-name;
     in property <string> share-preview-photo;
     in property <string> share-note;
+    // The primary that sends: Share, or Share without the photo; empty
+    // when nothing fits and no primary is offered (section 5.3).
     in property <string> share-action;
-    // The card has no name yet: said in the preview's place, and Share is
-    // not offered.
+    // The card has no name yet: said in the preview's place, and Add your
+    // name (`share-create-label`) in Share's place.
     in property <string> share-no-name;
+    in property <string> share-create-label;
+    // Edit your card, between Cancel and the primary, in every form with
+    // a name (section 5.3).
+    in property <string> share-edit-label;
+    // Whether the card's photo goes: drawn in the preview, else its
+    // initials, when the card with its photo is over the limit.
+    in property <bool> share-photo-goes;
+    // Over the limit: the photo cannot go (`ShareCardNoPhoto`), or
+    // nothing fits (`ShareCardTooLarge`); empty otherwise.
+    in property <string> share-limit;
+    // The control focus returns to when the sheet is shown again from the
+    // card page one of its controls opened -- Edit your card after its
+    // page's Back or Save, Add your name after Back, Cancel after Add
+    // your name's Save, the primary then sending (cards.rs
+    // `return_from_cards`) -- read once by the sheet's opening, which
+    // falls to its own rule when that control is not drawn.
+    in-out property <string> share-focus-back;
     // The share sheet while the identity's key cannot be used (section
     // 4.3): the reason, the folder for an unsafe one, that the card cannot
     // be shared, and Open your card in Share's place.
@@ -6611,8 +6631,10 @@ export component AppWindow inherits Window {
     in property <string> share-key-blocked;
     in property <string> share-open-card-label;
     // Whether the sheet was opened from the offer (`share-from-offer`),
-    // read before the sheet closes and clears it.
-    callback share-open-card(bool);
+    // read before the sheet closes and clears it, and the focus key of the
+    // control that opened the card page: Open your card, Edit your card or
+    // Add your name.
+    callback share-open-card(bool, string);
     callback share-confirmed();
     // Details: whether this identity's card was shared here, and when.
     in property <string> details-card;
@@ -6808,7 +6830,8 @@ export component AppWindow inherits Window {
     // press on the scrim -- comes here, and Share through
     // `close-share-to(true)`: focus goes back to what opened the sheet.
     // Opened from the empty conversation's offer -- or shown again on the
-    // way back from the card page its Open your card opened -- that is
+    // way back from the card page its Open your card, Edit your card or
+    // Add your name opened -- that is
     // the offer's Share a card while it still stands, else -- Share, or an item shown
     // while the sheet was up took the offer away -- the header title,
     // never the composer, which would open the keyboard unasked (section
@@ -14063,8 +14086,10 @@ export component AppWindow inherits Window {
         }
 
         // The share sheet (design section 5.3): a dialog over a scrim, which
-        // shows what goes before anything is sent. Focus opens on Cancel: a
-        // disclosure has no undo.
+        // shows what goes before anything is sent. Focus opens on Cancel
+        // whenever the primary would send or none is offered: a disclosure
+        // has no undo; on the primary that only opens the card page (Open
+        // your card, Add your name) otherwise.
         if root.share-open: share := FocusScope {
             focus-on-click: false;
             focus-gained(reason) => {
@@ -14082,19 +14107,41 @@ export component AppWindow inherits Window {
                 reject
             }
             property <bool> taken;
+            // Which of the sheet's own controls a form draws: the key form
+            // (identity-key 4.3) wins over "no name yet", which draws Add
+            // your name in Edit your card's and Share's place.
+            property <bool> keyed: root.share-key-reason != "";
+            property <bool> nameless: !share.keyed && root.share-no-name != "";
+            property <bool> named: !share.keyed && !share.nameless;
+            pure function drawn(k: string) -> bool {
+                return k == "share-cancel"
+                    || (k == "share-open-card" && share.keyed)
+                    || (k == "share-create" && share.nameless)
+                    || (k == "share-edit" && share.named);
+            }
             Timer {
                 interval: 1ms;
                 running: !share.taken;
                 triggered => {
                     share.taken = true;
-                    // Open your card, when the key cannot be used (section 8);
-                    // else Cancel, since a disclosure has no undo.
-                    if (root.share-key-reason != "") {
+                    // Shown again from the card page one of its controls
+                    // opened: that control, while drawn (cards.rs
+                    // `return_from_cards`). Else Open your card, when the
+                    // key cannot be used (identity-key section 8); Add your
+                    // name when the card has no name; else Cancel, since a
+                    // disclosure has no undo.
+                    let back = root.share-focus-back;
+                    root.share-focus-back = "";
+                    if (back != "" && share.drawn(back)) {
+                        root.focus-target = back;
+                    } else if (share.keyed) {
                         root.focus-target = "share-open-card";
-                        root.focus-seq += 1;
+                    } else if (share.nameless) {
+                        root.focus-target = "share-create";
                     } else {
-                        share-cancel.focus();
+                        root.focus-target = "share-cancel";
                     }
+                    root.focus-seq += 1;
                 }
             }
             share-box := Rectangle {
@@ -14141,7 +14188,7 @@ export component AppWindow inherits Window {
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);
                     }
-                    if root.share-key-reason == "" && root.share-no-name != "": Text {
+                    if share.nameless: Text {
                         text: root.share-no-name;
                         wrap: word-wrap;
                         min-height: self.preferred-height;
@@ -14149,7 +14196,7 @@ export component AppWindow inherits Window {
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);
                     }
-                    if root.share-key-reason == "" && root.share-no-name == "": VerticalLayout {
+                    if share.named: VerticalLayout {
                         spacing: 4px;
                         Text {
                             text: root.share-preview-heading;
@@ -14161,8 +14208,10 @@ export component AppWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 12px;
+                            // Exactly what goes: the initials in the photo's
+                            // place when it cannot go (section 5.3).
                             PhotoCircle {
-                                has-photo: root.own-has-photo;
+                                has-photo: root.own-has-photo && root.share-photo-goes;
                                 photo: root.own-photo;
                                 letters: root.own-letters;
                                 hue: root.own-hue;
@@ -14189,7 +14238,18 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    if root.share-key-reason == "": Text {
+                    // Over the limit (section 5.3): the photo cannot go, or
+                    // nothing can.
+                    if share.named && root.share-limit != "": Text {
+                        text: root.share-limit;
+                        wrap: word-wrap;
+                        min-height: self.preferred-height;
+                        font-size: Type.body-medium;
+                        color: Palette.on-surface;
+                        accessible-role: text;
+                        accessible-label: Drawn.spoken(self.text);
+                    }
+                    if !share.keyed: Text {
                         text: root.share-note;
                         wrap: word-wrap;
                         min-height: self.preferred-height;
@@ -14198,35 +14258,75 @@ export component AppWindow inherits Window {
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);
                     }
-                    HorizontalLayout {
-                        alignment: end;
+                    // One action a line, the full width, in reading and Tab
+                    // order -- Cancel, Edit your card, the primary -- as the
+                    // unsaved-changes dialog's: three labels do not fit one
+                    // line of a phone at large text, and Slint 1.18 cannot
+                    // choose a layout from a label's width (tests/cards.rs
+                    // `every_share_sheet_form_fits_a_narrow_window_with_large_text`).
+                    VerticalLayout {
                         spacing: 8px;
                         share-cancel := ActionButton {
                             text: root.cards-cancel-label;
                             text-button: true;
+                            wraps: true;
                             target: 48px;
                             focus-key: "share-cancel";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "share-cancel";
                             pressed => { root.close-share(); }
                             focused(k) => { root.focus-id = k; }
                         }
-                        if root.share-key-reason != "": share-open-card := ActionButton {
+                        if share.named: ActionButton {
+                            text: root.share-edit-label;
+                            text-button: true;
+                            wraps: true;
+                            target: 48px;
+                            focus-key: "share-edit";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "share-edit";
+                            pressed => {
+                                root.share-open-card(root.share-from-offer, "share-edit");
+                                root.close-share();
+                            }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        if share.keyed: share-open-card := ActionButton {
                             text: root.share-open-card-label;
                             filled: true;
+                            wraps: true;
                             target: 48px;
                             focus-key: "share-open-card";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "share-open-card";
                             pressed => {
-                                root.share-open-card(root.share-from-offer);
+                                root.share-open-card(root.share-from-offer, "share-open-card");
                                 root.close-share();
                             }
                             focused(k) => { root.focus-id = k; }
                         }
-                        if root.share-key-reason == "" && root.share-no-name == "": ActionButton {
+                        if share.nameless: ActionButton {
+                            text: root.share-create-label;
+                            filled: true;
+                            wraps: true;
+                            target: 48px;
+                            focus-key: "share-create";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "share-create";
+                            pressed => {
+                                root.share-open-card(root.share-from-offer, "share-create");
+                                root.close-share();
+                            }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        if share.named && root.share-action != "": ActionButton {
                             text: root.share-action;
                             filled: true;
+                            wraps: true;
                             target: 48px;
                             focus-key: "share-confirm";
+                            // No focus request: no opening or return of the
+                            // sheet puts focus on a control that sends.
                             pressed => {
                                 root.close-share-to(true);
                                 root.share-confirmed();

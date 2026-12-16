@@ -22,8 +22,8 @@ use interweave_human_ui_model::{
     AcceptLine, AddFrom, AddIntent, AddValues, Avatar, AvatarHue, CardAnswer, ContactView,
     ContactsState, ConversationKey, FocusTarget, IdentityIntent, IdentityKey, Intent, KeyProblem,
     KeyStep, MoveInput, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem,
-    ProposalNote, RowId, UiModel, UiText, ViewEvent, fill, isolated, name_problem, placeholder_en,
-    short_peer,
+    ProposalNote, RowId, ShareForm, UiModel, UiText, ViewEvent, fill, isolated, name_problem,
+    placeholder_en, short_peer,
 };
 
 use interweave_transport_api::EndpointId;
@@ -80,8 +80,10 @@ pub(crate) enum CardsInput {
     SaveOwn(String, String),
     /// The own card's photo removed.
     RemoveOwnPhoto,
-    /// The share sheet's Share, for the conversation it was opened on.
-    Share(ConversationKey),
+    /// The share sheet's primary that sends, for the conversation it was
+    /// opened on: Share, or, `true`, Share without the photo -- the form
+    /// the sheet showed when it was pressed.
+    Share(ConversationKey, bool),
     /// The identity's key block: Try again.
     KeyTryAgain,
     /// The key block's replacement action: Replace with a new identity,
@@ -91,13 +93,17 @@ pub(crate) enum CardsInput {
     ShareAgainRow(i32),
     /// Done under the share-again list.
     ShareAgainDone,
-    /// The share sheet's Open your card, while the key cannot be used,
+    /// The share sheet's way to the identity's card page -- Open your
+    /// card while the key cannot be used, Edit your card, Add your name --
     /// and whether the empty conversation's offer opened that sheet
     /// (app.slint `share-from-offer`).
     OpenCardFromShare {
         /// The sheet's origin, which the sheet shown again on the way
         /// back takes up.
         from_offer: bool,
+        /// The focus key of the control that opened the page, where
+        /// focus returns with the sheet.
+        opener: String,
     },
     /// An identity's page's Copy beside its alias.
     CopyAlias,
@@ -155,6 +161,9 @@ pub(crate) struct Drawn {
     contact: Option<String>,
     /// The conversation the share sheet can share for.
     shareable: Option<ConversationKey>,
+    /// Whether the sheet as last drawn offers Share without the photo:
+    /// what its primary, pressed, confirms.
+    share_without_photo: bool,
     /// The saved own card as the editor's Back judges it: its name and
     /// surname, and whether the editor's photo differs from it.
     own_saved: Option<(String, Option<String>, bool)>,
@@ -347,17 +356,26 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     let s = Rc::clone(shared);
     window.on_own_share_row(move |at| enqueue(&s, Input::Cards(CardsInput::ShareAgainRow(at))));
     let s = Rc::clone(shared);
-    window.on_share_open_card(move |from_offer| {
+    window.on_share_open_card(move |from_offer, opener| {
         enqueue(
             &s,
-            Input::Cards(CardsInput::OpenCardFromShare { from_offer }),
+            Input::Cards(CardsInput::OpenCardFromShare {
+                from_offer,
+                opener: opener.into(),
+            }),
         );
     });
     let s = Rc::clone(shared);
     window.on_share_confirmed(move || {
-        let key = s.borrow().cards.shareable.clone();
+        let (key, without_photo) = {
+            let shared = s.borrow();
+            (
+                shared.cards.shareable.clone(),
+                shared.cards.share_without_photo,
+            )
+        };
         if let Some(key) = key {
-            enqueue(&s, Input::Cards(CardsInput::Share(key)));
+            enqueue(&s, Input::Cards(CardsInput::Share(key, without_photo)));
         }
     });
 }
@@ -365,6 +383,11 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
 /// The empty conversation offer's Share a card (app.slint's
 /// `share-offer`), as it reports focus.
 const OFFER_FOCUS: &str = "share-offer";
+
+/// The share sheet's Add your name and Cancel (app.slint's `share-create`,
+/// `share-cancel`), as they report focus.
+const SHARE_CREATE_FOCUS: &str = "share-create";
+const SHARE_CANCEL_FOCUS: &str = "share-cancel";
 
 /// Where focus goes once the share-again list leaves Your card
 /// (identity-key §8): the fingerprint row where the page draws it, else
@@ -754,11 +777,13 @@ pub(crate) struct CardScreens {
     share_opened: Option<(usize, interweave_human_ui_model::ShareAgainEntry)>,
     /// The row focus was put on as the page showed again, by place.
     share_focused: Option<usize>,
-    /// The conversation whose share sheet opened the card page, and
-    /// whether the offer had opened that sheet: Back returns to its sheet
-    /// (design/2026-10-24-identity-key.md section 4.3), which then closes
-    /// where its first showing would have (contact-cards section 5.3).
-    return_to_share: Option<(ConversationKey, bool)>,
+    /// The conversation whose share sheet opened the card page, whether
+    /// the offer had opened that sheet, and the focus key of the sheet's
+    /// control that opened the page: Back and a valid Save return to its
+    /// sheet (design/2026-10-24-identity-key.md section 4.3, contact-cards
+    /// sections 5.2 and 5.3), which then closes where its first showing
+    /// would have (contact-cards section 5.3).
+    return_to_share: Option<(ConversationKey, bool, String)>,
     /// The proposal link that opened the contact page: its conversation,
     /// its card and the note's place (contact-cards design section 9's
     /// focus table: Back returns to the control that opened it).
@@ -1106,10 +1131,11 @@ impl View {
             // (`View::route_move_event`).
             CardsInput::RouteMove(_) => {}
             CardsInput::CopyAlias => self.copy_alias(),
-            CardsInput::OpenCardFromShare { from_offer } => {
+            CardsInput::OpenCardFromShare { from_offer, opener } => {
                 let raised = self.take_cards(model, CardsInput::Open(Opened::OwnCard));
                 // After the open, which forgets every earlier way back.
-                self.cards.return_to_share = self.shown.clone().map(|key| (key, from_offer));
+                self.cards.return_to_share =
+                    self.shown.clone().map(|key| (key, from_offer, opener));
                 return raised;
             }
             // Your card while its editor is open leaves nothing: the
@@ -1162,7 +1188,7 @@ impl View {
                 }
                 let own = self.cards.page == Some(CardsPage::OwnCard);
                 self.close_cards(&window);
-                self.return_from_cards(&window);
+                self.return_from_cards(&window, false);
                 if own {
                     // A photo chosen or removed and not saved goes with
                     // the editor.
@@ -1229,11 +1255,17 @@ impl View {
             photo @ (CardsInput::RemoveOwnPhoto
             | CardsInput::ChoosePhoto
             | CardsInput::PhotoPicked(..)) => return self.take_own_photo(model, photo),
-            CardsInput::Share(key) => {
+            CardsInput::Share(key, without_photo) => {
                 // Shared only for the conversation still shown, by the
-                // model's own offer: never a channel, never on its own.
+                // model's own offer: never a channel, never on its own;
+                // in the form the sheet showed.
                 if self.shown.as_ref() == Some(&key) {
-                    return model.share_card(&key).into_iter().collect();
+                    let intent = if without_photo {
+                        model.share_card_without_photo(&key)
+                    } else {
+                        model.share_card(&key)
+                    };
+                    return intent.into_iter().collect();
                 }
             }
         }
@@ -1415,7 +1447,7 @@ impl View {
             self.leave_model_page(false);
             window.invoke_cards_left();
             self.close_cards(&window);
-            self.return_from_cards(&window);
+            self.return_from_cards(&window, true);
         }
         // Its key step closes with the page, as on Back; the photo chosen
         // goes with the save itself.
@@ -1529,19 +1561,31 @@ impl View {
         self.focus_key_after_draw("close-cards".to_owned());
     }
 
-    /// Where the card pages return to once closed: a contact a proposal's
-    /// link opened goes back to that link, in its conversation, and a card
-    /// page the share sheet opened to that sheet (design sections 5.3, 9).
-    fn return_from_cards(&mut self, window: &AppWindow) {
+    /// Where the card pages return to once closed -- by Back, or by a
+    /// valid Save when `saved`: a contact a proposal's link opened goes
+    /// back to that link, in its conversation, and a card page the share
+    /// sheet opened to that sheet (design sections 5.2, 5.3, 9), focus on
+    /// the sheet's control that opened it (section 9: "a card saved"),
+    /// except after Add your name's Save: the card is named then, Add
+    /// your name goes, and the sheet's opening rule puts focus on Cancel
+    /// ahead of the Share the name brings, never on it
+    /// (tests/cards.rs `add_your_name_returns_to_the_sheet_on_back_and_on_save`).
+    fn return_from_cards(&mut self, window: &AppWindow, saved: bool) {
         if let Some((key, row, note)) = self.cards.return_to_link.take()
             && self.shown.as_ref() == Some(&key)
         {
             window.set_list_shown(false);
             self.cards.focus_link = Some((row, note));
         }
-        if let Some((key, from_offer)) = self.cards.return_to_share.take()
+        if let Some((key, from_offer, opener)) = self.cards.return_to_share.take()
             && self.shown.as_ref() == Some(&key)
         {
+            let back = if saved && opener == SHARE_CREATE_FOCUS {
+                SHARE_CANCEL_FOCUS.to_owned()
+            } else {
+                opener
+            };
+            window.set_share_focus_back(back.into());
             window.set_share_from_offer(from_offer);
             window.set_share_open(true);
         }
@@ -3170,7 +3214,8 @@ impl View {
             fill(text(UiText::ShareCardPreview), &[("title", &title)]).into(),
         );
         window.set_share_note(text(UiText::ShareCardNote).into());
-        window.set_share_action(text(UiText::ShareCardAction).into());
+        window.set_share_edit_label(text(UiText::EditCard).into());
+        window.set_share_create_label(text(UiText::CreateCard).into());
         // The key cannot be used: the sheet says why and leads to the card
         // page, over "no name yet" (design/2026-10-24-identity-key.md 4.3).
         let problem = model.key_problem();
@@ -3184,18 +3229,42 @@ impl View {
         );
         window.set_share_key_blocked(text(UiText::KeyCannotShareHere).into());
         window.set_share_open_card_label(text(UiText::KeyOpenCard).into());
-        match model.identity() {
-            Some(own) => {
-                window.set_share_no_name(SharedString::new());
-                window.set_share_preview_name(isolated(&own.name).into());
-                window.set_share_preview_photo(if own.has_photo {
-                    text(UiText::ShareCardWithPhoto).into()
-                } else {
-                    SharedString::new()
-                });
-            }
-            None => window.set_share_no_name(text(UiText::ShareCardNoName).into()),
-        }
+        // The form by the card's name and its fit (section 5.3): what the
+        // preview shows, the line over the limit, and the primary that
+        // sends -- none when nothing fits.
+        let form = model.share_form();
+        let has_photo = model.identity().is_some_and(|own| own.has_photo);
+        let (action, limit, photo_goes) = match form {
+            ShareForm::NoName => (None, None, has_photo),
+            ShareForm::Share => (Some(UiText::ShareCardAction), None, has_photo),
+            ShareForm::WithoutPhoto => (
+                Some(UiText::ShareCardWithoutPhoto),
+                Some(UiText::ShareCardNoPhoto),
+                false,
+            ),
+            ShareForm::TooLarge => (None, Some(UiText::ShareCardTooLarge), false),
+        };
+        window.set_share_no_name(if form == ShareForm::NoName {
+            text(UiText::ShareCardNoName).into()
+        } else {
+            SharedString::new()
+        });
+        window.set_share_preview_name(
+            model
+                .identity()
+                .map(|own| isolated(&own.name))
+                .unwrap_or_default()
+                .into(),
+        );
+        window.set_share_photo_goes(photo_goes);
+        window.set_share_preview_photo(if photo_goes {
+            text(UiText::ShareCardWithPhoto).into()
+        } else {
+            SharedString::new()
+        });
+        window.set_share_limit(limit.map_or("", text).into());
+        window.set_share_action(action.map_or("", text).into());
+        self.shared.borrow_mut().cards.share_without_photo = form == ShareForm::WithoutPhoto;
         // Details: whether this identity's card was shared here, and when.
         let details = match &key {
             Some(
