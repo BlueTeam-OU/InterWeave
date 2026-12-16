@@ -1025,21 +1025,27 @@ visibility of system status; heuristic 9, recovery).
   comes. A faster answer shows no indicator, so a share that finishes
   at once does not flash one. Once the indicator shows, it stays until
   the answer. No minimum time on screen is set for it (§11).
-  (Hypothesis, 400 ms: Share's work is local, made of the key's
-  signature, the encoding and the store's durable write, and
-  rust-ui-dev-02 expects it to take more than 100 ms on a phone (REPLY
+  (Hypothesis, 400 ms: Share's work is local, made of the card's
+  encoding and the store's durable write; the signature is made in
+  memory and has no wait (rust-ui-dev-02, REPLY 01a28025, correcting
   01a2801d). It is falsified, and the threshold moved, if
   rust-ui-dev-02's timing on the A40, made when they build this, puts
   ordinary shares near 400 ms, where some would flash the indicator.)
-  The wait is bounded, as Save's is, and for the same reason (§5.2,
-  "While Save runs"). The sheet's controls are held while Share runs,
-  so an unbounded wait would leave the person with no way out. A Share
-  whose work has not started 5 seconds after it was chosen is dropped
-  from the facade's queue before it writes anything. It then ends as a
-  Share that sent nothing. The bound is kept where the queue is, never
-  by a timer in the sheet that could fire while the row is still being
-  written. Once the work has started, it ends with the store's answer,
-  whose waits the store bounds as it does for Save's write.
+  The wait is bounded, as §5.2 specifies Save's ("While Save runs"),
+  and for the same reason. The sheet's controls are held while Share
+  runs, so an unbounded wait would leave the person with no way out. A
+  Share whose work has not started 5 seconds after it was chosen is
+  dropped from the facade's queue before it writes anything. It then
+  ends as a Share that sent nothing. The bound is kept where the queue
+  is, never by a timer in the sheet that could fire while the row is
+  still being written. (rust-ui-dev-02 builds it with the press time
+  carried by the command, as the identity changes' bound is built,
+  REPLY 01a28025; Save's bound is not built yet either, which is theirs
+  to fix.) Once the work has started, it ends with the store's answer.
+  Its waits are then the store's busy timeout (5 s, while another
+  connection holds the store file's lock) and the durable write, which
+  no software bound can cut without leaving the outcome unknown. So
+  the controls stay held for at most about 10 seconds and one write.
 - **A Share that made the row** ends as "After Share" says, above.
 - **A Share that sent nothing** makes no row, whatever the cause, and
   the sheet stays open. Causes include a card that no longer fits in
@@ -1077,7 +1083,10 @@ visibility of system status; heuristic 9, recovery).
   or `ShareCardNotSentChanged`. It stays until the next Share starts or
   the sheet closes. It also stays across a visit to a page the sheet
   opened (Edit your card, Add your name, Open your card), since it
-  says only what the last Share did. A later Share that sends nothing
+  says only what the last Share did. Its text is chosen once, when
+  that Share ends, and does not follow later changes to the sheet's
+  form: those changes are the person's own (an edit, a key opened),
+  made after they had read it. A later Share that sends nothing
   replaces it, never adds a second line.
 - **A kill while Share runs** leaves what the store has. The card's
   row is written in one transaction, so after a restart there is
@@ -3093,6 +3102,13 @@ Existing keys reused unchanged: `AppOptions` (look spec §9; the Chats
 `ShortPeer`, `StorageDegraded`.
 
 ## 11. Deliberately left out
+
+- **The share sheet closed, or its window remade, by anything but the
+  person** while Share runs or while `ShareCardNotSent` shows (§5.3):
+  for example a notification opened into another conversation. No
+  record says such a closing is reachable while the sheet is up. If one
+  is found, it is designed then, so that a Share that sent nothing is
+  still told.
 
 - **A minimum time on screen for Share's progress indicator** (§5.3,
   "While Share runs"): an answer just past the 400 ms threshold shows
