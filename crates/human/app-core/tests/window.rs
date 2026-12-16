@@ -1391,3 +1391,78 @@ async fn a_sound_card_moves_nothing() {
     assert_eq!(root.model.hidden_rows(), 0);
     assert_eq!((moved(&root), told_corrupt(&root)), (0, 0));
 }
+
+/// Contact-cards section 5.3: a direct conversation whose only item is a
+/// card proposal never shows the empty conversation's offer across its
+/// Accept, at any point between the updates the facade hands over for it.
+/// The updates are the facade's own, in its order (`accept_card` in
+/// facade.rs: `Read` when the row is read now, `CardResolved`, then the
+/// contacts read back, `ContactDirectory`, then the proposals judged
+/// again), and the desktop root sends each down its channel apart
+/// (`facade_thread.rs`' `routed`) and draws whatever a turn has taken, so
+/// a turn can draw the model between any two of them. The offer is asked
+/// after each, as the view asks it as it draws (ui-slint's
+/// `render_share`). Mutation: the answer row an Accept leaves not counted
+/// as an item until its contact is held (the offer shows after
+/// `CardResolved`).
+#[tokio::test]
+async fn an_accepted_card_never_lets_the_offer_show_between_its_updates() {
+    let from = peer();
+    let key = human_key();
+    let mut store = HumanStore::open_in_memory(
+        &interweave_test_support::endpoint_keys::endpoint_id("human"),
+        StoreOptions::default(),
+    )
+    .expect("store");
+    store
+        .commit_unread_inbound(&card(1, &key, &from, 1, None))
+        .expect("committed");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    let conversation = direct(&from);
+    root.model.window(WindowInput::Opened(conversation.clone()));
+    root.turn().await;
+    let proposal = root
+        .updates
+        .iter()
+        .find_map(|u| match u {
+            Update::Page(rows) => rows.proposals.first().cloned(),
+            _ => None,
+        })
+        .expect("the card's proposal");
+    assert!(
+        !root.model().share_card_offered(&conversation),
+        "control: the proposal is an item"
+    );
+    let updates = root
+        .side
+        .execute(
+            Command::AcceptCard {
+                row: proposal.row,
+                shown: Box::new(proposal.context.clone()),
+            },
+            1,
+        )
+        .await;
+    let mut order = Vec::new();
+    for update in updates {
+        let name = format!("{update:?}");
+        order.push(name.split(['(', ' ', '{']).next().unwrap_or("").to_owned());
+        root.model.apply(update);
+        assert!(
+            !root.model().share_card_offered(&conversation),
+            "the offer after {order:?}"
+        );
+    }
+    let resolved = order.iter().position(|u| u == "CardResolved");
+    let listed = order.iter().position(|u| u == "ContactDirectory");
+    assert!(
+        resolved.is_some() && listed.is_some() && resolved < listed,
+        "the facade's order: {order:?}"
+    );
+    assert_eq!(
+        root.model().card_answers(&conversation).len(),
+        1,
+        "the answer row stands"
+    );
+}

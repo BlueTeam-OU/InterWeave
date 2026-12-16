@@ -646,6 +646,11 @@ pub(super) struct Cards {
     /// proposals (contact-cards design 5.4.2), up to [`READ_PROPOSAL_CAP`],
     /// the oldest going first.
     answers: BTreeMap<RowId, CardAnswer>,
+    /// The answers left since the contacts were last listed: each row's
+    /// contact may not be held yet, the directory that holds it being on
+    /// its way after the Accept, so the row is not drawn, and still the
+    /// conversation has an item (`Cards::answer_unlisted`).
+    unlisted: std::collections::BTreeSet<RowId>,
     /// Try again, on the card page.
     key_step: Option<KeyStep>,
     /// The editor's chosen photo, until it is saved or the editor closes.
@@ -774,12 +779,25 @@ impl Cards {
         proposal
     }
 
+    /// Whether an Accept on `peer`'s `endpoint` left an answer since the
+    /// contacts were last listed: its contact is not held until they are,
+    /// so [`UiModel::card_answers`] leaves it out, and the conversation is
+    /// still not empty (contact-cards section 5.3: the offer never shows
+    /// between an Accept and the contacts it writes;
+    /// app-core's `an_accepted_card_never_lets_the_offer_show_between_its_updates`).
+    pub(super) fn answer_unlisted(&self, peer: &TransportIdentity, endpoint: &EndpointId) -> bool {
+        self.answers
+            .values()
+            .any(|a| &a.peer == peer && &a.endpoint == endpoint && self.unlisted.contains(&a.row))
+    }
+
     /// Whether a proposal or its confirmation row stands at `row`.
     pub(super) fn shows(&self, row: RowId) -> bool {
         self.proposals.contains_key(&row) || self.answers.contains_key(&row)
     }
 
     fn answered(&mut self, answer: CardAnswer) {
+        self.unlisted.insert(answer.row);
         self.answers.insert(answer.row, answer);
         while self.answers.len() > self.read_cap() {
             self.answers.pop_first();
@@ -1115,6 +1133,7 @@ impl UiModel {
         contacts.sort_by(crate::contact_order);
         self.cards.name_keys = contacts.iter().map(|c| NameKeys::of(&c.name)).collect();
         self.cards.contacts = contacts;
+        self.cards.unlisted.clear();
     }
 
     /// The identity in front, as the facade read it.
@@ -2158,6 +2177,25 @@ mod tests {
             !received.share_card_offered(&key),
             "the Undo brings it back"
         );
+    }
+
+    /// §5.3: an Accept's answer row is an item from the Accept on, before
+    /// the contacts listed again hold its contact; once a listing has come
+    /// without the contact (deleted since), the row is not drawn and the
+    /// offer is back. Mutation: `answer_unlisted` not asked (the offer
+    /// shows between the Accept and the listing).
+    #[test]
+    fn an_answer_is_an_item_until_a_listing_leaves_its_contact_out() {
+        let key = direct(P, "human");
+        let mut model = UiModel::new();
+        model.card_received(proposal(1, P, "Ada", context()));
+        model.card_resolved(row(1), saved("c1"));
+        assert!(model.card_answers(&key).is_empty(), "not drawn yet");
+        assert!(!model.share_card_offered(&key), "and still an item");
+        model.contacts_listed(vec![contact("c1", "Ada", P)]);
+        assert!(!model.share_card_offered(&key), "drawn");
+        model.contacts_listed(Vec::new());
+        assert!(model.share_card_offered(&key), "its contact gone: no item");
     }
 
     #[test]
