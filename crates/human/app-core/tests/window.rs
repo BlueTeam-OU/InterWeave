@@ -1466,3 +1466,49 @@ async fn an_accepted_card_never_lets_the_offer_show_between_its_updates() {
         "the answer row stands"
     );
 }
+
+/// Contact-cards §5.3 and §9 item 29 (c) (at 6308ef978): a conversation
+/// whose card was shared before this start -- its `card_shared_at` in the
+/// store, nothing of it held -- opens empty and shows no offer, and its
+/// overflow still offers Share; the start tells the model the stored
+/// value, which Details reads too. A conversation never shared, beside
+/// it, shows the offer. Mutation: the start's `cards_shared` not applied
+/// by the model side.
+#[tokio::test]
+async fn a_card_shared_before_the_start_keeps_the_offer_away() {
+    let (shared, other) = (peer(), peer());
+    let mut store = HumanStore::open_in_memory(
+        &interweave_test_support::endpoint_keys::endpoint_id("human"),
+        StoreOptions::default(),
+    )
+    .expect("store");
+    store
+        .mark_card_shared(&shared, &human(), 5)
+        .expect("written");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    for (from, was_shared) in [(&shared, true), (&other, false)] {
+        let conversation = direct(from);
+        root.model.window(WindowInput::Opened(conversation.clone()));
+        root.turn().await;
+        assert!(
+            root.model().messages(&conversation).is_empty(),
+            "nothing held"
+        );
+        assert_eq!(
+            root.model().card_shared_at(&conversation).is_some(),
+            was_shared,
+            "the stored value told"
+        );
+        assert_eq!(
+            root.model().share_card_offered(&conversation),
+            !was_shared,
+            "the offer, shared {was_shared}"
+        );
+        assert_eq!(
+            root.model().share_card(&conversation),
+            Some(Intent::ShareCard(conversation.clone())),
+            "the overflow's Share stays"
+        );
+    }
+}

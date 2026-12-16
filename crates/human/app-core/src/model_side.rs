@@ -2022,6 +2022,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             migrated,
             migrated_unread,
             channels,
+            cards_shared,
         } = start;
         if let Some(why) = migrated_unread
             && !self.migrated_unread_said
@@ -2046,6 +2047,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.model.contacts_directory(contacts.map_err(|_| ()));
         if let Some(identity) = identity {
             self.model.identity_shown(identity);
+        }
+        for (key, at) in cards_shared {
+            self.model.card_shared(key, at);
         }
     }
 
@@ -3336,6 +3340,7 @@ mod tests {
             contacts: Ok(Vec::new()),
             identity: None,
             migrated: None,
+            cards_shared: Vec::new(),
             migrated_unread: None,
             channels: crate::protocol::ChannelsStart::default(),
         }))
@@ -3566,6 +3571,7 @@ mod tests {
             contacts: Ok(Vec::new()),
             identity: None,
             migrated: None,
+            cards_shared: Vec::new(),
             migrated_unread: None,
             channels: crate::protocol::ChannelsStart::default(),
         })));

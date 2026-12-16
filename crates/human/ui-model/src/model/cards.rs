@@ -1115,12 +1115,15 @@ impl UiModel {
         list
     }
 
-    /// This identity's card was shared on `key` at `at`.
+    /// This identity's card was shared on `key` at `at`: its Accepted
+    /// wrote `card_shared_at`, this session or before it (a start tells
+    /// what is stored).
     pub fn card_shared(&mut self, key: ConversationKey, at: u64) {
         self.cards.shared.insert(key, at);
     }
 
-    /// When this identity's card was last shared on `key`, this session.
+    /// When this identity's card was last shared on `key`, as told: by an
+    /// Accepted this session, or by the start from the store.
     #[must_use]
     pub fn card_shared_at(&self, key: &ConversationKey) -> Option<u64> {
         self.cards.shared.get(key).copied()
@@ -1434,16 +1437,21 @@ impl UiModel {
     }
 
     /// Whether `key` shows the empty conversation's offer of a card
-    /// (design section 5.3, the ux-designer's ruling of 2026-12-15): a
-    /// conversation [`share_card`](Self::share_card) offers Share in,
-    /// while it shows no item -- no message and no card row, its own
-    /// card's included, whichever way it went. Nothing is stored for it:
+    /// (design section 5.3): a conversation
+    /// [`share_card`](Self::share_card) offers Share in, while it shows
+    /// no item -- no message and no card row, its own card's included,
+    /// whichever way it went -- and while its card was never shared
+    /// there ([`card_shared_at`](Self::card_shared_at) holds no value,
+    /// `the_offer_goes_once_the_card_was_shared_there`); Share stays in
+    /// the overflow either way. Nothing is stored for the offer itself:
     /// it is back whenever the conversation shows no item again. Whether
     /// the identity can share (its key, its card's name) does not hide it:
     /// the sheet it opens says that.
     #[must_use]
     pub fn share_card_offered(&self, key: &ConversationKey) -> bool {
-        self.share_card(key).is_some() && self.shows_no_item(key)
+        self.share_card(key).is_some()
+            && self.card_shared_at(key).is_none()
+            && self.shows_no_item(key)
     }
 
     /// Delete a contact the model holds, by the person's act alone.
@@ -2196,6 +2204,43 @@ mod tests {
         assert!(!model.share_card_offered(&key), "drawn");
         model.contacts_listed(Vec::new());
         assert!(model.share_card_offered(&key), "its contact gone: no item");
+    }
+
+    /// §5.3 (contact-cards at 6308ef978): the offer shows only while the
+    /// conversation's `card_shared_at` holds no value -- once told, an
+    /// empty conversation offers none, and Share stays offered in the
+    /// overflow; a card queued and not yet accepted is no share, so its
+    /// Cancel brings the offer back. Mutation: the gate on
+    /// `card_shared_at` dropped.
+    #[test]
+    fn the_offer_goes_once_the_card_was_shared_there() {
+        let key = direct(P, "human");
+        let mut model = UiModel::new();
+        model.card_queued(
+            row(4),
+            key.clone(),
+            "4".repeat(32),
+            SentCard {
+                name: "Ada".to_owned(),
+                photo: None,
+            },
+            4,
+        );
+        assert!(!model.share_card_offered(&key), "control: its row shows");
+        assert!(model.card_shared_at(&key).is_none(), "queued is no share");
+        model.cancel_requested(row(4));
+        model.cancelled(row(4), true);
+        assert!(model.share_card_offered(&key), "cancelled: back");
+
+        let mut model = UiModel::new();
+        assert!(model.share_card_offered(&key), "control: never shared");
+        model.card_shared(key.clone(), 7);
+        assert!(!model.share_card_offered(&key), "shared: no offer");
+        assert_eq!(
+            model.share_card(&key),
+            Some(Intent::ShareCard(key.clone())),
+            "the overflow's Share stays"
+        );
     }
 
     #[test]

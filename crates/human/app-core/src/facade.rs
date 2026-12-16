@@ -1245,6 +1245,21 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         let rows = pending.len() + undecodable_pending;
         self.rows_read += u64::try_from(rows).unwrap_or(u64::MAX) + summarised.read;
         let channels = self.channels_start()?;
+        let cards_shared = self
+            .client
+            .store_mut()
+            .cards_shared()?
+            .into_iter()
+            .map(|(peer, endpoint, at)| {
+                (
+                    ConversationKey::Direct {
+                        peer,
+                        endpoint: Some(endpoint),
+                    },
+                    at,
+                )
+            })
+            .collect();
         self.read_card_rows()?;
         let identity = self.own_view()?;
         // The start tells the page its own view: the row reads the key as
@@ -1265,6 +1280,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             migrated,
             migrated_unread,
             channels,
+            cards_shared,
         })
     }
 
