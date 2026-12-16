@@ -26,9 +26,9 @@
 //! the page fetched again in (b) was fetched at all -- the store holds
 //! nothing older, and nothing the window exports tells a fetch that
 //! changes no count from none, so (b) shows only that no count changed;
-//! the empty conversation's `ShareCardOffer` in (e), which the desktop
-//! does not draw (no such string exists in `ui-model`'s labels), so (e)
-//! checks only that C opens with no item and its badge at 0; (a)'s and
+//! where (e)'s empty-conversation offer stands on the screen -- (e) reads
+//! its line and its Share a card over AT-SPI, and ui-slint's
+//! `tests/cards.rs` holds where it is drawn; (a)'s and
 //! (d)'s "focus as section 7's row for a count reaching zero" -- where
 //! focus stands when the page comes is a race these runs cannot pin (on
 //! CI it was on the line, on the oldest row, and on a row below it), so
@@ -48,7 +48,7 @@ use interweave_human_store::{
 use interweave_human_ui_model::{UiText, by_count, fill, placeholder_en, short_peer};
 use interweave_transport_api::{MediaType, TransportIdentity};
 
-use crate::a11y::{Bus, Element, Window, describe};
+use crate::a11y::{Bus, Element, FocusMoves, Window, describe};
 use crate::common::{Home, PATIENCE, human, package_binary};
 use crate::display::{self, Hand};
 use crate::harness::{self as app, App, until_lease};
@@ -318,21 +318,31 @@ fn any_earlier_unread(e: &Element) -> bool {
 /// Any message item whose body is `body`: its label is `UiText::Item`,
 /// "{author}: {body}. {status}, {time}".
 fn message(body: &str) -> impl Fn(&Element) -> bool + '_ {
-    move |e| {
-        e.role == "list item" && e.actions == ["click"] && e.name.contains(&format!(": {body}. "))
-    }
+    move |e| e.actions == ["click"] && row(body)(e)
+}
+
+/// [`message`] without its action: what a focus move is matched on, as
+/// the node read on its move can be new, and the adapter puts its actions
+/// on the bus after its name (`Window::activate`'s doc).
+fn row(body: &str) -> impl Fn(&Element) -> bool + '_ {
+    move |e| e.role == "list item" && e.name.contains(&format!(": {body}. "))
 }
 
 /// The open conversation paged to its top as a keyboard reaches it: from
-/// the message field, focus moved back along the rows until `reached`
-/// holds of the tree -- focus moved onto the top edge loads the page
-/// above (section 5). Fails when it never holds.
+/// the message field, focus moved back one key at a time until it lands
+/// on an element `reached` accepts, and until that element is in view --
+/// focus moved onto the top edge loads the page above (section 5). Each
+/// key's move is heard on the bus before the next key is pressed
+/// ([`FocusMoves`]): a walk that pressed on a read of the tree stepped
+/// past `text 100` and around the window to the message field, twice on
+/// CI (j293). Answers the moves heard, for a caller's next key. Fails
+/// when focus never lands there.
 async fn page_to_top(
     window: &Window<'_>,
     client: &App,
     what: &str,
-    reached: impl Fn(&[Element]) -> bool,
-) {
+    reached: impl Fn(&Element) -> bool,
+) -> FocusMoves {
     let field = window
         .until(
             "the message field",
@@ -342,37 +352,63 @@ async fn page_to_top(
         .await;
     let (x, y, w, h) = window.extents(&field).await;
     let pid = client.child.id();
+    let mut moves = window.focus_moves().await;
     tokio::task::block_in_place(|| {
         Hand::new().click(pid, x + w / 2, y + h / 2);
     });
-    // Each row a stop or more, the line above the rows one: a page of
-    // rows and their controls is well within this.
     let deadline = tokio::time::Instant::now() + PATIENCE;
-    for _ in 0..(usize::try_from(PAGE).expect("small") * 4 / STEPS_PER_READ) {
-        tokio::task::block_in_place(|| {
-            let hand = Hand::new();
-            for _ in 0..STEPS_PER_READ {
-                std::thread::sleep(KEY_SETTLE);
-                hand.shift_tab();
-            }
-        });
-        let tree = window.read().await;
-        if reached(&tree) {
-            return;
-        }
+    while window.focused_now(&field).await != Some(true) {
         assert!(
             tokio::time::Instant::now() < deadline,
-            "paging to the top never reached {what}\n{}\n{}",
-            describe(&tree),
+            "the click never focused the message field\n{}",
             client.log()
         );
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("paging to the top never reached {what}\n{}", client.log());
+    moves.settle(MOVE_QUIET).await;
+    // Each row a stop or more, the line above the rows one: a page of
+    // rows and their controls is well within this.
+    for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
+        tokio::task::block_in_place(|| Hand::new().shift_tab());
+        let heard = window.next_focused(&mut moves, || client.log()).await;
+        if reached(&heard) {
+            // A move sent after `settle` pairs each key with the move
+            // before it: then `heard` is the key before's, and the key
+            // just pressed moves focus past it once the client takes it.
+            // Its gain heard within MOVE_QUIET, or focus read off
+            // `heard`, fails the walk; a client slower than MOVE_QUIET to
+            // take a key can still pass it.
+            assert!(
+                !moves.gains_within(MOVE_QUIET).await,
+                "the walk heard focus land on {what} a key late: a gain came after it\n{}\n{}",
+                describe(&window.read().await),
+                client.log()
+            );
+            assert_eq!(
+                window.focused_now(&heard).await,
+                Some(true),
+                "the walk heard focus land on {what} a key late: focus is past it\n{}\n{}",
+                describe(&window.read().await),
+                client.log()
+            );
+            // Focus lands before the list scrolls the row into view: a key
+            // pressed at once left it out of view, one to three rows
+            // down, on a local run (2026-12-15). A person sees the row first.
+            window.until(what, &reached, || client.log()).await;
+            return moves;
+        }
+    }
+    panic!(
+        "paging to the top never reached {what}\n{}\n{}",
+        describe(&window.read().await),
+        client.log()
+    );
 }
 
 /// The open conversation's `EarlierUnread` line, reached as a keyboard
 /// reaches it: from the message field, focus moved back one key at a
-/// time, the tree read after each, until the line is in the tree or a
+/// time, each key's move heard ([`FocusMoves`]) and then the tree read,
+/// until the line is in the tree or a
 /// `RowsNotShown` line is, whatever its count: the caller waits for the
 /// one it expects, so a wrong count fails there, naming it. The list exports only what is in
 /// view, and the line, above the oldest row, is out of view at the
@@ -395,18 +431,30 @@ async fn step_to_line(window: &Window<'_>, client: &App) -> Option<String> {
         .await;
     let (x, y, w, h) = window.extents(&field).await;
     let pid = client.child.id();
+    let mut moves = window.focus_moves().await;
     tokio::task::block_in_place(|| {
         Hand::new().click(pid, x + w / 2, y + h / 2);
     });
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while window.focused_now(&field).await != Some(true) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the click never focused the message field\n{}",
+            client.log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    moves.settle(MOVE_QUIET).await;
     // A row a stop or more, as in `page_to_top`. Bounded by keys, not by
     // a clock: a read of the tree after each key costs about half a
     // second here and more under load, past PATIENCE for a page of rows.
+    // Each key's move is heard before the tree is read and the next key
+    // pressed, as `page_to_top`'s are: a key pressed on a read alone can
+    // land past the line before a read shows it (#927 F3).
     let mut tree = Vec::new();
     for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
-        tokio::task::block_in_place(|| {
-            std::thread::sleep(KEY_SETTLE);
-            Hand::new().shift_tab();
-        });
+        tokio::task::block_in_place(|| Hand::new().shift_tab());
+        window.next_focused(&mut moves, || client.log()).await;
         tree = window.read().await;
         if let Some(line) = tree.iter().find(|e| any_earlier_unread(e)) {
             return Some(line.name.clone());
@@ -492,42 +540,14 @@ async fn the_cards_page(window: &Window<'_>, client: &App, count: u64) {
 /// 100`: the stop a line kept after the page would hold (the line is a
 /// stop above the oldest row, as [`step_to_line`] reaches it), so a kept
 /// line is in view in this read whatever row the page left the view at.
-/// Paged to the top first when `text 100` is out of view, then stepped
-/// back one key at a time until it holds focus. Answers early, with the
-/// line in it, the first read that shows a line. Fails when focus never
-/// reaches `text 100`.
+/// Focus is walked there from the message field ([`page_to_top`]), and
+/// the read waits for the last key's move to be heard. Fails when focus
+/// never reaches `text 100`.
 async fn above_oldest(window: &Window<'_>, client: &App) -> Vec<Element> {
-    let oldest = message("text 100");
-    if !window.read().await.iter().any(&oldest) {
-        page_to_top(window, client, "A's oldest text", |tree| {
-            tree.iter().any(&oldest)
-        })
-        .await;
-    }
-    let mut tree = Vec::new();
-    for _ in 0..(usize::try_from(PAGE).expect("small") * 4) {
-        tree = window.read().await;
-        if tree.iter().any(any_earlier_unread) {
-            return tree;
-        }
-        let focused = match tree.iter().find(|e| oldest(e)) {
-            Some(row) => window.focused_now(row).await == Some(true),
-            None => false,
-        };
-        tokio::task::block_in_place(|| {
-            std::thread::sleep(KEY_SETTLE);
-            Hand::new().shift_tab();
-        });
-        if focused {
-            tokio::time::sleep(KEY_SETTLE).await;
-            return window.read().await;
-        }
-    }
-    panic!(
-        "focus never reached text 100 stepping back\n{}\n{}",
-        describe(&tree),
-        client.log()
-    );
+    let mut moves = page_to_top(window, client, "A's oldest text", row("text 100")).await;
+    tokio::task::block_in_place(|| Hand::new().shift_tab());
+    window.next_focused(&mut moves, || client.log()).await;
+    window.read().await
 }
 
 /// After the page that holds the cards: the line gone, the list's items
@@ -574,10 +594,11 @@ fn names_a_card(e: &Element) -> bool {
         || (e.role == "button" && e.name == text(UiText::CardAccept))
 }
 
-/// Steps back between two reads of the tree while paging.
-const STEPS_PER_READ: usize = 8;
-/// What a key is given to land before the next.
-const KEY_SETTLE: Duration = Duration::from_millis(150);
+/// The quiet that ends what a click moved before a walk's first key
+/// (`page_to_top`, `step_to_line`), and how long a walk that heard its
+/// target listens for a key's move after it (`page_to_top`): wide
+/// against a loaded host, paid once a walk.
+const MOVE_QUIET: Duration = Duration::from_secs(1);
 
 /// The relist lines `log` holds, in order.
 fn relist_lines(log: &str) -> Vec<String> {
@@ -690,11 +711,7 @@ async fn a_card_a_page_sets_aside_leaves_the_badge_once() {
         &format!("text {}", 100 + PAGE - 1),
     )
     .await;
-    let first = format!("text {}", 100);
-    page_to_top(&window, &client, "A's oldest text", |tree| {
-        tree.iter().any(message(&first))
-    })
-    .await;
+    page_to_top(&window, &client, "A's oldest text", row("text 100")).await;
     // The fetch, if any, comes after the focus reaches the top.
     tokio::time::sleep(Duration::from_secs(2)).await;
     until_badge(&window, &client, (&a, "Ada"), 0).await;
@@ -767,7 +784,9 @@ async fn two_cards_on_one_route_leave_the_badge_together() {
 
 /// 13b (e) in one layout: C's only row is a planted card. At the start C
 /// is on Chats with badge 1 and the preview `CardPreviewReceived`;
-/// opened, it shows no item and its badge reads 0, `RowsNotShown` 1;
+/// opened, it shows no item and its badge reads 0, `RowsNotShown` 1, and
+/// the empty conversation's offer, `ShareCardOffer` and Share a card
+/// (contact-cards section 5.3);
 /// left -- Back to Chats in the narrow layout, another conversation
 /// opened in the wide one -- C is still listed.
 async fn only_row_of_c(narrow: bool) {
@@ -827,6 +846,23 @@ async fn only_row_of_c(narrow: bool) {
         "{layout}: C shows no item:\n{}",
         describe(&tree)
     );
+    // No item shown: the offer stands, its line and its button (contact-
+    // cards section 5.3: "no item" is what the conversation shows).
+    let offer = plain(&fill(text(UiText::ShareCardOffer), &[("title", "Cee")]));
+    window
+        .until(
+            &format!("{layout}: C's offer"),
+            |e| plain(&e.name) == offer,
+            || client.log(),
+        )
+        .await;
+    window
+        .until(
+            &format!("{layout}: the offer's Share a card"),
+            |e| e.role == "button" && e.name == text(UiText::ShareCard),
+            || client.log(),
+        )
+        .await;
     let back = |e: &Element| e.role == "button" && e.name == text(UiText::BackToConversations);
     if narrow {
         let control = window

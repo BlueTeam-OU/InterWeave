@@ -45,7 +45,7 @@ const LEAVE_CANCEL_FOCUS: &str = "leave-cancel";
 /// The conversation's header title: app.slint's `FocusHeading` that takes
 /// focus when `focus-target` is "h" and reports itself as "header-title".
 /// Focused while a Leave from a snackbar's Try again runs (F10).
-const HEADER_FOCUS: &str = "h";
+pub(crate) const HEADER_FOCUS: &str = "h";
 
 /// The Join page's callbacks and the channel snackbar's: each becomes an
 /// input, taken as the others are.

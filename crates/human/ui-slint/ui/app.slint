@@ -6368,6 +6368,15 @@ export component AppWindow inherits Window {
     // steps aside keeps the height it would take back.
     property <length> composer-height: 48px;
     property <length> bar-height: 64px;
+    // The card pages' app bar, measured as `bar-height` is: its overflow
+    // menus hang from the button centred in it, however tall a title and
+    // subtitle at a large text size make it.
+    property <length> cards-bar-height: 64px;
+    // Under the overflow, at the bar's end: the page's 12 px of padding
+    // down, then the 48 px button centred in the bar
+    // (cards.rs' `a_tall_cards_bar_keeps_its_menus_under_the_overflow`,
+    // identities.rs' `a_tall_identity_bar_keeps_its_menu_under_the_overflow`).
+    property <length> cards-menu-y: root.safe-area-insets.top + 12px + (root.cards-bar-height + 48px) / 2;
     property <length> notice-height: 0px;
     // The pane carries the P-up notice only on a wide window, below every
     // other notice (unlock note section 4).
@@ -6573,6 +6582,18 @@ export component AppWindow inherits Window {
     in property <bool> share-offered;
     in property <string> share-label;
     in-out property <bool> share-open;
+    // The offer in an empty direct conversation (section 5.3): its line,
+    // empty while the conversation shows an item, and whether the open
+    // sheet was opened from its Share a card, which every close of the
+    // sheet asks (`close-share`) and clears. In-out: Rust holds it across
+    // the card page that Open your card opens, and sets it again with the
+    // sheet it shows on the way back, and clears it when it closes the
+    // sheet itself (cards.rs `return_from_cards`, `render_share`;
+    // tests/cards.rs
+    // `a_sheet_the_offer_opened_closes_to_it_after_the_card_page` and
+    // `a_sheet_closed_from_rust_leaves_no_origin_to_the_next`).
+    in property <string> share-offer;
+    in-out property <bool> share-from-offer;
     in property <string> share-title;
     in property <string> share-preview-heading;
     in property <string> share-preview-name;
@@ -6589,7 +6610,9 @@ export component AppWindow inherits Window {
     in property <string> share-key-path;
     in property <string> share-key-blocked;
     in property <string> share-open-card-label;
-    callback share-open-card();
+    // Whether the sheet was opened from the offer (`share-from-offer`),
+    // read before the sheet closes and clears it.
+    callback share-open-card(bool);
     callback share-confirmed();
     // Details: whether this identity's card was shared here, and when.
     in property <string> details-card;
@@ -6781,9 +6804,28 @@ export component AppWindow inherits Window {
             root.go-to-contacts();
         }
     }
+    // Every way the sheet closes without Share -- Cancel, Escape, Back, a
+    // press on the scrim -- comes here, and Share through
+    // `close-share-to(true)`: focus goes back to what opened the sheet.
+    // Opened from the empty conversation's offer -- or shown again on the
+    // way back from the card page its Open your card opened -- that is
+    // the offer's Share a card while it still stands, else -- Share, or an item shown
+    // while the sheet was up took the offer away -- the header title,
+    // never the composer, which would open the keyboard unasked (section
+    // 5.3; tests/cards.rs
+    // `the_sheet_closed_without_share_returns_to_the_offer_or_the_title`).
     function close-share() {
+        root.close-share-to(false);
+    }
+    function close-share-to(shared: bool) {
         root.share-open = false;
-        root.menu-closed-seq += 1;
+        if (root.share-from-offer) {
+            root.share-from-offer = false;
+            root.focus-target = !shared && root.share-offer != "" ? "share-offer" : "h";
+            root.focus-seq += 1;
+        } else {
+            root.menu-closed-seq += 1;
+        }
     }
 
     // Each way that puts another page in the editor's place asks first
@@ -8759,6 +8801,8 @@ export component AppWindow inherits Window {
                 cards-bar := Rectangle {
                     min-height: max(64px, cards-row.min-height);
                     preferred-height: max(64px, cards-row.preferred-height);
+                    init => { root.cards-bar-height = self.height; }
+                    changed height => { root.cards-bar-height = self.height; }
                     IconButton {
                         x: root.rtl ? parent.width - self.width : 0px;
                         y: (parent.height - self.height) / 2;
@@ -8972,6 +9016,7 @@ export component AppWindow inherits Window {
                                         text: root.contact-photo-source;
                                         wrap: word-wrap;
                                         min-height: self.preferred-height;
+                                        min-width: 0px;
                                         font-size: Type.body-medium;
                                         color: Palette.on-surface-variant;
                                         accessible-role: text;
@@ -9005,6 +9050,7 @@ export component AppWindow inherits Window {
                                 text: root.contact-name-source;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 accessible-role: text;
@@ -9047,6 +9093,12 @@ export component AppWindow inherits Window {
                                     color: Palette.on-surface;
                                     wrap: word-wrap;
                                     min-height: self.preferred-height;
+                                    // A wrapped Text's implicit minimum width is its
+                                    // longest word, and the title holds a whole
+                                    // 52-character PeerId: without this the page's
+                                    // column is laid out wider than a narrow window
+                                    // (tests/cards.rs, `the_contact_page_stays_inside_a_narrow_window`).
+                                    min-width: 0px;
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
@@ -9163,6 +9215,8 @@ export component AppWindow inherits Window {
                                     text: route.fingerprint;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
+                                    wrap: char-wrap;
+                                    min-height: self.preferred-height;
                                     color: Palette.on-surface;
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
@@ -9171,6 +9225,7 @@ export component AppWindow inherits Window {
                                     text: line;
                                     wrap: word-wrap;
                                     min-height: self.preferred-height;
+                                    min-width: 0px;
                                     font-size: Type.body-medium;
                                     color: Palette.on-surface;
                                     accessible-role: text;
@@ -9181,6 +9236,7 @@ export component AppWindow inherits Window {
                                 text: root.contact-shares-note;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 accessible-role: text;
@@ -11129,6 +11185,72 @@ export component AppWindow inherits Window {
                 }
                 }
                 }
+                // The offer in an empty direct conversation (contact-cards
+                // section 5.3): placed over the empty list and centred in it,
+                // so it costs the pane no row. Tab reaches it after the header
+                // and before the composer (tests/cards.rs
+                // `the_offer_takes_no_focus_on_open_and_tab_reaches_it_between_header_and_composer`):
+                // that is the list being empty, which holds no control while
+                // the offer shows, not this declaration's place, which only
+                // keeps the tree in the order `snack_wait` ranks (declared
+                // before the list, every ui-slint test still passed). It
+                // takes no focus when the conversation opens. Taller than the
+                // area -- large text, the keyboard up -- it starts at the
+                // area's top and scrolls in its own Flickable, which the
+                // toolkit scrolls to bring a focused Share a card into view;
+                // the padding keeps its ring inside the Flickable's clip
+                // (tests/cards.rs
+                // `the_offer_scrolls_and_share_a_card_is_reached_in_a_short_pane_at_large_text`).
+                if root.share-offer != "": offer-flick := Flickable {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: max(self.height, offer-box.preferred-height);
+                offer-box := VerticalLayout {
+                    x: 16px - FocusMode.ring-reach;
+                    width: offer-flick.width - 32px + 2 * FocusMode.ring-reach;
+                    height: self.preferred-height;
+                    y: max(0px, (offer-flick.height - self.preferred-height) / 2);
+                    padding: FocusMode.ring-reach;
+                    // Room for the button's ring above it and its own.
+                    spacing: 2 * FocusMode.ring-reach;
+                    Text {
+                        text: root.share-offer;
+                        font-size: Type.body-large;
+                        wrap: word-wrap;
+                        min-width: 0px;
+                        min-height: self.preferred-height;
+                        horizontal-alignment: center;
+                        color: Palette.on-surface-variant;
+                        accessible-role: text;
+                        accessible-label: Drawn.spoken(self.text);
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        ActionButton {
+                            text: root.share-label;
+                            text-button: true;
+                            target: 48px;
+                            focus-key: "share-offer";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "share-offer";
+                            pressed => {
+                                root.share-from-offer = true;
+                                root.share-open = true;
+                            }
+                            // Focused, the area shows its end: the button
+                            // is the offer's last control, and the toolkit's
+                            // own scroll brings the button in but not its
+                            // ring, which the padding below it holds.
+                            focused(k) => {
+                                root.focus-id = k;
+                                offer-flick.content-y = min(0px, offer-flick.height - offer-flick.content-height);
+                            }
+                        }
+                    }
+                }
+                }
                 }
                 // The snackbar (swipe spec section 6): above the composer,
                 // never over it; one at a time.
@@ -12137,7 +12259,7 @@ export component AppWindow inherits Window {
         if root.own-menu-open && root.own-overflow-shown: Rectangle {
             x: root.rtl ? root.pane-left + 8px
                 : root.width - self.width - root.safe-area-insets.right - 8px;
-            y: root.safe-area-insets.top + 72px;
+            y: root.cards-menu-y;
             width: max(200px, own-menu-items.preferred-width);
             height: own-menu-items.preferred-height;
             background: Palette.surface-container-high;
@@ -12195,7 +12317,7 @@ export component AppWindow inherits Window {
         if root.contact-menu-open && root.cards-page == CardsPage.contact: Rectangle {
             x: root.rtl ? root.pane-left + 8px
                 : root.width - self.width - root.safe-area-insets.right - 8px;
-            y: root.safe-area-insets.top + 72px;
+            y: root.cards-menu-y;
             width: max(200px, contact-menu-items.preferred-width);
             height: contact-menu-items.preferred-height;
             background: Palette.surface-container-high;
@@ -12556,6 +12678,7 @@ export component AppWindow inherits Window {
                     rtl: root.rtl;
                     pressed => {
                         root.menu-open = false;
+                        root.share-from-offer = false;
                         root.share-open = true;
                     }
                     closed => { root.close-menu(); }
@@ -14094,8 +14217,8 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "share-open-card";
                             pressed => {
+                                root.share-open-card(root.share-from-offer);
                                 root.close-share();
-                                root.share-open-card();
                             }
                             focused(k) => { root.focus-id = k; }
                         }
@@ -14105,7 +14228,7 @@ export component AppWindow inherits Window {
                             target: 48px;
                             focus-key: "share-confirm";
                             pressed => {
-                                root.close-share();
+                                root.close-share-to(true);
                                 root.share-confirmed();
                             }
                             focused(k) => { root.focus-id = k; }

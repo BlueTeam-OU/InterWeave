@@ -40,6 +40,7 @@ mod lifecycle;
 mod migrated;
 mod moving;
 mod moving_races;
+mod offer;
 mod opening;
 mod package;
 mod reading;

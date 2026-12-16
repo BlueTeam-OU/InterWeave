@@ -890,6 +890,12 @@ pub struct Start {
     /// The identity's channels as the start reads them
     /// ([`interweave_human_ui_model::UiModel::channels_listed`]).
     pub channels: ChannelsStart,
+    /// Each direct conversation whose `card_shared_at` holds a value, with
+    /// it: a share is told once its Accepted writes it
+    /// ([`Update::CardShared`]), and a start tells those written before,
+    /// which Details shows and which keeps the empty conversation's offer
+    /// away (contact-cards section 5.3).
+    pub cards_shared: Vec<(ConversationKey, u64)>,
 }
 
 /// An identity's channels at a start (STATE.md, "An identity's joined

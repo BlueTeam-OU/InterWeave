@@ -1465,8 +1465,14 @@ ui_texts! {
     /// The share sheet, the card's photo going too.
     // PLACEHOLDER (en)
     ShareCardWithPhoto => "With your photo",
-    /// Details: when this identity's card was shared here, this session;
-    /// `{date}` the day.
+    /// The offer an empty direct conversation shows over its Share a
+    /// card (design/2026-10-21-contact-cards.md section 5.3); `{title}`
+    /// the conversation's.
+    // PLACEHOLDER (en)
+    ShareCardOffer => "Let {title} see your name instead of a PeerId.",
+    /// Details: when this identity's card was last shared here, as
+    /// stored (`card_shared_at`, told by the start and by each Accepted
+    /// since); `{date}` the day.
     // PLACEHOLDER (en)
     DetailsCardShared => "You shared your card here on {date}.",
     /// Details: no card shared here.

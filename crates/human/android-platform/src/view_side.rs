@@ -1859,6 +1859,7 @@ mod tests {
                     contacts: Ok(vec![contact("Ada", &p), contact("Bea", &q)]),
                     identity: None,
                     migrated: None,
+                    cards_shared: Vec::new(),
                     migrated_unread: None,
                     channels: interweave_human_app_core::ChannelsStart {
                         joined: Vec::new(),
@@ -1926,6 +1927,7 @@ mod tests {
                     contacts: Ok(Vec::new()),
                     identity: None,
                     migrated: None,
+                    cards_shared: Vec::new(),
                     migrated_unread: None,
                     channels: interweave_human_app_core::ChannelsStart {
                         joined: joined.iter().map(|c| (ch(c), 1)).collect(),
@@ -4129,6 +4131,7 @@ mod tests {
                             contacts: Ok(Vec::new()),
                             identity: None,
                             migrated: Some(COUNTS),
+                            cards_shared: Vec::new(),
                             migrated_unread: None,
                             channels: interweave_human_app_core::ChannelsStart::default(),
                         },
