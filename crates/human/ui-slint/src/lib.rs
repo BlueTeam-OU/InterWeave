@@ -4790,7 +4790,12 @@ impl View {
                     focused == Some(from)
                         || header.map(FocusTarget::Conversation).as_ref() == Some(from)
                 });
-            if let Some(focus) = outcome.focus.as_ref().filter(|_| moves) {
+            // The empty conversation's offer, gone from under its focused
+            // button this render, sent focus to the header title, over the
+            // Undo's restored row (contact-cards section 5.3).
+            if self.cards.offer_left_focused.is_some() {
+                focus_moved = true;
+            } else if let Some(focus) = outcome.focus.as_ref().filter(|_| moves) {
                 focus_moved = self.focus_on(focus);
             }
             outcome.announce.map(|announce| match announce {

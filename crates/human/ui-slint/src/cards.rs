@@ -350,6 +350,10 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     });
 }
 
+/// The empty conversation offer's Share a card (app.slint's
+/// `share-offer`), as it reports focus.
+const OFFER_FOCUS: &str = "share-offer";
+
 /// Where focus goes once the share-again list leaves Your card
 /// (identity-key §8): the fingerprint row where the page draws it, else
 /// the key block's first stop in its drawn order, else the page's title.
@@ -725,6 +729,14 @@ pub(crate) struct CardScreens {
     share_asked: Option<IdentityKey>,
     /// A row's conversation to open the share sheet on, once it is shown.
     share_after_select: Option<ConversationKey>,
+    /// The conversation the empty conversation's offer was last drawn in
+    /// (section 5.3): the offer going there while its button holds focus
+    /// sends focus to the header title.
+    offer_on: Option<ConversationKey>,
+    /// The conversation whose offer this render took away from under its
+    /// focused button, sending focus to the header title: the render's
+    /// outcome places no focus of its own.
+    pub(crate) offer_left_focused: Option<ConversationKey>,
     /// The row that opened a conversation, by place, with the list's
     /// length then: where focus returns on the card page (section 8).
     share_opened: Option<(usize, interweave_human_ui_model::ShareAgainEntry)>,
@@ -3107,6 +3119,31 @@ impl View {
             .as_ref()
             .map(|k| model.drawn_title(k))
             .unwrap_or_default();
+        // The offer in an empty direct conversation (section 5.3): gone
+        // because the conversation starts to show an item -- one arrived,
+        // or an Undo brought one back -- while its button held focus,
+        // focus goes to the conversation's header title, never the
+        // composer and never the item, over the Undo's own focus on its
+        // restored row, which `render_swipe` then leaves alone
+        // (`focus_on_the_offer_goes_to_the_title_when_an_item_comes`,
+        // `focus_on_the_offer_goes_to_the_title_when_an_undo_brings_an_item_back`).
+        let offer_on = key.clone().filter(|k| model.share_card_offered(k));
+        self.cards.offer_left_focused = self
+            .cards
+            .offer_on
+            .clone()
+            .filter(|_| offer_on.is_none() && window.get_focus_id() == OFFER_FOCUS)
+            .filter(|was| key.as_ref() == Some(was));
+        if self.cards.offer_left_focused.is_some() {
+            self.focus_new_control(crate::channels::HEADER_FOCUS.to_owned(), false);
+        }
+        self.cards.offer_on.clone_from(&offer_on);
+        window.set_share_offer(
+            offer_on
+                .map(|_| fill(text(UiText::ShareCardOffer), &[("title", &title)]))
+                .unwrap_or_default()
+                .into(),
+        );
         window.set_share_title(fill(text(UiText::ShareCardTitle), &[("title", &title)]).into());
         window.set_share_preview_heading(
             fill(text(UiText::ShareCardPreview), &[("title", &title)]).into(),
