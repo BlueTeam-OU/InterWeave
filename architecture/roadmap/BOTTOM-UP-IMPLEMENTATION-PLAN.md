@@ -11597,7 +11597,9 @@ version commit, on whatever lands between this reading and that one.
   the second mark of a replacement's record and 18 creates
   `channel_joins` empty; neither discards or rewrites a row
   (`a_v16_store_gains_the_second_mark_unset_and_keeps_its_records`,
-  `a_v17_store_opens_at_v18_with_an_empty_join_table_and_every_row_kept`).
+  `a_v17_store_opens_at_the_current_version_with_an_empty_join_table_and_every_row_kept`,
+  the test's name since #931, which took the store to 19 after this
+  reading).
   What a `v0.4.0` store loses is still the migration to 14 alone, and
   a `v0.4.0` build refuses a store written at 18 as it would one
   at 16.
