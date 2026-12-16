@@ -2093,3 +2093,66 @@ fn the_offer_waits_for_the_first_page_and_shows_over_a_set_aside_card() {
         "control: a row shown"
     );
 }
+
+/// Contact-cards §5.3 and §9 item 29 (e) (at 6308ef978): while the
+/// message area shows a line of start-window's and no item -- here an
+/// `EarlierUnread` line, the store holding unread rows past the page --
+/// the list is not empty and the offer does not show. Mutation:
+/// `shows_no_item` asking neither the top edge's state nor the marks
+/// drawn (either alone refuses the offer here).
+#[test]
+fn an_earlier_unread_line_alone_shows_no_offer() {
+    let mut model = started(3);
+    model.window_input(WindowInput::Opened(conversation()));
+    let ask = one_ask(&mut model);
+    model.page_arrived(page(&ask, &[], PageEnd::More));
+    assert_eq!(earlier_unread(&model), Some(3), "control: the line");
+    assert!(
+        model.messages(&conversation()).is_empty(),
+        "control: no item"
+    );
+    assert!(!model.share_card_offered(&conversation()));
+}
+
+/// §9 item 29 (e) (at 6308ef978): a conversation showing a `ReadNotShown` line and no
+/// item shows no offer, though its top edge is past the store's oldest
+/// row: every row it held was read here, the session bound dropped the
+/// oldest, and the person hid the rest. Mutation: `shows_no_item` not
+/// asking the marks drawn.
+#[test]
+fn a_read_not_shown_line_alone_shows_no_offer() {
+    let mut model = started(0);
+    model.window_input(WindowInput::Opened(conversation()));
+    let ask = one_ask(&mut model);
+    model.page_arrived(page(&ask, &[], PageEnd::Exhausted));
+    assert!(
+        model.share_card_offered(&conversation()),
+        "control: empty, the offer"
+    );
+    let cap = i64::try_from(SESSION_ITEM_CAP).expect("small");
+    for n in 1..=cap + 2 {
+        model.unread_listed(vec![row(n)]);
+        model.read(RowId::from_stored(n));
+    }
+    for key in model
+        .messages(&conversation())
+        .into_iter()
+        .map(|m| m.key)
+        .collect::<Vec<_>>()
+    {
+        model.hide(key);
+    }
+    assert!(
+        model.messages(&conversation()).is_empty(),
+        "control: no item"
+    );
+    assert!(
+        model
+            .window_marks(&conversation())
+            .iter()
+            .any(|m| matches!(m.kind, MarkKind::ReadNotShown { .. })),
+        "control: the line {:?}",
+        model.window_marks(&conversation())
+    );
+    assert!(!model.share_card_offered(&conversation()));
+}
