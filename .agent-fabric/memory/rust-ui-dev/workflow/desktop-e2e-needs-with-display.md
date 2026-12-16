@@ -5,13 +5,14 @@ topic: "desktop-e2e-needs-with-display"
 description: "desktop-e2e human_app fails \"never reached the AT-SPI registry, which lists []\" outside tools/ci/with_display.sh"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 22d93ac286775d54
   - 49f65016b26dfac9
 ---
 
@@ -24,4 +25,10 @@ accessibility is not switched on there. Under `tools/ci/with_display.sh cargo te
 and bus. **How to apply:** run the workspace suite, then that binary under the wrapper; never report those 14 as a
 change's failures.
 
-*Observed 2026-10-28 (rust-ui-dev)*
+2026-12-12 (#894): plain `cargo test --workspace` STOPS at human_app's AT-SPI failures, so every test binary after
+it (human_chat, human_cli, ...) never runs. Full suite = `tools/ci/with_display.sh cargo test --workspace
+--no-fail-fast` (one run, human_app included), after building human-cli too ([[e2e-runs-prebuilt-binary]]).
+
+*References: e2e-runs-prebuilt-binary*
+
+*Observed 2026-12-12 (rust-ui-dev)*

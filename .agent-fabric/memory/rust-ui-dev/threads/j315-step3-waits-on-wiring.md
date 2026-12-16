@@ -2,10 +2,10 @@
 role: "rust-ui-dev"
 class: threads
 topic: "j315-step3-waits-on-wiring"
-description: "InterWeave j315 (Stage 22 step 3 Android): #782 merged; the Create plumbing waited on rust-ui-dev-02's seam message (REPLY 01a21b93, j152 PR 2) and is on main with #789 (af68dc311, 2026-11-28)"
+description: "j315 (Stage 22 step 3 Android): #782 merged 2c0e5d9b4, Create plumbing merged #789 af68dc311; the seam history with rust-ui-dev-02"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - c5233cc0cc849763
 ---
 
-## InterWeave j315 (Stage 22 step 3 Android): #782 merged; the Create plumbing waited on rust-ui-dev-02's seam message (REPLY 01a21b93, j152 PR 2) and is on main with #789 (af68dc311, 2026-11-28)
+## j315 (Stage 22 step 3 Android): #782 merged 2c0e5d9b4, Create plumbing merged #789 af68dc311; the seam history with rust-ui-dev-02
 
 As of 2026-11-25 (origin/main 9657c8e42):
 - #761 (merged) is plan §30 step 1's views only (ui-model/ui-slint, unbound). It did not meet j315's precondition.
