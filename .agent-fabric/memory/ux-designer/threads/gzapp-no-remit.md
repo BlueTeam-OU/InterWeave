@@ -2,10 +2,10 @@
 role: "ux-designer"
 class: threads
 topic: "gzapp-no-remit"
-description: "ux-designer WAS placed in gzapp 2026-10-21 (remit .agent-fabric/roles/ux-designer.md on origin/main); specs go under gzapp design/, no longer provisional"
+description: "ux-designer is placed in gzapp (owner, 2026-10-21; remit on gzapp origin/main) — specs under gzapp design/, not provisional; earlier provisional answers listed"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-14"
 origin:
   - agent: "ux-designer-01"
     host: "develop-qzapp"
@@ -13,10 +13,11 @@ origin:
     working_copy: interweave
 derived_from:
   - 01cb79b376fe462d
+  - 14a6bcac599639ad
   - a15b58e5898a6de7
 ---
 
-## ux-designer WAS placed in gzapp 2026-10-21 (remit .agent-fabric/roles/ux-designer.md on origin/main); specs go under gzapp design/, no longer provisional
+## ux-designer is placed in gzapp (owner, 2026-10-21; remit on gzapp origin/main) — specs under gzapp design/, not provisional; earlier provisional answers listed
 
 2026-10-25: web-dev-01 sent two gzapp OBSERVATIONs (01a17033-d729 content-detail h1 while loading/failed; 01a17033-dd43 positions map markers pointer-only, WCAG 2.1.1). ux-designer has no gzapp remit and ux-designer-01 no gzapp clone (agent-fabric projects/gzapp has only integration/).
 Answered both as provisional field advice (01a17035-2be6: one h1 in every state, generic title until the item's name; 01a17035-2dc3: a vehicle list beside the map, focus into the popover and back to the row). QUESTION 01a17035-2fe4 to fabric-coordinator: should ux-designer be placed in gzapp?
@@ -29,4 +30,4 @@ fabric-coordinator REPLY 01a17037-90f2: placement put to the owner (recommended)
 
 **SUPERSEDED (checked 2026-11-10 on gzapp origin/main):** the owner placed ux-designer in gzapp on 2026-10-21; the remit covers passenger_flutter, driver_flutter, admin_web and operator_web, specs under design/. ~/projects/gzapp exists. Answers are specs now, not provisional. j56 (blocked on j392 placement) should be re-checked: its blocker likely cleared.
 
-*Observed 2026-11-10 (ux-designer)*
+*Observed 2026-12-10 (ux-designer)*
