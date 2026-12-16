@@ -14202,6 +14202,16 @@ export component AppWindow inherits Window {
                             text: root.share-preview-heading;
                             font-size: Type.body-small;
                             font-weight: 700;
+                            // Wrapped: on one line a long title ran past
+                            // the sheet's edge at a phone's width (tests/cards.rs
+                            // `every_share_sheet_form_fits_a_narrow_window_with_large_text`).
+                            // `min-width: 0px` as for every wrapped Text
+                            // here, whose least width is otherwise its
+                            // longest word; the sheet's own width is set,
+                            // so no case was measured that needs it.
+                            wrap: word-wrap;
+                            min-width: 0px;
+                            min-height: self.preferred-height;
                             color: Palette.on-surface-variant;
                             accessible-role: text;
                             accessible-label: Drawn.spoken(self.text);

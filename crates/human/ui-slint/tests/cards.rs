@@ -8729,15 +8729,23 @@ fn add_your_name_returns_to_the_sheet_on_back_and_on_save() {
 /// The sheet's actions are one per line, each inside a 360 px window at
 /// 200 % text, in the order Cancel, Edit your card, the primary, the
 /// longest wrapping inside its button: three labels cannot sit side by
-/// side there. Left to right and right to left. Mutation (as run): the
-/// actions back on one line (`HorizontalLayout`) -- fails on "one a
-/// line".
+/// side there. The preview's heading, "What {title} will see", under a
+/// contact's long name with a word longer than the line, wraps inside
+/// the actions' column -- taller than two of its own lines under a short
+/// title -- never clipped at the sheet's edge. Left to right and right to
+/// left. Mutations (as run): the actions back on one line
+/// (`HorizontalLayout`) -- fails on "one a line"; the heading's `wrap`
+/// dropped -- fails on "the heading wraps, not clipped". Its `min-width:
+/// 0px` dropped passes: the sheet's width is set, so the long word does
+/// not widen it here.
 #[test]
 fn every_share_sheet_form_fits_a_narrow_window_with_large_text() {
     use interweave_human_ui_model::{CardFit, OwnKey};
     let width = 360.0;
+    let long = "Adalovelacebyronkingnoelmilbankeoftheroyalsocietyofmathematicians Lovelace";
     for (rtl, fit) in [
         (false, CardFit::Fits),
+        (true, CardFit::Fits),
         (false, CardFit::WithoutPhoto),
         (true, CardFit::WithoutPhoto),
         (false, CardFit::TooLarge),
@@ -8758,7 +8766,32 @@ fn every_share_sheet_form_fits_a_narrow_window_with_large_text() {
             },
         ));
         model.card_fit_told(fit);
+        // The heading under a short title first: one line, the measure of
+        // a line.
+        model.contacts_listed(vec![contact("c1", "Bea", P)]);
         sheet_from_the_overflow(&mut view, &mut model);
+        let heading = |model: &UiModel| {
+            fill(
+                text(UiText::ShareCardPreview),
+                &[("title", &model.drawn_title(&direct(P)))],
+            )
+        };
+        let one_line = bounds(&view, &heading(&model));
+        model.contacts_listed(vec![contact("c1", long, P)]);
+        view.render(&model);
+        settle();
+        let (cancel, head) = (
+            bounds(&view, text(UiText::Cancel)),
+            bounds(&view, &heading(&model)),
+        );
+        assert!(
+            head.0 >= cancel.0 - 0.5 && head.2 <= cancel.2 + 0.5,
+            "{fit:?}, rtl {rtl}: the heading inside the column: {head:?}, column {cancel:?}"
+        );
+        assert!(
+            head.3 - head.1 > 2.0 * (one_line.3 - one_line.1),
+            "{fit:?}, rtl {rtl}: the heading wraps, not clipped: {head:?} against one line {one_line:?}"
+        );
         let mut actions = vec![
             bounds(&view, text(UiText::Cancel)),
             bounds(&view, text(UiText::EditCard)),
