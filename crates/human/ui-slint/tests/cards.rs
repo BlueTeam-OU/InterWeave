@@ -3104,6 +3104,9 @@ fn the_share_sheet_says_the_key_cannot_be_used_and_opens_the_card_page() {
         !shows(&view, text(UiText::KeyNoNewKey)),
         "never in the share sheet"
     );
+    for note in [UiText::ShareCardNote, UiText::ShareCardNoteNoPhoto] {
+        assert!(!shows(&view, text(note)), "no note: nothing goes: {note:?}");
+    }
     assert_eq!(view.window().get_focus_target(), "share-open-card");
     press(&view, text(UiText::KeyOpenCard));
     let _ = intents(&mut view, &mut model);
@@ -8371,12 +8374,16 @@ fn sheet_from_the_overflow(view: &mut View, model: &mut UiModel) {
 /// when the card has no name. Edit your card stands in every form with a
 /// name, and never in "no name yet", where it would open the page Add
 /// your name opens. Over the limit the preview draws the initials, never
-/// "With your photo", and says the photo cannot go. Mutations (as run):
+/// "With your photo", and says the photo cannot go. The note stands only
+/// while the primary sends the card, saying whether the photo goes
+/// (`ShareCardNote`) or not (`ShareCardNoteNoPhoto`). Mutations (as run):
 /// `render_share` drawing Share for `WithoutPhoto` -- fails on its
 /// primary; the sheet's opening putting focus on Cancel in "no name
 /// yet" -- fails there; Edit your card drawn in "no name yet" -- fails
 /// there; `share-photo-goes` set from the card alone -- fails on "the
-/// initials, not the photo".
+/// initials, not the photo"; the note set whatever the primary -- fails
+/// on "nothing fits: no `ShareCardNoteNoPhoto`"; `ShareCardNote` whether or
+/// not the photo goes -- fails on the card with no photo.
 #[test]
 fn every_share_sheet_form_draws_its_controls_and_opens_its_focus() {
     use interweave_human_ui_model::{CardFit, OwnKey};
@@ -8410,16 +8417,26 @@ fn every_share_sheet_form_draws_its_controls_and_opens_its_focus() {
                 UiText::ShareCardNoPhoto,
                 UiText::ShareCardWithoutPhoto,
                 UiText::ShareCardTooLarge,
+                UiText::ShareCardNoteNoPhoto,
             ],
             focus: "share-cancel",
             sends: Some(Intent::ShareCard(direct(P))),
         },
         Form {
-            name: "fit not measured yet",
+            name: "fit not measured yet, no photo on the card",
             identity: sharer(),
             fit: None,
-            shown: &[UiText::Cancel, UiText::EditCard, UiText::ShareCardAction],
-            absent: &[UiText::ShareCardNoPhoto, UiText::ShareCardTooLarge],
+            shown: &[
+                UiText::Cancel,
+                UiText::EditCard,
+                UiText::ShareCardAction,
+                UiText::ShareCardNoteNoPhoto,
+            ],
+            absent: &[
+                UiText::ShareCardNoPhoto,
+                UiText::ShareCardTooLarge,
+                UiText::ShareCardNote,
+            ],
             focus: "share-cancel",
             sends: Some(Intent::ShareCard(direct(P))),
         },
@@ -8432,13 +8449,14 @@ fn every_share_sheet_form_draws_its_controls_and_opens_its_focus() {
                 UiText::EditCard,
                 UiText::ShareCardWithoutPhoto,
                 UiText::ShareCardNoPhoto,
-                UiText::ShareCardNote,
+                UiText::ShareCardNoteNoPhoto,
             ],
             absent: &[
                 UiText::ShareCardAction,
                 UiText::ShareCardWithPhoto,
                 UiText::ShareCardTooLarge,
                 UiText::CreateCard,
+                UiText::ShareCardNote,
             ],
             focus: "share-cancel",
             sends: Some(Intent::ShareCardWithoutPhoto(direct(P))),
@@ -8454,6 +8472,8 @@ fn every_share_sheet_form_draws_its_controls_and_opens_its_focus() {
                 UiText::ShareCardWithPhoto,
                 UiText::ShareCardNoPhoto,
                 UiText::CreateCard,
+                UiText::ShareCardNote,
+                UiText::ShareCardNoteNoPhoto,
             ],
             focus: "share-cancel",
             sends: None,
@@ -8469,6 +8489,8 @@ fn every_share_sheet_form_draws_its_controls_and_opens_its_focus() {
                 UiText::ShareCardWithoutPhoto,
                 UiText::ShareCardNoPhoto,
                 UiText::ShareCardTooLarge,
+                UiText::ShareCardNote,
+                UiText::ShareCardNoteNoPhoto,
             ],
             focus: "share-create",
             sends: None,
@@ -8654,6 +8676,51 @@ fn edit_your_card_returns_to_the_sheet_on_back_and_on_save() {
     }
 }
 
+/// Identity-key section 4.3 and its focus row "Back from 4.1 to the sheet,
+/// Try again opened the key", with contact-cards 5.2's rule for a sheet
+/// control no longer shown: back on the sheet once the key opened, Open
+/// your card is gone, and the sheet shows the state cards 5.3 gives the
+/// card, focus where the sheet would open in it -- Cancel when the card
+/// can be shared, never Share; Add your name when the card has no name
+/// either. Mutation (as run): the sheet's opening taking the opener
+/// whether or not it is still drawn (`share.drawn` dropped from the
+/// check) -- fails on "named: share-cancel".
+#[test]
+fn back_on_the_sheet_after_try_again_opened_the_key_focuses_by_the_opening_rule() {
+    use interweave_human_ui_model::KeyProblem;
+    for (case, opened, focus, shown) in [
+        ("named", sharer(), "share-cancel", UiText::ShareCardAction),
+        ("no name", nameless(), "share-create", UiText::CreateCard),
+    ] {
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::PhysicalSize::new(900, 1600));
+        let mut model = UiModel::new();
+        let mut keyless = opened.clone();
+        keyless.key = interweave_human_ui_model::OwnKey::Unusable(KeyProblem::NotNow);
+        model.identity_shown(keyless);
+        sheet_from_the_overflow(&mut view, &mut model);
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-open-card",
+            "{case}: control"
+        );
+        press(&view, text(UiText::KeyOpenCard));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        // Try again opened the key: the page is told the identity anew.
+        model.identity_shown(opened);
+        view.render(&model);
+        press(&view, text(UiText::BackToConversations));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(view.window().get_share_open(), "{case}: back on the sheet");
+        assert!(shows(&view, text(shown)), "{case}: its state now");
+        assert_eq!(view.window().get_focus_id(), focus, "{case}: {focus}");
+    }
+}
+
 /// Contact-cards section 5.3, "No name yet": Add your name opens the
 /// card page; its Back returns to the sheet unchanged, focus on Add your
 /// name; its Save returns to the sheet, which shows the preview once the
@@ -8729,15 +8796,23 @@ fn add_your_name_returns_to_the_sheet_on_back_and_on_save() {
 /// The sheet's actions are one per line, each inside a 360 px window at
 /// 200 % text, in the order Cancel, Edit your card, the primary, the
 /// longest wrapping inside its button: three labels cannot sit side by
-/// side there. Left to right and right to left. Mutation (as run): the
-/// actions back on one line (`HorizontalLayout`) -- fails on "one a
-/// line".
+/// side there. The preview's heading, "What {title} will see", under a
+/// contact's long name with a word longer than the line, wraps inside
+/// the actions' column -- taller than two of its own lines under a short
+/// title -- never clipped at the sheet's edge. Left to right and right to
+/// left. Mutations (as run): the actions back on one line
+/// (`HorizontalLayout`) -- fails on "one a line"; the heading's `wrap`
+/// dropped -- fails on "the heading wraps, not clipped". Its `min-width:
+/// 0px` dropped passes: the sheet's width is set, so the long word does
+/// not widen it here.
 #[test]
 fn every_share_sheet_form_fits_a_narrow_window_with_large_text() {
     use interweave_human_ui_model::{CardFit, OwnKey};
     let width = 360.0;
+    let long = "Adalovelacebyronkingnoelmilbankeoftheroyalsocietyofmathematicians Lovelace";
     for (rtl, fit) in [
         (false, CardFit::Fits),
+        (true, CardFit::Fits),
         (false, CardFit::WithoutPhoto),
         (true, CardFit::WithoutPhoto),
         (false, CardFit::TooLarge),
@@ -8758,7 +8833,32 @@ fn every_share_sheet_form_fits_a_narrow_window_with_large_text() {
             },
         ));
         model.card_fit_told(fit);
+        // The heading under a short title first: one line, the measure of
+        // a line.
+        model.contacts_listed(vec![contact("c1", "Bea", P)]);
         sheet_from_the_overflow(&mut view, &mut model);
+        let heading = |model: &UiModel| {
+            fill(
+                text(UiText::ShareCardPreview),
+                &[("title", &model.drawn_title(&direct(P)))],
+            )
+        };
+        let one_line = bounds(&view, &heading(&model));
+        model.contacts_listed(vec![contact("c1", long, P)]);
+        view.render(&model);
+        settle();
+        let (cancel, head) = (
+            bounds(&view, text(UiText::Cancel)),
+            bounds(&view, &heading(&model)),
+        );
+        assert!(
+            head.0 >= cancel.0 - 0.5 && head.2 <= cancel.2 + 0.5,
+            "{fit:?}, rtl {rtl}: the heading inside the column: {head:?}, column {cancel:?}"
+        );
+        assert!(
+            head.3 - head.1 > 2.0 * (one_line.3 - one_line.1),
+            "{fit:?}, rtl {rtl}: the heading wraps, not clipped: {head:?} against one line {one_line:?}"
+        );
         let mut actions = vec![
             bounds(&view, text(UiText::Cancel)),
             bounds(&view, text(UiText::EditCard)),

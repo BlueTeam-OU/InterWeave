@@ -1453,9 +1453,13 @@ ui_texts! {
     /// The share sheet: the heading over what goes.
     // PLACEHOLDER (en)
     ShareCardPreview => "What {title} will see",
-    /// The share sheet: a card cannot be taken back.
+    /// The share sheet, while its primary sends the card with its photo:
+    /// a card cannot be taken back.
     // PLACEHOLDER (en)
     ShareCardNote => "They will see this name and photo, and they can save them. You cannot remove a card from their device after it arrives.",
+    /// The same note when no photo goes: the card has none, or the
+    /// primary is Share without the photo.
+    ShareCardNoteNoPhoto => "They will see this name, and they can save it. You cannot remove a card from their device after it arrives.",
     /// The share sheet's primary.
     // PLACEHOLDER (en)
     ShareCardAction => "Share",
