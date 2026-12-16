@@ -896,11 +896,12 @@ the identity in front (§5.7). But a disclosure has no undo, so Share
 first shows what goes. The share sheet is one component: a dialog,
 centred, over a scrim, on every layout; Back (Android), Escape and a
 tap on the scrim close it. It is a dialog, not a bottom sheet, because
-it asks for a decision whose effect cannot be undone, which is what
-Material gives a dialog for; the switcher (§5.7.1), a list of choices,
-stays a bottom sheet on a narrow layout. (Revised for rust-ui-dev-02's
-QUESTION 01a27c5d, 3: this note first asked for a bottom sheet with a
-drag handle on a narrow layout, which no build had.) It holds:
+it asks for a decision whose effect cannot be undone, and Material
+uses a dialog for such a decision; the switcher (§5.7.1), a list of
+choices, stays a bottom sheet on a narrow layout. (Revised for
+question 3 of rust-ui-dev-02's QUESTION 01a27c5d: this note first
+asked for a bottom sheet with a drag handle on a narrow layout, which
+no build had.) It holds:
 
 - title `ShareCardTitle`, with the conversation's title in it ("Share
   your card with {title}"), so the person sees who gets it;
@@ -955,36 +956,39 @@ snackbar: the row is the confirmation, and there is no undo of a
 disclosure, which is why the sheet shows the preview first.
 
 **The offer in an empty conversation.** While a direct conversation
-shows no item, its message area shows,
+shows no item and no card has been shared in it (both conditions are
+set out below), its message area shows,
 centred where the empty list is: `ShareCardOffer` (let {title} see your
 name instead of a PeerId) and a text button **Share a card**, which opens
 the share sheet. "No item" is about what the conversation shows, not
 what the store holds: a conversation whose only stored row is a card
 that was set aside as damaged shows the offer (start-window §10 item 13b
-(e)). It is also about everything the message area shows, not items
-alone: while the area shows any line or row of start-window's (a
-`ReadNotShown` line, an `EarlierUnread` line or the limit row, for
-example), the list is not empty and the offer does not show. And it
-shows only once the read that opens the conversation (start-window §4)
-has come back and reached its oldest stored row, so it never shows
-while that read is in flight; what the area shows while it runs, or
-if it fails, is start-window §4's (as before it), never the offer. The offer shows only
-while the conversation's `card_shared_at` holds no value: once the
-card has been shared in this conversation, a conversation that is
-empty again (after a restart, for example) shows no
-offer, since its text would ask for what was already done; Share a
-card stays in the overflow. Centred is on both axes. When the offer is
-taller than the area (large text, the on-screen keyboard up), it starts
-at the area's top and the area scrolls; Share a card is never clipped
-out of reach. The offer disappears with the first item, sent or
-received, a shared card's row included, and with anything else the area
-starts to show. It shows again whenever the area is empty again and
-the card has still not been shared: after a Decline or a Dismiss of
-the only item, or a Cancel of the only pending message, one's own card
-row included, for example. Showing again, it takes no focus: focus
-follows the rule of the action that removed the item (message-swipe
-§7's removal rule, which gives the header title when no row is left;
-§9 item 1's table). It is never a dialog, sends nothing, and
+(e)). The rule also covers everything else the message area shows,
+not items alone: while the area shows any line or row that
+start-window gives it (a `ReadNotShown` line, an `EarlierUnread` line
+or the limit row, for example), the area is not empty and the offer
+does not show. The offer shows only once the read that opens the
+conversation (start-window §4) has returned its rows and no stored row of the
+conversation is older than the rows it returned, so the offer never
+shows while that read is still running; while the read runs, or if it
+fails, the area shows what start-window §4 gives it (as before it),
+never the offer. The offer also shows only while the
+conversation's `card_shared_at` holds no value: once a card has been
+shared in the conversation, the conversation shows no offer when it is
+empty again (after a restart, for example), since the offer's text
+would ask for what was already done; Share a card stays in the
+overflow. The offer is centred on both axes. When the offer is taller
+than the area (large text, the on-screen keyboard up), it starts at
+the area's top and the area scrolls; Share a card is never cut off or
+out of reach. The offer disappears when the area starts to show the
+first item, sent or received (a shared card's row included), or
+anything else. It shows again whenever the area is empty again and
+`card_shared_at` still holds no value: for example after a Decline or
+a Dismiss of the only item, or after a Cancel of the only pending
+message (one's own card row included). When the offer shows again, it
+takes no focus: focus follows the rule of the action that removed the
+item (message-swipe §7's removal rule, which puts focus on the header
+title when no row is left; §9 item 1's table). It is never a dialog, sends nothing, and
 stores no "dismissed" state: there is nothing to dismiss. The offer
 takes no focus when the conversation opens; in the Tab order it comes
 after the header and before the composer. When the offer disappears
@@ -1845,9 +1849,8 @@ can tell this button, the Chats ⋮ and a route row's menu button apart
   (`ContactRouteTrusted` "Trusted" / `ContactRouteNotTrusted` "Not
   trusted", from the PeerId's trust, never inherited from another route,
   ADR-0043), and **Open conversation**, which opens that route's direct
-  conversation — empty, with §5.3's offer unless a card was shared
-  in it, when nothing of it is held
-  any more (a conversation whose messages were read and not kept is
+  conversation — empty when nothing of it is held any more, and then
+  with §5.3's offer unless a card was shared in it (a conversation whose messages were read and not kept is
   gone after a restart, look spec §5.2, while the contact stays,
   ADR-0059 d. 3); such a conversation is listed in Chats only once it
   holds a message, as any conversation is; a row expands to the full PeerId
@@ -2156,7 +2159,7 @@ schemes; rust-ui-dev measures and reports the figures):
 | proposal heading and body text | `surface-container` | 4.5:1 |
 | `CardSameName` in `error` and its icon | `surface-container` | 4.5:1 text, 3:1 icon |
 | neutral avatar glyph | `surface-variant` | 3:1 |
-| focus ring | `surface-container` (proposal), `primary-container` (own card row), the switcher's `surface-container-low`, a dialog's (the share sheet's included) `surface-container-high` | 3:1 each |
+| focus ring | `surface-container` (proposal), `primary-container` (own card row), `surface-container-low` (the switcher), `surface-container-high` (every dialog, the share sheet included) | 3:1 each |
 | Discard outlined button text and outline in `error` | `surface` (R, K) | 4.5:1 text, 3:1 outline |
 | Discard confirm, `on-error` on `error` | the button | 4.5:1 |
 | the code-font PeerId | `surface-container`, dialog | 4.5:1 |
@@ -2225,7 +2228,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Switch back inside that conversation | the switch on the previous identity's Chats | keyboard |
    | the share sheet opens | Share, else Add your name | keyboard |
    | the sheet closes after Share | the control that opened it; the header title when that was the empty conversation's offer | keyboard |
-   | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape) | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
+   | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape) | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
    | the offer's Share a card has focus and the offer disappears (the conversation starts to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
    | Accept (button, menu item, custom action or swipe) | the confirmation row (focusable), read once with `CardUndoHint`: no live announcement of `ConfirmContactSaved` or `ConfirmContactUpdated` follows (§8 Announcements); the snackbar's timeout waits while focus is between the row and the snackbar, for at most 2 minutes (§5.4.2) | keyboard: with three or more rows after the confirmation row, wait past 6 s on the row, then move one stop at a time, more than 6 s apart, to Undo, and Undo is still reached; move focus to something before the row, then back to the row within 6 s, wait past 6 s, and Undo is still reached; with start-window's test ceiling (its §10 item 14) page up in a conversation until a gap forms below a card proposal, and accept the proposal; then make the gap's read fail (the hook of its §10 item 7) and move focus down from the confirmation row until the gap's failure row shows; wait past 6 s on its Try again, then move on to Undo, and Undo is still reached; pointer Accept with no further input: the snackbar closes by 2 minutes; desktop screen reader: in a case N and a case U accept, the row is read with `CardUndoHint` and neither "Contact saved" nor "Contact updated" follows; TalkBack blocked (§8); swipe with TalkBack cannot occur |
    | Decline, by button, menu item or keyboard | message-swipe §7's removal rule: only if focus was in the row, to the next row's first control, else the previous row's, else the conversation's header title; never the composer | keyboard |
@@ -2639,29 +2642,29 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     until a card is shared** (§5.3). Representative checks, on both
     platforms unless one is named:
     (a) Open a direct conversation that holds nothing: once its first
-    page has come back, the offer shows, centred; focus stays where
+    page has returned its rows, the offer shows, centred; focus stays where
     the opening puts it, and Share a card is the first Tab stop after
-    the header's.
+    the header's last stop.
     (b) Send a message while the peer is offline, so that it is the
     conversation's only item and ends Not sent, then Cancel it: the
     offer shows again and does not take focus (focus is where
-    message-swipe §7 puts it after that Cancel). Its Undo: the
+    message-swipe §7 puts it after that Cancel). Undo the Cancel: the
     message's row is back and the offer is gone.
-    (c) Share a card in that conversation with the peer online, so
-    that its row reaches Accepted by remote transport, with the peer
-    a contact (named by hand, §5.6, for example), then restart the
-    app and open the conversation from the contact's page (§6.3),
-    nothing of it held: no offer; the overflow still has Share a
+    (c) With the peer online and a contact (named by hand, §5.6, for
+    example), share a card in that conversation, so that its row
+    reaches Accepted by remote transport. Then restart the app and
+    open the conversation from the contact's page (§6.3), with nothing
+    of it held: no offer shows, and the overflow still has Share a
     card.
-    (d) Text at 200 %, narrow layout, the on-screen keyboard up (the
-    composer focused, Android): the offer scrolls within the area,
-    and Share a card is reached by scrolling and by Tab, never cut
-    off.
-    (e) A conversation showing a `ReadNotShown` line and no item, and
-    one whose opening read has not yet come back, show no offer. No
-    way to bring either about on a running app is recorded (start-window
-    §10 item 7's hook fails a later page, not the opening read), so
-    both are checked in tests through the model's state (ui-model or
+    (d) Text at 200 %, narrow layout, the on-screen keyboard up (on
+    Android, with the composer focused): the area scrolls, and Share
+    a card is reached by scrolling and by Tab, never cut off.
+    (e) Two conversations show no offer: one showing a `ReadNotShown`
+    line and no item, and one whose opening read has not returned
+    yet. No recorded step puts a running app's conversation in either
+    state (start-window §10 item 7's hook fails a later page, not
+    the opening read), so both are checked in tests through the
+    model's state (ui-model or
     ui-slint), not on a device.
 
 ### 9.1 `human-client-ui.md` §13 criteria
