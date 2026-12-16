@@ -991,7 +991,7 @@ fn migration_17(tx: &Transaction<'_>) -> Result<(), StoreError> {
 /// A table build only: no row is written, not for `channels.desired`,
 /// which is the configuration's and no row's, and not for a channel
 /// conversation the store already holds
-/// (`a_v17_store_opens_at_v18_with_an_empty_join_table_and_every_row_kept`).
+/// (`a_v17_store_opens_at_the_current_version_with_an_empty_join_table_and_every_row_kept`).
 fn migration_18(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.execute_batch(
         "
