@@ -935,6 +935,53 @@ async fn the_sheet_knows_the_cards_fit_before_any_send() {
     );
 }
 
+/// A view that attaches late is made a new model, told by a start (the
+/// Android root's relisting): the fit told before it is told again at
+/// the next turn, so the new model's sheet does not offer Share for a
+/// card over the limit. Mutation (as run): `start` leaving the fit
+/// settled -- fails on "a second start".
+#[tokio::test]
+async fn a_view_attaching_after_the_fit_is_told_it_at_its_start() {
+    use interweave_human_ui_model::ShareForm;
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    own_noise_photo(&pa);
+    let mut alice = Root::new(facade_at_limit(
+        &a,
+        &pa,
+        Some(key_of(&pa)),
+        || WALL,
+        NO_PHOTO_FITS,
+    ));
+    alice.pump(0).await;
+    assert_eq!(
+        alice.model().share_form(),
+        ShareForm::WithoutPhoto,
+        "the premise: told once"
+    );
+    // Settled: a turn tells it no more.
+    let again = alice.facade.turn(1).await;
+    assert!(
+        !again.iter().any(|u| matches!(u, Update::CardFit(_))),
+        "control: settled, {again:?}"
+    );
+    // The late view: a new model, told by a second start.
+    alice.model = ModelSide::new(Scripted::default(), NoOpener);
+    let start = alice.facade.start().expect("started again");
+    alice.model.apply(Update::Started(Box::new(start)));
+    alice.updates.clear();
+    alice.pump(2).await;
+    assert!(
+        alice.updates.iter().any(|u| matches!(
+            u,
+            Update::CardFit(interweave_human_ui_model::CardFit::WithoutPhoto)
+        )),
+        "a second start: the fit told again, {:?}",
+        alice.updates
+    );
+    assert_eq!(alice.model().share_form(), ShareForm::WithoutPhoto);
+}
+
 /// Contact-cards §5.7.6 and §5.3, "No name yet", with section 9's "a
 /// card saved" row (the route label left as the name) and acceptance 16:
 /// the card the client made holds the route label and is no name yet;
