@@ -292,6 +292,7 @@ fn a_proposal_names_the_claim_beside_the_full_peer_id_and_draws_no_image_before_
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -315,6 +316,46 @@ fn a_proposal_names_the_claim_beside_the_full_peer_id_and_draws_no_image_before_
     press(&view, text(UiText::ContactsTitle));
     let _ = intents(&mut view, &mut model);
     assert!(images(&view) >= 1, "the accepted photo is drawn");
+}
+
+/// An Accept's answer row is drawn from the `CardResolved` on, before the
+/// contacts it wrote are listed: the desktop draws between the facade's
+/// updates, and a conversation whose proposal went and whose row did not
+/// come is blank. A listing that holds the contact keeps the one row.
+/// Mutation: `card_answers` keeps only answers whose contact is held (the
+/// first render has no confirmation row).
+#[test]
+fn the_confirmation_row_is_drawn_before_the_contacts_are_listed() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.card_received(proposal(1, P, card("Ada", false), context()));
+    let _ = shown(&mut view, &mut model, P);
+    press(&view, text(UiText::CardAccept));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::AcceptCard(row(1))]
+    );
+    model.card_resolved(
+        row(1),
+        CardOutcome::Accepted {
+            contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
+            created: true,
+            photo_dropped: false,
+            photo_removed: false,
+        },
+    );
+    let heading = fill(text(UiText::CardProposal), &[("name", &isolated("Ada"))]);
+    let saved = fill(text(UiText::CardAccepted), &[("name", &isolated("Ada"))]);
+    view.render(&model);
+    assert!(!shows(&view, &heading), "the proposal is gone");
+    assert!(shows(&view, &saved), "the row stands with no contact held");
+    model.contacts_listed(vec![contact("c1", "Ada", P)]);
+    view.render(&model);
+    assert!(
+        shows(&view, &saved),
+        "and stands once the contact is listed"
+    );
 }
 
 /// Section 13 bullets 2 and 4: Accept's label and context line say what it
@@ -564,6 +605,7 @@ fn the_contact_page_says_where_each_value_came_from_and_a_local_edit_stands() {
         row(2),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: false,
             photo_dropped: false,
             photo_removed: false,
@@ -1202,6 +1244,7 @@ fn an_answered_card_between_messages_is_whole_with_large_text() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: true,
             photo_removed: false,
@@ -2768,6 +2811,7 @@ fn a_cards_answer_shows_its_snackbar_and_undo_draws_the_proposal_again() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: true,
             photo_removed: false,
@@ -2810,6 +2854,7 @@ fn an_accept_snackbar_waits_while_focus_is_in_its_span() {
             row(n),
             CardOutcome::Accepted {
                 contact_id: "c1".to_owned(),
+                name: "Ada".to_owned(),
                 created: true,
                 photo_dropped: false,
                 photo_removed: false,
@@ -2886,6 +2931,7 @@ fn an_accept_snackbar_waits_on_a_message_after_its_row_and_not_before() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -3553,6 +3599,7 @@ fn an_unusable_photo_note_says_when_the_previous_photo_went() {
             row(n),
             CardOutcome::Accepted {
                 contact_id: format!("c{n}"),
+                name: "Ada".to_owned(),
                 created: false,
                 photo_dropped: true,
                 photo_removed: removed,
@@ -5165,6 +5212,7 @@ fn an_accept_snackbar_waits_on_a_gaps_try_again_after_its_row() {
         card_row,
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -5541,6 +5589,7 @@ fn no_focus_ring_on_an_answered_card_covers_a_neighbour() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,

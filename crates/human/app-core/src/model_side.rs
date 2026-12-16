@@ -3646,6 +3646,7 @@ mod tests {
             row,
             outcome: CardOutcome::Accepted {
                 contact_id: "c1".to_owned(),
+                name: "Ada".to_owned(),
                 created: false,
                 photo_dropped: false,
                 photo_removed: false,

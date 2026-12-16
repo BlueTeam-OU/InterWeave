@@ -2367,6 +2367,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             outcome: CardOutcome::Accepted {
                 contact_id: accepted.contact_id,
                 created: accepted.created,
+                name: accepted.name,
                 photo_dropped,
                 photo_removed: accepted.photo == PhotoAccepted::Removed,
             },

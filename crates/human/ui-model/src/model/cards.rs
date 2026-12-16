@@ -254,6 +254,8 @@ pub enum CardOutcome {
     Accepted {
         /// The contact.
         contact_id: String,
+        /// The contact's name as the Accept wrote it.
+        name: String,
         /// Whether Accept created it (cases N, D and P) rather than
         /// updating one (U and E).
         created: bool,
@@ -688,8 +690,8 @@ pub(super) struct Cards {
     answers: BTreeMap<RowId, CardAnswer>,
     /// The answers left since the contacts were last listed: each row's
     /// contact may not be held yet, the directory that holds it being on
-    /// its way after the Accept, so the row is not drawn, and still the
-    /// conversation has an item (`Cards::answer_unlisted`).
+    /// its way after the Accept, and [`UiModel::card_answers`] draws the
+    /// row all the same until a listing says otherwise.
     unlisted: std::collections::BTreeSet<RowId>,
     /// Try again, on the card page.
     key_step: Option<KeyStep>,
@@ -726,6 +728,9 @@ pub struct CardAnswer {
     pub endpoint: EndpointId,
     /// The contact saved or updated.
     pub contact_id: String,
+    /// The contact's name as the Accept wrote it: what the row says until
+    /// the contacts are listed and the held contact's own name stands.
+    pub name: String,
     /// Whether it was created (cases N, D and P) rather than updated.
     pub created: bool,
     /// The card's photo did not decode and was not saved
@@ -820,18 +825,6 @@ impl Cards {
             self.read_order.retain(|r| *r != row);
         }
         proposal
-    }
-
-    /// Whether an Accept on `peer`'s `endpoint` left an answer since the
-    /// contacts were last listed: its contact is not held until they are,
-    /// so [`UiModel::card_answers`] leaves it out, and the conversation is
-    /// still not empty (contact-cards section 5.3: the offer never shows
-    /// between an Accept and the contacts it writes;
-    /// app-core's `an_accepted_card_never_lets_the_offer_show_between_its_updates`).
-    pub(super) fn answer_unlisted(&self, peer: &TransportIdentity, endpoint: &EndpointId) -> bool {
-        self.answers
-            .values()
-            .any(|a| &a.peer == peer && &a.endpoint == endpoint && self.unlisted.contains(&a.row))
     }
 
     /// Whether a proposal or its confirmation row stands at `row`.
@@ -1026,6 +1019,7 @@ impl UiModel {
         match outcome {
             CardOutcome::Accepted {
                 contact_id,
+                name,
                 created,
                 photo_dropped,
                 photo_removed,
@@ -1035,6 +1029,7 @@ impl UiModel {
                     peer: proposal.peer,
                     endpoint: proposal.endpoint,
                     contact_id,
+                    name,
                     created,
                     photo_dropped,
                     photo_removed,
@@ -1133,7 +1128,8 @@ impl UiModel {
     }
 
     /// The confirmation rows Accepts left in a conversation this session,
-    /// oldest first, each only while its contact is held.
+    /// oldest first, each while its contact is held, or from its Accept
+    /// until the contacts are next listed.
     #[must_use]
     pub fn card_answers(&self, key: &ConversationKey) -> Vec<CardAnswer> {
         let ConversationKey::Direct {
@@ -1150,8 +1146,12 @@ impl UiModel {
             .filter(|a| &a.peer == peer && &a.endpoint == at)
             // A row that names a contact no longer held -- deleted since,
             // or an Undo the store wrote and then could not read back --
-            // would say something no longer true.
-            .filter(|a| self.contact(&a.contact_id).is_some())
+            // would say something no longer true. Not yet held counts as
+            // held until a listing: the directory follows the Accept as
+            // its own update, and the row must not go between the two.
+            .filter(|a| {
+                self.contact(&a.contact_id).is_some() || self.cards.unlisted.contains(&a.row)
+            })
             .cloned()
             .collect();
         list.sort_by_key(|a| (a.received_at, a.row));
@@ -2346,19 +2346,24 @@ mod tests {
         );
     }
 
-    /// §5.3: an Accept's answer row is an item from the Accept on, before
-    /// the contacts listed again hold its contact; once a listing has come
-    /// without the contact (deleted since), the row is not drawn and the
-    /// offer is back. Mutation: `answer_unlisted` not asked (the offer
-    /// shows between the Accept and the listing).
+    /// §5.3: an Accept's answer row is drawn, and so an item, from the
+    /// Accept on, before the contacts listed again hold its contact; once
+    /// a listing has come without the contact (deleted since), the row is
+    /// gone and the offer is back. Mutation: the `unlisted` clause of
+    /// `card_answers` removed (the row and the item go between the Accept
+    /// and the listing).
     #[test]
     fn an_answer_is_an_item_until_a_listing_leaves_its_contact_out() {
         let key = direct(P, "human");
         let mut model = UiModel::new();
         model.card_received(proposal(1, P, "Ada", context()));
         model.card_resolved(row(1), saved("c1"));
-        assert!(model.card_answers(&key).is_empty(), "not drawn yet");
-        assert!(!model.share_card_offered(&key), "and still an item");
+        assert_eq!(
+            model.card_answers(&key).len(),
+            1,
+            "drawn before any listing"
+        );
+        assert!(!model.share_card_offered(&key), "and an item");
         model.contacts_listed(vec![contact("c1", "Ada", P)]);
         assert!(!model.share_card_offered(&key), "drawn");
         model.contacts_listed(Vec::new());
@@ -3728,6 +3733,7 @@ mod tests {
     fn saved(contact_id: &str) -> CardOutcome {
         CardOutcome::Accepted {
             contact_id: contact_id.to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -3889,16 +3895,20 @@ mod tests {
         assert_eq!(released, vec![row(1), row(2)]);
     }
 
-    /// #414 F2: a confirmation row shows only while its contact is held,
-    /// so a contact gone -- deleted, or an Undo written but not read back
-    /// -- leaves no row saying it was saved.
+    /// #414 F2: a confirmation row shows from its Accept until a listing
+    /// leaves its contact out, so a contact gone -- deleted, or an Undo
+    /// written but not read back -- leaves no row saying it was saved.
+    /// Mutation: the filter on `contact(..)` removed (the row outlives
+    /// the listing without its contact).
     #[test]
-    fn a_confirmation_row_shows_only_while_its_contact_is_held() {
+    fn a_confirmation_row_shows_from_the_accept_until_a_listing_leaves_its_contact_out() {
         let mut model = UiModel::new();
         let key = direct(P, "human");
         model.card_received(proposal(1, P, "Ada", context()));
         model.card_resolved(row(1), saved("c1"));
-        assert!(model.card_answers(&key).is_empty(), "not yet listed");
+        let before = model.card_answers(&key);
+        assert_eq!(before.len(), 1, "drawn before any listing");
+        assert_eq!(before[0].name, "Ada", "with the name the Accept wrote");
         model.contacts_listed(vec![contact("c1", "Ada", P)]);
         assert_eq!(model.card_answers(&key).len(), 1);
         model.contacts_listed(Vec::new());

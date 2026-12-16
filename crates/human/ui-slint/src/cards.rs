@@ -2494,8 +2494,7 @@ impl View {
                 .chain(model.card_answers(key).into_iter().map(|a| {
                     let name = model
                         .contact(&a.contact_id)
-                        .map(|c| c.name.clone())
-                        .unwrap_or_default();
+                        .map_or_else(|| a.name.clone(), |c| c.name.clone());
                     let hinted = undo_open_for == Some(a.row);
                     Entry::Answer(a, name, hinted)
                 }))
