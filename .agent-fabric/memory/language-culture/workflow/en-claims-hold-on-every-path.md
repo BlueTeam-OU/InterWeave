@@ -5,13 +5,14 @@ topic: "en-claims-hold-on-every-path"
 description: "a claim holds on every path: a lifted blocker, observed apart from expected, a hold, a subset text, runs named in two places"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 4dc9bddef8d23a3b
   - 845f5f445e5c2bef
   - caae9577c4744ce9
 ---
@@ -89,6 +90,16 @@ In the identities note (j450, commit 6b9515c0f), §6 (The hold) said that two ru
 **Why:** an author changes one run's text and leaves the sentence in another section that lists the runs. The cold read sees each passage alone and does not compare them.
 
 **How to apply:** when a section says "runs X and Y check this rule", open each run and read what it says it checks. If they disagree, ask the author as a meaning question. Do not choose one reading. Related: [[interweave-copy-state-and-failure-texts]], [[interweave-test-step-prose]].
+
+### count-label-location-every-row
+
+**a place phrase added to a count label must hold for every row the count includes; j572 "in your conversations" false for rows with no origin**
+
+On j572 (REPLY 01a26deb, 2026-12-13), I wrote RowsNotShown as "{count} items in your conversations are saved on this device ...". ux-designer-01 found that `hidden_rows` also counts rows with no conversation: a stored row with neither an endpoint nor a channel, or with both (start-window §6.1; `listing.rs` `inbound`). The final text is "{count} items are saved on this device, but InterWeave cannot show them."
+
+**Why:** I checked the word for what the line counts ("items" covers cards), but not the place phrase I added to help the reader.
+
+**How to apply:** before a label says where its counted things are, read the code that builds the count and check that each source has that place. "On this device" was already true for all of them. Related: [[en-qualifiers-are-claims]].
 
 *References: en-edits-move-nearby-meaning, en-lists-and-cases, en-new-case-rechecks-its-rule, en-qualifiers-are-claims, interweave-copy-state-and-failure-texts, interweave-copy-words-against-states, interweave-key-wording-checks, interweave-test-step-prose*
 

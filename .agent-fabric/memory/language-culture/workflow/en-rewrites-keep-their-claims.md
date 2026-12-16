@@ -5,13 +5,14 @@ topic: "en-rewrites-keep-their-claims"
 description: a rewrite or a merge resolution can drop a named referent, widen a quantifier or drop a claim; carried wording against a new claim
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 1506c5a59d64c3f7
   - 742df08676df7526
   - 84d8fac61f6ff1a0
   - 8f1cadafbe5d63b3
@@ -47,7 +48,7 @@ When an author resolves a conflict and keeps "my sentence", read the sentence be
 On #668 (j317, 2026-11-14), ux-designer-01 rewrote A5's Back paragraph (abac13098). They moved "by each way the platform gives" out of the stress-shape sentence into a sentence of its own: "On Android, each Back is made by each way the platform gives". The sentence now covered the list shape's 0.2 s Back too: three runs where there had been one. The commit message did not mention it, and the "Not run yet" list did not grow. The second pass, against the diff, caught it. The cold read confirmed it by counting the runs it would make (9 single runs, not 7). The author said the widening was not meant and narrowed it with my words (b89b586f4).
 
 **Why:** in a rewrite the words stay right and the scope moves. A first pass reads a correct sentence. Only a comparison with the old text shows that "each" now covers more.
-**How to apply:** in the second pass of a rewritten paragraph, list each quantifier ("each", "every", "all", "only") and what it covered before and after. Ask the cold read to list every run or case the text requires, and compare that count with the records and the "not run" lists. Ask the author; do not narrow it myself. My own rewrite can widen one too: on #711 (j358, c07f1ccdb), folding an appended "In a third run" into "two runs, each with the seal left unanswered" gave "three runs, each ..."; I named it in the REPLY as a question, since the author had not said it. Related: the section keep-else-whole in [[en-conditions-kept-whole]], the section quote-a-condition-verbatim in [[en-conditions-kept-whole]], the section catch-all-names-its-set in [[en-lists-and-cases]].
+**How to apply:** in the second pass of a rewritten paragraph, list each quantifier ("each", "every", "all", "only") and what it covered before and after. Ask the cold read to list every run or case the text requires, and compare that count with the records and the "not run" lists. Ask the author; do not narrow it myself. My own rewrite can widen one too: on #711 (j358, c07f1ccdb), folding an appended "In a third run" into "two runs, each with the seal left unanswered" gave "three runs, each ..."; I named it in the REPLY as a question, since the author had not said it. It can narrow one as well. On j587 (2026-12-13, 23ebf9312, look §5), my split of a long sentence turned "closes nothing there either" into "closes no conversation". That dropped the snackbar, which join/leave F17 also keeps open. My diff check before the commit found it, and I restored "nothing". Related: the section keep-else-whole in [[en-conditions-kept-whole]], the section quote-a-condition-verbatim in [[en-conditions-kept-whole]], the section catch-all-names-its-set in [[en-lists-and-cases]].
 
 ### replaced-predicate-drops-a-claim
 
@@ -81,4 +82,4 @@ the section supply-base-moves-merge in [[supply-branches-and-commits]].
 
 *Anchors: `design/2026-11-04-long-message.md::each Back on a stress shape is made in each of the three ways`, `design/2026-10-19-android-identity.md::While R3's restore runs`, `design/2026-11-04-identities.md::§7's clean-up rule`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-13 (language-culture)*

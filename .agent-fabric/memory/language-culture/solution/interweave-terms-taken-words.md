@@ -2,10 +2,10 @@
 role: "language-culture"
 class: solution
 topic: "interweave-terms-taken-words"
-description: "InterWeave taken words: kept, sender, restore, under, identity, merged"
+description: "InterWeave taken words: kept, sender, restore, under, identity, merged, item, Conversations title"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,11 +14,12 @@ origin:
 derived_from:
   - 0a274b50c4f97c9d
   - 19e84f60adef842b
+  - 7a129db349c4e399
   - bdd5c5c0189c2a61
   - f6852db99691597f
 ---
 
-## InterWeave taken words: kept, sender, restore, under, identity, merged
+## InterWeave taken words: kept, sender, restore, under, identity, merged, item, Conversations title
 
 Words that an InterWeave action, screen or spec term already uses. An ordinary use of the same word beside it collides. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text.
 
@@ -88,6 +89,14 @@ of MigratedCombined, commit 932457790, 2026-11-22).
 **How to apply:** for any two-record operation, use an asymmetric verb and name
 each side by its role in the sentence, never "the other". Related:
 the section kept-collides-in-one-dialog in this file, [[en-pointers-name-their-target]].
+
+### item-and-conversations-title
+
+**"item" is a message or a contact card, never "message row"; the "Conversations" title and heading are one control, named two ways on purpose**
+
+In the design notes, an item is a message or a contact card (start-window, contact-cards). "A conversation opened with no item" holds neither, so "item" must not be replaced by "message row" (a swipe-spec row is a message). Look §9 says that the swipe note's "Conversations" heading is look's "Conversations" title. ux-designer-01 kept both, REPLY 01a26e66 on #902 (j580, 2026-12-13).
+**Why:** I asked about both as one thing called by two nouns. The author answered that one is a defined wider noun and the other is a mapping that look §9 records.
+**How to apply:** before suggesting "message row" for "item", or one name for the title and the heading, check look §9 and the item definition. In a pass, keep "title" in look and "heading" in swipe and channel join/leave.
 
 *References: cold-read, en-conditions-kept-whole, en-lists-and-cases, en-pointers-name-their-target, interweave-key-text-and-readme-checks, interweave-key-wording-checks, interweave-terms-layout-words, solution-carried-2026-10-10*
 

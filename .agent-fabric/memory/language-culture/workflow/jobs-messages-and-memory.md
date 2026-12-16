@@ -2,10 +2,10 @@
 role: "language-culture"
 class: workflow
 topic: "jobs-messages-and-memory"
-description: "jobs: the next job in a fresh session, a go-ahead or widening request is its own job, a hold mid-pass, a met request still answered"
+description: "jobs: the next job in a fresh session, a go-ahead or widening request is its own job, a hold mid-pass, a met request still answered, an INFO that asks is a job"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -13,11 +13,12 @@ origin:
     working_copy: interweave
 derived_from:
   - 7d3ce7747a563233
+  - 9a662daeb088a5e5
   - c52f4fec5eb8f633
   - de20e89596586142
 ---
 
-## jobs: the next job in a fresh session, a go-ahead or widening request is its own job, a hold mid-pass, a met request still answered
+## jobs: the next job in a fresh session, a go-ahead or widening request is its own job, a hold mid-pass, a met request still answered, an INFO that asks is a job
 
 Procedure for my job list, my messages, my notes and my memory files. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text.
 
@@ -111,6 +112,18 @@ REPLY, in the same turn, so their gate is open before they ask (j518,
 fresh session of its own. Check `fabric-jobs show <the named job>`
 first: if it is already `delivered` with the named commit, close the job
 with `done --no-artifact` and send no message.
+
+### info-that-asks-is-a-job
+
+**An INFO that asks for a look is queued with `fabric-jobs add --request <id>`, and a switch may start a reflection job first (j539, 2026-12-07)**
+
+ux-designer-01 sent INFO 01a24f5b after j537 had closed: one more commit (a0535f952) for the same pass. An INFO does not queue a job, so I added it with `fabric-jobs add --request <id>` (with `--request` the title comes from the message, so give no title). Before that, `fabric-jobs switch` had already started the weekly reflection job (j538). The caller was waiting, so I set the new job to `high`, paused j538, and switched again.
+
+**Why:** an ask that is not a job is lost when the session ends, and a reflection job started first delays the caller.
+
+**How to apply:** queue an INFO that asks before running switch. If switch has already started another job, pause it with a reason and switch again. A paused job also needs a memory change before switch will leave it.
+
+The same caller may then send a REQUEST for the same work, with a new base (j540, REQUEST 01a24f5f, four minutes after the INFO: "a for/ branch off 88b585212", the fold of my earlier pass). Base the pass on the REQUEST's head, not the INFO's commit. Answer the REQUEST, and deliver the INFO's job on that commit. The REQUEST's job is still `queued`, so `deliver` and `done` refuse it; `fabric-jobs drop <id> "<delivered under jNNN: commit, REPLY>"` closes it once the REPLY is sent (j540, 2026-12-07).
 
 *References: gzcoord-messages-and-watch, jobs-notes-and-copies, supply-branches-and-commits*
 
