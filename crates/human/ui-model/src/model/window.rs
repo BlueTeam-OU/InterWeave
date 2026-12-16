@@ -1402,6 +1402,29 @@ impl UiModel {
             .map(|w| (w.conversation.clone(), w.seq))
     }
 
+    /// Whether `conversation` shows no item and the store holds none it
+    /// would show: no message and no card row -- a proposal, or the row an
+    /// Accept left -- drawn, and, where the model pages (the windowed
+    /// mode), its window open with its top edge past the store's oldest
+    /// row and no mark drawn in its list. A card a page set aside as
+    /// damaged is no item, since no page shows it (start-window section
+    /// 6.1, 13b (e)); a window whose first page has not come is not known
+    /// to be empty (`the_offer_waits_for_the_first_page_and_shows_over_a_set_aside_card`).
+    pub(super) fn shows_no_item(&self, conversation: &ConversationKey) -> bool {
+        if !self.drawn(conversation).is_empty() || !self.card_answers(conversation).is_empty() {
+            return false;
+        }
+        if self.windowed.is_none() {
+            return true;
+        }
+        self.windows
+            .open
+            .as_ref()
+            .filter(|w| &w.conversation == conversation)
+            .is_some_and(|w| w.top_side.state == EdgeState::Exhausted)
+            && self.window_marks(conversation).is_empty()
+    }
+
     /// The drawn position of a held row's place.
     fn mark_pos(&self, window: &Window, mark: PageMark) -> Pos {
         if window.card_marks.get(&mark.row) == Some(&mark) {

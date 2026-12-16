@@ -1414,6 +1414,19 @@ impl UiModel {
         }
     }
 
+    /// Whether `key` shows the empty conversation's offer of a card
+    /// (design section 5.3, the ux-designer's ruling of 2026-12-15): a
+    /// conversation [`share_card`](Self::share_card) offers Share in,
+    /// while it shows no item -- no message and no card row, its own
+    /// card's included, whichever way it went. Nothing is stored for it:
+    /// it is back whenever the conversation shows no item again. Whether
+    /// the identity can share (its key, its card's name) does not hide it:
+    /// the sheet it opens says that.
+    #[must_use]
+    pub fn share_card_offered(&self, key: &ConversationKey) -> bool {
+        self.share_card(key).is_some() && self.shows_no_item(key)
+    }
+
     /// Delete a contact the model holds, by the person's act alone.
     #[must_use]
     pub fn delete_contact(&self, contact_id: &str) -> Option<Intent> {
@@ -2061,6 +2074,90 @@ mod tests {
             endpoint: None,
         };
         assert_eq!(model.share_card(&no_route), None);
+    }
+
+    /// Contact-cards §5.3, "The offer in an empty conversation": a direct
+    /// conversation on a route that shows no item offers a card, and a
+    /// channel never does. Mutation: the offer asked of `share_card`
+    /// alone (a channel would not tell it apart, the first item would).
+    #[test]
+    fn the_offer_stands_in_an_empty_direct_conversation_and_never_in_a_channel() {
+        let model = UiModel::new();
+        assert!(model.share_card_offered(&direct(P, "human")));
+        let channel = ConversationKey::Channel(
+            interweave_transport_api::ChannelId::parse("room").expect("a channel"),
+        );
+        assert!(!model.share_card_offered(&channel));
+        let no_route = ConversationKey::Direct {
+            peer: peer(P),
+            endpoint: None,
+        };
+        assert!(!model.share_card_offered(&no_route), "no sheet to open");
+    }
+
+    /// §5.3: the offer goes with the first item either way -- a message
+    /// received, a message sent, a card received, one's own card row --
+    /// and is back when the conversation shows no item again (nothing
+    /// stored), and goes again when an Undo brings the item back.
+    /// Mutations: `shows_no_item` not asking the drawn rows (every case
+    /// fails), or not asking the proposals (the card case fails).
+    #[test]
+    fn the_offer_goes_with_the_first_item_either_way_and_is_back_with_none() {
+        let key = direct(P, "human");
+        let mut received = UiModel::new();
+        received_on(&mut received, 1, P);
+        assert!(!received.share_card_offered(&key), "a message received");
+
+        let mut sent = UiModel::new();
+        sent.sent(
+            row(2),
+            &interweave_human_client_api::Destination::Direct {
+                peer: peer(P),
+                endpoint: Some(endpoint("human")),
+            },
+            interweave_human_chat_protocol::HumanChatV2 {
+                v: 2,
+                kind: interweave_human_chat_protocol::MessageKind::Text,
+                app_message_id: "2".repeat(32),
+                text: "hi".to_owned(),
+                reply_to: None,
+                sent_at_ms: None,
+                from_endpoint: None,
+            },
+            2,
+        );
+        assert!(!sent.share_card_offered(&key), "a message sent");
+
+        let mut card = UiModel::new();
+        card.card_received(proposal(3, P, "Ada", context()));
+        assert!(!card.share_card_offered(&key), "a card received");
+        card.card_resolved(row(3), CardOutcome::Declined);
+        assert!(card.share_card_offered(&key), "no item again: back");
+
+        let mut own = UiModel::new();
+        own.card_queued(
+            row(4),
+            key.clone(),
+            "4".repeat(32),
+            SentCard {
+                name: "Ada".to_owned(),
+                photo: None,
+            },
+            4,
+        );
+        assert!(!own.share_card_offered(&key), "one's own card row");
+
+        // Hidden, the conversation shows no item; the Undo shows it again.
+        received.read(row(1));
+        let item = received.messages(&key)[0].key;
+        received.hide(item);
+        assert!(received.share_card_offered(&key), "hidden: no item shown");
+        let id = received.snackbar().expect("Hide's snackbar").id;
+        let _ = received.undo(id);
+        assert!(
+            !received.share_card_offered(&key),
+            "the Undo brings it back"
+        );
     }
 
     #[test]

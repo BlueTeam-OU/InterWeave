@@ -2032,3 +2032,64 @@ fn a_late_answer_to_an_earlier_ask_is_not_the_newer_asks() {
         Some(Reply::Stored(format!("{:032x}", 1)))
     );
 }
+
+/// Contact-cards §5.3 and start-window §10 item 13b (e): "no item" is
+/// what the conversation shows. A conversation whose only stored row is a
+/// card the page set aside as damaged shows the offer once its first
+/// page has come; while that page is on its way, or failed, or the store
+/// holds more past a page that showed nothing, nothing says the
+/// conversation is empty and the offer waits; a page that brings a row
+/// takes it away. Mutations: `shows_no_item` not asking the top edge's
+/// state (the offer shows with more rows past the page); the offer asked
+/// of `share_card` alone (it shows while the page is on its way).
+#[test]
+fn the_offer_waits_for_the_first_page_and_shows_over_a_set_aside_card() {
+    let mut model = started(1);
+    model.window_input(WindowInput::Opened(conversation()));
+    let ask = one_ask(&mut model);
+    assert!(
+        !model.share_card_offered(&conversation()),
+        "the first page on its way"
+    );
+    model.page_arrived(page(&ask, &[], PageEnd::Exhausted));
+    model.card_set_aside(&conversation(), RowId::from_stored(1_000));
+    assert!(
+        model.share_card_offered(&conversation()),
+        "only a set-aside card: no item shown"
+    );
+
+    let mut model = started(1);
+    model.window_input(WindowInput::Opened(conversation()));
+    let ask = one_ask(&mut model);
+    model.page_failed(&ask);
+    assert!(
+        !model.share_card_offered(&conversation()),
+        "a page that failed says nothing of what the store holds"
+    );
+
+    // A page that brought nothing it shows while the store holds more
+    // past it: nothing is drawn, no mark either, and still the store is
+    // not known to hold nothing the conversation would show.
+    let mut model = started(1);
+    model.window_input(WindowInput::Opened(conversation()));
+    let ask = one_ask(&mut model);
+    model.page_arrived(page(&ask, &[], PageEnd::More));
+    model.card_set_aside(&conversation(), RowId::from_stored(1_000));
+    assert!(
+        model.window_marks(&conversation()).is_empty(),
+        "control: no mark"
+    );
+    assert!(
+        !model.share_card_offered(&conversation()),
+        "more rows past the page"
+    );
+
+    let mut model = started(1);
+    model.window_input(WindowInput::Opened(conversation()));
+    let ask = one_ask(&mut model);
+    model.page_arrived(page(&ask, &[1_000], PageEnd::Exhausted));
+    assert!(
+        !model.share_card_offered(&conversation()),
+        "control: a row shown"
+    );
+}
