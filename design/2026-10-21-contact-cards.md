@@ -982,9 +982,13 @@ or the limit row, for example), the area is not empty and the offer
 does not show. The offer shows only once the read that opens the
 conversation (start-window §4) has returned its rows and no stored row of the
 conversation is older than the rows it returned, so the offer never
-shows while that read is still running; while the read runs, or if it
-fails, the area shows what start-window §4 gives it (as before it),
-never the offer. The offer also shows only while the
+shows while that read is still running. Start-window designs no
+loading state for that read (its §3, and its §12 until a measurement
+says one is visible) and no failure of it, and the offer adds neither:
+while the read runs, or if it fails, the area shows what the build
+shows there today, never the offer. (Revised 2026-12-16: this sentence
+first pointed at start-window §4 for what the area shows then, and §4
+defines neither state.) The offer also shows only while the
 conversation's `card_shared_at` holds no value: once a card has been
 shared in the conversation, the conversation shows no offer when it is
 empty again (after a restart, for example), since the offer's text
@@ -1000,8 +1004,9 @@ a Dismiss of the only item, or after a Cancel of the only pending
 message (one's own card row included). When the offer shows again, it
 takes no focus: focus follows the rule of the action that removed the
 item (message-swipe §7's removal rule, which puts focus on the header
-title when no row is left; §9 item 1's table). It is never a dialog, sends nothing, and
-stores no "dismissed" state: there is nothing to dismiss. The offer
+title when no row is left; §9 item 1's table). It is never a dialog and sends nothing;
+it has no control that closes it, so the app stores no flag that
+keeps it hidden. The offer
 takes no focus when the conversation opens; in the Tab order it comes
 after the header and before the composer. When the offer disappears
 because the conversation starts to show an item (one arrives, or an
