@@ -273,7 +273,7 @@ directly, so the state is one tap from the menu either way.
 
 Opened while the conversation's identity is in this state, the sheet
 keeps its title and its "as {identity}" line, and replaces the preview
-and `ShareCardNote` with the reason line (for "key folder not safe",
+and the note (cards §5.3) with the reason line (for "key folder not safe",
 `KeyDirUnsafe` with `KeyDirUnsafePath` under it, as in §4.1, since
 the reason refers to the location shown) and `KeyCannotShareHere`
 ("You cannot share your card without this identity's key").
@@ -288,7 +288,9 @@ the page where the name is added too, and a name alone would not make
 the card shareable.
 
 From §4.1, after Try again opened the key (§6), Back returns to the
-sheet, which then shows the preview and Share as usual; in every other
+sheet, which then shows the state cards §5.3 gives the card: the
+preview and Share as usual, or, when the card has no name either
+(cards §5.7.6), No name yet with Add your name; in every other
 case Back returns to the sheet in this state. In the first case, focus
 goes where cards §5.3, "Focus when the sheet opens", puts it for the
 state the sheet now shows, and so never to Share (cards §5.2's rule
