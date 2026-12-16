@@ -294,6 +294,84 @@ impl Announcements {
     }
 }
 
+/// Where one client's keyboard focus lands, heard as the adapter tells a
+/// screen reader: each move raises `StateChanged` `focused` with detail 1
+/// on the node that gained it (`accesskit_atspi_common` 0.19's
+/// `focus_moved`), sent as the move is made. A walk that waits for each
+/// key's move before pressing the next does not step past what it is
+/// looking for, as a read after a key can: the read may still show the
+/// key before, and the next key then lands past the target (j293). A
+/// move heard late pairs a key with the move before it, so the walk that
+/// stops on a heard element listens a while longer for a gain after it
+/// and reads that the element holds focus (`page_to_top`).
+pub(crate) struct FocusMoves {
+    stream: zbus::MessageStream,
+    from: String,
+}
+
+impl FocusMoves {
+    /// Where `message` says focus landed, when it is this client's gain.
+    fn gained(&self, message: &zbus::Message) -> Option<ObjectRefOwned> {
+        let header = message.header();
+        if header.sender().map(zbus::names::UniqueName::as_str) != Some(self.from.as_str()) {
+            return None;
+        }
+        let (kind, detail1, _, _, _) = message.body().deserialize::<Event>().ok()?;
+        if kind != "focused" || detail1 != 1 {
+            return None;
+        }
+        ObjectRefOwned::try_from(&header).ok()
+    }
+
+    /// Forget every move heard within `quiet` of the last: what a click
+    /// or a key before the walk moved is not taken for the walk's first
+    /// key. A move sent later than `quiet` is still taken for it, which
+    /// `page_to_top` checks where it stops. Fails when moves go on past
+    /// [`PATIENCE`] (`drain_quiet`'s bound,
+    /// `drain_quiet_gives_up_on_a_stream_that_keeps_talking`).
+    pub(crate) async fn settle(&mut self, quiet: Duration) {
+        let drained = drain_quiet(&mut self.stream, quiet, PATIENCE).await;
+        assert!(
+            drained.is_some(),
+            "focus moves did not go quiet for {quiet:?} within {PATIENCE:?}"
+        );
+    }
+
+    /// Whether this client gains focus anywhere within `wait`: a key
+    /// pressed before the walk heard its own move is heard here.
+    pub(crate) async fn gains_within(&mut self, wait: Duration) -> bool {
+        use futures_util::StreamExt as _;
+        let deadline = tokio::time::Instant::now() + wait;
+        while let Ok(Some(Ok(message))) =
+            tokio::time::timeout_at(deadline, self.stream.next()).await
+        {
+            if self.gained(&message).is_some() {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Take what `stream` sends until it sends nothing for `quiet`: answers
+/// how many items it took, or `None` once `limit` has passed with items
+/// still coming (`drain_quiet_gives_up_on_a_stream_that_keeps_talking`).
+async fn drain_quiet<S>(stream: &mut S, quiet: Duration, limit: Duration) -> Option<usize>
+where
+    S: futures_util::Stream + Unpin,
+{
+    use futures_util::StreamExt as _;
+    let deadline = tokio::time::Instant::now() + limit;
+    let mut taken = 0;
+    while let Ok(Some(_)) = tokio::time::timeout(quiet, stream.next()).await {
+        taken += 1;
+        if tokio::time::Instant::now() >= deadline {
+            return None;
+        }
+    }
+    Some(taken)
+}
+
 /// One client's window on the bus.
 pub(crate) struct Window<'b> {
     bus: &'b Bus,
@@ -318,6 +396,62 @@ impl Window<'_> {
             stream,
             from: self.app.name().expect("a bus name").to_string(),
             heard: Vec::new(),
+        }
+    }
+
+    /// Start hearing where this client's focus lands, from the moves made
+    /// now on. The rule names the client and the `focused` state, so no
+    /// other application's traffic, nor this one's other states (a node
+    /// removed raises `defunct`), reaches the stream: it would hold off
+    /// [`FocusMoves::settle`]'s quiet, and a stream left unread while the
+    /// tree is read fills its channel and stalls the connection's reader
+    /// (zbus 5's per-rule broadcast, 64 deep).
+    pub(crate) async fn focus_moves(&self) -> FocusMoves {
+        let from = self.app.name().expect("a bus name").to_string();
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .sender(from.as_str())
+            .expect("a sender")
+            .interface("org.a11y.atspi.Event.Object")
+            .expect("an interface")
+            .member("StateChanged")
+            .expect("a member")
+            .arg(0, "focused")
+            .expect("an arg0")
+            .build();
+        let stream = zbus::MessageStream::for_match_rule(rule, &self.bus.conn, None)
+            .await
+            .expect("the bus takes the match");
+        FocusMoves { stream, from }
+    }
+
+    /// The element focus lands on next, heard from `moves`. A node gone
+    /// before it is read is passed over for the move after it. Fails when
+    /// no move is heard within [`PATIENCE`]: a key that moved no focus a
+    /// screen reader is told of (Slint gives the adapter a focused item's
+    /// nearest accessible one, so a stop inside the node that held focus
+    /// would be one).
+    pub(crate) async fn next_focused(
+        &self,
+        moves: &mut FocusMoves,
+        log: impl Fn() -> String,
+    ) -> Element {
+        use futures_util::StreamExt as _;
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            let next = tokio::time::timeout_at(deadline, moves.stream.next()).await;
+            let Ok(Some(Ok(message))) = next else {
+                panic!("no focus move heard within {PATIENCE:?}\n{}", log());
+            };
+            let Some(at) = moves.gained(&message) else {
+                continue;
+            };
+            let Ok(node) = at.as_accessible_proxy(&self.bus.conn).await else {
+                continue;
+            };
+            if let Some(element) = self.element(&node, at.clone()).await {
+                return element;
+            }
         }
     }
 
@@ -681,6 +815,33 @@ pub(crate) fn describe(tree: &[Element]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `drain_quiet` ends at its limit on a stream that sends faster than
+    /// its quiet for ever, and answers what it took from one that stops.
+    /// Mutation: the limit's check dropped from the loop, and the first
+    /// case runs to the outer bound and fails there.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn drain_quiet_gives_up_on_a_stream_that_keeps_talking() {
+        let quiet = Duration::from_millis(100);
+        let limit = Duration::from_millis(500);
+        let mut talking = Box::pin(futures_util::stream::unfold((), |()| async {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            Some(((), ()))
+        }));
+        let started = tokio::time::Instant::now();
+        let outcome = tokio::time::timeout(limit * 10, drain_quiet(&mut talking, quiet, limit))
+            .await
+            .expect("the drain ended at its own limit");
+        assert_eq!(outcome, None, "a stream that keeps talking is not quiet");
+        assert!(
+            started.elapsed() < limit * 2,
+            "ended near its limit: {:?}",
+            started.elapsed()
+        );
+
+        let mut three = futures_util::stream::iter([1, 2, 3]);
+        assert_eq!(drain_quiet(&mut three, quiet, limit).await, Some(3));
+    }
 
     /// An object whose method is called and never answered: the adapter
     /// that is connected and silent.

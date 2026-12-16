@@ -6368,6 +6368,15 @@ export component AppWindow inherits Window {
     // steps aside keeps the height it would take back.
     property <length> composer-height: 48px;
     property <length> bar-height: 64px;
+    // The card pages' app bar, measured as `bar-height` is: its overflow
+    // menus hang from the button centred in it, however tall a title and
+    // subtitle at a large text size make it.
+    property <length> cards-bar-height: 64px;
+    // Under the overflow, at the bar's end: the page's 12 px of padding
+    // down, then the 48 px button centred in the bar
+    // (cards.rs' `a_tall_cards_bar_keeps_its_menus_under_the_overflow`,
+    // identities.rs' `a_tall_identity_bar_keeps_its_menu_under_the_overflow`).
+    property <length> cards-menu-y: root.safe-area-insets.top + 12px + (root.cards-bar-height + 48px) / 2;
     property <length> notice-height: 0px;
     // The pane carries the P-up notice only on a wide window, below every
     // other notice (unlock note section 4).
@@ -8783,6 +8792,8 @@ export component AppWindow inherits Window {
                 cards-bar := Rectangle {
                     min-height: max(64px, cards-row.min-height);
                     preferred-height: max(64px, cards-row.preferred-height);
+                    init => { root.cards-bar-height = self.height; }
+                    changed height => { root.cards-bar-height = self.height; }
                     IconButton {
                         x: root.rtl ? parent.width - self.width : 0px;
                         y: (parent.height - self.height) / 2;
@@ -8996,6 +9007,7 @@ export component AppWindow inherits Window {
                                         text: root.contact-photo-source;
                                         wrap: word-wrap;
                                         min-height: self.preferred-height;
+                                        min-width: 0px;
                                         font-size: Type.body-medium;
                                         color: Palette.on-surface-variant;
                                         accessible-role: text;
@@ -9029,6 +9041,7 @@ export component AppWindow inherits Window {
                                 text: root.contact-name-source;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 accessible-role: text;
@@ -9071,6 +9084,12 @@ export component AppWindow inherits Window {
                                     color: Palette.on-surface;
                                     wrap: word-wrap;
                                     min-height: self.preferred-height;
+                                    // A wrapped Text's implicit minimum width is its
+                                    // longest word, and the title holds a whole
+                                    // 52-character PeerId: without this the page's
+                                    // column is laid out wider than a narrow window
+                                    // (tests/cards.rs, `the_contact_page_stays_inside_a_narrow_window`).
+                                    min-width: 0px;
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
@@ -9187,6 +9206,8 @@ export component AppWindow inherits Window {
                                     text: route.fingerprint;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
+                                    wrap: char-wrap;
+                                    min-height: self.preferred-height;
                                     color: Palette.on-surface;
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
@@ -9195,6 +9216,7 @@ export component AppWindow inherits Window {
                                     text: line;
                                     wrap: word-wrap;
                                     min-height: self.preferred-height;
+                                    min-width: 0px;
                                     font-size: Type.body-medium;
                                     color: Palette.on-surface;
                                     accessible-role: text;
@@ -9205,6 +9227,7 @@ export component AppWindow inherits Window {
                                 text: root.contact-shares-note;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 accessible-role: text;
@@ -12223,7 +12246,7 @@ export component AppWindow inherits Window {
         if root.own-menu-open && root.own-overflow-shown: Rectangle {
             x: root.rtl ? root.pane-left + 8px
                 : root.width - self.width - root.safe-area-insets.right - 8px;
-            y: root.safe-area-insets.top + 72px;
+            y: root.cards-menu-y;
             width: max(200px, own-menu-items.preferred-width);
             height: own-menu-items.preferred-height;
             background: Palette.surface-container-high;
@@ -12281,7 +12304,7 @@ export component AppWindow inherits Window {
         if root.contact-menu-open && root.cards-page == CardsPage.contact: Rectangle {
             x: root.rtl ? root.pane-left + 8px
                 : root.width - self.width - root.safe-area-insets.right - 8px;
-            y: root.safe-area-insets.top + 72px;
+            y: root.cards-menu-y;
             width: max(200px, contact-menu-items.preferred-width);
             height: contact-menu-items.preferred-height;
             background: Palette.surface-container-high;

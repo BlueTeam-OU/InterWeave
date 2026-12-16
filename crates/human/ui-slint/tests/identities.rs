@@ -1625,6 +1625,67 @@ fn open_remove(view: &mut View, model: &mut UiModel, tag: &str) {
     assert!(view.window().get_id_remove().open, "the dialog drawn");
 }
 
+/// PR #910 r9: an identity's page names whose it is under its title, so
+/// at 200 % text its app bar grows past the 72 px below the safe area
+/// where the overflow's menu once hung, which put the menu over its
+/// button. The bar is measured, and the menu hangs from the button's
+/// bottom edge, in either direction and at either width (the contact's
+/// page is cards.rs' `a_tall_cards_bar_keeps_its_menus_under_the_overflow`).
+/// Mutation: the identity menu's `y` back at `safe-area-insets.top + 72px`
+/// (as run: fails at its first pass, Make default's top at 80 px, over
+/// the button's bottom at 85.5).
+#[test]
+fn a_tall_identity_bar_keeps_its_menu_under_the_overflow() {
+    const NEAR: f32 = 0.5;
+    for rtl in [false, true] {
+        for width in [360.0_f32, 1000.0] {
+            let how = format!("rtl={rtl} width={width}");
+            let (mut view, mut model) = paged(&["a", "b"], "b", width);
+            text_size(&view, 28.0);
+            view.window().set_rtl(rtl);
+            turn(&mut view, &mut model);
+            settle_focus();
+            let button = common::Edges::of(&overflow_button(&view));
+            // The bar this case is about: grown past the old fixed place,
+            // so a menu still hung there would start above the button's
+            // bottom edge.
+            assert!(
+                button.bottom > 72.0 + 4.0,
+                "{how}: the bar taller than the old 72 px place: button bottom {}",
+                button.bottom
+            );
+            open_overflow(&view);
+            let first = view
+                .window()
+                .get_own_overflow()
+                .row_data(0)
+                .expect("an item")
+                .text
+                .to_string();
+            let item = common::Edges::of(&one(&view, &first));
+            // The menu's top at the button's bottom edge, its first item
+            // under the menu's 8 px of padding.
+            assert!(
+                (item.top - (button.bottom + 8.0)).abs() < NEAR,
+                "{how}: the menu hangs from its button: {first:?} top {}, button bottom {}",
+                item.top,
+                button.bottom
+            );
+            assert!(
+                item.left <= button.left && item.right >= button.right,
+                "{how}: the menu under its button: {first:?} {}..{}, button {}..{}",
+                item.left,
+                item.right,
+                button.left,
+                button.right
+            );
+            i_slint_core::window::WindowInner::from_pub(view.window().window())
+                .context()
+                .set_platform_default_font_size(None);
+        }
+    }
+}
+
 /// Identities §11's reading order of an identity's page: as the card
 /// editor's, then `IdentityAlias` and its Copy, then the overflow button
 /// when it is drawn -- though the button stands in the app bar, Tab

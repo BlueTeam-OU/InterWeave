@@ -771,9 +771,25 @@ fn a_row_named_by_focus_before_it_is_placed_moves_nothing_when_placed() {
     );
 }
 
+/// The handle of the message row whose body is exactly `body`: what a
+/// focus id names it by.
+fn handle_of(view: &View, body: &str) -> i32 {
+    let messages = view.window().get_messages();
+    (0..messages.row_count())
+        .filter_map(|i| messages.row_data(i))
+        .find(|m| {
+            m.label
+                .split(": ")
+                .nth(1)
+                .is_some_and(|b| b.split('.').next() == Some(body))
+        })
+        .map(|m| m.handle)
+        .expect("a row with that body")
+}
+
 /// Focus on the line when its count reaches zero goes to the row that was
-/// just below it, as app-placed focus (section 7's table). Mutation: focus
-/// left on the line no longer drawn.
+/// just below it, as app-placed focus (section 7's table). Mutations: focus
+/// left on the line no longer drawn; sent to another row than the one below.
 #[test]
 fn focus_on_the_line_at_zero_goes_to_the_row_below() {
     let mut view = view();
@@ -791,14 +807,17 @@ fn focus_on_the_line_at_zero_goes_to_the_row_below() {
     view.render(&model);
     apply(&mut view, &mut model);
     settle();
-    let focus = view.window().get_focus_id().to_string();
-    assert!(focus.starts_with("item:"), "on the row below: {focus}");
+    assert_eq!(
+        view.window().get_focus_id(),
+        format!("item:{}", handle_of(&view, "message 11")),
+        "on the row that was just below"
+    );
 }
 
 /// Focus on a pressed Try again, once its page arrives, goes to the item
 /// that was just below the failure row: the line, or with the line gone
-/// the row that was oldest (section 7's table). Mutation: focus left on
-/// the button no longer drawn.
+/// the row that was oldest (section 7's table). Mutations: focus left on
+/// the button no longer drawn; sent to another row than the one below.
 #[test]
 fn focus_on_a_pressed_try_again_goes_below_once_the_page_arrives() {
     let mut view = view();
@@ -841,8 +860,11 @@ fn focus_on_a_pressed_try_again_goes_below_once_the_page_arrives() {
     view.render(&model);
     apply(&mut view, &mut model);
     settle();
-    let focus = view.window().get_focus_id().to_string();
-    assert!(focus.starts_with("item:"), "on the row below: {focus}");
+    assert_eq!(
+        view.window().get_focus_id(),
+        format!("item:{}", handle_of(&view, "message 11")),
+        "on the row that was just below"
+    );
 }
 
 /// The view's own moves -- keeping the person's place as a page arrives

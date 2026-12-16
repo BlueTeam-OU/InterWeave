@@ -2368,6 +2368,80 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
     }
 }
 
+/// PR #910 r9: a card page's overflow menus hung at a fixed 72 px below
+/// the safe area, so a bar grown past it put the menu over its button.
+/// The bar is now measured as the conversation's is, and the menu hangs
+/// from the button's bottom edge however tall the bar, in either
+/// direction and at either width. A contact's title is one line and
+/// keeps its bar at 64 px at 200 % text (measured: More's bottom at 68),
+/// so this case draws it at 80 px text, past that, to hold the contact's
+/// menu to the measured place. The testing backend shapes with the host's
+/// fonts, so how tall a size draws the bar is the host's: at 40 px More's
+/// bottom was 79 here and 73 on CI's runner, under the premise's 76
+/// (#927's run 49601735331); at 80 px it is 122 here, 46 px over it.
+/// An identity's page, whose name under the title grows its bar at
+/// 200 %, is identities.rs'
+/// `a_tall_identity_bar_keeps_its_menu_under_the_overflow`. Mutation:
+/// the contact menu's `y` back at `safe-area-insets.top + 72px` (as
+/// run: fails at its first pass, Delete contact's top at 80 px against
+/// the button's bottom at 122).
+#[test]
+fn a_tall_cards_bar_keeps_its_menus_under_the_overflow() {
+    const NEAR: f32 = 0.5;
+    let text_size = |view: &View, px: Option<f32>| {
+        i_slint_core::window::WindowInner::from_pub(view.window().window())
+            .context()
+            .set_platform_default_font_size(px.map(i_slint_core::lengths::LogicalLength::new));
+    };
+    let under = |item: &ElementHandle, button: &common::Edges, how: &str| {
+        let item = common::Edges::of(item);
+        // The bar this case is about: grown past the old fixed place, so
+        // a menu still hung there would start above the button's bottom.
+        assert!(
+            button.bottom > 72.0 + 4.0,
+            "{how}: the bar taller than the old 72 px place: button bottom {}",
+            button.bottom
+        );
+        // The menu's top at the button's bottom edge, its first item under
+        // the menu's 8 px of padding.
+        assert!(
+            (item.top - (button.bottom + 8.0)).abs() < NEAR,
+            "{how}: the menu hangs from its button: item top {}, button bottom {}",
+            item.top,
+            button.bottom
+        );
+        assert!(
+            item.left <= button.left && item.right >= button.right,
+            "{how}: the menu under its button: item {}..{}, button {}..{}",
+            item.left,
+            item.right,
+            button.left,
+            button.right
+        );
+    };
+    for rtl in [false, true] {
+        for width in [360.0_f32, 1000.0] {
+            // A contact's page.
+            let how = format!("rtl={rtl} width={width} contact");
+            let mut view = second_view();
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 1600.0));
+            view.window().set_rtl(rtl);
+            text_size(&view, Some(80.0));
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            let button = common::Edges::of(&one(&view, text(UiText::ContactOptions)));
+            press(&view, text(UiText::ContactOptions));
+            settle();
+            under(&one(&view, text(UiText::DeleteContact)), &button, &how);
+            text_size(&view, None);
+        }
+    }
+}
+
 /// Contact-cards design section 6.3: Delete contact is the contact
 /// page's app-bar overflow, and acts at once with Undo. The page itself
 /// holds no Delete contact; the overflow button comes right after the
@@ -8351,4 +8425,148 @@ fn the_offer_scrolls_and_share_a_card_is_reached_in_a_short_pane_at_large_text()
         inside_the_offer_area(&view, &button[0]),
         "scrolled, inside the area"
     );
+}
+
+/// Every element of the window with a size lies inside it, in a narrow
+/// window: a `wrap: word-wrap` Text's implicit minimum width is its
+/// LONGEST WORD, and a peer's 52-character `PeerId` is one word, so a
+/// column holding such a Text widened past the window and cut its Name
+/// field and route lines at the right edge. The word-wrapped Texts take
+/// `min-width: 0px` (see `ui/app.slint`); a `char-wrap` Text keeps no
+/// lower bound of its own (i-slint-core 1.18 `items/text.rs`). No
+/// element is excused here: the pages checked have no horizontally
+/// scrolled or deliberately off-screen content. Mutation: remove the
+/// route title's `min-width: 0px` (its `DirectTitle` holds the whole
+/// `PeerId`).
+fn outside_the_window(view: &View, width: f32) -> Vec<String> {
+    use i_slint_backend_testing::ElementQuery;
+    let mut offenders = Vec::new();
+    for e in ElementQuery::from_root(view.window()).find_all() {
+        let edges = common::Edges::of(&e);
+        if e.size().width <= 0.0 || e.size().height <= 0.0 {
+            continue;
+        }
+        // The two live-region Texts sit in a 1 px clipped Rectangle at
+        // the window's corner: deliberately a point, drawn nowhere and
+        // kept in the accessibility tree for a screen reader
+        // (`ui/app.slint`, `announce-a`).
+        if e.id()
+            .is_some_and(|id| id.ends_with("::announce-a") || id.ends_with("::announce-b"))
+        {
+            continue;
+        }
+        if edges.left < -0.5 || edges.right > width + 0.5 {
+            offenders.push(format!(
+                "{} id {:?} label {:?}: left {} right {} (window {width})",
+                e.type_name().unwrap_or_default(),
+                e.id(),
+                e.accessible_label(),
+                edges.left,
+                edges.right,
+            ));
+        }
+    }
+    offenders
+}
+
+fn set_width(view: &View, width: f32) {
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(width, 900.0));
+    slint::platform::update_timers_and_animations();
+}
+
+fn assert_inside(view: &View, width: f32, what: &str) {
+    let offenders = outside_the_window(view, width);
+    assert!(
+        offenders.is_empty(),
+        "{what} at {width}: {} outside:\n{}",
+        offenders.len(),
+        offenders.join("\n")
+    );
+}
+
+#[test]
+fn the_contact_page_stays_inside_a_narrow_window() {
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            set_width(&view, width);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            assert_inside(&view, width, &format!("contact page, rtl {rtl}"));
+        }
+    }
+}
+
+#[test]
+fn the_contact_page_opened_wide_and_narrowed_stays_inside() {
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            set_width(&view, 1000.0);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            set_width(&view, width);
+            assert_inside(&view, width, &format!("narrowed contact page, rtl {rtl}"));
+        }
+    }
+}
+
+#[test]
+fn the_own_card_page_stays_inside_a_narrow_window() {
+    use interweave_human_ui_model::{KeyProblem, OwnKey};
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            set_width(&view, width);
+            let mut model = UiModel::new();
+            model.identity_shown(IdentityView {
+                key: OwnKey::Ready {
+                    fingerprint: "0123456789abcdef".to_owned(),
+                },
+                ..keyless(KeyProblem::Damaged)
+            });
+            own_card(&mut view, &mut model);
+            assert_inside(&view, width, &format!("own card page, rtl {rtl}"));
+        }
+    }
+}
+
+#[test]
+fn the_add_contact_form_stays_inside_a_narrow_window() {
+    use interweave_human_ui_model::AddFrom;
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            for from in [AddFrom::Identities, AddFrom::Card] {
+                let (view, _model, _root) = add_form(from, true, width);
+                view.window().set_rtl(rtl);
+                set_width(&view, width);
+                assert_inside(&view, width, &format!("add form {from:?}, rtl {rtl}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_contacts_list_stays_inside_a_narrow_window() {
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            set_width(&view, width);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P), contact("c2", "Bo", Q)]);
+            view.render(&model);
+            open_contacts(&mut view, &mut model);
+            assert_inside(&view, width, &format!("contacts list, rtl {rtl}"));
+        }
+    }
 }
