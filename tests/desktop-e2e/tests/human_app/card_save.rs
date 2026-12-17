@@ -48,6 +48,36 @@ const PHOTO_HOLD: &str = "INTERWEAVE_TEST_OWN_PHOTO_HOLD_FILE";
 /// app-core's `OWN_SAVE_HOLD_FILE_VARIABLE`.
 const SAVE_HOLD: &str = "INTERWEAVE_TEST_OWN_SAVE_HOLD_FILE";
 
+/// The variable naming a directory for pictures of the display, taken
+/// when set, for a person to look at what a case drove; unset, none.
+const SHOTS: &str = "INTERWEAVE_CARD_SAVE_SHOTS";
+
+/// The whole test display as `<SHOTS>/<name>.png`, by `ImageMagick`'s
+/// `import`, when [`SHOTS`] is set.
+fn shot(name: &str) {
+    if let Some(dir) = std::env::var_os(SHOTS) {
+        // The tree is read before the frame that shows it is drawn.
+        std::thread::sleep(Duration::from_millis(500));
+        let to = PathBuf::from(dir).join(format!("{name}.png"));
+        let took = std::process::Command::new("import")
+            .args(["-window", "root"])
+            .arg(&to)
+            .status()
+            .expect("import runs");
+        assert!(took.success(), "a picture at {}", to.display());
+    }
+}
+
+/// [`shot`] at the window's size, then at a phone's width.
+fn shots(pid: u32, name: &str) {
+    if std::env::var_os(SHOTS).is_some() {
+        shot(&format!("{name}-wide"));
+        display::resize(pid, 360, 740);
+        shot(&format!("{name}-360"));
+        display::resize(pid, 1000, 740);
+    }
+}
+
 const BACKSPACE: u32 = 0xff08;
 const END: u32 = 0xff57;
 
@@ -232,17 +262,23 @@ async fn type_name(run: &Run<'_>, name: &str) {
     hand.click(run.pid, left + width / 2, top + height / 2);
     until_focused(&run.window, "the name field", field, &log).await;
     hand.key(END);
-    for _ in 0..40 {
+    // Past the longest it starts with: the route label, a whole PeerId.
+    for _ in 0..80 {
         hand.key(BACKSPACE);
     }
     hand.type_text(name);
     let deadline = tokio::time::Instant::now() + PATIENCE;
     loop {
         let typed = run.window.until("the name field", field, &log).await;
-        if run.window.text_of(&typed).await == name {
+        let now = run.window.text_of(&typed).await;
+        if now == name {
             return;
         }
-        assert!(tokio::time::Instant::now() < deadline, "typed\n{}", log());
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the field holds {now:?}, not {name:?}\n{}",
+            log()
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -360,6 +396,7 @@ async fn a_save_the_store_refuses_leaves_the_editor_open_with_its_line() {
         &log,
     )
     .await;
+    shots(run.pid, "a-not-saved");
     let said = heard.within(Duration::from_secs(2)).await;
     assert!(
         !said.iter().any(|s| s == text(UiText::CardNotSaved)),
@@ -423,6 +460,7 @@ async fn a_save_waits_for_its_photo_and_holds_back_until_it_ends() {
         .await;
     save(&run).await;
     until_saving(&run).await;
+    shots(run.pid, "b-saving");
     // Tab goes round without stopping on a field or the photo's buttons.
     for _ in 0..12 {
         display::tab();
@@ -529,6 +567,7 @@ async fn a_save_whose_photo_cannot_be_used_writes_nothing_and_says_so_once() {
         &log,
     )
     .await;
+    shots(run.pid, "d-photo-line");
     let said = heard.until(text(UiText::CardNotSavedPhoto), &log).await;
     let said_after = heard.within(Duration::from_secs(2)).await;
     let all: Vec<_> = said.iter().chain(said_after.iter()).collect();
@@ -599,6 +638,7 @@ async fn a_save_whose_photo_is_slow_ends_at_30_seconds_and_not_before() {
     .await;
     let ended = pressed.elapsed();
     assert!(ended >= Duration::from_secs(30), "{ended:?}");
+    shots(run.pid, "d2-slow");
     assert!(
         shows(&run.window, named(text(UiText::CardPhotoPreparing))).await,
         "still preparing"

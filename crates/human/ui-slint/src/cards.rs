@@ -806,6 +806,9 @@ pub(crate) struct CardScreens {
     /// letting go: `true` for the model of a page behind the front
     /// (`View::take_own_save_owed`).
     own_save_owed: Option<bool>,
+    /// Where a Save that wrote nothing puts focus, asked at the next
+    /// render (`View::render_own_save`).
+    own_focus_owed: Option<&'static str>,
     /// The photo the editor's circle was last given, once it was given
     /// one: redrawn whenever what it should show changes, a saved card's
     /// photo included, not only when the step does (#449 F1).
@@ -1497,6 +1500,18 @@ impl View {
     fn render_own_save(&mut self, model: &UiModel, window: &AppWindow) {
         let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
         let state = model.own_save();
+        // Where the last ending put focus, asked one render after the one
+        // that drew it: the line is made by that render, and a Save
+        // refused at once ends while Save's own focus request is still
+        // pending, which the ending's would only replace -- one bump,
+        // which a control made in the same render does not see
+        // (`View::focus_key_after_draw`; desktop-e2e's card_save.rs,
+        // `a_save_the_store_refuses_leaves_the_editor_open_with_its_line`).
+        if let Some(to) = self.cards.own_focus_owed.take()
+            && shown
+        {
+            self.focus_key_after_draw(to.to_owned());
+        }
         if !shown {
             self.cards.own_save_watched = false;
         } else if state == OwnSaveState::Saving {
@@ -1514,7 +1529,8 @@ impl View {
                         "own-not-saved"
                     };
                     if !window.invoke_own_save_ended(false, to.into()) {
-                        self.focus_key_after_draw(to.to_owned());
+                        self.cards.own_focus_owed = Some(to);
+                        self.wake_after(std::time::Duration::ZERO);
                     }
                 }
                 // Refused before it ran: nothing to end.
