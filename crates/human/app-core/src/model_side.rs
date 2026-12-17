@@ -13,8 +13,9 @@ use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
     AddDone, AddEnding, AddForm, AddIntent, AddValues, ChannelAct, ConnectGate, ConversationKey,
     FrontOutcome, HeldChange, HeldIdentity, HeldProblem, Identities, IdentityIntent, IdentityKey,
-    Intent, JoinOutcome, Leave, LeaveEnding, MigratedNotice, NotificationOpened, RemoveEnding,
-    StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
+    Intent, JoinOutcome, Leave, LeaveEnding, MigratedNotice, NotificationOpened, OwnSaveEnd,
+    OwnSaveState, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent,
+    WindowEvent, WindowInput,
 };
 use interweave_transport_api::{ChannelId, EndpointId};
 
@@ -2136,6 +2137,23 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
     }
 
+    /// A Save of the own card ended: `Done` (`why` `None`) only once the
+    /// store wrote it (`FacadeSide`'s `own_saves_due`), what the editor
+    /// closes on; `Failed`, the editor keeps what it held and the line
+    /// above Save says why (contact-cards design 5.2). Any other command
+    /// changes nothing here.
+    fn own_save_told(&mut self, command: &Command, why: Option<Failure>) {
+        if !matches!(command, Command::SetOwnCard { .. }) {
+            return;
+        }
+        self.model.own_save_ended(match why {
+            None => OwnSaveEnd::Written,
+            Some(Failure::PhotoUnusable) => OwnSaveEnd::PhotoUnusable,
+            Some(Failure::PhotoNotReady) => OwnSaveEnd::PhotoNotReady,
+            Some(_) => OwnSaveEnd::NotWritten,
+        });
+    }
+
     fn apply_update(&mut self, update: Update) {
         match update {
             Update::Started(start) => self.started(*start),
@@ -2282,9 +2300,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             Update::Done(Command::JoinChannel(_) | Command::JoinAgain(_)) => {}
             Update::Done(command) => {
                 self.in_flight.remove(&InFlight::of(&command));
+                self.own_save_told(&command, None);
             }
             Update::Failed { command, why } => {
                 self.in_flight.remove(&InFlight::of(&command));
+                self.own_save_told(&command, Some(why));
                 // A Join that ends failed -- the store unread, or no
                 // service to carry it -- ends on the Join page too; one
                 // already ended is not running, and this changes nothing.
@@ -2858,6 +2878,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
             Intent::ShareCard(key) => Command::ShareCard(key),
             Intent::ShareCardWithoutPhoto(key) => Command::ShareCardWithoutPhoto(key),
+            // While a Save runs the photo's buttons are not operable, so
+            // what is written is what the person saw when they chose Save
+            // (contact-cards design 5.2, "While Save runs").
+            Intent::ChooseOwnPhoto(_) | Intent::RemoveOwnPhoto
+                if self.model.own_save() == OwnSaveState::Saving =>
+            {
+                return None;
+            }
             Intent::ChooseOwnPhoto(chosen) => {
                 let seq = self.model.own_photo_chosen();
                 let basis = self.model.own_photo_basis();
@@ -2878,8 +2906,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 surname,
                 photo,
             } => {
-                // Saved, or saved without it: the editor's choice is done.
-                self.model.own_photo_forgotten();
+                // The editor keeps its photo until the Save's ending says
+                // it was written (`own_save_ended`); a second Save while
+                // one runs asks nothing (design 5.2, "While Save runs").
+                if !self.model.own_save_started() {
+                    return None;
+                }
                 Command::SetOwnCard {
                     name,
                     surname,

@@ -344,6 +344,20 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// an earlier one and none is dropped (contact-cards design 5.2:
     /// "Save waits for it"; #449 F3).
     own_saves: VecDeque<OwnSave>,
+    /// How many times the editor's photo changed hands: each photo
+    /// command and each Save that takes it counts one. A Save that wrote
+    /// nothing gives its photo back only while this is still the count it
+    /// took it at, so no later choice is overwritten.
+    own_photo_epoch: u64,
+    /// TEST/DEBUG BUILDS ONLY: the file whose existence holds the own
+    /// photo's preparations ([`crate::test_hooks::OWN_PHOTO_HOLD_FILE_VARIABLE`]).
+    #[cfg(feature = "test-hooks")]
+    own_photo_hold: Option<std::path::PathBuf>,
+    /// TEST/DEBUG BUILDS ONLY: the file whose existence holds the own
+    /// card's Saves from starting their write
+    /// ([`crate::test_hooks::OWN_SAVE_HOLD_FILE_VARIABLE`]).
+    #[cfg(feature = "test-hooks")]
+    own_save_hold: Option<std::path::PathBuf>,
     /// How many stored rows have been read and decoded ([`Self::rows_read`]).
     rows_read: u64,
     /// The card rows a page set aside that were already told as
@@ -540,16 +554,46 @@ enum OwnPhoto {
 /// behind a long command learns its ending only when that command ends;
 /// and a photo that was still being prepared counts as ready at the
 /// `now` of the call that first saw it arrive, not at its true moment.
+///
+/// Every Save ends exactly once, told as `Done` when its write landed
+/// and as `Failed` otherwise, never `Done` at the press
+/// (`a_saves_done_comes_once_and_only_once_it_is_written`): before its
+/// photo, a photo still being prepared [`crate::OWN_PHOTO_WAIT_MS`] after
+/// the press ends it [`Failure::PhotoNotReady`] at the first turn at or
+/// past that bound, and one that comes back unusable ends it
+/// [`Failure::PhotoUnusable`]; nothing is written in either. One limit: a
+/// preparation whose unusable answer this side had taken, but the model
+/// not yet, when the person pressed Save is the editor's fallback
+/// already, so that Save writes the card without the new photo.
 struct OwnSave {
     command: Command,
     /// The editor's photo as the Save took it: held, or still being
     /// prepared.
     photo: OwnPhoto,
+    /// The photo it waited for came back unusable: `photo` holds what it
+    /// fell back to, which goes back to the editor.
+    unusable: bool,
+    /// [`FacadeSide::own_photo_epoch`] once it took the photo.
+    epoch: u64,
     /// When the person pressed Save, on the caller's clock.
     asked_at: u64,
     /// When the photo was ready: the press for a held photo, the call that
     /// saw a prepared one arrive otherwise.
     ready_at: Option<u64>,
+}
+
+/// What a Save writes for the own card's photo, resolved against what the
+/// editor held.
+#[derive(Clone, Copy)]
+enum OwnCardPhoto<'a> {
+    /// The card's, as it is.
+    Keep,
+    /// None.
+    Remove,
+    /// These bytes, which this side prepared.
+    Prepared(&'a [u8]),
+    /// An image as its file holds it, prepared as the write starts.
+    Chosen(&'a [u8]),
 }
 
 /// A contact's change held for its Undo, by the hold the model names it by.
@@ -647,6 +691,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             contact_holds: 0,
             own_photo: OwnPhoto::Held(Held::Card),
             own_saves: VecDeque::new(),
+            own_photo_epoch: 0,
+            #[cfg(feature = "test-hooks")]
+            own_photo_hold: crate::test_hooks::env_own_photo_hold_file(),
+            #[cfg(feature = "test-hooks")]
+            own_save_hold: crate::test_hooks::env_own_save_hold_file(),
             rows_read: 0,
             told_set_aside: ToldRows::default(),
             settings_acts: VecDeque::new(),
@@ -677,6 +726,24 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     }
 
     /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): lay
+    /// TEST/DEBUG BUILDS ONLY: hold every own photo preparation made from
+    /// now on while `file` exists, as
+    /// [`crate::test_hooks::OWN_PHOTO_HOLD_FILE_VARIABLE`] names one; `None`
+    /// lifts it for the preparations after.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_own_photos_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.own_photo_hold = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: hold the own card's Saves from starting
+    /// their write while `file` exists, as
+    /// [`crate::test_hooks::OWN_SAVE_HOLD_FILE_VARIABLE`] names one; `None`
+    /// lifts it.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_own_saves_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.own_save_hold = file;
+    }
+
     /// `faults` on this side's windowed reads.
     #[cfg(feature = "test-hooks")]
     #[must_use]
@@ -1576,9 +1643,27 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// The own card's photo, once a preparation is over: the editor's
-    /// preview, and the Saves that waited for theirs, in their order.
+    /// The own card's photo, once a preparation is over: the Saves that
+    /// waited for theirs, in their order, then the editor's preview --
+    /// after the Saves, so a photo a Save that wrote nothing gave back is
+    /// polled in the same turn.
     fn own_photo_turn(&mut self, now: u64, updates: &mut Vec<Update>) {
+        for save in &mut self.own_saves {
+            if let OwnPhoto::Preparing(preparing) = &save.photo
+                && let Answer::Came(prepared) = preparing.answer()
+            {
+                let OwnPhoto::Preparing(preparing) =
+                    std::mem::replace(&mut save.photo, OwnPhoto::Held(Held::Card))
+                else {
+                    continue;
+                };
+                let seq = preparing.seq;
+                save.unusable = prepared.is_none();
+                save.photo = OwnPhoto::Held(Held::prepared(prepared, seq, preparing.fallback));
+                save.ready_at = Some(now);
+            }
+        }
+        self.own_saves_due(now, updates);
         if let OwnPhoto::Preparing(preparing) = &self.own_photo
             && let Answer::Came(prepared) = preparing.answer()
         {
@@ -1594,75 +1679,113 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             };
             self.own_photo = OwnPhoto::Held(Held::prepared(prepared, seq, preparing.fallback));
         }
-        for save in &mut self.own_saves {
-            if let OwnPhoto::Preparing(preparing) = &save.photo
-                && let Answer::Came(prepared) = preparing.answer()
-            {
-                let OwnPhoto::Preparing(preparing) =
-                    std::mem::replace(&mut save.photo, OwnPhoto::Held(Held::Card))
-                else {
-                    continue;
-                };
-                let seq = preparing.seq;
-                save.photo = OwnPhoto::Held(Held::prepared(prepared, seq, preparing.fallback));
-                save.ready_at = Some(now);
-            }
-        }
-        self.own_saves_due(now, updates);
     }
 
-    /// Write the Saves at the queue's front whose photo is known, in their
-    /// order; one still waiting for its photo holds the rest. A Save whose
-    /// photo was ready [`crate::CHANGE_QUEUE_WAIT_MS`] or more before `now`
-    /// (counted from the later of the press and the photo's readiness) is
-    /// dropped with nothing written and ends [`Failure::NotStarted`]; the
-    /// ones behind it are judged in turn.
+    /// Decide the Saves at the queue's front, in their order, each ending
+    /// once: written and told `Done`, or told `Failed` with nothing
+    /// written. One still waiting for its photo holds the rest until
+    /// [`crate::OWN_PHOTO_WAIT_MS`] after its press, when it ends
+    /// [`Failure::PhotoNotReady`]; one whose photo came back unusable ends
+    /// [`Failure::PhotoUnusable`]; one whose photo was ready
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] or more before `now` (counted from
+    /// the later of the press and the photo's readiness) is dropped and
+    /// ends [`Failure::NotStarted`]. A Save that wrote nothing gives the
+    /// editor back the photo it took. The ones behind are judged in turn.
     fn own_saves_due(&mut self, now: u64, updates: &mut Vec<Update>) {
-        while self
-            .own_saves
-            .front()
-            .is_some_and(|save| matches!(save.photo, OwnPhoto::Held(_)))
-        {
+        while let Some(front) = self.own_saves.front() {
+            let why = match &front.photo {
+                OwnPhoto::Preparing(_)
+                    if now.saturating_sub(front.asked_at) >= crate::OWN_PHOTO_WAIT_MS =>
+                {
+                    Some(Failure::PhotoNotReady)
+                }
+                OwnPhoto::Preparing(_) => break,
+                OwnPhoto::Held(_) if front.unusable => Some(Failure::PhotoUnusable),
+                OwnPhoto::Held(_) => {
+                    let ready = front
+                        .ready_at
+                        .map_or(front.asked_at, |at| at.max(front.asked_at));
+                    if now.saturating_sub(ready) >= crate::CHANGE_QUEUE_WAIT_MS {
+                        Some(Failure::NotStarted)
+                    } else if self.own_save_held() {
+                        break;
+                    } else {
+                        None
+                    }
+                }
+            };
             let Some(OwnSave {
                 command,
-                photo: OwnPhoto::Held(held),
-                asked_at,
-                ready_at,
+                photo,
+                epoch,
+                ..
             }) = self.own_saves.pop_front()
             else {
-                continue;
+                break;
             };
-            let ready = ready_at.map_or(asked_at, |at| at.max(asked_at));
-            if now.saturating_sub(ready) >= crate::CHANGE_QUEUE_WAIT_MS {
-                updates.push(Update::Failed {
-                    command,
-                    why: Failure::NotStarted,
-                });
-                continue;
-            }
-            let Command::SetOwnCard {
-                name,
-                surname,
-                photo,
-            } = &command
-            else {
-                continue;
+            let ended = match (why, &photo) {
+                (Some(why), _) => Err(why),
+                (None, OwnPhoto::Held(held)) => self.write_own_save(&command, held, updates),
+                // Decided above: a Save still waiting is never written.
+                (None, OwnPhoto::Preparing(_)) => Err(Failure::NotStarted),
             };
-            // The prepared photo names what the editor held: its bytes, no
-            // photo after a removal, or the card's own.
-            let (edit, prepared) = match (photo, held) {
-                (PhotoEdit::Prepared, Held::Photo { bytes, .. }) => {
-                    (PhotoEdit::Prepared, Some(bytes))
+            match ended {
+                Ok(()) => {
+                    // Measured with what it wrote, so the sheet it returns
+                    // to shows the new card's fit with the card.
+                    self.card_fit_due(updates);
+                    updates.push(Update::Done(command));
                 }
-                (PhotoEdit::Prepared, Held::Removed) => (PhotoEdit::Remove, None),
-                (PhotoEdit::Prepared, Held::Card) => (PhotoEdit::Keep, None),
-                (edit, _) => (edit.clone(), None),
-            };
-            if let Err(why) = self.set_own_card(name, surname.as_deref(), &edit, prepared, updates)
-            {
-                updates.push(Update::Failed { command, why });
+                Err(why) => {
+                    if self.own_photo_epoch == epoch {
+                        self.own_photo = photo;
+                    }
+                    updates.push(Update::Failed { command, why });
+                }
             }
         }
+    }
+
+    /// Write a Save of the own card, its photo resolved against `held`,
+    /// what the editor held when it took it: the prepared photo's bytes,
+    /// no photo after a removal, or the card's own.
+    fn write_own_save(
+        &mut self,
+        command: &Command,
+        held: &Held,
+        updates: &mut Vec<Update>,
+    ) -> Result<(), Failure> {
+        let Command::SetOwnCard {
+            name,
+            surname,
+            photo,
+        } = command
+        else {
+            return Err(Failure::Refused);
+        };
+        let photo = match (photo, held) {
+            (PhotoEdit::Prepared, Held::Photo { bytes, .. }) => OwnCardPhoto::Prepared(bytes),
+            (PhotoEdit::Prepared, Held::Removed) | (PhotoEdit::Remove, _) => OwnCardPhoto::Remove,
+            (PhotoEdit::Prepared, Held::Card) | (PhotoEdit::Keep, _) => OwnCardPhoto::Keep,
+            (PhotoEdit::Chosen(chosen), _) => OwnCardPhoto::Chosen(chosen),
+        };
+        self.set_own_card(name, surname.as_deref(), photo, updates)
+    }
+
+    /// Whether a test holds the own card's Saves from starting their
+    /// write ([`crate::test_hooks::OWN_SAVE_HOLD_FILE_VARIABLE`]): never in
+    /// a build without the hooks.
+    #[cfg(feature = "test-hooks")]
+    fn own_save_held(&self) -> bool {
+        self.own_save_hold
+            .as_ref()
+            .is_some_and(|file| file.exists())
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    #[allow(clippy::unused_self, reason = "the hooked build reads its own")]
+    const fn own_save_held(&self) -> bool {
+        false
     }
 
     /// The own card's photo and its Save (contact-cards design 5.2).
@@ -1687,13 +1810,23 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                     OwnPhoto::Preparing(preparing) => preparing.fallback,
                 };
                 let fallback = held.named(*basis);
+                self.own_photo_epoch += 1;
                 let chosen = chosen.clone();
                 let (answer, done) = std::sync::mpsc::channel();
+                #[cfg(feature = "test-hooks")]
+                let release_file = self.own_photo_hold.clone();
                 let spawned = std::thread::Builder::new()
                     .name("own-photo".to_owned())
                     .spawn(move || {
-                        let prepared = crate::card_photo::prepare_photo(&chosen).ok();
-                        let _ = answer.send(prepared.map(|p| p.bytes));
+                        let prepared = crate::card_photo::prepare_photo(&chosen)
+                            .ok()
+                            .map(|p| p.bytes);
+                        #[cfg(feature = "test-hooks")]
+                        let prepared = crate::test_hooks::own_photo_released(
+                            release_file.as_deref(),
+                            prepared,
+                        );
+                        let _ = answer.send(prepared);
                     });
                 self.own_photo = if spawned.is_ok() {
                     OwnPhoto::Preparing(Preparing {
@@ -1711,15 +1844,19 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 };
             }
             Command::ForgetOwnPhoto => {
+                self.own_photo_epoch += 1;
                 self.own_photo = OwnPhoto::Held(Held::Card);
             }
             Command::RemoveOwnPhoto => {
+                self.own_photo_epoch += 1;
                 self.own_photo = OwnPhoto::Held(Held::Removed);
             }
             Command::SetOwnCard { photo, .. } => {
                 // The editor's photo goes with the Save that names it; after
-                // any Save the editor starts again from the card, as the
-                // model's does.
+                // a Save that wrote the editor starts again from the card,
+                // as the model's does, and one that wrote nothing gives it
+                // back (`own_saves_due`).
+                self.own_photo_epoch += 1;
                 let held = std::mem::replace(&mut self.own_photo, OwnPhoto::Held(Held::Card));
                 let photo = if matches!(photo, PhotoEdit::Prepared) {
                     held
@@ -1732,6 +1869,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 self.own_saves.push_back(OwnSave {
                     command: command.clone(),
                     photo,
+                    unusable: false,
+                    epoch: self.own_photo_epoch,
                     asked_at,
                     ready_at,
                 });
@@ -1985,10 +2124,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             Command::ShareCardWithoutPhoto(key) => {
                 Box::pin(self.share_card(key, false, now, &mut updates)).await
             }
-            Command::PrepareOwnPhoto { .. }
-            | Command::ForgetOwnPhoto
-            | Command::RemoveOwnPhoto
-            | Command::SetOwnCard { .. } => {
+            // A Save is told `Done` or `Failed` where it ends, once
+            // (`own_saves_due`): never here, at the press, before its write.
+            Command::SetOwnCard { .. } => {
+                self.own_card_command(&command, asked_at, now, &mut updates);
+                return updates;
+            }
+            Command::PrepareOwnPhoto { .. } | Command::ForgetOwnPhoto | Command::RemoveOwnPhoto => {
                 self.own_card_command(&command, asked_at, now, &mut updates);
                 Ok(())
             }
@@ -2899,8 +3041,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         &mut self,
         name: &str,
         surname: Option<&str>,
-        photo: &PhotoEdit,
-        prepared: Option<Vec<u8>>,
+        photo: OwnCardPhoto<'_>,
         updates: &mut Vec<Update>,
     ) -> Result<(), Failure> {
         // The card is signed when it is shared, not when it is saved:
@@ -2917,12 +3058,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             .ensure_own_card(&endpoint, at)
             .map_err(|e| store_failure(&e))?;
         let photo = match photo {
-            PhotoEdit::Keep => current.photo,
-            // The photo this side prepared; one that could not be, or none
-            // held, leaves the card's as it was (design 5.2, "The photo").
-            PhotoEdit::Prepared => prepared.or(current.photo),
-            PhotoEdit::Remove => None,
-            PhotoEdit::Chosen(chosen) => Some(
+            OwnCardPhoto::Keep => current.photo,
+            // The photo this side prepared: a Save whose photo could not
+            // be prepared ended before this, having written nothing
+            // (`own_saves_due`), never falling back to the card's here.
+            OwnCardPhoto::Prepared(prepared) => Some(prepared.to_vec()),
+            OwnCardPhoto::Remove => None,
+            OwnCardPhoto::Chosen(chosen) => Some(
                 crate::card_photo::prepare_photo(chosen)
                     .map_err(|_| Failure::OutOfBounds)?
                     .bytes,

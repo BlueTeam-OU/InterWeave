@@ -233,6 +233,8 @@ pub(crate) fn problem_failure(problem: Problem) -> Option<Failure> {
         }
         Why::ServiceStopped => Failure::Refused(format!("{what}: the service was not running")),
         Why::NotStarted => Failure::Refused(format!("{what}: it waited too long to start")),
+        Why::PhotoUnusable => Failure::Refused(format!("{what}: the new photo cannot be used")),
+        Why::PhotoNotReady => Failure::Refused(format!("{what}: the new photo was not ready")),
     })
 }
 

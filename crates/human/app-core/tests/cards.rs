@@ -3282,9 +3282,11 @@ async fn a_chosen_photo_is_previewed_as_prepared_and_saved_by_save() {
 
 /// Design 5.2: "Save waits for it". A Save that reaches the facade while
 /// the chosen photo is still being prepared is carried out once it is,
-/// with that photo; one whose photo cannot be prepared saves the rest and
-/// keeps the card's photo. Mutation: the held Save dropped, or carried out
-/// before the photo is ready.
+/// with that photo; one whose photo cannot be prepared writes nothing,
+/// the name included ("A photo that cannot be used, found while Save
+/// waits for it"; `a_photo_unusable_while_save_waits_writes_nothing_then_save_keeps_the_old`).
+/// Mutation: the held Save dropped, or carried out before the photo is
+/// ready.
 #[tokio::test]
 async fn a_save_while_the_photo_is_prepared_waits_for_it() {
     let (a, _b) = FakeNetwork::pair(node(), node());
@@ -3310,30 +3312,538 @@ async fn a_save_while_the_photo_is_prepared_waits_for_it() {
         Some((64, 64)),
         "saved with the photo, never enlarged"
     );
+}
 
+/// A Save of the own card whose photo is held by the hook at `hold`
+/// (`FacadeSide::hold_own_photos_while`), the file made empty: held.
+fn hold_photos(root: &mut Root, hold: &std::path::Path) {
+    std::fs::write(hold, "").expect("held");
+    root.facade.hold_own_photos_while(Some(hold.to_owned()));
+}
+
+/// The own card's Saves told ended in `updates`: written (`Done`) or not
+/// (`Failed`, with why).
+fn save_endings(updates: &[Update]) -> Vec<Result<String, Failure>> {
+    updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::Done(Command::SetOwnCard { name, .. }) => Some(Ok(name.clone())),
+            Update::Failed {
+                command: Command::SetOwnCard { .. },
+                why,
+            } => Some(Err(*why)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The own card as the store holds it: its name and its photo's size.
+fn own_card_read_back(profile: &Profile) -> (String, Option<(u32, u32)>) {
+    let store = HumanStore::open_profile(
+        &profile.paths,
+        &FilesystemCustody,
+        &profile.key_id,
+        StoreOptions::default(),
+    )
+    .expect("store");
+    let card = store
+        .own_card(&profile.key_id)
+        .expect("read")
+        .expect("own card");
+    let size = card.photo.as_deref().map(|bytes| {
+        let image = image::load_from_memory(bytes).expect("a photo");
+        (image.width(), image.height())
+    });
+    (card.name, size)
+}
+
+/// Contact-cards design 5.2, "While Save runs": a Save is told `Done`
+/// only once its write landed, after the card it wrote, and exactly once;
+/// never at the press. A Save whose photo is held ends nothing while it
+/// waits, and once the photo is ready it is written and told `Done` once.
+/// Mutations: `Done` pushed at the press (as before this rule) -- the
+/// held Save is told done before its write; `Done` pushed both at the
+/// press and at the write -- twice.
+#[tokio::test]
+async fn a_saves_done_comes_once_and_only_once_it_is_written() {
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    let written = alice.facade.execute(save_named("Ada"), 1).await;
+    assert_eq!(save_endings(&written), vec![Ok("Ada".to_owned())], "once");
+    let card = written
+        .iter()
+        .position(|u| matches!(u, Update::IdentityShown(_)))
+        .expect("the card it wrote");
+    let done = written
+        .iter()
+        .position(|u| matches!(u, Update::Done(_)))
+        .expect("done");
+    assert!(card < done, "told after what it wrote: {written:?}");
+
+    let dir = common::private_tempdir();
+    let hold = dir.path().join("hold");
+    hold_photos(&mut alice, &hold);
+    let mut told = alice
+        .facade
+        .execute(
+            Command::PrepareOwnPhoto {
+                chosen: png(64, 64),
+                seq: 1,
+                basis: interweave_human_ui_model::PhotoBasis::Card,
+            },
+            2,
+        )
+        .await;
+    let pressed = alice
+        .facade
+        .execute(
+            Command::SetOwnCard {
+                name: "Bea".to_owned(),
+                surname: None,
+                photo: PhotoEdit::Prepared,
+            },
+            3,
+        )
+        .await;
+    assert_eq!(save_endings(&pressed), vec![], "nothing at the press");
+    for _ in 0..20 {
+        told.extend(alice.facade.turn(4).await);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(save_endings(&told), vec![], "nothing while the photo waits");
+    assert_eq!(own_card_read_back(&pa), ("Ada".to_owned(), None));
+    std::fs::write(&hold, "usable").expect("released");
+    for _ in 0..400 {
+        told.extend(alice.facade.turn(5).await);
+        if !save_endings(&told).is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for _ in 0..5 {
+        told.extend(alice.facade.turn(6).await);
+    }
+    assert_eq!(save_endings(&told), vec![Ok("Bea".to_owned())], "once");
+    assert_eq!(
+        own_card_read_back(&pa),
+        ("Bea".to_owned(), Some((64, 64))),
+        "written with its photo"
+    );
+}
+
+/// Design 5.2, "A Save that wrote nothing", the store refusing: the Save
+/// ends `Failed` with nothing written, the card read back as it was; the
+/// editor stays as before Save, its photo kept, and the line above Save
+/// is `CardNotSaved`; nothing says saved. Mutations: the editor's photo
+/// forgotten at the press (as before this rule); the refusal told `Done`.
+#[tokio::test]
+async fn a_save_the_store_refuses_writes_nothing_and_the_editor_keeps_its_photo() {
+    use interweave_human_ui_model::{NotSavedLine, NotSavedText, OwnPhotoStep, OwnSaveState};
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let store = HumanStore::open_profile(
+        &pa.paths,
+        &FilesystemCustody,
+        &pa.key_id,
+        StoreOptions::default(),
+    )
+    .expect("store");
+    let mut hook = store.handle_speaking_as(pa.key_id.clone());
+    let client = TransportClient::new(
+        a.clone(),
+        a.clone(),
+        store,
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![pa.key_id.clone()],
+            channels: vec![],
+            max_payload_bytes: 49_152,
+        },
+        Box::new(|| WALL),
+        0,
+    )
+    .expect("facade");
+    let mut side = FacadeSide::new(client, || WALL);
+    side.set_identity_key(key_of(&pa));
+    let mut alice = Root::new(side);
+    alice.pump(0).await;
+    alice.will(set_own(PhotoEdit::Keep));
+    alice.pump(1).await;
+    alice.will(Intent::ChooseOwnPhoto(png(64, 64)));
+    prepared(&mut alice, 2).await;
+    let Some(OwnPhotoStep::Prepared(preview)) = alice.model().own_photo().cloned() else {
+        panic!("prepared: {:?}", alice.model().own_photo());
+    };
+
+    hook.refuse_writes().expect("the hook runs");
+    let before = alice.updates.len();
+    alice.will(Intent::SetOwnCard {
+        name: "Bea".to_owned(),
+        surname: None,
+        photo: alice.model().own_photo_edit(),
+    });
+    alice.pump(600).await;
+    let endings = save_endings(&alice.updates[before..]);
+    assert!(
+        matches!(endings.as_slice(), [Err(_)]),
+        "one ending, not written: {endings:?}"
+    );
+    assert_eq!(
+        alice.model().own_save(),
+        OwnSaveState::NotSaved(NotSavedLine {
+            text: NotSavedText::NotSaved,
+            from_photo: false,
+        })
+    );
+    assert_eq!(
+        alice.model().own_photo(),
+        Some(&OwnPhotoStep::Prepared(preview)),
+        "the editor keeps its photo"
+    );
+    assert_eq!(alice.model().identity().expect("shown").name, "Ada");
+    drop(alice);
+    drop(hook);
+    assert_eq!(own_card_read_back(&pa), ("Ada".to_owned(), None));
+}
+
+/// Design 5.2, the queue's bound and the editor's photo: a Save dropped
+/// before its write gives the editor back the photo it took, so the next
+/// Save writes it. Mutation: the photo not given back -- the second Save
+/// keeps the card's none.
+#[tokio::test]
+async fn a_save_that_wrote_nothing_gives_the_editor_its_photo_back() {
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    alice.run(save_named("Ada"), 1).await;
+    alice
+        .run(
+            Command::PrepareOwnPhoto {
+                chosen: png(64, 64),
+                seq: 1,
+                basis: interweave_human_ui_model::PhotoBasis::Card,
+            },
+            2,
+        )
+        .await;
+    let mut seen = false;
+    for _ in 0..400 {
+        let updates = alice.facade.turn(3).await;
+        if updates
+            .iter()
+            .any(|u| matches!(u, Update::OwnPhotoPrepared { seq: 1, .. }))
+        {
+            seen = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(seen, "prepared");
+    let save = || Command::SetOwnCard {
+        name: "Bea".to_owned(),
+        surname: None,
+        photo: PhotoEdit::Prepared,
+    };
+    let dropped = alice
+        .facade
+        .execute_asked(save(), 100, 100 + CHANGE_QUEUE_WAIT_MS)
+        .await;
+    assert_eq!(save_endings(&dropped), vec![Err(Failure::NotStarted)]);
+    let written = alice.facade.execute(save(), 10_000).await;
+    assert_eq!(save_endings(&written), vec![Ok("Bea".to_owned())]);
+    assert_eq!(
+        own_card_read_back(&pa),
+        ("Bea".to_owned(), Some((64, 64))),
+        "the photo the dropped Save gave back"
+    );
+}
+
+/// Acceptance 28 (d): a picture that cannot be prepared, found while Save
+/// waits for it, writes nothing -- the card read back is the old name with
+/// its old photo -- and ends `PhotoUnusable`; the editor shows the photo
+/// step's unusable choice, `CardNotSavedPhoto` above Save, announced in
+/// `PhotoUnusable`'s place. While the Save runs, a second Save and a new
+/// choice ask nothing. Save then writes the new name with the old photo,
+/// what the editor showed before that picture. Mutations: the facade's
+/// `prepared.or(current.photo)` fallback restored (the Save writes the name
+/// with the old photo); the model admitting a second Save (it writes
+/// "Cy"); the model admitting a choice while saving.
+#[tokio::test]
+async fn a_photo_unusable_while_save_waits_writes_nothing_then_save_keeps_the_old() {
+    use interweave_human_ui_model::{NotSavedLine, NotSavedText, OwnPhotoStep, OwnSaveState};
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    alice.will(Intent::ChooseOwnPhoto(png(64, 64)));
+    prepared(&mut alice, 1).await;
+    alice.will(set_own(alice.model().own_photo_edit()));
+    alice.pump(600).await;
+    assert_eq!(own_card_read_back(&pa), ("Ada".to_owned(), Some((64, 64))));
+
+    let dir = common::private_tempdir();
+    let hold = dir.path().join("hold");
+    hold_photos(&mut alice, &hold);
+    let before = alice.updates.len();
     alice.will_all(vec![
         Intent::ChooseOwnPhoto(b"not an image".to_vec()),
         Intent::SetOwnCard {
-            name: "Ada Lovelace".to_owned(),
+            name: "Bea".to_owned(),
             surname: None,
             photo: PhotoEdit::Prepared,
         },
     ]);
-    alice.pump(600).await;
-    for t in 601..1100 {
-        if alice
-            .model()
-            .identity()
-            .is_some_and(|i| i.given == "Ada Lovelace")
-        {
+    alice.pump(601).await;
+    assert_eq!(alice.model().own_save(), OwnSaveState::Saving);
+    alice.will_all(vec![
+        Intent::SetOwnCard {
+            name: "Cy".to_owned(),
+            surname: None,
+            photo: PhotoEdit::Prepared,
+        },
+        Intent::ChooseOwnPhoto(png(80, 80)),
+    ]);
+    alice.pump(602).await;
+    std::fs::write(&hold, "unusable").expect("released");
+    for t in 603..1000 {
+        alice.pump(t).await;
+        if !save_endings(&alice.updates[before..]).is_empty() {
             break;
         }
-        alice.pump(t).await;
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    let identity = alice.model().identity().expect("shown");
-    assert_eq!(identity.given, "Ada Lovelace", "the name saved");
-    assert!(identity.photo.is_some(), "and the card's photo kept");
+    for t in 1000..1010 {
+        alice.pump(t).await;
+    }
+    let since = &alice.updates[before..];
+    assert_eq!(save_endings(since), vec![Err(Failure::PhotoUnusable)]);
+    assert!(
+        !since.iter().any(|u| matches!(
+            u,
+            // The unusable picture is choice 2; a choice while saving
+            // would be the next.
+            Update::Done(Command::PrepareOwnPhoto { seq: 3.., .. })
+        )),
+        "no choice while saving: {since:?}"
+    );
+    assert_eq!(
+        own_card_read_back(&pa),
+        ("Ada".to_owned(), Some((64, 64))),
+        "nothing written, the name included"
+    );
+    assert_eq!(
+        alice.model().own_save(),
+        OwnSaveState::NotSaved(NotSavedLine {
+            text: NotSavedText::Photo,
+            from_photo: true,
+        })
+    );
+    assert_eq!(alice.model().own_photo(), Some(&OwnPhotoStep::Unusable));
+    assert_eq!(
+        alice.model().own_said().map(|s| s.text),
+        Some(UiText::CardNotSavedPhoto)
+    );
+
+    alice.facade.hold_own_photos_while(None);
+    alice.will(Intent::SetOwnCard {
+        name: "Bea".to_owned(),
+        surname: None,
+        photo: alice.model().own_photo_edit(),
+    });
+    alice.pump(1100).await;
+    assert_eq!(
+        own_card_read_back(&pa),
+        ("Bea".to_owned(), Some((64, 64))),
+        "saved without the new photo"
+    );
+    assert_eq!(alice.model().own_save(), OwnSaveState::Saved);
+}
+
+/// Acceptance 28 (d2), design 5.2 "A photo not ready within 30 seconds":
+/// a Save whose photo is held ends `PhotoNotReady` at
+/// `OWN_PHOTO_WAIT_MS` after its press and not a millisecond before,
+/// nothing written; the preparation goes on and its preview still comes
+/// to the editor; the timed-out Save is never written, and the next Save
+/// writes the new photo. Mutations: `>=` made `>` (nothing ends at the
+/// bound); the bound counted from the photo instead of the press (never
+/// ends); the preparation not given back (no preview, the next Save keeps
+/// the card's none); the timed-out Save left queued (written once the
+/// photo comes).
+#[tokio::test]
+async fn a_save_whose_photo_is_not_ready_in_30_s_ends_and_is_never_written() {
+    use interweave_human_app_core::OWN_PHOTO_WAIT_MS;
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    alice.run(save_named("Ada"), 1).await;
+    let dir = common::private_tempdir();
+    let hold = dir.path().join("hold");
+    hold_photos(&mut alice, &hold);
+    let _ = alice
+        .facade
+        .execute(
+            Command::PrepareOwnPhoto {
+                chosen: png(64, 64),
+                seq: 1,
+                basis: interweave_human_ui_model::PhotoBasis::Card,
+            },
+            2,
+        )
+        .await;
+    let mut told = alice
+        .facade
+        .execute_asked(
+            Command::SetOwnCard {
+                name: "Bea".to_owned(),
+                surname: None,
+                photo: PhotoEdit::Prepared,
+            },
+            2,
+            2,
+        )
+        .await;
+    told.extend(alice.facade.turn(2 + OWN_PHOTO_WAIT_MS - 1).await);
+    assert_eq!(save_endings(&told), vec![], "not before the bound");
+    told.extend(alice.facade.turn(2 + OWN_PHOTO_WAIT_MS).await);
+    assert_eq!(
+        save_endings(&told),
+        vec![Err(Failure::PhotoNotReady)],
+        "at the bound"
+    );
+
+    std::fs::write(&hold, "usable").expect("released");
+    let mut preview = None;
+    for _ in 0..400 {
+        let updates = alice.facade.turn(40_000).await;
+        told.extend(updates.iter().cloned());
+        preview = updates.into_iter().find_map(|u| match u {
+            Update::OwnPhotoPrepared { seq: 1, photo } => Some(photo),
+            _ => None,
+        });
+        if preview.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(
+        preview.is_some_and(|p| p.is_some()),
+        "the preparation went on to its preview"
+    );
+    for _ in 0..5 {
+        told.extend(alice.facade.turn(40_001).await);
+    }
+    assert_eq!(
+        save_endings(&told),
+        vec![Err(Failure::PhotoNotReady)],
+        "the timed-out Save never written"
+    );
+    assert_eq!(own_card_read_back(&pa), ("Ada".to_owned(), None));
+
+    let written = alice
+        .facade
+        .execute(
+            Command::SetOwnCard {
+                name: "Bea".to_owned(),
+                surname: None,
+                photo: PhotoEdit::Prepared,
+            },
+            50_000,
+        )
+        .await;
+    assert_eq!(save_endings(&written), vec![Ok("Bea".to_owned())]);
+    assert_eq!(own_card_read_back(&pa), ("Bea".to_owned(), Some((64, 64))));
+}
+
+/// Design 5.2: once a Save waiting for its photo ends at the 30 s bound,
+/// the Saves behind it are judged in turn -- one pressed then, whose 5 s
+/// queue bound has long passed, ends `NotStarted` in the same turn, so
+/// none waits on an ending that has come. Mutation: the loop stopping
+/// after the timed-out Save -- the one behind is told nothing.
+#[tokio::test]
+async fn the_saves_behind_one_past_its_photo_bound_are_judged_in_turn() {
+    use interweave_human_app_core::OWN_PHOTO_WAIT_MS;
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    alice.run(save_named("Ada"), 1).await;
+    let dir = common::private_tempdir();
+    let hold = dir.path().join("hold");
+    hold_photos(&mut alice, &hold);
+    let mut told = alice
+        .facade
+        .execute(
+            Command::PrepareOwnPhoto {
+                chosen: png(64, 64),
+                seq: 1,
+                basis: interweave_human_ui_model::PhotoBasis::Card,
+            },
+            2,
+        )
+        .await;
+    told.extend(
+        alice
+            .facade
+            .execute(
+                Command::SetOwnCard {
+                    name: "Bea".to_owned(),
+                    surname: None,
+                    photo: PhotoEdit::Prepared,
+                },
+                2,
+            )
+            .await,
+    );
+    told.extend(alice.facade.execute(save_named("Cy"), 3).await);
+    assert_eq!(save_endings(&told), vec![], "both wait");
+    told.extend(alice.facade.turn(2 + OWN_PHOTO_WAIT_MS).await);
+    assert_eq!(
+        save_endings(&told),
+        vec![Err(Failure::PhotoNotReady), Err(Failure::NotStarted)]
+    );
+    std::fs::write(&hold, "usable").expect("released");
+    assert_eq!(own_card_read_back(&pa), ("Ada".to_owned(), None));
+}
+
+/// Acceptance 28 (d3) at the facade side: a Save whose write is held from
+/// starting (`FacadeSide::hold_own_saves_while`) ends `NotStarted` at
+/// `CHANGE_QUEUE_WAIT_MS` after its photo was ready and not before, and is
+/// never written once the hold goes. Mutations: the hold judged before the
+/// bound (it never ends); `>=` made `>`.
+#[tokio::test]
+async fn a_held_save_is_dropped_at_its_bound_and_never_written() {
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    alice.run(save_named("Ada"), 1).await;
+    let dir = common::private_tempdir();
+    let hold = dir.path().join("hold");
+    std::fs::write(&hold, "").expect("held");
+    alice.facade.hold_own_saves_while(Some(hold.clone()));
+    let mut told = alice
+        .facade
+        .execute_asked(save_named("Bea"), 100, 100)
+        .await;
+    told.extend(alice.facade.turn(100 + CHANGE_QUEUE_WAIT_MS - 1).await);
+    assert_eq!(save_endings(&told), vec![], "held, not before the bound");
+    told.extend(alice.facade.turn(100 + CHANGE_QUEUE_WAIT_MS).await);
+    assert_eq!(save_endings(&told), vec![Err(Failure::NotStarted)]);
+    std::fs::remove_file(&hold).expect("released");
+    told.extend(alice.facade.turn(100 + CHANGE_QUEUE_WAIT_MS + 1).await);
+    assert_eq!(save_endings(&told), vec![Err(Failure::NotStarted)], "once");
+    assert_eq!(own_card_read_back(&pa), ("Ada".to_owned(), None));
+
+    // Released before its bound, it is written.
+    std::fs::write(&hold, "").expect("held");
+    let mut told = alice.facade.execute_asked(save_named("Cy"), 200, 200).await;
+    std::fs::remove_file(&hold).expect("released");
+    told.extend(alice.facade.turn(201).await);
+    assert_eq!(save_endings(&told), vec![Ok("Cy".to_owned())]);
 }
 
 /// Design 5.2 as #443 proposes it: Remove photo in the editor is an
@@ -3506,11 +4016,15 @@ async fn after_remove_photo_a_later_cards_photo_is_not_used() {
 
 /// #449 F3, design 5.2 "Save waits for it": a Save that names a photo
 /// still being prepared is written once it is, with that photo, whatever
-/// the editor does meanwhile -- a new choice here -- and a later Save
-/// lands after it, never before. Mutations: a new choice dropping the held
-/// Save; Saves written out of their order.
+/// the facade is sent meanwhile -- a new choice here -- and a later Save
+/// lands after it, never before. Driven at the facade side: the model
+/// sends neither while a Save runs
+/// (`a_photo_unusable_while_save_waits_writes_nothing_then_save_keeps_the_old`),
+/// but the facade's queue keeps its order whatever it is sent. Mutations:
+/// a new choice dropping the held Save; Saves written out of their order.
 #[tokio::test]
 async fn a_save_waiting_for_its_photo_is_neither_dropped_nor_overtaken() {
+    use interweave_human_ui_model::PhotoBasis;
     let (a, _b) = FakeNetwork::pair(node(), node());
     let pa = profile();
     let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
@@ -3518,21 +4032,33 @@ async fn a_save_waiting_for_its_photo_is_neither_dropped_nor_overtaken() {
     alice.will(set_own(PhotoEdit::Keep));
     alice.pump(1).await;
 
-    // One batch, so the facade side takes all four before any turn: the
-    // first Save is certainly still waiting for its photo when the editor
-    // makes another choice and a Save of a new name that keeps the card's
-    // photo.
-    alice.will_all(vec![
-        Intent::ChooseOwnPhoto(png(64, 64)),
-        set_own(PhotoEdit::Prepared),
-        Intent::ChooseOwnPhoto(png(80, 80)),
-        Intent::SetOwnCard {
+    // All four before any turn: the first Save is certainly still waiting
+    // for its photo when the facade is sent another choice and a Save of a
+    // new name that keeps the card's photo.
+    for command in [
+        Command::PrepareOwnPhoto {
+            chosen: png(64, 64),
+            seq: 1,
+            basis: PhotoBasis::Card,
+        },
+        Command::SetOwnCard {
+            name: "Ada".to_owned(),
+            surname: None,
+            photo: PhotoEdit::Prepared,
+        },
+        Command::PrepareOwnPhoto {
+            chosen: png(80, 80),
+            seq: 2,
+            basis: PhotoBasis::Card,
+        },
+        Command::SetOwnCard {
             name: "Ada Lovelace".to_owned(),
             surname: None,
             photo: PhotoEdit::Keep,
         },
-    ]);
-    alice.pump(2).await;
+    ] {
+        alice.run(command, 2).await;
+    }
     for t in 3..600 {
         if alice
             .model()

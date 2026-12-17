@@ -1285,6 +1285,17 @@ pub enum Failure {
     /// [`crate::CHANGE_QUEUE_WAIT_MS`] after its photo was ready: dropped
     /// from the queue before its first statement. Nothing was written.
     NotStarted,
+    /// A Save of the own card that waited for its new photo, which proved
+    /// unusable: nothing was written, the name included (contact-cards
+    /// design 5.2, "A photo that cannot be used, found while Save waits
+    /// for it"). The editor's photo is what it showed before that choice.
+    PhotoUnusable,
+    /// A Save of the own card whose new photo was not ready
+    /// [`crate::OWN_PHOTO_WAIT_MS`] after the press: nothing was written,
+    /// and nothing it carried ever will be; the photo's preparation goes
+    /// on for the editor (design 5.2, "A photo not ready within 30
+    /// seconds").
+    PhotoNotReady,
 }
 
 #[cfg(test)]

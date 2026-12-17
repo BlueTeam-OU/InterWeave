@@ -42,7 +42,9 @@ image = { workspace = true }
 # `test-hooks`), and the Leave race, the Move race and the attempts' hold
 # read from the environment (`INTERWEAVE_TEST_LEAVE_RACE`,
 # `INTERWEAVE_TEST_MOVE_RACE`, `INTERWEAVE_TEST_SEND_HOLD_FILE`;
-# transport-client's own `test-hooks`) or armed by the process itself
+# transport-client's own `test-hooks`), the own card's photo preparation
+# and Save write held (`INTERWEAVE_TEST_OWN_PHOTO_HOLD_FILE`,
+# `INTERWEAVE_TEST_OWN_SAVE_HOLD_FILE`) or armed by the process itself
 # (`test_hooks::arm_leave_race`, `arm_move_race`, `name_send_hold_file`).
 # Enabled by test crates as a dev-dependency feature, by the debug
 # desktop build's `test-hooks` (apps/human-desktop) and by the debug

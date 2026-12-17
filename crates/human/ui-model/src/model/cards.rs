@@ -168,6 +168,88 @@ pub enum OwnPhotoStep {
     Removed,
 }
 
+/// Where the own card editor's Save stands (contact-cards design section
+/// 5.2, "While Save runs, and a Save that writes nothing"): the editor
+/// closes, and says saved, only once the store has written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OwnSaveState {
+    /// No Save since the editor's last ending, or the editor let go.
+    #[default]
+    Idle,
+    /// A Save is under way: Save shows `CardSaving`, and nothing the
+    /// editor holds changes until it ends.
+    Saving,
+    /// The last Save wrote: what the editor closes on.
+    Saved,
+    /// The last Save wrote nothing: this line shows above Save.
+    NotSaved(NotSavedLine),
+}
+
+/// The line above Save after a Save that wrote nothing (design 5.2, "The
+/// line above Save").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotSavedLine {
+    /// The text it shows.
+    pub text: NotSavedText,
+    /// Whether the photo stopped the Save that left it: it showed
+    /// `CardNotSavedPhoto` or `CardNotSavedPhotoSlow`, or is the
+    /// `CardNotSaved` one of those became. Only then does a picture found
+    /// unusable make it `CardNotSavedPhoto`.
+    pub from_photo: bool,
+}
+
+/// Which of the three lines above Save shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotSavedText {
+    /// `CardNotSaved`: the store refused, the queue's bound dropped it,
+    /// or a photo line's cause changed since.
+    NotSaved,
+    /// `CardNotSavedPhoto`: the new photo cannot be used.
+    Photo,
+    /// `CardNotSavedPhotoSlow`: the new photo was not ready within the
+    /// bound, and is still being prepared.
+    PhotoSlow,
+}
+
+impl NotSavedText {
+    /// The text this line shows.
+    #[must_use]
+    pub const fn text(self) -> UiText {
+        match self {
+            Self::NotSaved => UiText::CardNotSaved,
+            Self::Photo => UiText::CardNotSavedPhoto,
+            Self::PhotoSlow => UiText::CardNotSavedPhotoSlow,
+        }
+    }
+}
+
+/// How a Save of the own card ended, as the facade side told it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnSaveEnd {
+    /// The store wrote it.
+    Written,
+    /// Nothing was written: the store refused, or the queue's bound
+    /// dropped it before its write started.
+    NotWritten,
+    /// Nothing was written: the photo it waited for cannot be used.
+    PhotoUnusable,
+    /// Nothing was written: the photo it waited for was not ready within
+    /// the bound; its preparation goes on.
+    PhotoNotReady,
+}
+
+/// What the own card editor's last photo or Save change owes the live
+/// region, once (design 5.2, "Focus and speech in the photo step"): a view
+/// announces `text` when `seq` is one it has not announced, so nothing is
+/// read twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnSaid {
+    /// This announcement's number: each new one takes the next.
+    pub seq: u64,
+    /// `PhotoAdded`, `PhotoUnusable`, or `CardNotSavedPhoto` in its place.
+    pub text: UiText,
+}
+
 /// A contact named in a proposal's context.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ContactRef {
@@ -707,6 +789,12 @@ pub(super) struct Cards {
     /// The number of the choice whose prepared photo the editor shows,
     /// or showed before the choice now held.
     own_photo_shown_seq: u64,
+    /// Where the editor's Save stands.
+    own_save: OwnSaveState,
+    /// What the editor's last photo or Save change announces, if anything.
+    own_said: Option<OwnSaid>,
+    /// The last announcement's number.
+    own_said_seq: u64,
     /// The read-proposal bound when a test build set one lower than
     /// [`READ_PROPOSAL_CAP`] (`UiModel::set_bounds_for_test`).
     cap: Option<usize>,
@@ -1234,6 +1322,7 @@ impl UiModel {
         };
         self.cards.own_photo = Some(OwnPhotoStep::Preparing);
         self.cards.own_photo_seq += 1;
+        self.line_follows_photo(false);
         self.cards.own_photo_seq
     }
 
@@ -1248,13 +1337,16 @@ impl UiModel {
         {
             return;
         }
-        if let Some(photo) = photo {
+        let said = if let Some(photo) = photo {
             self.cards.own_photo = Some(OwnPhotoStep::Prepared(photo));
             self.cards.own_photo_before = None;
             self.cards.own_photo_shown_seq = seq;
+            self.line_follows_photo(false)
         } else {
             self.cards.own_photo = Some(OwnPhotoStep::Unusable);
-        }
+            self.line_follows_photo(true)
+        };
+        self.say(said);
     }
 
     /// Remove photo in the editor: no photo, once saved. A photo being
@@ -1262,12 +1354,112 @@ impl UiModel {
     pub fn own_photo_removed(&mut self) {
         self.cards.own_photo = Some(OwnPhotoStep::Removed);
         self.cards.own_photo_before = None;
+        self.line_follows_photo(false);
     }
 
-    /// The editor closed, or its card saved: the chosen photo is let go.
+    /// The editor closed: the chosen photo is let go, and with it what
+    /// its last Save left -- the line above Save, or its saved state. A
+    /// Save still under way is not: it ends as the facade side tells it.
     pub fn own_photo_forgotten(&mut self) {
         self.cards.own_photo = None;
         self.cards.own_photo_before = None;
+        if self.cards.own_save != OwnSaveState::Saving {
+            self.cards.own_save = OwnSaveState::Idle;
+        }
+    }
+
+    /// The line above Save follows the photo (design 5.2, "The line above
+    /// Save"): a picture prepared, chosen or removed (`unusable` false)
+    /// makes it `CardNotSaved`; a picture found unusable makes it
+    /// `CardNotSavedPhoto` only when the photo stopped the Save that left
+    /// it, and leaves it otherwise. What the change announces:
+    /// `PhotoAdded` for a prepared picture, `PhotoUnusable` for an
+    /// unusable one, or `CardNotSavedPhoto` in its place when the line
+    /// became that -- `None` for a choice or a removal, which the step
+    /// does not announce.
+    fn line_follows_photo(&mut self, unusable: bool) -> Option<UiText> {
+        let prepared = matches!(self.cards.own_photo, Some(OwnPhotoStep::Prepared(_)));
+        let OwnSaveState::NotSaved(line) = &mut self.cards.own_save else {
+            return if unusable {
+                Some(UiText::PhotoUnusable)
+            } else {
+                prepared.then_some(UiText::PhotoAdded)
+            };
+        };
+        if unusable {
+            if !line.from_photo {
+                return Some(UiText::PhotoUnusable);
+            }
+            line.text = NotSavedText::Photo;
+            return Some(UiText::CardNotSavedPhoto);
+        }
+        line.text = NotSavedText::NotSaved;
+        prepared.then_some(UiText::PhotoAdded)
+    }
+
+    /// Owe the live region `text`, once, under the next number.
+    fn say(&mut self, text: Option<UiText>) {
+        if let Some(text) = text {
+            self.cards.own_said_seq += 1;
+            self.cards.own_said = Some(OwnSaid {
+                seq: self.cards.own_said_seq,
+                text,
+            });
+        }
+    }
+
+    /// The person chose Save: it runs, and any line above Save goes.
+    /// False, and nothing changed, while a Save is already under way: a
+    /// second activation does nothing (design 5.2, "While Save runs").
+    pub fn own_save_started(&mut self) -> bool {
+        if self.cards.own_save == OwnSaveState::Saving {
+            return false;
+        }
+        self.cards.own_save = OwnSaveState::Saving;
+        true
+    }
+
+    /// The Save under way ended as `end` says (design 5.2): written, the
+    /// editor's photo is let go and the editor is saved, what it closes
+    /// on; not, it keeps its photo and fields as before Save and the line
+    /// above Save says why. A photo that cannot be used leaves the photo
+    /// step as an unusable choice does, and `CardNotSavedPhoto` is
+    /// announced in `PhotoUnusable`'s place. With no Save under way it
+    /// changes nothing.
+    pub fn own_save_ended(&mut self, end: OwnSaveEnd) {
+        if self.cards.own_save != OwnSaveState::Saving {
+            return;
+        }
+        let line = |text, from_photo| OwnSaveState::NotSaved(NotSavedLine { text, from_photo });
+        self.cards.own_save = match end {
+            OwnSaveEnd::Written => {
+                self.cards.own_photo = None;
+                self.cards.own_photo_before = None;
+                OwnSaveState::Saved
+            }
+            OwnSaveEnd::NotWritten => line(NotSavedText::NotSaved, false),
+            OwnSaveEnd::PhotoUnusable => {
+                if matches!(self.cards.own_photo, Some(OwnPhotoStep::Preparing)) {
+                    self.cards.own_photo = Some(OwnPhotoStep::Unusable);
+                }
+                self.say(Some(UiText::CardNotSavedPhoto));
+                line(NotSavedText::Photo, true)
+            }
+            OwnSaveEnd::PhotoNotReady => line(NotSavedText::PhotoSlow, true),
+        };
+    }
+
+    /// Where the editor's Save stands.
+    #[must_use]
+    pub const fn own_save(&self) -> OwnSaveState {
+        self.cards.own_save
+    }
+
+    /// What the editor's last photo or Save change announces, under its
+    /// number: a view announces it when the number is new to it.
+    #[must_use]
+    pub const fn own_said(&self) -> Option<OwnSaid> {
+        self.cards.own_said
     }
 
     /// The editor's chosen photo, if any.
@@ -4237,5 +4429,254 @@ mod tests {
         let seq = model.own_photo_chosen();
         model.own_photo_prepared(seq, None);
         assert!(model.own_photo_unsaved(), "unusable over a removal");
+    }
+
+    fn two_by_two(n: u8) -> Photo {
+        Photo {
+            width: 2,
+            height: 2,
+            rgba: vec![n; 16],
+        }
+    }
+
+    /// The line a model's Save left, else a panic naming the state.
+    fn line(model: &UiModel) -> NotSavedLine {
+        match model.own_save() {
+            OwnSaveState::NotSaved(line) => line,
+            other => panic!("no line above Save: {other:?}"),
+        }
+    }
+
+    /// What the model announces since `before`, the number it last showed.
+    fn said_since(model: &UiModel, before: u64) -> Option<UiText> {
+        model
+            .own_said()
+            .filter(|said| said.seq > before)
+            .map(|said| said.text)
+    }
+
+    fn said_seq(model: &UiModel) -> u64 {
+        model.own_said().map_or(0, |said| said.seq)
+    }
+
+    /// Contact-cards design 5.2, "While Save runs": a Save runs until the
+    /// facade side ends it, a second one asks nothing while it does, and
+    /// its ending is the only thing that says saved: written, the photo is
+    /// let go and the editor is saved; not written, the photo and the line
+    /// stay. Every ending but the photo's names `CardNotSaved`, from no
+    /// photo; an ending with no Save under way changes nothing.
+    /// Mutations: `own_save_started` admitting a second Save; a store
+    /// refusal leaving the photo forgotten; an ending applied while no
+    /// Save runs.
+    #[test]
+    fn a_save_runs_until_its_ending_and_only_written_says_saved() {
+        let mut model = UiModel::new();
+        assert_eq!(model.own_save(), OwnSaveState::Idle);
+        model.own_save_ended(OwnSaveEnd::Written);
+        assert_eq!(model.own_save(), OwnSaveState::Idle, "no Save under way");
+
+        let seq = model.own_photo_chosen();
+        model.own_photo_prepared(seq, Some(two_by_two(1)));
+        assert!(model.own_save_started());
+        assert_eq!(model.own_save(), OwnSaveState::Saving);
+        assert!(
+            !model.own_save_started(),
+            "a second activation does nothing"
+        );
+        model.own_save_ended(OwnSaveEnd::NotWritten);
+        assert_eq!(
+            line(&model),
+            NotSavedLine {
+                text: NotSavedText::NotSaved,
+                from_photo: false,
+            }
+        );
+        assert_eq!(line(&model).text.text(), UiText::CardNotSaved);
+        assert_eq!(
+            model.own_photo(),
+            Some(&OwnPhotoStep::Prepared(two_by_two(1))),
+            "the editor keeps its photo"
+        );
+        assert_eq!(model.own_photo_edit(), PhotoEdit::Prepared);
+
+        assert!(model.own_save_started(), "Save is the way on");
+        assert_eq!(model.own_save(), OwnSaveState::Saving, "the line goes");
+        model.own_save_ended(OwnSaveEnd::Written);
+        assert_eq!(model.own_save(), OwnSaveState::Saved);
+        assert_eq!(model.own_photo(), None, "the choice is done");
+        model.own_save_ended(OwnSaveEnd::NotWritten);
+        assert_eq!(model.own_save(), OwnSaveState::Saved, "one ending each");
+
+        model.own_photo_forgotten();
+        assert_eq!(model.own_save(), OwnSaveState::Idle, "the editor let go");
+        assert!(model.own_save_started());
+        model.own_photo_forgotten();
+        assert_eq!(
+            model.own_save(),
+            OwnSaveState::Saving,
+            "a Save under way ends as the facade side tells it"
+        );
+    }
+
+    /// Design 5.2, "A photo that cannot be used, found while Save waits
+    /// for it": the photo step is an unusable choice's, the line is
+    /// `CardNotSavedPhoto`, and it is announced in `PhotoUnusable`'s place;
+    /// Save then saves the card without it. "A photo not ready within 30
+    /// seconds": the photo is still being prepared, the line is
+    /// `CardNotSavedPhotoSlow`, and nothing is announced. Mutations: the
+    /// unusable ending leaving the step `Preparing`; the slow ending
+    /// announcing; either marked not from the photo.
+    #[test]
+    fn a_save_the_photo_stopped_names_the_photo() {
+        let mut model = UiModel::new();
+        let seq = model.own_photo_chosen();
+        assert!(model.own_save_started());
+        let before = said_seq(&model);
+        model.own_save_ended(OwnSaveEnd::PhotoUnusable);
+        assert_eq!(
+            line(&model),
+            NotSavedLine {
+                text: NotSavedText::Photo,
+                from_photo: true,
+            }
+        );
+        assert_eq!(line(&model).text.text(), UiText::CardNotSavedPhoto);
+        assert_eq!(model.own_photo(), Some(&OwnPhotoStep::Unusable));
+        assert_eq!(said_since(&model, before), Some(UiText::CardNotSavedPhoto));
+        assert_eq!(
+            model.own_photo_edit(),
+            PhotoEdit::Prepared,
+            "the facade side's fallback: the card without the new photo"
+        );
+        // An answer for that choice after the ending changes nothing.
+        let before = said_seq(&model);
+        model.own_photo_prepared(seq, None);
+        assert_eq!(said_since(&model, before), None);
+
+        let mut model = UiModel::new();
+        model.own_photo_chosen();
+        assert!(model.own_save_started());
+        let before = said_seq(&model);
+        model.own_save_ended(OwnSaveEnd::PhotoNotReady);
+        assert_eq!(
+            line(&model),
+            NotSavedLine {
+                text: NotSavedText::PhotoSlow,
+                from_photo: true,
+            }
+        );
+        assert_eq!(line(&model).text.text(), UiText::CardNotSavedPhotoSlow);
+        assert_eq!(model.own_photo(), Some(&OwnPhotoStep::Preparing), "goes on");
+        assert_eq!(said_since(&model, before), None, "focus presents it");
+    }
+
+    /// Design 5.2, "The line above Save": while it shows, a picture
+    /// prepared, chosen or removed makes it `CardNotSaved`; a picture
+    /// found unusable makes it `CardNotSavedPhoto` only when the photo
+    /// stopped the Save that left it, so a line left by the store stays
+    /// `CardNotSaved`. What is announced: `PhotoAdded` for a prepared
+    /// picture, nothing for a choice or a removal, `PhotoUnusable` for an
+    /// unusable one -- or `CardNotSavedPhoto` in its place when the line
+    /// became that, never both. Acceptance 28 (a)'s second run, (d)'s
+    /// second and third, (d2)'s first three. Mutations: `from_photo` not
+    /// kept when a photo line becomes `CardNotSaved`; an unusable picture
+    /// naming the photo whatever left the line; the line left as it was
+    /// on a choice; `PhotoUnusable` announced beside `CardNotSavedPhoto`.
+    #[test]
+    fn the_line_above_save_follows_the_photo_and_nothing_is_read_twice() {
+        let not_saved = |from_photo| NotSavedLine {
+            text: NotSavedText::NotSaved,
+            from_photo,
+        };
+        let photo_line = NotSavedLine {
+            text: NotSavedText::Photo,
+            from_photo: true,
+        };
+        // (a), second run: a line the store left, then an unusable picture.
+        let mut model = UiModel::new();
+        assert!(model.own_save_started());
+        model.own_save_ended(OwnSaveEnd::NotWritten);
+        let seq = model.own_photo_chosen();
+        assert_eq!(line(&model), not_saved(false));
+        let before = said_seq(&model);
+        model.own_photo_prepared(seq, None);
+        assert_eq!(line(&model), not_saved(false), "never names the photo");
+        assert_eq!(said_since(&model, before), Some(UiText::PhotoUnusable));
+
+        // (d), second run: another picture after the unusable one, then it
+        // is prepared.
+        let stopped_by_unusable = || {
+            let mut model = UiModel::new();
+            model.own_photo_chosen();
+            assert!(model.own_save_started());
+            model.own_save_ended(OwnSaveEnd::PhotoUnusable);
+            model
+        };
+        let mut model = stopped_by_unusable();
+        let before = said_seq(&model);
+        let seq = model.own_photo_chosen();
+        assert_eq!(line(&model), not_saved(true), "at once, at the choice");
+        assert_eq!(said_since(&model, before), None);
+        model.own_photo_prepared(seq, Some(two_by_two(2)));
+        assert_eq!(line(&model), not_saved(true));
+        assert_eq!(said_since(&model, before), Some(UiText::PhotoAdded));
+
+        // (d), third run: the other picture is unusable too.
+        let mut model = stopped_by_unusable();
+        let seq = model.own_photo_chosen();
+        let before = said_seq(&model);
+        model.own_photo_prepared(seq, None);
+        assert_eq!(line(&model), photo_line);
+        assert_eq!(
+            said_since(&model, before),
+            Some(UiText::CardNotSavedPhoto),
+            "in PhotoUnusable's place"
+        );
+
+        // (d2): the slow photo prepared, then removed, then unusable.
+        let slow = || {
+            let mut model = UiModel::new();
+            let seq = model.own_photo_chosen();
+            assert!(model.own_save_started());
+            model.own_save_ended(OwnSaveEnd::PhotoNotReady);
+            (model, seq)
+        };
+        let (mut model, seq) = slow();
+        let before = said_seq(&model);
+        model.own_photo_prepared(seq, Some(two_by_two(3)));
+        assert_eq!(line(&model), not_saved(true));
+        assert_eq!(said_since(&model, before), Some(UiText::PhotoAdded));
+        let (mut model, _) = slow();
+        let before = said_seq(&model);
+        model.own_photo_removed();
+        assert_eq!(line(&model), not_saved(true));
+        assert_eq!(said_since(&model, before), None, "nothing announced");
+        let (mut model, seq) = slow();
+        let before = said_seq(&model);
+        model.own_photo_prepared(seq, None);
+        assert_eq!(line(&model), photo_line);
+        assert_eq!(said_since(&model, before), Some(UiText::CardNotSavedPhoto));
+
+        // A photo line that became `CardNotSaved` still names the photo
+        // when a later picture is unusable.
+        let (mut model, seq) = slow();
+        model.own_photo_prepared(seq, Some(two_by_two(3)));
+        let seq = model.own_photo_chosen();
+        let before = said_seq(&model);
+        model.own_photo_prepared(seq, None);
+        assert_eq!(line(&model), photo_line);
+        assert_eq!(said_since(&model, before), Some(UiText::CardNotSavedPhoto));
+
+        // With no line, the photo step's own announcements.
+        let mut model = UiModel::new();
+        let seq = model.own_photo_chosen();
+        let before = said_seq(&model);
+        model.own_photo_prepared(seq, Some(two_by_two(4)));
+        assert_eq!(said_since(&model, before), Some(UiText::PhotoAdded));
+        let seq = model.own_photo_chosen();
+        let before = said_seq(&model);
+        model.own_photo_prepared(seq, None);
+        assert_eq!(said_since(&model, before), Some(UiText::PhotoUnusable));
+        assert_eq!(model.own_save(), OwnSaveState::Idle);
     }
 }

@@ -158,6 +158,15 @@ pub use replace::ReplacePoint;
 /// `a_deletion_that_waited_past_its_bound_is_dropped`).
 pub const CHANGE_QUEUE_WAIT_MS: u64 = 5_000;
 
+/// How long a Save of the own card may wait for its new photo, from the
+/// press, in the caller's milliseconds: one whose photo is not ready by
+/// then ends [`crate::Failure::PhotoNotReady`] having written nothing
+/// (contact-cards design 5.2, "While Save runs"). A hypothesis, as the
+/// design states it: well past the preparations measured, which no record
+/// times; revisited if a camera photograph's preparation on the Pixel 9a
+/// reaches it (`a_save_whose_photo_is_not_ready_in_30_s_ends_and_is_never_written`).
+pub const OWN_PHOTO_WAIT_MS: u64 = 30_000;
+
 /// What a roster is built from: what `ClientConfig` carries on `main`,
 /// with the identities besides the first and the profile's default.
 #[derive(Debug, Clone, PartialEq, Eq)]
