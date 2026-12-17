@@ -145,8 +145,13 @@ pub enum Command {
     /// Let go of what the Undo of this row's Accept or Decline would have
     /// needed: its snackbar closed.
     ForgetCard(RowId),
-    /// Send this identity's own card on a direct conversation's route.
+    /// Send this identity's own card on a direct conversation's route,
+    /// its photo with it when it has one: over the payload limit, nothing
+    /// is sent ([`Failure::CardNotSent`]).
     ShareCard(ConversationKey),
+    /// The same card without its photo, as the share sheet's Share
+    /// without the photo confirmed it.
+    ShareCardWithoutPhoto(ConversationKey),
     /// Prepare a photo chosen for the own card, as its file holds it, off
     /// the facade's own task, and hold it for the Save that names it
     /// ([`PhotoEdit::Prepared`](interweave_human_ui_model::PhotoEdit)).
@@ -1081,6 +1086,12 @@ pub enum Update {
     CardUndosWithdrawn,
     /// The identity in front, after its own card changed.
     IdentityShown(IdentityView),
+    /// Whether the identity's own card fits the payload limit, with its
+    /// photo, without it, or not at all: measured on a card built and
+    /// signed as a share builds it, through the encoding a share sends,
+    /// whenever the card, the key or this node's `PeerId` changed
+    /// (contact-cards design 5.3, "Too large for this profile").
+    CardFit(interweave_human_ui_model::CardFit),
     /// What preparing the own card's chosen photo `seq` came to: the photo
     /// as a share sends it, decoded for the preview, or `None` when it
     /// could not be read or prepared.

@@ -460,6 +460,7 @@ impl Device {
                     name: "Ada".to_owned(),
                     surname: None,
                     photo: None,
+                    person_saved: true,
                 },
                 1,
             )
@@ -549,6 +550,10 @@ async fn a_create_answered_added_makes_the_identity_and_writes_its_card() {
         (card.name.as_str(), card.surname.as_deref()),
         ("Ada", Some("Lovelace"))
     );
+    // The name is the command's argument, the person's: no "No name yet"
+    // (contact-cards §5.7.6). Mutation (as run): `create` writing
+    // `person_saved: false` -- the card reads unsaved.
+    assert!(card.person_saved, "the argument's name is saved");
 }
 
 /// A card the store does not write leaves the identity created: the

@@ -44,6 +44,7 @@ fn held(tags: &[&str]) -> Vec<HeldIdentity> {
         .map(|(i, tag)| HeldIdentity {
             key: key(tag),
             card_name: Some(format!("Name {tag}")),
+            card_saved: true,
             alias: format!("alias-{tag}"),
             state: IdentityState::Ready,
             is_first: i == 0,

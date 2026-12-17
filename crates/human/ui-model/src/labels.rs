@@ -1453,16 +1453,37 @@ ui_texts! {
     /// The share sheet: the heading over what goes.
     // PLACEHOLDER (en)
     ShareCardPreview => "What {title} will see",
-    /// The share sheet: a card cannot be taken back.
+    /// The share sheet, while its primary sends the card with its photo:
+    /// a card cannot be taken back.
     // PLACEHOLDER (en)
     ShareCardNote => "They will see this name and photo, and they can save them. You cannot remove a card from their device after it arrives.",
+    /// The same note when no photo goes: the card has none, or the
+    /// primary is Share without the photo.
+    ShareCardNoteNoPhoto => "They will see this name, and they can save it. You cannot remove a card from their device after it arrives.",
     /// The share sheet's primary.
     // PLACEHOLDER (en)
     ShareCardAction => "Share",
     /// The share sheet when the card has no name yet.
     // PLACEHOLDER (en)
     ShareCardNoName => "Your card has no name yet. Add your name, then share the card.",
-    /// The share sheet, the card's photo going too.
+    /// The share sheet's primary when the card has no name yet: opens
+    /// the identity's card page.
+    // PLACEHOLDER (en)
+    CreateCard => "Add your name",
+    /// The share sheet, under the preview, when the card with its photo
+    /// is over the profile's payload limit.
+    // PLACEHOLDER (en)
+    ShareCardNoPhoto => "The photo is too large to send in this conversation.",
+    /// The share sheet's primary in that case.
+    // PLACEHOLDER (en)
+    ShareCardWithoutPhoto => "Share without the photo",
+    /// The share sheet when not even the card without its photo fits:
+    /// no primary is offered.
+    // PLACEHOLDER (en)
+    ShareCardTooLarge => "This card is too large to send in this conversation.",
+    /// The share sheet, under the name, when the card's photo goes too:
+    /// never beside `ShareCardNoPhoto`, whose preview shows the initials
+    /// (ui-slint's `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
     // PLACEHOLDER (en)
     ShareCardWithPhoto => "With your photo",
     /// The offer an empty direct conversation shows over its Share a
@@ -1843,6 +1864,9 @@ ui_texts! {
     NewConversationAs => "You are starting this conversation as {identity}.",
     /// The share sheet, under the title.
     ShareCardAs => "as {identity}",
+    /// The share sheet's text button between Cancel and the primary:
+    /// opens the identity's card page, which returns to the sheet.
+    EditCard => "Edit your card",
     /// Accept's context, its last sentence, in every case but S.
     ProposalAs => "If you accept, the card is saved in the contacts of {identity}.",
     /// An identity's page when that identity is not the one in front.

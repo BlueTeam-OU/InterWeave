@@ -43,6 +43,7 @@ fn card(device: &Device, endpoint: &EndpointId) {
                 name: "Card".to_owned(),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             changes::WALL,
         )

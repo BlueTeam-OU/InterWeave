@@ -1188,6 +1188,7 @@ mod tests {
         let held = |tag: &str| HeldIdentity {
             key: key(tag),
             card_name: None,
+            card_saved: false,
             alias: format!("alias-{tag}"),
             state: IdentityState::Ready,
             is_first: tag == "a",

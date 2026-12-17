@@ -2010,6 +2010,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                         name: card.name,
                         surname: card.surname,
                         photo: card.photo,
+                        // The add form's Create: the name the person typed.
+                        person_saved: true,
                     },
                     (self.wall)(),
                 )
@@ -2825,9 +2827,18 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 out.push(before.clone());
                 continue;
             }
-            let card_name = match self.store.own_card(endpoint) {
-                Ok(card) => card.as_ref().and_then(crate::cards::chosen_card_name),
-                Err(_) => before.and_then(|h| h.card_name.clone()),
+            // What the row shows (the text rule) and whether the person
+            // saved the card (the mark), read apart: a label saved as the
+            // name shows the alias and still brings Replace.
+            let (card_name, card_saved) = match self.store.own_card(endpoint) {
+                Ok(card) => (
+                    card.as_ref().and_then(crate::cards::chosen_card_name),
+                    card.as_ref().is_some_and(|c| c.person_saved),
+                ),
+                Err(_) => (
+                    before.and_then(|h| h.card_name.clone()),
+                    before.is_some_and(|h| h.card_saved),
+                ),
             };
             let unread = match self
                 .store
@@ -2842,6 +2853,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             out.push(HeldIdentity {
                 key,
                 card_name,
+                card_saved,
                 alias: self.aliases.get(endpoint).cloned().unwrap_or_default(),
                 state: if closed {
                     IdentityState::PartlyRemoved

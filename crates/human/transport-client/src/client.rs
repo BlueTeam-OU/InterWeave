@@ -428,6 +428,27 @@ pub struct ClientConfig {
     pub max_payload_bytes: usize,
 }
 
+/// Whether a card's text -- the JSON `build_card` made -- goes out under a
+/// payload limit of `max_payload_bytes`: raw, or compressed when it may be
+/// (`encode_raw_envelope`). The one encoding [`TransportClient::send_card`]
+/// sends, so a share sheet that asks this knows what Share would do,
+/// compression included, never an estimate of it
+/// (`card_fits_answers_as_send_card_does_at_every_limit`;
+/// contact-cards design section 5.3, "Too large for this profile").
+#[must_use]
+pub fn card_fits(card: &str, max_payload_bytes: usize) -> bool {
+    encode_card(card, max_payload_bytes).is_ok()
+}
+
+/// A card's text as it goes on the wire: [`card_fits`] and
+/// [`TransportClient::send_card`] both encode through this alone.
+fn encode_card(
+    card: &str,
+    max_payload_bytes: usize,
+) -> Result<interweave_human_chat_protocol::Encoded, interweave_human_chat_protocol::EncodeError> {
+    encode_raw_envelope(card.as_bytes().to_vec(), max_payload_bytes)
+}
+
 #[derive(Debug, Clone)]
 struct Row {
     app_message_id: AppMessageId,
@@ -1025,8 +1046,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         };
         let app_message_id =
             AppMessageId::parse(parsed.app_message_id).map_err(|_| SendError::InvalidEnvelope)?;
-        let encoded = encode_raw_envelope(card.as_bytes().to_vec(), self.config.max_payload_bytes)
-            .map_err(|_| SendError::TooLarge)?;
+        let encoded =
+            encode_card(card, self.config.max_payload_bytes).map_err(|_| SendError::TooLarge)?;
         self.commit_send(
             Destination::Direct {
                 peer,
@@ -1037,6 +1058,13 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             now,
         )
         .await
+    }
+
+    /// Whether [`Self::send_card`] would encode `card` under this client's
+    /// payload limit: [`card_fits`] at [`ClientConfig::max_payload_bytes`].
+    #[must_use]
+    pub fn card_fits(&self, card: &str) -> bool {
+        card_fits(card, self.config.max_payload_bytes)
     }
 
     /// This node's `PeerId`, as the open session learned it; `None` while

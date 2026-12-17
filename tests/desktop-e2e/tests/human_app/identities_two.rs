@@ -600,6 +600,7 @@ fn seed_every_kind(home: &Home, identity: &EndpointId, serial: u64, name: &str) 
                 name: name.to_owned(),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             wall_ms(),
         )

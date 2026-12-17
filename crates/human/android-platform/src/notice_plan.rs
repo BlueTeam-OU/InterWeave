@@ -199,6 +199,7 @@ mod tests {
         HeldIdentity {
             key: IdentityKey::new(key),
             card_name: Some(name.to_owned()),
+            card_saved: true,
             alias: String::new(),
             state: IdentityState::Ready,
             is_first: false,

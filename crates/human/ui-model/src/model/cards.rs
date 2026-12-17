@@ -528,6 +528,40 @@ impl ContactRowTitle {
     }
 }
 
+/// Whether the identity's own card fits the profile's payload limit, as
+/// the facade side measured it with the encoding a share sends
+/// (`card_fits`, contact-cards design 5.3, "Too large for this
+/// profile").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardFit {
+    /// The card as held -- its photo with it, when it has one -- fits.
+    Fits,
+    /// Only the card without its photo fits.
+    WithoutPhoto,
+    /// Not even the card without its photo fits.
+    TooLarge,
+}
+
+/// What the share sheet offers, by the identity's card and its fit
+/// (contact-cards design 5.3). The key-unusable form (identity-key
+/// §4.3) is the key's, which the view asks first and which wins over
+/// every one of these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShareForm {
+    /// The card has no name yet: `ShareCardNoName` in the preview's
+    /// place, and Add your name (`CreateCard`) as the primary.
+    NoName,
+    /// The preview and Share: the card as held goes, or its fit is not
+    /// known yet, in which case a Share over the limit sends nothing
+    /// (the facade side's `CardNotSent`).
+    Share,
+    /// The preview with initials in the photo's place, `ShareCardNoPhoto`,
+    /// and Share without the photo.
+    WithoutPhoto,
+    /// `ShareCardTooLarge`, and no primary.
+    TooLarge,
+}
+
 /// The identity in front, for its page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityView {
@@ -548,6 +582,12 @@ pub struct IdentityView {
     pub key: OwnKey,
     /// This node's `PeerId`, beside the fingerprint, once known.
     pub peer: Option<TransportIdentity>,
+    /// Whether the person has saved its own card (the store's
+    /// `own_cards.person_saved`): `false` is the share sheet's "No name
+    /// yet" whatever the card's name reads, `true` from the first Save,
+    /// the route label kept as the name included (contact-cards design
+    /// 5.3; `the_sheets_no_name_form_follows_the_saved_mark_not_the_name`).
+    pub person_saved: bool,
 }
 
 /// An identity's own key as the client can use it
@@ -668,6 +708,9 @@ pub(super) struct Cards {
     /// The read-proposal bound when a test build set one lower than
     /// [`READ_PROPOSAL_CAP`] (`UiModel::set_bounds_for_test`).
     cap: Option<usize>,
+    /// The own card's fit as the facade side last measured it; `None`
+    /// until it has (its key or this node's `PeerId` not yet held).
+    fit: Option<CardFit>,
 }
 
 /// The confirmation row an Accept leaves in its proposal's place: "You
@@ -1436,6 +1479,43 @@ impl UiModel {
         }
     }
 
+    /// The share sheet's Share without the photo, confirmed: where
+    /// [`share_card`](Self::share_card) offers Share, the card without
+    /// its photo. The form the person confirmed is what goes, whatever
+    /// fit was measured since: sending less than was shown discloses
+    /// nothing the sheet did not show.
+    #[must_use]
+    pub fn share_card_without_photo(&self, key: &ConversationKey) -> Option<Intent> {
+        self.share_card(key)
+            .map(|_| Intent::ShareCardWithoutPhoto(key.clone()))
+    }
+
+    /// The own card's fit, as the facade side measured it: told whenever
+    /// the card, the key or this node's `PeerId` changed.
+    pub const fn card_fit_told(&mut self, fit: CardFit) {
+        self.cards.fit = Some(fit);
+    }
+
+    /// What the share sheet offers (contact-cards design 5.3): no name
+    /// yet -- no card read, or a card the person has not saved, whatever
+    /// its name reads -- else by the card's fit, Share while it is not
+    /// known (`the_sheets_form_follows_the_name_and_the_fit`;
+    /// `the_sheets_no_name_form_follows_the_saved_mark_not_the_name`).
+    #[must_use]
+    pub fn share_form(&self) -> ShareForm {
+        let Some(own) = self.cards.identity.as_ref() else {
+            return ShareForm::NoName;
+        };
+        if !own.person_saved {
+            return ShareForm::NoName;
+        }
+        match self.cards.fit {
+            None | Some(CardFit::Fits) => ShareForm::Share,
+            Some(CardFit::WithoutPhoto) => ShareForm::WithoutPhoto,
+            Some(CardFit::TooLarge) => ShareForm::TooLarge,
+        }
+    }
+
     /// Whether `key` shows the empty conversation's offer of a card
     /// (design section 5.3): a conversation
     /// [`share_card`](Self::share_card) offers Share in, while it shows
@@ -2101,6 +2181,79 @@ mod tests {
             endpoint: None,
         };
         assert_eq!(model.share_card(&no_route), None);
+        assert_eq!(model.share_card_without_photo(&channel), None);
+        assert_eq!(model.share_card_without_photo(&no_route), None);
+        let key = direct(P, "human");
+        assert_eq!(
+            model.share_card_without_photo(&key),
+            Some(Intent::ShareCardWithoutPhoto(key))
+        );
+    }
+
+    /// Contact-cards §5.3: the sheet's form by the card and its fit --
+    /// no card read, no name; a card read, Share while its fit is not
+    /// measured, then the fit's form, which a later measure replaces.
+    /// Mutations (as run): the fit's `WithoutPhoto` arm answering
+    /// `Share` -- fails on "over the limit with the photo"; `None`
+    /// answering `TooLarge` -- fails on "not measured yet".
+    #[test]
+    fn the_sheets_form_follows_the_name_and_the_fit() {
+        let mut model = UiModel::new();
+        assert_eq!(model.share_form(), ShareForm::NoName, "no card read");
+        model.identity_shown(own(OwnKey::Ready {
+            fingerprint: "0".repeat(16),
+        }));
+        assert_eq!(model.share_form(), ShareForm::Share, "not measured yet");
+        model.card_fit_told(CardFit::WithoutPhoto);
+        assert_eq!(
+            model.share_form(),
+            ShareForm::WithoutPhoto,
+            "over the limit with the photo"
+        );
+        model.card_fit_told(CardFit::TooLarge);
+        assert_eq!(model.share_form(), ShareForm::TooLarge, "nothing fits");
+        model.card_fit_told(CardFit::Fits);
+        assert_eq!(model.share_form(), ShareForm::Share, "fits again");
+    }
+
+    /// Contact-cards §5.3 and §5.7.6, "No name yet": the card holds the
+    /// route label the client made for it and the person has not saved
+    /// it since -- the sheet's no-name form whatever its fit -- and it
+    /// ends at the first Save, whatever the name, the label included. The
+    /// form reads the saved mark, never the name: the label saved as the
+    /// name is Share, and a card unsaved under any name is no name yet.
+    /// Mutations (as run): the mark check dropped from `share_form` --
+    /// fails on "never saved"; `share_form` asking the name's text again
+    /// (`given == endpoint && surname.is_none()`) in place of the mark --
+    /// fails on "the label saved as the name".
+    #[test]
+    fn the_sheets_no_name_form_follows_the_saved_mark_not_the_name() {
+        let mut model = UiModel::new();
+        let mut view = own(OwnKey::Ready {
+            fingerprint: "0".repeat(16),
+        });
+        view.given = endpoint("human").as_str().to_owned();
+        view.name.clone_from(&view.given);
+        view.person_saved = false;
+        model.identity_shown(view.clone());
+        model.card_fit_told(CardFit::Fits);
+        assert_eq!(model.share_form(), ShareForm::NoName, "never saved");
+        view.person_saved = true;
+        model.identity_shown(view.clone());
+        assert_eq!(
+            model.share_form(),
+            ShareForm::Share,
+            "the label saved as the name"
+        );
+        view.given = "Ada".to_owned();
+        view.name = "Ada".to_owned();
+        view.person_saved = false;
+        model.identity_shown(view);
+        assert_eq!(
+            model.share_form(),
+            ShareForm::NoName,
+            "unsaved under another name"
+        );
     }
 
     /// Contact-cards §5.3, "The offer in an empty conversation": a direct
@@ -3784,6 +3937,7 @@ mod tests {
             photo: None,
             key,
             peer: None,
+            person_saved: true,
         }
     }
 
@@ -4051,6 +4205,7 @@ mod tests {
                 fingerprint: "0123456789abcdef".to_owned(),
             },
             peer: None,
+            person_saved: true,
         };
         let mut model = UiModel::new();
         model.identity_shown(identity(false));
