@@ -101,12 +101,24 @@ fn found(read: CodeRead) -> PeersInput {
     }
 }
 
+/// TEST BUILDS ONLY (this crate's `test-hooks`, which the desktop's own
+/// `test-hooks` turns on): set, the own card's photo is this file's bytes
+/// and no dialog opens, so an end-to-end case on a display with no file
+/// chooser service chooses one (contact-cards acceptance 28's desktop
+/// runs, desktop-e2e's `card_save.rs`). Unset, the dialog opens as ever.
+#[cfg(feature = "test-hooks")]
+pub(crate) const PHOTO_PICK_FILE_VARIABLE: &str = "INTERWEAVE_TEST_PHOTO_PICK_FILE";
+
 /// The own card's photo, from the file dialog (contact-cards design 5.2):
 /// `None` when the person cancels; the file's bytes otherwise, held to the
 /// scan's byte bound. A file that cannot be read, or is past the bound,
 /// is handed on empty, which preparing refuses, so the editor says the
 /// photo cannot be used rather than that nothing was chosen.
 pub(crate) fn photo_file(filter: &str) -> Option<Vec<u8>> {
+    #[cfg(feature = "test-hooks")]
+    if let Some(path) = std::env::var_os(PHOTO_PICK_FILE_VARIABLE) {
+        return Some(std::fs::read(path).unwrap_or_default());
+    }
     let path = rfd::FileDialog::new()
         .add_filter(filter, &["png", "jpg", "jpeg"])
         .pick_file()?;

@@ -20,6 +20,7 @@ mod common;
 mod a11y;
 mod accessibility;
 mod adding;
+mod card_save;
 mod channels;
 mod chat;
 mod cli_list;
