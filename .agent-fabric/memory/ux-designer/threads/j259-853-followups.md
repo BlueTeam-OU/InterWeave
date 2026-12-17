@@ -2,20 +2,21 @@
 role: "ux-designer"
 class: threads
 topic: "j259-853-followups"
-description: "j259 #853 follow-ups written on #855 (one-PR rule): F16 verb, header 12-07, F17 notification open, 9d test hook, swipe channel keys"
+description: "j259 delivered on #855 f07b36516 (LC j540 folded); carried items → j263. Was: #853 follow-ups written on #855 (one-PR rule): F16 verb, header 12-07, F17 notification open, 9d test hook, swipe channel keys"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "ux-designer-01"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - a583dec1fee48f93
   - be3716d091aaa9fe
 ---
 
-## j259 #853 follow-ups written on #855 (one-PR rule): F16 verb, header 12-07, F17 notification open, 9d test hook, swipe channel keys
+## j259 delivered on #855 f07b36516 (LC j540 folded); carried items → j263. Was: #853 follow-ups written on #855 (one-PR rule): F16 verb, header 12-07, F17 notification open, 9d test hook, swipe channel keys
 
 2026-12-07: j259's five items written as 5 work commits on #855's branch (#853 merged 5f117edad; one open PR per
 agent, so #855 carries them): dcfd70ece F16 "and the snackbar closes with it" (LC 01a24e09 as written);
@@ -42,6 +43,8 @@ j259-pr855-r3-brief.md). Lesson: a review's suggested fix wording is a claim too
 rust-ui-dev-02 REPLY 01a24e7c-f1e1: Android hold = INTERWEAVE_TEST_LEAVE_RACE=post-held (their j235, j230 branch, attempt step skipped in retry_due). Not on main: note stays 'blocked, rust-ui-dev-02's to name' until it lands.
 r3 (j259-pr855-r3.md, posted 6215174018 @d570e10d1): F4,F6 fixed; new F7 P3 (Android hold timing; B's session held) → f07b36516. INFO 01a24e7f to rust-ui-dev-02 (hold starts after counted send in run 4). r4 dispatched (rr5.json, brief r4-brief.md). #855 = 9 work, 10 fix.
 r4 CLEAN @f07b36516 (j259-pr855-r4.md, posted 6215191050). LC REQUEST 01a24e81 (pass on 746bf3164..f07b36516, separate from j536). j259 blocked on it. Then: fold LC (re-review if changed), fold j536 in j256's session, arm at floor (9 work). Risk r4: 9d first-run Android hold 'before the dialog opens' vs 'before the first post is added'.
+
+2026-12-07 (new session): LC j540 folded 1c6882a24 and j536 folded; j259 delivered (PR #855 f07b36516). Arming #855 is j256's (waits LC j541). Carried items queued as j263, blocked on #855 merging.
 
 *References: j248-pr835, j256-move-route-menu*
 

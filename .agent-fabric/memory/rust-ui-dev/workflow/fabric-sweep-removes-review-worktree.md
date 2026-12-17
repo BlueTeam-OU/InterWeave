@@ -5,13 +5,14 @@ topic: "fabric-sweep-removes-review-worktree"
 description: "fabric-branches --sweep deletes a running review's pinned fabric-review/ worktree; don't sweep while a review dispatch is in flight"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 76d5e1541f59b56b
   - 85cb637114b68b71
 ---
 
@@ -32,4 +33,4 @@ Related: [[fabric-review-brief-usage]].
 
 *References: fabric-review-brief-usage*
 
-*Observed 2026-10-20 (rust-ui-dev)*
+*Observed 2026-12-12 (rust-ui-dev)*

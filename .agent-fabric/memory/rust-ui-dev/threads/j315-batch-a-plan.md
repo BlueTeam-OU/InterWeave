@@ -2,10 +2,10 @@
 role: "rust-ui-dev"
 class: threads
 topic: "j315-batch-a-plan"
-description: "j315 (Stage 22 step 3, Android) batch A plan of 2026-11-26: Android drives a Roster of the first identity alone; what it consumes, what is asked of rust-ui-dev-02"
+description: "j315 (Stage 22 step 3, Android) batch A merged as #777 6b3ead639, batch B and Create as #782 and #789; history of the plan from 2026-11-26"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - 43c2792761d9cbfd
 ---
 
-## j315 (Stage 22 step 3, Android) batch A plan of 2026-11-26: Android drives a Roster of the first identity alone; what it consumes, what is asked of rust-ui-dev-02
+## j315 (Stage 22 step 3, Android) batch A merged as #777 6b3ead639, batch B and Create as #782 and #789; history of the plan from 2026-11-26
 
 Started 2026-11-26 from origin/main b585bddb3 on
 develop-qzapp/rust-ui-dev-01/feat/j315-stage-22-step-3-after-p2p.

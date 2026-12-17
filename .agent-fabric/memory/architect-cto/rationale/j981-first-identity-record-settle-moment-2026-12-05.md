@@ -2,10 +2,10 @@
 role: "architect-cto"
 class: rationale
 topic: "j981-first-identity-record-settle-moment-2026-12-05"
-description: "IW #838 — when a replaces record naming the first identity is settled: one list-owed settle per run, then Replace press or next open; STATE.md sentence closed 2026-12-05 (b08764535, 2f5f85f16 on main with IW #838)"
+description: "IW #838 - when a replaces record naming the first identity is settled: one list-owed settle while the lack the kept settle left lasts, then Replace press or next open; closed 2026-12-05, both sentences on main with #838"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - 186af9d53081f454
 ---
 
-## IW #838 — when a replaces record naming the first identity is settled: one list-owed settle per run, then Replace press or next open; STATE.md sentence closed 2026-12-05 (b08764535, 2f5f85f16 on main with IW #838)
+## IW #838 - when a replaces record naming the first identity is settled: one list-owed settle while the lack the kept settle left lasts, then Replace press or next open; closed 2026-12-05, both sentences on main with #838
 
 Ruled 2026-12-05 for rust-ui-dev-02 (their QUESTION 01a2447e-47cf, my REPLY 01a24480-7424), on IW #838 at 7f0a03756.
 

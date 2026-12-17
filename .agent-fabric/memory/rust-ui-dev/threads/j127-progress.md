@@ -5,13 +5,14 @@ topic: "j127-progress"
 description: "j127 (j185 human-store supply to p2p-network-dev-01) history; last: j139 Q-loose 7d74ee2f7 asked to fold 2026-11-24"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 07481aea8f921741
   - 7f26ec12b4bd012f
 ---
 

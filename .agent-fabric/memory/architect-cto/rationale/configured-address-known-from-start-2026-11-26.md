@@ -2,10 +2,10 @@
 role: "architect-cto"
 class: rationale
 topic: "configured-address-known-from-start-2026-11-26"
-description: "Ruled - a direct send to a peer whose address the profile configures is never PeerUnknown because the first discovery round has not run; contract sentence closed 2026-11-26, 43f234df4 on main with InterWeave #776"
+description: "Ruled - a direct send to a peer whose address the profile configures is never PeerUnknown because the first discovery round has not run; closed 2026-11-26, the contract sentence is on main with #776 (43f234df4)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - 91a7ff480b7b5759
 ---
 
-## Ruled - a direct send to a peer whose address the profile configures is never PeerUnknown because the first discovery round has not run; contract sentence closed 2026-11-26, 43f234df4 on main with InterWeave #776
+## Ruled - a direct send to a peer whose address the profile configures is never PeerUnknown because the first discovery round has not run; closed 2026-11-26, the contract sentence is on main with #776 (43f234df4)
 
 Ruled 2026-11-26 for rust-services-dev-01 (REPLY 01a21730-f6ea to their QUESTION 01a2172f-754f) and sent to p2p-network-dev-01 as DECISION 01a21731-0542 (reply expected: the fix branch, or what makes it wrong): an address the profile configures (static-bootstrap, the bootstrap overlay, the peer cache's stored state) is known from the moment the runtime serves; a direct send to it is not answered PeerUnknown before the first discovery round. Not PeerUnreachable in its place, no new code; mDNS and Kademlia unchanged.
 
@@ -38,4 +38,4 @@ reported). Its DIRECT.md / TRANSPORT.md section send text accepted as written at
 with one addition asked: name the large-host case (address dump in more than one read) beside Android in both
 limit sentences. No arming word given; they add work to reach 8.
 
-*Observed 2026-11-26 (architect-cto)*
+*Observed 2026-12-10 (architect-cto)*

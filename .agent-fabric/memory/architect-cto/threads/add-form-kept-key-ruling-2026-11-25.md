@@ -2,10 +2,10 @@
 role: "architect-cto"
 class: threads
 topic: "add-form-kept-key-ruling-2026-11-25"
-description: "ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); j873 closed 2026-11-28 without its REQUEST (#787, 67cc398c1); still open: ux-designer-01's j193 reply, the two-process open form, the owner's Pixel answer"
+description: "ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); j873 closed 2026-11-28 without its REQUEST (the store row is on main with #787); still open - ux-designer-01's j193 reply, the two-process open form, the owner's Pixel answer"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - 52ff4b30c0c6a7b7
 ---
 
-## ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); j873 closed 2026-11-28 without its REQUEST (#787, 67cc398c1); still open: ux-designer-01's j193 reply, the two-process open form, the owner's Pixel answer
+## ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); j873 closed 2026-11-28 without its REQUEST (the store row is on main with #787); still open - ux-designer-01's j193 reply, the two-process open form, the owner's Pixel answer
 
 #767 merged 2026-11-26 09:19Z as b585bddb3 on the owner's word ("complete
 what is missing from 767 then arm"; the dry-run named nothing missing).
@@ -37,4 +37,4 @@ Delete this file when j873's REQUEST is sent and j193's reply is in.
 
 **2026-11-28: j873 closed without its REQUEST.** rust-ui-dev-02 built the pending-add store row and its v15 migration inside their j152 from the merged text; on main with #787 (67cc398c1). j892 closed the same day (#784 202ec5b61, #787). Still open from the list above: j193's reply, the two-process open form, the owner's Pixel answer.
 
-*Observed 2026-11-28 (architect-cto)*
+*Observed 2026-12-10 (architect-cto)*

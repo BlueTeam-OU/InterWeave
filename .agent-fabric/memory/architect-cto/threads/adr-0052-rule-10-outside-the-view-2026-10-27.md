@@ -5,7 +5,7 @@ topic: "adr-0052-rule-10-outside-the-view-2026-10-27"
 description: "ADR-0052 rule 10 second case (A 2026-10-27) — a bound private address the platform's view does not hold is on no local network; Pixel gate (e) failed on the first rule-10 build; supply 857c6fc2 for p2p-network-dev-02's j82; hotspot AP =…"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 3155232afe6edd66
+  - 5b6a2afdeca27008
   - a46263002bd84dc5
 ---
 
@@ -49,8 +50,16 @@ off-local rule moves with it.
 **What the widened listen really admits (measured, corrected in the text):** a local network with no uplink
 was already in the view before the widening; the widening admits the LOCAL_NETWORK-without-INTERNET case, the
 phone's own hotspot, reported at target 37 only. A background network is never heard. The hotspot host's
-unshown address is the recorded limit. At 2026-10-27 06:00Z the measurements still to do were the no-uplink Wi-Fi
-row (since passed), the hotspot host (the recorded limit) and the A40; this record holds no A40 run.
+unshown address is the recorded limit.
+
+**The test owed with the shared-space rule, built:** a 100.64 listener absent from the advertised set with
+NO view present, the private listener beside it advertised as the control
+(`tests/connectivity/tests/network_change.rs`,
+`a_shared_address_space_listener_is_not_advertised_with_no_view`, read on main 2026-12-10).
+
+**Left to measure on 2026-10-27 and not found since:** the second phone (Galaxy A40) as the subject of the
+rule-10 rows. The no-uplink and hotspot cases closed; the ADR's history holds the A40 only as the hotspot
+the Pixel joined. Open until a run record names it or the gate drops it.
 
 **Owner's side question, not rule 10's:** on mobile data alone nothing reachable was shown because relay
 reservations failed and no AutoNAT address was confirmed: a provisioning question.

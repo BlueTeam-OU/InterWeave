@@ -5,7 +5,7 @@ topic: "j90-long-message"
 description: "j90 long message body (design/2026-11-04-long-message.md): delivered #561 and #564; weighted count (j100) rides on #581"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-14"
 origin:
   - agent: "ux-designer-01"
     host: "develop-qzapp"
@@ -44,4 +44,4 @@ Related: [[relayed-arm-word-is-not-owners]], [[ci-rerun-keeps-old-merge-ref]],
 
 *References: answer-in-spec-before-message, ci-rerun-keeps-old-merge-ref, relayed-arm-word-is-not-owners*
 
-*Observed 2026-11-14 (ux-designer)*
+*Observed 2026-12-12 (ux-designer)*
