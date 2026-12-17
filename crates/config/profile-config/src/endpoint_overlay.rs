@@ -36,7 +36,7 @@
 //!   are [`ADDED_TRUST`], which admits nobody, so a runtime that holds
 //!   the endpoint without its set fails closed in both directions.
 //!   Authored and added entries together are at most
-//!   [`MAX_ENDPOINTS`](crate::MAX_ENDPOINTS), and an added id or alias
+//!   [`MAX_ENDPOINTS`], and an added id or alias
 //!   that an authored or another added entry holds refuses the load.
 //! - `advertise`, `{<endpoint-id>: <bool>}`: a delta over an AUTHORED
 //!   entry's `advertise`, as `enabled` is over its `enabled`.
@@ -92,7 +92,7 @@ pub const ENDPOINT_OVERLAY_FILE: &str = "endpoint-overlay.json";
 /// The most an endpoint overlay may hold on disk: 1.5 MiB, over the
 /// largest file a normalised overlay can be, as `write_within` writes it
 /// (pretty-printed, two-space indent). That file names at most
-/// [`MAX_ENDPOINTS`](crate::MAX_ENDPOINTS) endpoints, each id 52 bytes
+/// [`MAX_ENDPOINTS`] endpoints, each id 52 bytes
 /// ([`EndpointId::MAX_BYTES`] is the ceiling), and is, per piece:
 ///
 /// - the set rows, [`MAX_ENDPOINT_SET_ROWS`] (16384) of the longest
@@ -534,7 +534,7 @@ pub enum EndpointOverlayError {
     /// entry's: an alias is unique within the profile.
     AddedAliasCollides(EndpointAlias),
     /// Authored and added entries together exceed
-    /// [`MAX_ENDPOINTS`](crate::MAX_ENDPOINTS).
+    /// [`MAX_ENDPOINTS`].
     TooManyEndpoints {
         /// Endpoints the configuration and the overlay hold together.
         got: usize,
@@ -743,7 +743,7 @@ pub enum AddRefusal {
     /// Another entry, authored or added, holds the alias.
     AliasTaken,
     /// Authored and added entries would pass
-    /// [`MAX_ENDPOINTS`](crate::MAX_ENDPOINTS).
+    /// [`MAX_ENDPOINTS`].
     Bound,
 }
 
@@ -1389,8 +1389,9 @@ impl EndpointOverlay {
     }
 
     /// The entries added through the administrative path, by id, as
-    /// loaded: their key state is [`EndpointKeyState::NotRead`] until
-    /// [`Self::read_added_keys`].
+    /// loaded: their key state is
+    /// [`EndpointKeyState::NotRead`](crate::EndpointKeyState::NotRead)
+    /// until [`Self::read_added_keys`].
     pub fn added(&self) -> impl Iterator<Item = &EndpointConfig> {
         self.added.values()
     }
