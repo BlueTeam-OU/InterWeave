@@ -17,12 +17,12 @@
 //!
 //! 1. and 2. `daemon-ipc` runs the IPC boundary and `embedded-android`
 //!    does not (`ipc.enabled`) -- checked since Stage 13 modelled `ipc`
-//!    ([`RuntimeConfig::validate_into`]).
+//!    (`RuntimeConfig::validate_into`).
 //! 3. `embedded-android` names an enabled configured endpoint -- split
 //!    between the load and the START (`ENDPOINTS.md`, A 2026-11-21): the
 //!    first-run document has no identity until onboarding seals one, and
 //!    it must load. At load a `runtime.android.endpoint` that is present
-//!    must be a configured entry's id ([`RuntimeConfig::validate_into`]);
+//!    must be a configured entry's id (`RuntimeConfig::validate_into`);
 //!    at the start it must be present and the composed set must enable
 //!    at least one identity ([`RuntimeConfig::require_android_identity`]).
 //! 4. `embedded-android` runs no AutoNAT or relay server and Kademlia
@@ -40,7 +40,7 @@
 //! listener on one address dies with it and nothing issues it again,
 //! and Android names no address that stays; a wildcard listener follows
 //! the interfaces as they come and go. Checked
-//! ([`RuntimeConfig::validate_into`]); a daemon may name a specific one.
+//! (`RuntimeConfig::validate_into`); a daemon may name a specific one.
 
 use interweave_transport_api::EndpointId;
 use serde::{Deserialize, Serialize};

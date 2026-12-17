@@ -33,7 +33,7 @@ pub const MAX_PEER_NOTICES: usize = 64;
 /// the session, a broadcast it received -- so its peers are trusted ones,
 /// and the trust allowlist's own ceiling bounds them; past it a new route
 /// is counted, not kept (`a_sessions_routes_are_bounded_and_counted`). A
-/// revocation forgets the peer's routes ([`SessionNotices::revoked`]), so
+/// revocation forgets the peer's routes (`SessionNotices::revoked`), so
 /// the bound tracks the allowlist under churn rather than every peer a
 /// session ever exchanged with (`a_revoked_peers_route_frees_its_place`).
 /// A route made after the revocation is a new one -- a message from the

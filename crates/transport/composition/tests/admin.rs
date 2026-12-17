@@ -969,9 +969,15 @@ async fn the_peer_rows_reach_the_admin_port_under_admin_status() {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     let gone = loop {
         let now = row(&port.peers().await.expect("answered"), &b);
+        // The outcome the assertion below names, not merely another one
+        // than `Connected`: a wait looser than its assertion breaks on a
+        // row the assertion then refuses (the composition test's twin).
         if !now.connected
             && now.backoff_until.is_some()
-            && now.last_outcome != Some(PeerOutcome::Connected)
+            && matches!(
+                now.last_outcome,
+                Some(PeerOutcome::DialFailed | PeerOutcome::Denied)
+            )
         {
             break now;
         }

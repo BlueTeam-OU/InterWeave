@@ -1904,7 +1904,7 @@ pub enum KeyMissing {
 }
 
 impl KeyMissing {
-    /// The cause the load's key-missing line names, one of a closed set
+    /// The cause the start's key-missing line names, one of a closed set
     /// (`ENDPOINTS.md` §Configured endpoint set, ADR-0067 A 2026-12-13):
     /// `absent`, `not_private`, `unreadable`, `record` or, for an added
     /// entry alone, `mismatch`. Matched without
