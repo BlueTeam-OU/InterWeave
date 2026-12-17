@@ -2,10 +2,10 @@
 role: "architect-cto"
 class: rationale
 topic: "j152-trust-per-identity-before-add-ruling-2026-11-26"
-description: "ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; plan s30 note delivered (j888), closed 2026-11-27 with #781 on main"
+description: "ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; closed 2026-11-27, the plan s30 note is on main with #781"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - d653473bc044bf38
 ---
 
-## ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; plan s30 note delivered (j888), closed 2026-11-27 with #781 on main
+## ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; closed 2026-11-27, the plan s30 note is on main with #781
 
 Ruled 2026-11-26 (REPLY 01a218c9-d4f6 to rust-ui-dev-02's QUESTION 01a218c8-1a2e, read at origin/main 4fa05c3ac):
 
@@ -61,4 +61,4 @@ answered); if a reviewer finds that a reader of the ADR would now be wrong, it i
 
 *References: reflection-a-client-flow-ruling-is-walked-on-the-daemon-binding*
 
-*Observed 2026-11-27 (architect-cto)*
+*Observed 2026-12-10 (architect-cto)*

@@ -2,10 +2,10 @@
 role: "architect-cto"
 class: threads
 topic: "gzcoord-interweave-only-cutover-2026-11-17"
-description: "owner 2026-11-17, GZCoord moves to InterWeave only (data and control plane); job j753 state, what part 1 found, the two REQUESTs out, and the final REPLY still owed"
+description: "owner 2026-11-17, GZCoord moves to InterWeave only (data and control plane); closed 2026-11-18 with the v0.4.0 pin sent to fabric-coordinator; what part 1 found and why"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -16,7 +16,7 @@ derived_from:
   - 3ceca8c58767976b
 ---
 
-## owner 2026-11-17, GZCoord moves to InterWeave only (data and control plane); job j753 state, what part 1 found, the two REQUESTs out, and the final REPLY still owed
+## owner 2026-11-17, GZCoord moves to InterWeave only (data and control plane); closed 2026-11-18 with the v0.4.0 pin sent to fabric-coordinator; what part 1 found and why
 
 **CLOSED 2026-11-18.** The owner's word of 2026-11-17, relayed by fabric-coordinator (REQUEST 01a1e873-da80):
 GZCoord switches to InterWeave only, data and control plane; the InterWeave (rust) work was mine to scope and

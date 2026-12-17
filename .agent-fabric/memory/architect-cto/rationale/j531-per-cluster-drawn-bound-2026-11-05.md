@@ -5,13 +5,14 @@ topic: "j531-per-cluster-drawn-bound-2026-11-05"
 description: "j531 (2026-11-05): HUMAN-CHAT.md Bounds gains a Clusters bullet — no drawn grapheme cluster has more than 32 code points, a cluster past it drawn as one U+FFFD (never cut inside, marks never dropped), a link with such a label gets no…"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 9e6eebe3ac563abc
   - ad98ae575d319ea0
   - b7ac596644d515c0
 ---
@@ -36,23 +37,30 @@ earlier Bounds rulings ([[j528-drawn-body-bound-human-chat-2026-11-04]],
   the marks dropped: a cut inside a cluster is already forbidden, and dropped marks silently alter what was
   written. It counts as one cluster toward the whole-body figures.
 - It applies to every drawn piece, received or sent, on both clients that draw, the composer's draft
-  included, because what is sent is what was shown. Copy and the bridge carry bytes untouched; Show source draws under the bounds and Copy keeps every
-  byte (the raw-source words now say "under the same bounds and copied out whole"). The CLI is
+  included, because what is sent is what was shown. Copy and the bridge carry bytes untouched. The CLI is
   outside the bullet: it prints bytes to a terminal that is not the client's renderer.
 - A link whose control's label would contain such a cluster gets no control (the label rule's own reason).
-- The condition for another figure: every cluster at the figure, in each script class the shaper clusters
-  differently, draws on both clients, and the shaper's cluster never spans more than one UAX #29 cluster
-  within the figure. A failed measurement lowers the figure or makes the shaper's cluster the unit; it
-  never weakens the rule. Android was measured on its device run.
+- The condition for another figure has TWO halves: every cluster at the figure, in each script class the
+  shaper clusters differently, draws on both clients, AND the shaper's own cluster never spans more than one
+  extended grapheme cluster within the figure. A failed measurement lowers the figure or makes the shaper's
+  cluster the unit; it never weakens the rule. Android was measured on its device run.
+- Show source draws under the same bounds (a replaced cluster there as in the body); Copy keeps every byte.
+  The contract's "raw source always available" words were restated to say so (ux-designer's finding).
+- The measurement: one cluster of 256 code points (a letter and 255 U+0301, 511 bytes) stopped the desktop
+  wherever it was drawn; 254 marks drew.
+- Where the text lives: HUMAN-CHAT.md Bounds, the Clusters bullet and the raw-source bullet; ADR-0050
+  history, A 2026-11-05; the security matrix's TM-58.
 - Its own row in the security matrix: the body-size row is covered by a length cut, this is one cluster at
   any size.
 
 **Why it landed the way it did:**
 - The fix went FIRST, and the contract text was supplied as one commit of mine on the builder's branch, so
   that in a public repository no pushed state named the defect without its fix beside it.
-- The fix's PR cited Bounds text that lived only on another unmerged PR. Ruled to carry those commits over
-  rather than wait (a) for #562, and rather than (c) strip the link rule from the fix's PR: a fix for a
-  crash waits on no owner's word, and a decision lands with its code.
+- The fix's PR cited Bounds text that lived only on another unmerged PR. Ruled (b), carry those commits
+  over: a fix for a crash waits on no owner's word, and a decision lands with its code. Rejected (a), wait
+  for the other PR, and (c), strip the link rule from the fix's PR: (c) would have landed the cluster bound
+  without the label rule that depends on it. (The reason for (c) is my reading on 2026-12-10; the record of
+  the day gives one reason for both.)
 - The cut and reader that the carried text describes were not built yet. Ruled: the text lands with the gap
   recorded and an owner named (an owed matrix row, the README says not built). Principle: a decision may
   land ahead of its code when the gap is recorded with an owner.
@@ -63,10 +71,6 @@ earlier Bounds rulings ([[j528-drawn-body-bound-human-chat-2026-11-04]],
 - A for/ branch for a job bound to a PR worktree is made IN that worktree; the commit hook refuses any other.
 - A delivered job refuses further commits: retract the artifact, start the job again, commit, re-deliver.
   Related: [[supply-job-closes-on-the-supply-sha-reaching-origin-main]].
-
-The measurement behind the 256-code-point crash (a letter and 255 U+0301, 511 bytes, panics the desktop
-wherever it is drawn; 254 marks draw) and the condition's second clause are kept in ADR-0050's history,
-A 2026-11-05, and in HUMAN-CHAT.md Bounds, the Clusters bullet.
 
 *References: j528-drawn-body-bound-human-chat-2026-11-04, j530-drawn-count-link-control-label-2026-11-04, keep-the-reason-git-keeps-the-change, supply-job-closes-on-the-supply-sha-reaching-origin-main*
 

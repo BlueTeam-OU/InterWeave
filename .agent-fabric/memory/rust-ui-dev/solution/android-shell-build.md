@@ -5,13 +5,14 @@ topic: "android-shell-build"
 description: "how the j51 Android app shell builds (Gradle+cargo-ndk+Slint NativeActivity), the env it needs, and first on-device findings"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 70df5de57bd301c3
   - 8bac3363b37d6785
   - e205806f8b5c5a32
 ---
@@ -63,7 +64,6 @@ Waiting on others:
 - UX gap that is mine: a refused start shows "will connect when it starts". A refusal state is needed.
 - Still to do: the phone layout, the refusal state, the placeholders' context to language-culture-en, the instrumented tests, the ADR-0041 run, j44, and the path snapshot.
 - j48 delivered (a11c5705 for #252's re-review).
-- herdr #11 is j47: its review is posted with F1 (P2, unknown->idle never sounds on the API path, headless.rs:3149), F2 and F3 (P3).
 
 **PR #255 opened 2026-10-10** (head 18f78d84; 19 work commits, 1 review fix):
 - The blind review was dispatched (brief: scratchpad pr255-review.yaml).
@@ -93,4 +93,4 @@ Waiting on others:
 
 *References: android-spike-device, embedded-host-seam, labels-platform-values*
 
-*Observed 2026-11-13 (rust-ui-dev)*
+*Observed 2026-12-10 (rust-ui-dev)*

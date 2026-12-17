@@ -5,7 +5,7 @@ topic: "en-counts-and-quantifiers"
 description: another read as one more, every as each, each made at two versions, twice as presses, at most beside uncounted time
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 8f8ebe1a96a1f2cb
   - da8749ad2ed38dd5
+  - ebcafd1ad720121c
 ---
 
 ## another read as one more, every as each, each made at two versions, twice as presses, at most beside uncounted time
@@ -51,6 +52,8 @@ A test-run sentence "runs, each made below Android 13 and at 13 or later" reads 
 **Why:** "each ... X and Y" gives one subject two values that cannot both hold at the same time; "again" makes it two runs.
 **How to apply:** when a sentence repeats a run, test or step under two settings, put "again" (or "once ... and once ...") before the second setting. Related: the section twice-reads-as-presses in this file, [[interweave-test-step-prose]].
 
+A "once" after a negative names a count of the negated event. "the channel not joined once by reading" (b5863c89e, #902 j584) reads as "never joined, not even once". Put the count on its own verb: "the channel not joined is tested twice, once by reading and once by unkeeping" (f3760e1c5).
+
 ### twice-reads-as-presses
 
 **in a keyboard test step, "twice" reads as two key presses; write "in two runs"; also, C4 notice cases under IdAlreadyCreated (#705 j348)**
@@ -71,8 +74,19 @@ On #720 (identity note §8), "the hold lasts until the next screen opens, which 
 
 **How to apply:** write the excluded time as "plus any time ..." in the same sentence as the bound. After it, refer back to the length as "such a hold" or "that time", never with a bare number. Related: [[en-phrases-read-two-ways]], [[en-edits-move-nearby-meaning]].
 
-*References: cold-read, en-edits-move-nearby-meaning, en-lists-and-cases, en-only-and-quantifiers, en-phrases-read-two-ways, interweave-copy-state-and-failure-texts, interweave-test-step-prose*
+
+### at-least-one-then-no-other
+
+**"at least one X, and no other Y" excludes a second X when X is a kind of Y; j575 start-window §3**
+
+On j575 (REPLY 01a26e0a, 2026-12-13), I wrote "a conversation that holds at least one card a page has set aside as damaged, and no other row that decodes". A set-aside card is itself a row that decodes, so "no other row" excluded a conversation with two such cards. ux-designer-01 corrected it at 692eaff8e: "and no row that decodes other than such cards".
+
+**Why:** "other" refers to the one thing just named, not to its kind.
+
+**How to apply:** after "at least one X", exclude the rest with "no Y other than such X", never "no other Y". Test it with a case of two X's. Related: [[en-conditions-kept-whole]].
+
+*References: cold-read, en-conditions-kept-whole, en-edits-move-nearby-meaning, en-lists-and-cases, en-only-and-quantifiers, en-phrases-read-two-ways, interweave-copy-state-and-failure-texts, interweave-test-step-prose*
 
 *Anchors: `crates/human/ui-model/src/labels.rs::IdRestoreOther`, `design/2026-10-27-start-window.md::over all local identities together`, `design/2026-10-19-android-identity.md::and again at 13 or later`, `design/2026-10-19-android-identity.md::for C4, from its title, in two runs`, `design/2026-10-19-android-identity.md::Such a hold is long enough`, `crates/human/ui-model/src/labels.rs::IdCreatedTitle`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-13 (language-culture)*

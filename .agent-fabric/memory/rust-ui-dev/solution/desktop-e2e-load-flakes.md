@@ -5,7 +5,7 @@ topic: "desktop-e2e-load-flakes"
 description: "j15 -- how to reproduce desktop-e2e timeouts under load, and the send-without-step defect found (Peer::deliver)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 2f8c5fb0b06a95e5
+  - bca5273ffc76c65a
 ---
 
 ## j15 -- how to reproduce desktop-e2e timeouts under load, and the send-without-step defect found (Peer::deliver)
@@ -31,8 +32,8 @@ Runs 5+6 on b985b3d1 (7 commits): 0/96 failures (before: 3,2,2,1 per 48). Origin
 #196: review (1 P3 + 1 risk) fixed a2914614/1ed224eb, re-review clean on 1ed224eb; 7 work + 2 fix; awaiting owner's word to arm.
 #196 MERGED f6b61708 (2026-10-06). j15 delivered; watch CI for the lease timeout with the session log.
 2026-10-07 (j26): after #208 (a send dials once, inbound resets backoff) B reaches a restarted A in 21-49 ms (12/12 under 6x load); AFTER_A_RESTART and deliver_within/until_within removed, 27f8187f on local branch test/after-a-restart. Timing via eprintln needs --nocapture (libtest swallows a passing test's stderr).
-2026-10-07: j26 + j28 (#215 P3, TrustProblem::Incompatible) pushed on develop-qzapp/rust-ui-dev-01/fix/client-trust-version, 4 work commits, NO PR -- owner chose: herdr first, PR waits until more InterWeave work joins it. Commented on #215 (issuecomment-6037364807).
+2026-10-07: j26 + j28 (#215 P3, TrustProblem::Incompatible) pushed on develop-qzapp/rust-ui-dev-01/fix/client-trust-version, 4 work commits, NO PR -- owner chose another project's work first, PR waits until more InterWeave work joins it. Commented on #215 (issuecomment-6037364807).
 
 *References: atspi-e2e-lessons, desktop-e2e-stale-binary*
 
-*Observed 2026-10-07 (rust-ui-dev)*
+*Observed 2026-12-10 (rust-ui-dev)*

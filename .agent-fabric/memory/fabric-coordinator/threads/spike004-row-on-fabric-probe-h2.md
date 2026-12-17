@@ -5,7 +5,7 @@ topic: "spike004-row-on-fabric-probe-h2"
 description: "SPIKE-004 public-VM row runs on fabric-probe-h2, port 47199, operated only through the coordinator's fabric-host; 2026-12-01 rehearsal facts"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -17,7 +17,7 @@ derived_from:
 
 ## SPIKE-004 public-VM row runs on fabric-probe-h2, port 47199, operated only through the coordinator's fabric-host; 2026-12-01 rehearsal facts
 
-j1149, 2026-12-01: REPLY 01a232cd sent to p2p-network-dev-01. The row uses fabric-h2/fabric-probe-h2, port 47199/tcp, and the declared address /ip4/<fabric-h2 public address>/tcp/47199. The roster allocates ports upward from 47101, and the highest in use is 47132 (the probe's gzcoord). The owner's yes came relayed in REQUEST 01a23113.
+j1149, 2026-12-01: REPLY 01a232cd sent to p2p-network-dev-01. The row uses fabric-h2/fabric-probe-h2, port 47199/tcp, and the declared address /ip4/an outside address/tcp/47199. The roster allocates ports upward from 47101, and the highest in use is 47132 (the probe's gzcoord). The owner's yes came relayed in REQUEST 01a23113.
 
 Rehearsed that day as the probe, through a transient `systemd-run --user` unit:
 - Binding 47199 worked.
@@ -25,7 +25,7 @@ Rehearsed that day as the probe, through a transient `systemd-run --user` unit:
 - `journalctl --user` works as the account, but needs `export XDG_RUNTIME_DIR=/run/user/$(id -u)`.
 - `ss` is not on the account's PATH.
 
-The listener logged an outside source address. That is neither the general egress address of that day nor the 11-27 source: the route to the forward changes.
+The listener logged source an outside address. That is neither the general egress (an outside address that day) nor the 11-27 source (an outside address): the route to the forward changes.
 
 fabric-h2 runs glibc 2.39 and develop-qzapp runs 2.42.
 

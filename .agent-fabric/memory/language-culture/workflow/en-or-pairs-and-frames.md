@@ -5,7 +5,7 @@ topic: "en-or-pairs-and-frames"
 description: "or-pairs and colon frames: say or both, one moment per or, a trailing clause over a pair, a frame ends at its full stop and its line"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 3c836098657f66b7
+  - 8225c1aaa59d58d9
   - b4c483bb8cef1e71
   - e10138c585ecc340
 ---
@@ -78,6 +79,20 @@ put it before the pair: "shows, after X, either A or B". Check each
 trailing "after/when/with" clause that I place after a pair. See
 [[en-new-case-rechecks-its-rule]] and the section condition-over-two-rules in [[en-conditions-kept-whole]].
 
+### citation-after-or-pair
+
+**"(by A, or by B, start-window §5)" reads as three ways; write "(by A or by B, start-window §5)" (#902 j585, 12acbe783)**
+
+In the android-look spec, item 24's channel row (af820ab84) had a comma
+before "or" and another before the citation. Read that way, the
+citation became a third item in the list. With no comma before "or",
+the pair reads as one unit, and the citation after the comma covers
+the whole pair.
+
+**How to apply:** in a parenthesis that ends with a citation, keep an
+"A or B" pair free of commas. Check every citation that follows an
+"or" pair inside the same brackets. See the section trailing-clause-over-or-pair in this file.
+
 ### order-rule-in-the-text
 
 **A case list whose order the author called binding: state "the first of these cases that applies" in the text; "as X does" can read as because (#751 j428)**
@@ -98,8 +113,18 @@ On j534 (identities §10, "do not change while they show", 2a39a8134), the autho
 
 **How to apply:** when a colon list follows a result clause, check whether the list is causes. If it is, put the causes in their own sentence, with the condition as the subject. Check also that a "nothing changed" does not deny the change the sentence names. Related: the section colon-frame-ends-at-full-stop in this file, [[en-claims-hold-on-every-path]].
 
-*References: cold-read, en-claims-hold-on-every-path, en-conditions-kept-whole, en-lists-and-cases, en-new-case-rechecks-its-rule, en-only-and-quantifiers, interweave-key-wording-checks*
+### or-pair-inside-a-list-repeats-its-word
+
+**An or-pair inside a list of places reads as one more item; repeat the preposition on its second half (j594, 1389b0e1c)**
+
+On j594 (#915, message-swipe §6), the author wrote "after the last row, before the composer, or the line a channel shows in its place". It read as three places, and the author asked that "the composer, or the line ..." be kept whole. Delivered as "after the last row, and before the composer, or before the line ...". The same fix in "Tab on from the Undo to the composer, or to the line ...". In the same pass I wrote "starts the 6 s, and so does X" myself, and the cold read flagged it. It now reads "X also starts the 6 s".
+
+**Why:** a reader attaches "or Y" to the nearest list that has an "or". A repeated preposition shows which noun Y stands beside.
+
+**How to apply:** when a list holds an or-pair, repeat the pair's preposition ("before X, or before Y") or put the pair in parentheses. Never write "and so does" in my own fixes. Related: [[that-is-and-only-once]], [[en-my-own-fix-collides]].
+
+*References: cold-read, en-claims-hold-on-every-path, en-conditions-kept-whole, en-lists-and-cases, en-my-own-fix-collides, en-new-case-rechecks-its-rule, en-only-and-quantifiers, interweave-key-wording-checks, that-is-and-only-once*
 
 *Anchors: `design/2026-11-04-identities.md::Step 2 gives the alias of that add`, `crates/human/ui-model/src/model.rs::connect_turn`, `design/2026-10-19-android-identity.md::where it was when that Continue was pressed`, `design/2026-11-04-identities.md::after a Create chosen on`, `design/2026-11-04-identities.md::the first of these cases that applies`*
 
-*Observed 2026-12-07 (language-culture)*
+*Observed 2026-12-13 (language-culture)*

@@ -5,7 +5,7 @@ topic: "en-pointers-name-their-target"
 description: "a this, that or it in my English is replaced by the name of what it points to: that X, that bullet, this bullet, X's run"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 46c696dcff350542
   - 7a6ce13eca84de19
+  - d870f03516b89eda
   - de22ae33910cb604
 ---
 
@@ -39,6 +40,8 @@ On 2026-10-25, across three passes on #438, my own fix introduced the new pointi
 **How to apply:** in the first pass, circle every "that", "which", "it" and "this". Name the noun wherever two candidates precede it, or wherever the next text read aloud could be taken for it. When a length brief pushes back, keep the noun and state the length. Related: the section one-text-read-in-each-place in [[interweave-key-text-and-readme-checks]], the section workflow-carried-2026-10-10 in [[cold-read]].
 
 2026-10-25, #443 (j190): again my own fixes brought new pointing words ("After it", "To undo it"), each with two candidates (Undo, Remove photo). Both caught on my reread before the push. Check every "it" a fix introduces before committing, not only the ones under review.
+
+2026-12-13 (#902, j581, 37377697c): "a channel not joined was listed only because it held an unread post, and opening it read that post" — the second "it" has the post as its nearest noun, and "read" can be read as present or past. My first pass kept it; the cold read caught it. Now "opening the channel read that post". Each new "it" in a clause after a noun of another kind is named.
 
 2026-10-25 (#447, j197): splitting a parenthesis into its own sentence made a new "it" ("which encoder it used": the run or the encoder). A passive ("was used") removes the pointer when the agent does not matter.
 
@@ -105,4 +108,4 @@ On #835, a §8 row cited `STATE.md` A 2026-12-04 as "the person is not told one 
 
 *Anchors: `design/2026-10-19-android-identity.md::puts focus on the control that had it`, `design/2026-10-19-android-identity.md::as the end of`, `design/2026-11-04-identities.md::the next of the three moments`, `design/2026-10-19-android-identity.md::like the other R2 runs of`, `design/2026-10-19-android-identity.md::18. Below Android 13`, `design/2026-10-24-identity-key.md::is not told that a replacement failed`, `design/2026-11-04-identities.md::1.5 s after the`, `interweave:tools/ci/release_notices.py::render`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-13 (language-culture)*
