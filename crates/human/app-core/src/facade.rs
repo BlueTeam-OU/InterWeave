@@ -529,11 +529,27 @@ enum OwnPhoto {
 }
 
 /// A Save of the own card, not yet written.
+///
+/// Its queue bound (contact-cards design 5.2) is decided once, at the
+/// take-up that would start its write (`own_saves_due`): a Save
+/// whose write has not started [`crate::CHANGE_QUEUE_WAIT_MS`] after its
+/// photo was ready is dropped before its first statement and ends
+/// [`Failure::NotStarted`]. The bound is the queue's, so it is kept here
+/// and no timer in a view can fire while the write still lands. Two
+/// limits: the drop is decided at take-up, so on this one task a Save
+/// behind a long command learns its ending only when that command ends;
+/// and a photo that was still being prepared counts as ready at the
+/// `now` of the call that first saw it arrive, not at its true moment.
 struct OwnSave {
     command: Command,
     /// The editor's photo as the Save took it: held, or still being
     /// prepared.
     photo: OwnPhoto,
+    /// When the person pressed Save, on the caller's clock.
+    asked_at: u64,
+    /// When the photo was ready: the press for a held photo, the call that
+    /// saw a prepared one arrive otherwise.
+    ready_at: Option<u64>,
 }
 
 /// A contact's change held for its Undo, by the hold the model names it by.
@@ -1493,7 +1509,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             self.reported = Some(diagnostics);
             updates.push(Update::Diagnostics(diagnostics));
         }
-        self.own_photo_turn(&mut updates);
+        self.own_photo_turn(now, &mut updates);
         // After the events, so a session that became ready in this turn
         // measures on its PeerId now.
         self.card_fit_due(&mut updates);
@@ -1562,7 +1578,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
 
     /// The own card's photo, once a preparation is over: the editor's
     /// preview, and the Saves that waited for theirs, in their order.
-    fn own_photo_turn(&mut self, updates: &mut Vec<Update>) {
+    fn own_photo_turn(&mut self, now: u64, updates: &mut Vec<Update>) {
         if let OwnPhoto::Preparing(preparing) = &self.own_photo
             && let Answer::Came(prepared) = preparing.answer()
         {
@@ -1589,14 +1605,19 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 };
                 let seq = preparing.seq;
                 save.photo = OwnPhoto::Held(Held::prepared(prepared, seq, preparing.fallback));
+                save.ready_at = Some(now);
             }
         }
-        self.own_saves_due(updates);
+        self.own_saves_due(now, updates);
     }
 
     /// Write the Saves at the queue's front whose photo is known, in their
-    /// order; one still waiting for its photo holds the rest.
-    fn own_saves_due(&mut self, updates: &mut Vec<Update>) {
+    /// order; one still waiting for its photo holds the rest. A Save whose
+    /// photo was ready [`crate::CHANGE_QUEUE_WAIT_MS`] or more before `now`
+    /// (counted from the later of the press and the photo's readiness) is
+    /// dropped with nothing written and ends [`Failure::NotStarted`]; the
+    /// ones behind it are judged in turn.
+    fn own_saves_due(&mut self, now: u64, updates: &mut Vec<Update>) {
         while self
             .own_saves
             .front()
@@ -1605,10 +1626,20 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             let Some(OwnSave {
                 command,
                 photo: OwnPhoto::Held(held),
+                asked_at,
+                ready_at,
             }) = self.own_saves.pop_front()
             else {
                 continue;
             };
+            let ready = ready_at.map_or(asked_at, |at| at.max(asked_at));
+            if now.saturating_sub(ready) >= crate::CHANGE_QUEUE_WAIT_MS {
+                updates.push(Update::Failed {
+                    command,
+                    why: Failure::NotStarted,
+                });
+                continue;
+            }
             let Command::SetOwnCard {
                 name,
                 surname,
@@ -1635,7 +1666,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     }
 
     /// The own card's photo and its Save (contact-cards design 5.2).
-    fn own_card_command(&mut self, command: &Command, updates: &mut Vec<Update>) {
+    fn own_card_command(
+        &mut self,
+        command: &Command,
+        asked_at: u64,
+        now: u64,
+        updates: &mut Vec<Update>,
+    ) {
         match command {
             Command::PrepareOwnPhoto { chosen, seq, basis } => {
                 // A choice not yet saved is replaced: its thread runs out
@@ -1689,11 +1726,16 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 } else {
                     OwnPhoto::Held(Held::Card)
                 };
+                // A held photo is ready at the press; a preparing one when a
+                // turn sees it arrive.
+                let ready_at = matches!(photo, OwnPhoto::Held(_)).then_some(asked_at);
                 self.own_saves.push_back(OwnSave {
                     command: command.clone(),
                     photo,
+                    asked_at,
+                    ready_at,
                 });
-                self.own_saves_due(updates);
+                self.own_saves_due(now, updates);
             }
             _ => {}
         }
@@ -1766,6 +1808,19 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// (`a_settings_command_never_answered_holds_nothing_and_ends_at_its_bound`).
     /// A close drops what is held, and tells nothing of it.
     pub async fn execute(&mut self, command: Command, now: u64) -> Vec<Update> {
+        self.execute_asked(command, now, now).await
+    }
+
+    /// [`Self::execute`] for a command pressed at `asked_at` and taken up
+    /// at `now`, on the caller's clock: the own card's Save is bound to
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] from the press, as an identity act is
+    /// (`OwnSave`). Every other command ignores `asked_at`.
+    pub async fn execute_asked(
+        &mut self,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> Vec<Update> {
         let mut updates = Vec::new();
         self.card_rows_due(&mut updates);
         if let Some(act) = SettingsAct::start(&self.client, &command, now) {
@@ -1934,7 +1989,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             | Command::ForgetOwnPhoto
             | Command::RemoveOwnPhoto
             | Command::SetOwnCard { .. } => {
-                self.own_card_command(&command, &mut updates);
+                self.own_card_command(&command, asked_at, now, &mut updates);
                 Ok(())
             }
             Command::RenameContact { contact_id, name } => {

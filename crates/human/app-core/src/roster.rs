@@ -2104,6 +2104,19 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         command: Command,
         now: u64,
     ) -> Option<Routed> {
+        self.execute_asked(identity, command, now, now).await
+    }
+
+    /// [`Self::execute`] for a command pressed at `asked_at` and taken up
+    /// at `now`, on the caller's clock; the identity's facade bounds the
+    /// own card's Save from the press (`FacadeSide::execute_asked`).
+    pub async fn execute_asked(
+        &mut self,
+        identity: &EndpointId,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> Option<Routed> {
         let i = self.index(identity)?;
         if matches!(command, Command::ForgetMigrated) {
             // Before the delete, which the store may refuse, and before
@@ -2141,7 +2154,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             return Some(vec![(identity.clone(), vec![answer])]);
         }
         let reopen = matches!(command, Command::Reopen);
-        let updates = self.held[i].side.execute(command, now).await;
+        let updates = self.held[i]
+            .side
+            .execute_asked(command, asked_at, now)
+            .await;
         if reopen
             && matches!(
                 self.held[i].side.client().session_state(),

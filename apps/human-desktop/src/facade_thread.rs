@@ -54,6 +54,10 @@ pub enum ToFacade {
         identity: Option<EndpointId>,
         /// What to carry out.
         command: Command,
+        /// When the window sent it: the press's moment, on the window's
+        /// side like [`Self::Identity`]'s, for the own card's Save, which
+        /// the facade bounds from the press (`CHANGE_QUEUE_WAIT_MS`).
+        asked: Instant,
     },
     /// Bring this identity in front: sent after every command of the
     /// identity it replaces, which therefore runs first
@@ -225,6 +229,10 @@ impl FacadeThread {
     ///
     /// # Errors
     /// When the thread or its runtime cannot be started.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one thread body: the loop's one match over every ToFacade message, in the order sent"
+    )]
     pub fn spawn_bounded<F: Facade + 'static>(
         make: impl FnOnce() -> Result<F, FacadeFault> + Send + 'static,
         daemon_present: impl Fn() -> Result<bool, String> + Send + 'static,
@@ -376,10 +384,15 @@ impl FacadeThread {
                             // In the order sent: a switch's commands of
                             // the old front run before the switch itself.
                             match message {
-                                Some(ToFacade::Command { identity, command }) => {
+                                Some(ToFacade::Command {
+                                    identity,
+                                    command,
+                                    asked,
+                                }) => {
                                     let identity = identity.unwrap_or_else(|| side.front());
-                                    if let Some(answer) =
-                                        side.execute(&identity, command, now()).await
+                                    if let Some(answer) = side
+                                        .execute_asked(&identity, command, at(asked), now())
+                                        .await
                                     {
                                         routed(answer);
                                     }
@@ -501,7 +514,11 @@ impl FacadeThread {
     #[must_use]
     pub fn command(&self, identity: Option<EndpointId>, command: Command) -> bool {
         self.to_facade
-            .send(ToFacade::Command { identity, command })
+            .send(ToFacade::Command {
+                identity,
+                command,
+                asked: Instant::now(),
+            })
             .is_ok()
     }
 
@@ -514,6 +531,7 @@ impl FacadeThread {
             Crossing::Command { identity, command } => ToFacade::Command {
                 identity: Some(identity),
                 command,
+                asked: Instant::now(),
             },
             Crossing::Front(to) => ToFacade::Front(to),
         };

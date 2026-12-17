@@ -1281,6 +1281,10 @@ pub enum Failure {
     /// No facade took the command: the service was not running, or was
     /// stopping. Nothing was carried out (owner's finding P2-2).
     ServiceStopped,
+    /// A Save of the own card whose write had not started
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] after its photo was ready: dropped
+    /// from the queue before its first statement. Nothing was written.
+    NotStarted,
 }
 
 #[cfg(test)]

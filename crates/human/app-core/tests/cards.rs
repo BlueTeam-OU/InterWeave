@@ -17,7 +17,8 @@ use std::collections::VecDeque;
 
 use base64::Engine as _;
 use interweave_human_app_core::{
-    Command, FacadeSide, Failure, ModelSide, Opener, RouteMove, Surface, Update,
+    CHANGE_QUEUE_WAIT_MS, Command, FacadeSide, Failure, ModelSide, Opener, RouteMove, Surface,
+    Update,
 };
 use interweave_human_store::identity_key::{self, FilesystemCustody, IdentityKey};
 use interweave_human_store::{
@@ -3717,6 +3718,131 @@ async fn a_basis_finds_its_photo_under_an_answer_not_taken() {
         .identity()
         .and_then(|i| i.photo.as_ref().map(|p| (p.width, p.height)));
     assert_eq!(photo, Some((64, 64)), "P1, under the untaken P2");
+}
+
+/// A Save of the name `name`, its photo the card's own.
+fn save_named(name: &str) -> Command {
+    Command::SetOwnCard {
+        name: name.to_owned(),
+        surname: None,
+        photo: PhotoEdit::Keep,
+    }
+}
+
+/// Contact-cards design 5.2, the queue bound: a Save taken up
+/// `CHANGE_QUEUE_WAIT_MS` after its press is dropped before its first
+/// statement and ends `NotStarted`, the own card as it was; one taken up a
+/// millisecond sooner is written. Mutations: `>=` made `>` -- the first
+/// is written; the check removed -- the first is written.
+#[tokio::test]
+async fn a_save_that_waited_past_its_bound_is_dropped_and_writes_nothing() {
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    alice.will(set_own(PhotoEdit::Keep));
+    alice.pump(1).await;
+    assert_eq!(alice.model().identity().expect("shown").name, "Ada");
+
+    let late = 100 + CHANGE_QUEUE_WAIT_MS;
+    let updates = alice
+        .facade
+        .execute_asked(save_named("Bea"), 100, late)
+        .await;
+    assert!(
+        updates.iter().any(|u| matches!(
+            u,
+            Update::Failed {
+                command: Command::SetOwnCard { .. },
+                why: Failure::NotStarted
+            }
+        )),
+        "ends NotStarted: {updates:?}"
+    );
+    for update in updates {
+        alice.model.apply(update);
+    }
+    assert_eq!(
+        alice.model().identity().expect("shown").name,
+        "Ada",
+        "nothing written"
+    );
+
+    let updates = alice
+        .facade
+        .execute_asked(save_named("Bea"), 101, late)
+        .await;
+    assert!(
+        !updates.iter().any(|u| matches!(u, Update::Failed { .. })),
+        "taken up one millisecond inside the bound: {updates:?}"
+    );
+    for update in updates {
+        alice.model.apply(update);
+    }
+    assert_eq!(alice.model().identity().expect("shown").name, "Bea");
+}
+
+/// The bound counts from the photo's readiness, not the press: a Save made
+/// while its photo is being prepared, the photo seen ready 20 s after the
+/// press, is written. Mutation: the bound counted from the press alone --
+/// the Save is dropped.
+#[tokio::test]
+async fn a_save_waiting_for_its_photo_counts_from_the_photo_not_the_press() {
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    alice.will(set_own(PhotoEdit::Keep));
+    alice.pump(1).await;
+
+    let _ = alice
+        .facade
+        .execute(
+            Command::PrepareOwnPhoto {
+                chosen: png(64, 64),
+                seq: 1,
+                basis: interweave_human_ui_model::PhotoBasis::Card,
+            },
+            2,
+        )
+        .await;
+    let held = alice
+        .facade
+        .execute_asked(
+            Command::SetOwnCard {
+                name: "Bea".to_owned(),
+                surname: None,
+                photo: PhotoEdit::Prepared,
+            },
+            2,
+            2,
+        )
+        .await;
+    assert!(
+        held.iter().all(|u| !matches!(u, Update::Failed { .. })),
+        "waits for its photo: {held:?}"
+    );
+    // The photo is seen ready 20 s after the press; a written Save tells
+    // the card it wrote, a dropped one `Failed`.
+    let mut told = Vec::new();
+    for _ in 0..400 {
+        told.extend(alice.facade.turn(20_000).await);
+        if told
+            .iter()
+            .any(|u| matches!(u, Update::IdentityShown(_) | Update::Failed { .. }))
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(
+        !told.iter().any(|u| matches!(u, Update::Failed { .. })),
+        "not dropped: {told:?}"
+    );
+    for update in told {
+        alice.model.apply(update);
+    }
+    assert_eq!(alice.model().identity().expect("shown").name, "Bea");
 }
 
 /// Bob's side on a plain store at `path`, with Alice's card accepted on
