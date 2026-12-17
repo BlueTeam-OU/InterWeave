@@ -3838,8 +3838,8 @@ impl View {
                     ConversationKey::Channel(_) => UiText::ChannelConversation,
                 });
                 let (preview, tag) = self.channel_preview(summary);
-                // Drawn short in the narrow time column, read whole: a
-                // weekday or "Oct 24" alone is no date to a listener
+                // Drawn short in the narrow time column, read whole:
+                // "Sat 17 Oct" is for the eye, not the ear
                 // (tests/views.rs
                 // `a_row_before_yesterday_reads_its_time_as_the_whole_date`).
                 let (time, said_time) = summary
@@ -4110,7 +4110,7 @@ impl View {
         let local = self.clock.local(item.local_at);
         let day = match previous {
             Some(before) if self.clock.local(before.local_at).day == local.day => String::new(),
-            _ => clock::day_text(local.day),
+            _ => self.clock.separator(item.local_at),
         };
         let run = previous.is_some_and(|before| {
             day.is_empty()
@@ -4470,7 +4470,7 @@ impl View {
                 rows[i].day = if card_day == day {
                     SharedString::new()
                 } else {
-                    clock::day_text(day).into()
+                    self.clock.separator(item.local_at).into()
                 };
                 rows[i].gap = 8.0;
                 rows[i].show_author = channel && item.direction == Direction::Inbound;

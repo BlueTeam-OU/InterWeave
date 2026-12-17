@@ -374,7 +374,7 @@ fn accepts_label_and_context_say_what_it_will_do_and_decline_answers_its_row() {
 fn received_noon() -> String {
     fill(
         text(UiText::CardReceivedAt),
-        &[("date", "Oct 24"), ("time", "12:00")],
+        &[("date", "Saturday, 24 October 2026"), ("time", "12:00")],
     )
 }
 
@@ -527,7 +527,10 @@ fn the_contact_page_says_where_each_value_came_from_and_a_local_edit_stands() {
     // `{date}` is the calendar date, never the list's "12:00".
     assert_eq!(
         view.window().get_contact_name_source(),
-        fill(text(UiText::ContactNameFromCard), &[("date", "Oct 24")])
+        fill(
+            text(UiText::ContactNameFromCard),
+            &[("date", "Saturday, 24 October 2026")]
+        )
     );
     assert!(
         view.window()
@@ -1251,6 +1254,28 @@ fn a_card_on_a_new_day_heads_it_and_the_message_after_it_does_not() {
     assert!(today < card + 40.0 && card < top_of(&view, "today's message"));
     let proposal_heading = top_of(&view, "This peer says they are");
     assert!(today < proposal_heading, "the separator above the card");
+}
+
+/// Look acceptance 8 where a card meets a day change: a card that opens a
+/// day before yesterday draws the whole date above it, and the next
+/// message, a day later, draws its own whole date. Mutations: either
+/// separator site (`card_places`, the message after a card) through a
+/// weekday alone.
+#[test]
+fn a_card_before_yesterday_and_the_message_after_it_read_whole_dates() {
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW - 4 * DAY,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    model.received(message(11, "wednesday's message", NOW - 3 * DAY));
+    let view = conversation(&mut model);
+    // NOW is Saturday 24 October 2026.
+    let tuesday = labelled(&view, "Tuesday, 20 October 2026");
+    let wednesday = labelled(&view, "Wednesday, 21 October 2026");
+    assert_eq!((tuesday.len(), wednesday.len()), (1, 1));
+    assert!(tuesday[0].absolute_position().y < card_top(&view) + 40.0);
+    assert!(wednesday[0].absolute_position().y < top_of(&view, "wednesday's message"));
 }
 
 /// A card that arrived before every message is drawn above them, and the
@@ -2093,7 +2118,10 @@ fn share_shows_what_goes_first_and_sends_only_on_share_in_a_direct_conversation(
     view.render(&model);
     assert_eq!(
         view.window().get_details_card(),
-        fill(text(UiText::DetailsCardShared), &[("date", "Oct 24")])
+        fill(
+            text(UiText::DetailsCardShared),
+            &[("date", "Saturday, 24 October 2026")]
+        )
     );
 
     let room = ConversationKey::Channel(ChannelId::parse("room").expect("a channel"));

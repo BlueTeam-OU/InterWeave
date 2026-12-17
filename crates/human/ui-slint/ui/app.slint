@@ -5264,9 +5264,12 @@ component ProposalEntry inherits Rectangle {
     callback focused(string);
     // The space a day separator takes above the card.
     property <length> day-space: root.proposal.day != "" ? day-measure.preferred-height + 4px : 0px;
+    // Measured at the width it is drawn at, wrapped as it is drawn.
     day-measure := Text {
+        width: root.width;
         text: root.proposal.day;
         font-size: Type.body-small;
+        wrap: word-wrap;
         visible: false;
         accessible-role: none;
     }
@@ -5281,6 +5284,7 @@ component ProposalEntry inherits Rectangle {
         font-size: Type.body-small;
         color: Palette.on-surface-variant;
         horizontal-alignment: center;
+        wrap: word-wrap;
         accessible-role: text;
         accessible-label: Drawn.spoken(self.text);
     }
@@ -10530,12 +10534,16 @@ export component AppWindow inherits Window {
                         triggered => { row-box.collapsing = true; }
                     }
                     // The separator's height, measured: what a handed-over row
-                    // keeps of itself while its item closes.
+                    // keeps of itself while its item closes. Wrapped at the
+                    // separator's own width, so a whole date that takes two
+                    // lines at a large text size keeps both.
                     day-measure := Text {
                         x: 0;
                         y: 0;
+                        width: messages-column.width - 2 * messages-column.padding;
                         text: row.day;
                         font-size: Type.body-small;
+                        wrap: word-wrap;
                         visible: false;
                         accessible-role: none;
                     }
@@ -10577,10 +10585,13 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    // A day change: "Today", "Yesterday", a weekday or the date,
+                    // A day change: "Today", "Yesterday", else the whole date,
                     // centred -- outside the message's item, so a screen reader
                     // reaches it as an item of its own before the run it heads
-                    // (sections 6 and 9).
+                    // (sections 6 and 9). It wraps at any text size: unwrapped,
+                    // a whole date at 300 % is wider than a narrow window and
+                    // pushes the bubbles off their place
+                    // (`a_separator_wraps_in_a_narrow_window`).
                     // A leaving row's separator closes with it, unread, unless it
                     // hands it over: then it stays, the day's one separator.
                     if row.day != "" && (!row.leaving || row.hand-over): Text {
@@ -10588,6 +10599,8 @@ export component AppWindow inherits Window {
                         font-size: Type.body-small;
                         color: Palette.on-surface-variant;
                         horizontal-alignment: center;
+                        wrap: word-wrap;
+                        min-height: self.preferred-height;
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);
                     }
@@ -10596,6 +10609,8 @@ export component AppWindow inherits Window {
                         font-size: Type.body-small;
                         color: Palette.on-surface-variant;
                         horizontal-alignment: center;
+                        wrap: word-wrap;
+                        min-height: self.preferred-height;
                         accessible-role: none;
                     }
                     item := FocusScope {

@@ -201,8 +201,7 @@ ui_texts! {
     Today => "Today",
     /// The list's time, and a day separator, for yesterday.
     Yesterday => "Yesterday",
-    /// A weekday: the list's time, and a day separator, within the last
-    /// seven days; and the weekday of `DateFull`.
+    /// A weekday's full name, in `DateFull`.
     Monday => "Monday",
     /// A weekday.
     Tuesday => "Tuesday",
@@ -216,7 +215,22 @@ ui_texts! {
     Saturday => "Saturday",
     /// A weekday.
     Sunday => "Sunday",
-    /// A month's short name, in a date.
+    /// A weekday's short name, in a row's date (`DateRowThisYear`,
+    /// `DateRowOtherYear`).
+    MondayShort => "Mon",
+    /// A weekday's short name.
+    TuesdayShort => "Tue",
+    /// A weekday's short name.
+    WednesdayShort => "Wed",
+    /// A weekday's short name.
+    ThursdayShort => "Thu",
+    /// A weekday's short name.
+    FridayShort => "Fri",
+    /// A weekday's short name.
+    SaturdayShort => "Sat",
+    /// A weekday's short name.
+    SundayShort => "Sun",
+    /// A month's short name, in a short date.
     January => "Jan",
     /// A month's short name.
     February => "Feb",
@@ -240,13 +254,16 @@ ui_texts! {
     November => "Nov",
     /// A month's short name.
     December => "Dec",
-    /// A date earlier than the last seven days, in the current year:
-    /// `{month}` a month's short name, `{day}` the day's number in ASCII
-    /// digits with no leading zero. Never a numeric date, which reads
-    /// differently in different countries.
-    DateThisYear => "{month} {day}",
-    /// The same, in another year: `{year}` the four-digit year.
-    DateOtherYear => "{month} {day}, {year}",
+    /// A day before yesterday in the current year, as a list row's time
+    /// and the reader's sent line draw it (look spec sections 5.2 and 9):
+    /// `{weekday}` a weekday's short name, `{day}` the day's number with
+    /// no leading zero, `{month}` a month's short name: "Sat 17 Oct".
+    /// Spoken, the same date is `DateFull`. Never a numeric date, which
+    /// reads differently in different countries.
+    DateRowThisYear => "{weekday} {day} {month}",
+    /// The same, in another year: `{year}` the four-digit year,
+    /// "Fri 17 Oct 2025".
+    DateRowOtherYear => "{weekday} {day} {month} {year}",
     /// A month's full name, in `DateFull`.
     JanuaryFull => "January",
     /// A month's full name.
@@ -271,9 +288,9 @@ ui_texts! {
     NovemberFull => "November",
     /// A month's full name.
     DecemberFull => "December",
-    /// A date before yesterday as it is read aloud (look spec section 9):
-    /// a list row's time in its description, and the reader's sent line
-    /// in its accessible label. `{weekday}` a weekday, `{month}` a month's
+    /// A date before yesterday in full (look spec section 9): a
+    /// conversation's day separator, a list row's time in its
+    /// description, and the reader's sent line in its accessible label. `{weekday}` a weekday, `{month}` a month's
     /// full name, `{day}` the day's number with no leading zero, `{year}`
     /// the four-digit year, always: "Saturday, 17 October 2026".
     DateFull => "{weekday}, {day} {month} {year}",

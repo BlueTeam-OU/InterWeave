@@ -2472,7 +2472,7 @@ impl View {
         fill(
             text(UiText::CardReceivedAt),
             &[
-                ("date", &self.clock.date_text(at_ms)),
+                ("date", &self.clock.full_date(at_ms)),
                 ("time", &self.clock.time_text(at_ms)),
             ],
         )
@@ -2533,7 +2533,7 @@ impl View {
             let day = self.clock.local(at).day;
             let separator = match before {
                 Some(time) if self.clock.local(time).day == day => String::new(),
-                _ => crate::clock::day_text(day),
+                _ => self.clock.separator(at),
             };
             previous = Some((after, at));
             out.push((after, separator));
@@ -2915,7 +2915,7 @@ impl View {
         }
         window.set_contact_letters(initials(&contact.name).into());
         window.set_contact_hue(contact_hue(&contact));
-        let when = |at: Option<u64>| at.map_or_else(String::new, |at| self.clock.date_text(at));
+        let when = |at: Option<u64>| at.map_or_else(String::new, |at| self.clock.full_date(at));
         let name_source = if contact.name_from_card {
             UiText::ContactNameFromCard
         } else {
@@ -3287,7 +3287,7 @@ impl View {
                 |at| {
                     fill(
                         text(UiText::DetailsCardShared),
-                        &[("date", &self.clock.date_text(at))],
+                        &[("date", &self.clock.full_date(at))],
                     )
                 },
             ),

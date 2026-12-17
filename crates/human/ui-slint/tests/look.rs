@@ -1136,6 +1136,87 @@ fn an_older_bubble_reads_its_clock_time_after_its_day_separator() {
     );
 }
 
+/// Look acceptance 8: a day change before yesterday shows its separator as
+/// the whole date, one item read before that day's messages; Today
+/// unchanged. Mutation: `placement`'s separator through a weekday alone
+/// or the row's short date.
+#[test]
+fn a_separator_before_yesterday_reads_the_whole_date() {
+    let mut model = UiModel::new();
+    // NOW is Saturday 17 October 2026; three days before is a Wednesday.
+    model.received(received(1, "from wednesday", NOW - 3 * DAY));
+    model.received(received(2, "from today", NOW - MINUTE));
+    let view = opened(&model, false);
+    let days: Vec<String> = view
+        .window()
+        .get_messages()
+        .iter()
+        .map(|r| r.day.to_string())
+        .collect();
+    let whole = "Wednesday, 14 October 2026";
+    assert_eq!(days, [whole, placeholder_en::text(UiText::Today)]);
+    assert_eq!(labelled(&view, whole).len(), 1, "one item");
+    let tree: Vec<_> = all(&view)
+        .into_iter()
+        .filter_map(|e| e.accessible_label())
+        .collect();
+    let at = |l: &str| {
+        tree.iter()
+            .position(|t| t.contains(l))
+            .expect("in the tree")
+    };
+    assert!(
+        at(whole) < at("from wednesday"),
+        "the day before its message in reading order"
+    );
+}
+
+/// A whole date as a separator wraps in a narrow window at a large text
+/// size, inside the window, with the bubble it heads where it is at the
+/// default size -- not pushed aside by a separator wider than the list.
+/// Mutation: either message separator without `wrap`.
+#[test]
+fn a_separator_wraps_in_a_narrow_window() {
+    const WIDTH: f32 = 360.0;
+    let mut model = UiModel::new();
+    model.received(received(1, "from wednesday", NOW - 3 * DAY));
+    let whole = "Wednesday, 14 October 2026";
+    let view = opened(&model, false);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(WIDTH, 1600.0));
+    slint::platform::update_timers_and_animations();
+    let bubble_at = |view: &View| {
+        let found: Vec<_> = all(view)
+            .into_iter()
+            .filter(|e| {
+                e.accessible_label()
+                    .is_some_and(|l| l.contains("from wednesday"))
+            })
+            .collect();
+        found[0].absolute_position().x
+    };
+    let at_default = bubble_at(&view);
+    let one_line = labelled(&view, whole)[0].size().height;
+    // 300 % of the default 14 px.
+    i_slint_core::window::WindowInner::from_pub(view.window().window())
+        .context()
+        .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(42.0)));
+    slint::platform::update_timers_and_animations();
+    let day = &labelled(&view, whole)[0];
+    let (x, size) = (day.absolute_position().x, day.size());
+    assert!(
+        x >= -0.5 && x + size.width <= WIDTH + 0.5,
+        "inside the window: {x} + {}",
+        size.width
+    );
+    assert!(size.height > 3.0 * one_line, "wrapped: {size:?}");
+    assert!(
+        (bubble_at(&view) - at_default).abs() < 0.5,
+        "the bubble in its place"
+    );
+}
+
 /// Section 5.2 and ux-designer-01's ruling (REPLY 01a14817): every shown
 /// time follows the platform's 12- or 24-hour setting, read at each render.
 #[test]

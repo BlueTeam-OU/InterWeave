@@ -103,8 +103,9 @@ pub enum Weekday {
     Sunday,
 }
 
-/// Which day a time falls on, seen from now (section 5.2): the same
-/// words name the list's time and a conversation's day separator.
+/// Which day a time falls on, seen from now (section 5.2): `Today` and
+/// `Yesterday` have words of their own in the list's time and a day
+/// separator; an earlier day is drawn as a date in both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Day {
     /// Today, or a time later than now (a clock set back): never a day
