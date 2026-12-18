@@ -1278,6 +1278,51 @@ fn a_card_before_yesterday_and_the_message_after_it_read_whole_dates() {
     assert!(wednesday[0].absolute_position().y < top_of(&view, "wednesday's message"));
 }
 
+/// A card's whole-date separator at a large text size in a narrow window
+/// keeps the room of its wrapped lines inside the window, above the card:
+/// its space is measured at the width it is drawn at. Mutation: its
+/// `day-measure` without `width: root.width`, which leaves one line's
+/// room for two. That the drawn Text wraps in that room is seen
+/// rendered, not here: the testing backend gives no drawn text's extent.
+#[test]
+fn a_cards_separator_wraps_above_it_at_a_large_text_size() {
+    const WIDTH: f32 = 360.0;
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW - 4 * DAY,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    let view = conversation(&mut model);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(WIDTH, 2400.0));
+    settle();
+    let one_line = labelled(&view, "Tuesday, 20 October 2026")[0].size().height;
+    // 300 % of the default 14 px.
+    i_slint_core::window::WindowInner::from_pub(view.window().window())
+        .context()
+        .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(42.0)));
+    settle();
+    let day = labelled(&view, "Tuesday, 20 October 2026");
+    assert_eq!(day.len(), 1, "one separator");
+    let (at, size) = (day[0].absolute_position(), day[0].size());
+    assert!(
+        at.x >= -0.5 && at.x + size.width <= WIDTH + 0.5,
+        "inside the window: {at:?} {size:?}"
+    );
+    // Three times the text on one line is three times the height: more
+    // than four is a second line's room.
+    assert!(
+        size.height > 4.0 * one_line,
+        "two lines' room: {size:?} against {one_line} at 100 %"
+    );
+    assert!(
+        at.y + size.height <= card_top(&view) + 0.5,
+        "above the card: {at:?} {size:?}, card at {}",
+        card_top(&view)
+    );
+}
+
 /// A card that arrived before every message is drawn above them, and the
 /// first message, on its day, draws no separator. Mutation: the cards
 /// before the first message dropped.

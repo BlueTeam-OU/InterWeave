@@ -113,8 +113,11 @@ pub enum Day {
     Today,
     /// The day before today.
     Yesterday,
-    /// One of the five days before yesterday: within the last seven days,
-    /// so a weekday's name never also means today or yesterday.
+    /// One of the five days before yesterday, by its weekday: within the
+    /// last seven days, so two of them are never the same weekday. With
+    /// `Date`, what tells two earlier days apart where a view decides a
+    /// new day begins (ui-slint's
+    /// `a_separator_before_yesterday_reads_the_whole_date`).
     Weekday(Weekday),
     /// Earlier.
     Date {
@@ -124,8 +127,7 @@ pub enum Day {
         month: u8,
         /// 1 to 31.
         day: u8,
-        /// Whether it is the current year, which a short date may leave
-        /// out.
+        /// Whether it is the current year.
         this_year: bool,
     },
 }

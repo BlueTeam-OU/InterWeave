@@ -3841,7 +3841,7 @@ impl View {
                 // Drawn short in the narrow time column, read whole:
                 // "Sat 17 Oct" is for the eye, not the ear
                 // (tests/views.rs
-                // `a_row_before_yesterday_reads_its_time_as_the_whole_date`).
+                // `a_row_before_yesterday_draws_its_date_short_and_reads_it_whole`).
                 let (time, said_time) = summary
                     .last
                     .as_ref()

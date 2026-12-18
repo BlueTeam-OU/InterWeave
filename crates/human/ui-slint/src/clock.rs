@@ -385,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn the_list_shows_todays_clock_time_and_any_other_days_name() {
+    fn the_list_shows_todays_clock_time_yesterday_and_a_date() {
         const DAY: u64 = 86_400_000;
         // 2026-10-17 14:30 UTC.
         let now = 20_743 * DAY + 14 * 3_600_000 + 30 * 60_000;
@@ -399,7 +399,7 @@ mod tests {
 
     // Look acceptance 6: before yesterday a row draws the short weekday,
     // day and month, the last week's days included, and the year only
-    // when it is not the current one -- by the calendar, so five days
+    // when it is not the current one -- by the calendar, so four days
     // back across New Year is another year while a day in January is
     // this one. Mutations: the year decided by days ago, not the date's
     // year; `DateRowThisYear` in every year; a weekday off by one.
@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(january.list_time(new_year - DAY), "Yesterday", "control");
         assert_eq!(january.list_time(new_year - 4 * DAY), "Tue 29 Dec 2026");
         assert_eq!(january.row_date(new_year), "Sat 2 Jan");
-        // The local date, not UTC's: 23:30 UTC on the 16th is the 17th at
+        // The local date, not UTC's: 23:30 UTC on the 17th is the 18th at
         // UTC+1.
         let east = Clock::new(|| NOW, |_| 3600);
         assert_eq!(

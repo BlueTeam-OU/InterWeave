@@ -1138,12 +1138,15 @@ fn an_older_bubble_reads_its_clock_time_after_its_day_separator() {
 
 /// Look acceptance 8: a day change before yesterday shows its separator as
 /// the whole date, one item read before that day's messages; Today
-/// unchanged. Mutation: `placement`'s separator through a weekday alone
-/// or the row's short date.
+/// unchanged; two days before yesterday each head their own. Mutations:
+/// `placement`'s separator through a weekday alone or the row's short
+/// date; two earlier days compared as one (`Day`'s payload ignored).
 #[test]
 fn a_separator_before_yesterday_reads_the_whole_date() {
     let mut model = UiModel::new();
-    // NOW is Saturday 17 October 2026; three days before is a Wednesday.
+    // NOW is Saturday 17 October 2026; three days before is a Wednesday,
+    // four a Tuesday.
+    model.received(received(3, "from tuesday", NOW - 4 * DAY));
     model.received(received(1, "from wednesday", NOW - 3 * DAY));
     model.received(received(2, "from today", NOW - MINUTE));
     let view = opened(&model, false);
@@ -1154,7 +1157,14 @@ fn a_separator_before_yesterday_reads_the_whole_date() {
         .map(|r| r.day.to_string())
         .collect();
     let whole = "Wednesday, 14 October 2026";
-    assert_eq!(days, [whole, placeholder_en::text(UiText::Today)]);
+    assert_eq!(
+        days,
+        [
+            "Tuesday, 13 October 2026",
+            whole,
+            placeholder_en::text(UiText::Today)
+        ]
+    );
     assert_eq!(labelled(&view, whole).len(), 1, "one item");
     let tree: Vec<_> = all(&view)
         .into_iter()
@@ -1174,7 +1184,8 @@ fn a_separator_before_yesterday_reads_the_whole_date() {
 /// A whole date as a separator wraps in a narrow window at a large text
 /// size, inside the window, with the bubble it heads where it is at the
 /// default size -- not pushed aside by a separator wider than the list.
-/// Mutation: either message separator without `wrap`.
+/// Mutation: the read separator (the one a row not leaving draws)
+/// without `wrap`.
 #[test]
 fn a_separator_wraps_in_a_narrow_window() {
     const WIDTH: f32 = 360.0;

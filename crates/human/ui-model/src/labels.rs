@@ -174,7 +174,7 @@ ui_texts! {
     /// its unread count's text, `{preview}` the last message as the list
     /// shows it, `{time}` the list's time as spoken: the clock time today,
     /// `Yesterday`, else `DateFull`, not the short row form
-    /// (`a_row_before_yesterday_reads_its_time_as_the_whole_date` in
+    /// (`a_row_before_yesterday_draws_its_date_short_and_reads_it_whole` in
     /// `ui-slint`'s `tests/views.rs`). Three whole
     /// templates rather than
     /// one with optional parts, so a translation can reorder each, and no
