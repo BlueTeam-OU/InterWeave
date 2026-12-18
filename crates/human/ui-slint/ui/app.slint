@@ -5285,9 +5285,13 @@ component ProposalEntry inherits Rectangle {
     callback focused(string);
     // The space a day separator takes above the card.
     property <length> day-space: root.proposal.day != "" ? day-measure.preferred-height + 4px : 0px;
+    // Measured at the width it is drawn at, wrapped as it is drawn.
     day-measure := Text {
+        width: root.width;
         text: root.proposal.day;
         font-size: Type.body-small;
+        wrap: word-wrap;
+        min-height: self.preferred-height;
         visible: false;
         accessible-role: none;
     }
@@ -5302,6 +5306,7 @@ component ProposalEntry inherits Rectangle {
         font-size: Type.body-small;
         color: Palette.on-surface-variant;
         horizontal-alignment: center;
+        wrap: word-wrap;
         accessible-role: text;
         accessible-label: Drawn.spoken(self.text);
     }
@@ -6725,6 +6730,16 @@ export component AppWindow inherits Window {
         root.own-discard-open = true;
         return true;
     }
+    // The cap on a Chats row's time column: a third of the row's text
+    // area, which is the row less its two 16 px paddings, the 40 px
+    // avatar and the 16 px gap after it (ux-designer-01, REPLY 01a28688).
+    // A date wraps inside it; a time of day or Yesterday wider than it
+    // keeps its own width, since a wrapped Text never goes narrower than
+    // its longest unbreakable run (look note section 5, the time column;
+    // `a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`).
+    pure function row-time-cap(row: length) -> length {
+        return (row - 16px - 16px - 40px - 16px) / 3;
+    }
     // Whether the own card's editor -- the card editor, or an identity's
     // page -- shows with an unsaved change: what every way off it asks
     // about first, a switch included, which Rust reads as the model's
@@ -7623,11 +7638,15 @@ export component AppWindow inherits Window {
                                 if root.rtl: VerticalLayout {
                                     alignment: center;
                                     spacing: 4px;
-                                    Text {
+                                    // As the left-to-right row's time.
+                                    max-width: root.row-time-cap(summary.width);
+                                    row-time-rtl := Text {
                                         text: row.time;
                                         font-size: Type.body-small;
                                         color: Palette.on-surface-variant;
                                         horizontal-alignment: left;
+                                        wrap: word-wrap;
+                                        min-height: self.preferred-height;
                                         accessible-role: none;
                                     }
                                     HorizontalLayout {
@@ -7646,7 +7665,7 @@ export component AppWindow inherits Window {
                                     alignment: center;
                                     // The row's label and description already
                                     // say these.
-                                    OneLine {
+                                    row-title := OneLine {
                                         text: row.title;
                                         font-size: Type.body-large;
                                         font-weight: row.unread != "" ? 700 : 400;
@@ -7686,11 +7705,22 @@ export component AppWindow inherits Window {
                                 if !root.rtl: VerticalLayout {
                                     alignment: center;
                                     spacing: 4px;
-                                    Text {
+                                    // Capped at a third of the text area
+                                    // (`row-time-cap`): a date wraps at a
+                                    // space past it and the name keeps the
+                                    // rest; a time of day or Yesterday wider
+                                    // than it keeps its whole width and the
+                                    // name gives way (look.rs
+                                    // `a_long_row_time_wraps_and_leaves_the_name_room`,
+                                    // `a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`).
+                                    max-width: root.row-time-cap(summary.width);
+                                    row-time := Text {
                                         text: row.time;
                                         font-size: Type.body-small;
                                         color: Palette.on-surface-variant;
                                         horizontal-alignment: right;
+                                        wrap: word-wrap;
+                                        min-height: self.preferred-height;
                                         accessible-role: none;
                                     }
                                     HorizontalLayout {
@@ -9188,7 +9218,10 @@ export component AppWindow inherits Window {
                                 accepted => { root.contact-save(); }
                                 focused(k) => { root.focus-id = k; }
                             }
-                            Text {
+                            // None when the store holds no time for the name
+                            // (cards section 6.3): no line, and no room (tests/cards.rs
+                            // `a_provenance_line_with_no_time_or_source_is_not_drawn`).
+                            if root.contact-name-source != "": Text {
                                 text: root.contact-name-source;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
@@ -10676,12 +10709,17 @@ export component AppWindow inherits Window {
                         triggered => { row-box.collapsing = true; }
                     }
                     // The separator's height, measured: what a handed-over row
-                    // keeps of itself while its item closes.
+                    // keeps of itself while its item closes. Wrapped at the
+                    // separator's own width, so a whole date that takes two
+                    // lines at a large text size keeps both.
                     day-measure := Text {
                         x: 0;
                         y: 0;
+                        width: messages-column.width - 2 * messages-column.padding;
                         text: row.day;
                         font-size: Type.body-small;
+                        wrap: word-wrap;
+                        min-height: self.preferred-height;
                         visible: false;
                         accessible-role: none;
                     }
@@ -10723,10 +10761,13 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    // A day change: "Today", "Yesterday", a weekday or the date,
+                    // A day change: "Today", "Yesterday", else the whole date,
                     // centred -- outside the message's item, so a screen reader
                     // reaches it as an item of its own before the run it heads
-                    // (sections 6 and 9).
+                    // (sections 6 and 9). It wraps at any text size: unwrapped,
+                    // a whole date at 300 % is wider than a narrow window and
+                    // pushes the bubbles off their place
+                    // (`a_separator_wraps_in_a_narrow_window`).
                     // A leaving row's separator closes with it, unread, unless it
                     // hands it over: then it stays, the day's one separator.
                     if row.day != "" && (!row.leaving || row.hand-over): Text {
@@ -10734,6 +10775,8 @@ export component AppWindow inherits Window {
                         font-size: Type.body-small;
                         color: Palette.on-surface-variant;
                         horizontal-alignment: center;
+                        wrap: word-wrap;
+                        min-height: self.preferred-height;
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);
                     }
@@ -10742,6 +10785,8 @@ export component AppWindow inherits Window {
                         font-size: Type.body-small;
                         color: Palette.on-surface-variant;
                         horizontal-alignment: center;
+                        wrap: word-wrap;
+                        min-height: self.preferred-height;
                         accessible-role: none;
                     }
                     item := FocusScope {

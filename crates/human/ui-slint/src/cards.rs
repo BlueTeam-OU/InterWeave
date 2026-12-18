@@ -714,6 +714,10 @@ pub(crate) struct CardScreens {
     /// Where each drawn card row sits among the messages: the message it
     /// follows and its day separator, as last drawn.
     proposal_places: Vec<(i32, String)>,
+    /// The platform's 12- or 24-hour setting the rows were drawn in: each
+    /// row's `CardReceivedAt` time is in it, so a change draws them again
+    /// (`a_cards_received_time_follows_the_hour_setting`).
+    proposals_hour24: Option<bool>,
     proposals: Option<Rc<VecModel<ProposalRow>>>,
     /// Each drawn row's card and whether it is a confirmation row, in the
     /// order drawn: the rows are updated in place by it, so a touch on a
@@ -2621,8 +2625,12 @@ impl View {
         fill(
             text(UiText::CardReceivedAt),
             &[
-                ("date", &self.clock.date_text(at_ms)),
-                ("time", &self.clock.time_text(at_ms)),
+                ("date", &self.clock.full_date(at_ms)),
+                // One unit where the line wraps (look note section 9).
+                (
+                    "time",
+                    &crate::clock::unbroken(&self.clock.time_text(at_ms)),
+                ),
             ],
         )
     }
@@ -2681,7 +2689,7 @@ impl View {
             let day = self.clock.local(at).day;
             let separator = match before {
                 Some(time) if self.clock.local(time).day == day => String::new(),
-                _ => crate::clock::day_text(day),
+                _ => self.clock.separator(at),
             };
             previous = Some((after, at));
             out.push((after, separator));
@@ -2697,7 +2705,10 @@ impl View {
                 .proposals
                 .get_or_insert_with(|| Rc::new(VecModel::default())),
         );
-        if shown != self.cards.proposals_shown || places != self.cards.proposal_places {
+        if shown != self.cards.proposals_shown
+            || places != self.cards.proposal_places
+            || self.cards.proposals_hour24 != Some(self.clock.hour24)
+        {
             let mut answers = HashMap::new();
             let mut swipes = HashMap::new();
             let mut handles = HashMap::new();
@@ -2813,6 +2824,7 @@ impl View {
             self.cards.proposals_shown = shown;
             shared_after(&self.shared, &places);
             self.cards.proposal_places = places;
+            self.cards.proposals_hour24 = Some(self.clock.hour24);
         }
         window.set_proposals(ModelRc::from(rows));
         // Back from the contact a link opened: the link, drawn again; its
@@ -3063,24 +3075,30 @@ impl View {
         }
         window.set_contact_letters(initials(&contact.name).into());
         window.set_contact_hue(contact_hue(&contact));
-        let when = |at: Option<u64>| at.map_or_else(String::new, |at| self.clock.date_text(at));
+        // A provenance line whose time the store does not hold is not
+        // drawn, never drawn ending in ", " (cards section 6.3; tests/cards.rs
+        // `a_provenance_line_with_no_time_or_source_is_not_drawn`).
+        let provenance = |template: UiText, at: Option<u64>| {
+            at.map(|at| fill(text(template), &[("date", &self.clock.full_date(at))]))
+                .unwrap_or_default()
+        };
         let name_source = if contact.name_from_card {
             UiText::ContactNameFromCard
         } else {
             UiText::ContactNameTyped
         };
-        window.set_contact_name_source(
-            fill(text(name_source), &[("date", &when(contact.name_at))]).into(),
-        );
+        window.set_contact_name_source(provenance(name_source, contact.name_at).into());
+        // A photo whose source the store did not record is neither the
+        // person's choice nor known to be a card's, so it has no line.
         let photo_source = match (stored, contact.photo_from_card) {
             (true, Some(true)) => Some(UiText::ContactPhotoFromCard),
-            (true, _) => Some(UiText::ContactPhotoChosen),
+            (true, Some(false)) => Some(UiText::ContactPhotoChosen),
             (false, Some(false)) => Some(UiText::ContactPhotoRemoved),
-            (false, _) => None,
+            (true, None) | (false, _) => None,
         };
         window.set_contact_photo_source(
             photo_source
-                .map(|t| fill(text(t), &[("date", &when(contact.photo_at))]))
+                .map(|t| provenance(t, contact.photo_at))
                 .unwrap_or_default()
                 .into(),
         );
@@ -3435,7 +3453,7 @@ impl View {
                 |at| {
                     fill(
                         text(UiText::DetailsCardShared),
-                        &[("date", &self.clock.date_text(at))],
+                        &[("date", &self.clock.full_date(at))],
                     )
                 },
             ),

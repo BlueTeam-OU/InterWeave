@@ -420,7 +420,7 @@ fn accepts_label_and_context_say_what_it_will_do_and_decline_answers_its_row() {
 fn received_noon() -> String {
     fill(
         text(UiText::CardReceivedAt),
-        &[("date", "Oct 24"), ("time", "12:00")],
+        &[("date", "Saturday, 24 October 2026"), ("time", "12:00")],
     )
 }
 
@@ -554,6 +554,74 @@ fn spoken(drawn: &str) -> String {
     interweave_human_ui_model::cluster::spoken(drawn, text(UiText::ReplacedCharacter)).into_owned()
 }
 
+/// Contact-cards section 6.3 and acceptance 30's two states no step on a
+/// device reaches, through the model's state: a name or photo whose time
+/// the store does not hold draws no provenance line, never one ending in
+/// ", ", and a photo whose source the store did not record draws no photo
+/// line. The control first: the same contact with its times and a recorded
+/// source draws both. With no name line, Save moves up by at least the
+/// page's 12 px spacing: the line takes no room. Mutations: the missing
+/// time filled with nothing; the unrecorded source read as the person's
+/// choice; the name line drawn empty rather than not at all.
+#[test]
+fn a_provenance_line_with_no_time_or_source_is_not_drawn() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let mut ada = contact("c1", "Ada", P);
+    ada.name_from_card = false;
+    ada.photo = Some(photo());
+    ada.photo_from_card = Some(false);
+    ada.photo_at = Some(NOW);
+    model.contacts_listed(vec![ada.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    let date = [("date", "Saturday, 24 October 2026")];
+    let typed = fill(text(UiText::ContactNameTyped), &date);
+    let chosen = fill(text(UiText::ContactPhotoChosen), &date);
+    assert_eq!(view.window().get_contact_name_source(), typed, "control");
+    assert_eq!(view.window().get_contact_photo_source(), chosen, "control");
+    assert!(shows(&view, &typed), "control: the name's line drawn");
+    let save_at = |view: &View| labelled(view, text(UiText::Save))[0].absolute_position().y;
+    let with_line = save_at(&view);
+
+    // No time held for either value.
+    model.contacts_listed(vec![ContactView {
+        name_at: None,
+        photo_at: None,
+        ..ada.clone()
+    }]);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(view.window().get_contact_name_source(), "");
+    assert_eq!(view.window().get_contact_photo_source(), "");
+    settle();
+    assert!(
+        save_at(&view) <= with_line - 12.0,
+        "no room kept: Save at {} against {with_line} with the line",
+        save_at(&view)
+    );
+    let empty = [("date", "")];
+    for line in [
+        fill(text(UiText::ContactNameTyped), &empty),
+        fill(text(UiText::ContactPhotoChosen), &empty),
+    ] {
+        assert!(!shows(&view, &line), "never drawn as {line:?}");
+    }
+
+    // A photo whose source the store did not record, its time held.
+    model.contacts_listed(vec![ContactView {
+        photo_from_card: None,
+        ..ada
+    }]);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(view.window().get_contact_photo_source(), "");
+    assert!(!shows(&view, &chosen), "not the person's choice");
+    assert_eq!(
+        view.window().get_contact_name_source(),
+        typed,
+        "the name's line stays"
+    );
+}
+
 /// Plan section 29's exit gate and section 13 bullet 8: the contact page
 /// says where each value came from and when -- a card's name and photo,
 /// or the person's -- and a later card's Accept, as the facade lists the
@@ -573,7 +641,10 @@ fn the_contact_page_says_where_each_value_came_from_and_a_local_edit_stands() {
     // `{date}` is the calendar date, never the list's "12:00".
     assert_eq!(
         view.window().get_contact_name_source(),
-        fill(text(UiText::ContactNameFromCard), &[("date", "Oct 24")])
+        fill(
+            text(UiText::ContactNameFromCard),
+            &[("date", "Saturday, 24 October 2026")]
+        )
     );
     assert!(
         view.window()
@@ -1299,6 +1370,155 @@ fn a_card_on_a_new_day_heads_it_and_the_message_after_it_does_not() {
     assert!(today < card + 40.0 && card < top_of(&view, "today's message"));
     let proposal_heading = top_of(&view, "This peer says they are");
     assert!(today < proposal_heading, "the separator above the card");
+}
+
+/// Look acceptance 8 where a card meets a day change: a card that opens a
+/// day before yesterday draws the whole date above it, and the next
+/// message, a day later, draws its own whole date. Mutations: either
+/// separator site (`card_places`, the message after a card) through a
+/// weekday alone.
+#[test]
+fn a_card_before_yesterday_and_the_message_after_it_read_whole_dates() {
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW - 4 * DAY,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    model.received(message(11, "wednesday's message", NOW - 3 * DAY));
+    let view = conversation(&mut model);
+    // NOW is Saturday 24 October 2026.
+    let tuesday = labelled(&view, "Tuesday, 20 October 2026");
+    let wednesday = labelled(&view, "Wednesday, 21 October 2026");
+    assert_eq!((tuesday.len(), wednesday.len()), (1, 1));
+    assert!(tuesday[0].absolute_position().y < card_top(&view) + 40.0);
+    assert!(wednesday[0].absolute_position().y < top_of(&view, "wednesday's message"));
+}
+
+/// Look note section 9 and contact-cards acceptance 30: a card's
+/// `CardReceivedAt` time of day is filled with a no-break space, so its
+/// line holds it as one unit, and its date is whole, `DateFull`, for a
+/// card received today too: received at NOW, 12:00 UTC, set to 12 hours
+/// before the 900 px conversation is drawn, its row draws "Card received
+/// Saturday, 24 October 2026 at 12:00\u{a0}PM", and a screen reader is given
+/// it with a plain space, "... at 12:00 PM". It holds the filled value, not a
+/// drawn wrap. Mutations: the `{time}` without `unbroken`; `Drawn.spoken`
+/// passing the no-break space on.
+#[test]
+fn a_cards_received_time_is_drawn_unbroken() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    // The phone's 12-hour setting before the conversation is drawn.
+    let mut view = view();
+    view.set_touch_settings(TouchSettings {
+        hour24: false,
+        ..TouchSettings::default()
+    });
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(900.0, 2400.0));
+    let _ = shown(&mut view, &mut model, P);
+    settle();
+    let line = |time: &str| {
+        fill(
+            text(UiText::CardReceivedAt),
+            &[("date", "Saturday, 24 October 2026"), ("time", time)],
+        )
+    };
+    let row = view
+        .window()
+        .get_proposals()
+        .row_data(0)
+        .expect("a card row");
+    assert_eq!(row.received.as_str(), line("12:00\u{a0}PM"), "drawn");
+    assert!(shows(&view, &line("12:00 PM")), "read plain");
+    assert!(!shows(&view, &line("12:00\u{a0}PM")), "never read unbroken");
+}
+
+/// Contact-cards section 5.4 and look note section 9: a card row's
+/// `CardReceivedAt` time is the time of day as a bubble shows it, so it
+/// follows the platform's 12- or 24-hour setting at the next render, as
+/// the list's times do -- there and back -- never keeping the form it was
+/// first drawn in: received at NOW, 12:00 UTC, in the 900 px conversation,
+/// it is read "Card received Saturday, 24 October 2026 at 12:00", then "...
+/// at 12:00 PM", then "... at 12:00" again. Mutation: the proposal rows
+/// rebuilt only when the cards or their places change.
+#[test]
+fn a_cards_received_time_follows_the_hour_setting() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    let mut view = conversation(&mut model);
+    let line = |time: &str| {
+        fill(
+            text(UiText::CardReceivedAt),
+            &[("date", "Saturday, 24 October 2026"), ("time", time)],
+        )
+    };
+    assert!(shows(&view, &line("12:00")), "24-hour until told");
+    for (hour24, time) in [(false, "12:00 PM"), (true, "12:00")] {
+        view.set_touch_settings(TouchSettings {
+            hour24,
+            ..TouchSettings::default()
+        });
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(
+            shows(&view, &line(time)),
+            "{time:?} once the setting is {hour24}"
+        );
+    }
+}
+
+/// A card's whole-date separator at a large text size in a narrow window
+/// keeps the room of its wrapped lines inside the window, above the card:
+/// its space is measured at the width it is drawn at. Mutation: its
+/// `day-measure` without `width: root.width`, which leaves one line's
+/// room for two. That the drawn Text wraps in that room is seen
+/// rendered, not here: the testing backend gives no drawn text's extent.
+#[test]
+fn a_cards_separator_wraps_above_it_at_a_large_text_size() {
+    const WIDTH: f32 = 360.0;
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW - 4 * DAY,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    let view = conversation(&mut model);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(WIDTH, 2400.0));
+    settle();
+    let one_line = labelled(&view, "Tuesday, 20 October 2026")[0].size().height;
+    // 300 % of the default 14 px.
+    i_slint_core::window::WindowInner::from_pub(view.window().window())
+        .context()
+        .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(42.0)));
+    settle();
+    let day = labelled(&view, "Tuesday, 20 October 2026");
+    assert_eq!(day.len(), 1, "one separator");
+    let (at, size) = (day[0].absolute_position(), day[0].size());
+    assert!(
+        at.x >= -0.5 && at.x + size.width <= WIDTH + 0.5,
+        "inside the window: {at:?} {size:?}"
+    );
+    // Three times the text on one line is three times the height: more
+    // than four is a second line's room.
+    assert!(
+        size.height > 4.0 * one_line,
+        "two lines' room: {size:?} against {one_line} at 100 %"
+    );
+    assert!(
+        at.y + size.height <= card_top(&view) + 0.5,
+        "above the card: {at:?} {size:?}, card at {}",
+        card_top(&view)
+    );
 }
 
 /// A card that arrived before every message is drawn above them, and the
@@ -2147,7 +2367,10 @@ fn share_shows_what_goes_first_and_sends_only_on_share_in_a_direct_conversation(
     view.render(&model);
     assert_eq!(
         view.window().get_details_card(),
-        fill(text(UiText::DetailsCardShared), &[("date", "Oct 24")])
+        fill(
+            text(UiText::DetailsCardShared),
+            &[("date", "Saturday, 24 October 2026")]
+        )
     );
 
     let room = ConversationKey::Channel(ChannelId::parse("room").expect("a channel"));

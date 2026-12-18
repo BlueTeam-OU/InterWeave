@@ -14,7 +14,7 @@
 
 mod common;
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{Destination, Origin, Received};
 use interweave_human_core::RowId;
@@ -1136,6 +1136,364 @@ fn an_older_bubble_reads_its_clock_time_after_its_day_separator() {
     );
 }
 
+/// Look acceptance 8: a day change before yesterday shows its separator as
+/// the whole date, one item read before that day's messages; Today
+/// unchanged; two days before yesterday each head their own. Mutations:
+/// `placement`'s separator through a weekday alone or the row's short
+/// date; two earlier days compared as one (`Day`'s payload ignored).
+#[test]
+fn a_separator_before_yesterday_reads_the_whole_date() {
+    let mut model = UiModel::new();
+    // NOW is Saturday 17 October 2026; three days before is a Wednesday,
+    // four a Tuesday.
+    model.received(received(3, "from tuesday", NOW - 4 * DAY));
+    model.received(received(1, "from wednesday", NOW - 3 * DAY));
+    model.received(received(2, "from today", NOW - MINUTE));
+    let view = opened(&model, false);
+    let days: Vec<String> = view
+        .window()
+        .get_messages()
+        .iter()
+        .map(|r| r.day.to_string())
+        .collect();
+    let whole = "Wednesday, 14 October 2026";
+    assert_eq!(
+        days,
+        [
+            "Tuesday, 13 October 2026",
+            whole,
+            placeholder_en::text(UiText::Today)
+        ]
+    );
+    assert_eq!(labelled(&view, whole).len(), 1, "one item");
+    let tree: Vec<_> = all(&view)
+        .into_iter()
+        .filter_map(|e| e.accessible_label())
+        .collect();
+    let at = |l: &str| {
+        tree.iter()
+            .position(|t| t.contains(l))
+            .expect("in the tree")
+    };
+    assert!(
+        at(whole) < at("from wednesday"),
+        "the day before its message in reading order"
+    );
+}
+
+/// A whole date as a separator wraps in a narrow window at a large text
+/// size, inside the window, with the bubble it heads where it is at the
+/// default size -- not pushed aside by a separator wider than the list.
+/// Mutation: the read separator (the one a row not leaving draws)
+/// without `wrap`.
+#[test]
+fn a_separator_wraps_in_a_narrow_window() {
+    const WIDTH: f32 = 360.0;
+    let mut model = UiModel::new();
+    model.received(received(1, "from wednesday", NOW - 3 * DAY));
+    let whole = "Wednesday, 14 October 2026";
+    let view = opened(&model, false);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(WIDTH, 1600.0));
+    slint::platform::update_timers_and_animations();
+    let bubble_at = |view: &View| {
+        let found: Vec<_> = all(view)
+            .into_iter()
+            .filter(|e| {
+                e.accessible_label()
+                    .is_some_and(|l| l.contains("from wednesday"))
+            })
+            .collect();
+        found[0].absolute_position().x
+    };
+    let at_default = bubble_at(&view);
+    let one_line = labelled(&view, whole)[0].size().height;
+    // 300 % of the default 14 px.
+    i_slint_core::window::WindowInner::from_pub(view.window().window())
+        .context()
+        .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(42.0)));
+    slint::platform::update_timers_and_animations();
+    let day = &labelled(&view, whole)[0];
+    let (x, size) = (day.absolute_position().x, day.size());
+    assert!(
+        x >= -0.5 && x + size.width <= WIDTH + 0.5,
+        "inside the window: {x} + {}",
+        size.width
+    );
+    assert!(size.height > 3.0 * one_line, "wrapped: {size:?}");
+    assert!(
+        (bubble_at(&view) - at_default).abs() < 0.5,
+        "the bubble in its place"
+    );
+}
+
+/// Where a Chats row's name (`row-title`) and time sit, as (left, right)
+/// x-ranges: the name takes the rest of the row's text area -- the window
+/// less the list's 5 px each side, the row's 16 px paddings, the 40 px
+/// avatar and its 16 px gap -- less the 16 px between it and the time, on
+/// the side away from the time; each within 0.5 px, the layout's whole
+/// pixels. A name squeezed below the rest, however it is squeezed, fails
+/// here (`max-width: 0px` on its column leaves it one ellipsis wide); a
+/// name given `visible: false` is not found at all.
+fn assert_name_beside_time(view: &View, window: f32, time_id: &str, rtl: bool, label: &str) {
+    let one = |id: &str| {
+        let found: Vec<_> = ElementQuery::from_root(view.window())
+            .match_id(id)
+            .find_all();
+        assert_eq!(found.len(), 1, "{label}: one {id}");
+        let (at, size) = (found[0].absolute_position(), found[0].size());
+        (at.x, at.x + size.width)
+    };
+    let name = one("AppWindow::row-title");
+    let time = one(time_id);
+    let rest = window - 10.0 - 32.0 - 40.0 - 16.0 - 16.0 - (time.1 - time.0);
+    assert!(
+        ((name.1 - name.0) - rest).abs() <= 0.5,
+        "{label}: the name takes the rest, {rest}: {name:?} beside {time:?}"
+    );
+    if rtl {
+        assert!(
+            name.0 >= time.1 - 0.5,
+            "{label}: name right of the time: {name:?} {time:?}"
+        );
+    } else {
+        assert!(
+            name.1 <= time.0 + 0.5,
+            "{label}: name left of the time: {name:?} {time:?}"
+        );
+    }
+}
+
+/// ux-designer-01's ruling (REPLY 01a28688): a Chats row's time takes at
+/// most a third of the row's text area and wraps at a space past it, so
+/// the name keeps the rest; under the cap it takes its natural width on
+/// one line. Seen at 200 % on 320 px, the look note's own case, and at
+/// 100 % on 500 px, where the cap is well past the date's natural width.
+/// Mutations: the time column without its `max-width`; with a `width` of
+/// the cap; the name's column given no width (`max-width: 0px`).
+#[test]
+fn a_long_row_time_wraps_and_leaves_the_name_room() {
+    let mut model = UiModel::new();
+    // A year and a week before NOW: "Fri 10 Oct 2025".
+    model.received(received(1, "hi", NOW - 372 * DAY));
+    // The row is the window less the list's 5 px padding each side
+    // (`conversations-column`); its text area that less 88 px (`row-time-cap`).
+    let cap = |window: f32| (window - 10.0 - 88.0) / 3.0;
+    let mut view = view();
+    view.render(&model);
+    let time = |view: &View, rtl: bool| {
+        let id = if rtl {
+            "AppWindow::row-time-rtl"
+        } else {
+            "AppWindow::row-time"
+        };
+        let found: Vec<_> = ElementQuery::from_root(view.window())
+            .match_id(id)
+            .find_all();
+        assert_eq!(found.len(), 1, "one row time, {id}");
+        found[0].size()
+    };
+    for rtl in [false, true] {
+        view.window().set_rtl(rtl);
+        let font = |px: f32| {
+            i_slint_core::window::WindowInner::from_pub(view.window().window())
+                .context()
+                .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(
+                    px,
+                )));
+        };
+        font(14.0);
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(500.0, 800.0));
+        slint::platform::update_timers_and_animations();
+        let at_100 = time(&view, rtl);
+        // Its natural width, under the cap by far more than rounding.
+        assert!(
+            at_100.width < cap(500.0) - 20.0,
+            "under the cap {}: {at_100:?}",
+            cap(500.0)
+        );
+        font(28.0);
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(320.0, 800.0));
+        slint::platform::update_timers_and_animations();
+        let at_200 = time(&view, rtl);
+        assert!(
+            at_200.width <= cap(320.0) + 0.5,
+            "capped at {}: {at_200:?}",
+            cap(320.0)
+        );
+        // Twice the text size on one line would be twice the height: more
+        // than that is a second line.
+        assert!(
+            at_200.height > 3.0 * at_100.height,
+            "wrapped: {at_200:?} against {at_100:?} at 100 %"
+        );
+        let id = if rtl {
+            "AppWindow::row-time-rtl"
+        } else {
+            "AppWindow::row-time"
+        };
+        assert_name_beside_time(&view, 320.0, id, rtl, "a date");
+        font(14.0);
+    }
+}
+
+/// Look note section 5, the time column (de4b02fbe), and acceptance 16: a
+/// time of day or "Yesterday" wider than the third keeps its whole width
+/// on one line -- the column takes it, never cut and never broken inside
+/// it -- and the name gives way, at 200 % on 320 px in both directions.
+/// Mutations: the row's text without its no-break space (`list_time`),
+/// which breaks "2:29 PM"; the time column with a `width` of the cap;
+/// the name's column given no width (`max-width: 0px`).
+#[test]
+fn a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line() {
+    use interweave_human_ui_slint::TouchSettings;
+    const WIDTH: f32 = 320.0;
+    // The row is the window less the list's 5 px padding each side; its
+    // text area that less 88 px (`row-time-cap`).
+    let cap = (WIDTH - 10.0 - 88.0) / 3.0;
+    for (at, hour24, piece) in [
+        (NOW - DAY, true, "Yesterday"),
+        (NOW - MINUTE, false, "2:29\u{a0}PM"),
+    ] {
+        let mut model = UiModel::new();
+        model.received(received(1, "hi", at));
+        let mut view = view();
+        view.set_touch_settings(TouchSettings {
+            hour24,
+            ..TouchSettings::default()
+        });
+        view.render(&model);
+        let row = view
+            .window()
+            .get_conversations()
+            .row_data(0)
+            .expect("a row");
+        assert_eq!(row.time.as_str(), piece, "control: the piece drawn");
+        for rtl in [false, true] {
+            view.window().set_rtl(rtl);
+            let id = if rtl {
+                "AppWindow::row-time-rtl"
+            } else {
+                "AppWindow::row-time"
+            };
+            let time = |view: &View| {
+                let found: Vec<_> = ElementQuery::from_root(view.window())
+                    .match_id(id)
+                    .find_all();
+                assert_eq!(found.len(), 1, "one row time, {id}");
+                (found[0].absolute_position(), found[0].size())
+            };
+            let font = |px: f32| {
+                i_slint_core::window::WindowInner::from_pub(view.window().window())
+                    .context()
+                    .set_platform_default_font_size(Some(
+                        i_slint_core::lengths::LogicalLength::new(px),
+                    ));
+            };
+            font(14.0);
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(WIDTH, 800.0));
+            slint::platform::update_timers_and_animations();
+            let (_, at_100) = time(&view);
+            font(28.0);
+            slint::platform::update_timers_and_animations();
+            let (place, size) = time(&view);
+            assert!(
+                size.width > cap,
+                "{piece}: wider than the cap {cap}: {size:?}"
+            );
+            // Twice the text on one line is twice the height; a second
+            // line would make it three times or more.
+            assert!(
+                size.height < 2.5 * at_100.height,
+                "{piece}: one line: {size:?} against {at_100:?} at 100 %"
+            );
+            assert!(
+                place.x >= 5.0 + 16.0 - 0.5 && place.x + size.width <= WIDTH - 5.0 - 16.0 + 0.5,
+                "{piece}: whole inside the row's padding: {place:?} {size:?}"
+            );
+            // Whole: twice its one-line width at 100 %, less rounding.
+            assert!(
+                size.width >= 1.9 * at_100.width,
+                "{piece}: drawn whole: {size:?} against {at_100:?} at 100 %"
+            );
+            assert_name_beside_time(&view, WIDTH, id, rtl, piece);
+            font(14.0);
+        }
+    }
+}
+
+/// Look note section 9: a bubble's time of day is filled with a no-break
+/// space, so its status line holds it as one unit, and its label reads it
+/// plain. In a 390 px window, phone-sized, set to 12 hours, a message
+/// received at 14:29 is drawn "2:29\u{a0}PM"; the item's label ends "...
+/// 2:29 PM" and the time's own node is labelled "2:29 PM". It holds the
+/// filled value, not a drawn wrap. Mutations: the drawn time without
+/// `unbroken`; `Drawn.spoken` passing the no-break space on.
+#[test]
+fn a_bubbles_time_of_day_is_drawn_unbroken() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.received(received(1, "hi", NOW - MINUTE));
+    let mut view = view();
+    view.set_touch_settings(TouchSettings {
+        hour24: false,
+        ..TouchSettings::default()
+    });
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    view.select(direct());
+    let _ = view.take_events(&model);
+    view.render(&model);
+    let row = view.window().get_messages().row_data(0).expect("a bubble");
+    assert_eq!(row.time.as_str(), "2:29\u{a0}PM");
+    assert!(
+        row.label.ends_with("2:29 PM"),
+        "read plain: {:?}",
+        row.label
+    );
+    // The time's own node, beside the item's label, is read plain too.
+    assert_eq!(labelled(&view, "2:29 PM").len(), 1, "the time read plain");
+    assert!(labelled(&view, "2:29\u{a0}PM").is_empty(), "never unbroken");
+}
+
+/// Look note section 9: a bubble's time follows the platform's 12- or
+/// 24-hour setting at the next render, there and back, as the list's
+/// times do: a message received at 14:29 reads "14:29", "2:29\u{a0}PM",
+/// then "14:29". Mutation: `placement`'s time filled with the 24-hour
+/// form whatever the setting.
+#[test]
+fn a_bubbles_time_follows_the_hour_setting() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.received(received(1, "hi", NOW - MINUTE));
+    let mut view = opened(&model, false);
+    let time = |view: &View| {
+        view.window()
+            .get_messages()
+            .row_data(0)
+            .expect("a bubble")
+            .time
+            .to_string()
+    };
+    assert_eq!(time(&view), "14:29", "24-hour until told");
+    for (hour24, drawn) in [(false, "2:29\u{a0}PM"), (true, "14:29")] {
+        view.set_touch_settings(TouchSettings {
+            hour24,
+            ..TouchSettings::default()
+        });
+        view.render(&model);
+        assert_eq!(time(&view), drawn, "once the setting is {hour24}");
+    }
+}
+
 /// Section 5.2 and ux-designer-01's ruling (REPLY 01a14817): every shown
 /// time follows the platform's 12- or 24-hour setting, read at each render.
 #[test]
@@ -1160,7 +1518,8 @@ fn times_follow_the_platforms_hour_setting() {
         ..TouchSettings::default()
     });
     view.render(&model);
-    assert_eq!(time(&view), "2:29 PM");
+    // Held whole in the row by a no-break space (`list_time`).
+    assert_eq!(time(&view), "2:29\u{a0}PM");
     view.set_touch_settings(TouchSettings::default());
     view.render(&model);
     assert_eq!(time(&view), "14:29");
@@ -1449,8 +1808,8 @@ fn a_changed_hour_setting_wakes_the_root() {
 /// minute or more later) and for a day's only message.
 #[test]
 fn a_leaving_message_closes_its_space_without_a_jump() {
-    // Two days before NOW, a Saturday.
-    let thursday = placeholder_en::text(UiText::Thursday);
+    // Two days before NOW, a Saturday: its separator the whole date.
+    let thursday = "Thursday, 15 October 2026";
     for (next_after, label) in [
         (20_000, "run head, a run"),
         (MINUTE, "run head, a new run"),
@@ -1515,7 +1874,7 @@ fn a_leaving_message_closes_its_space_without_a_jump() {
 /// throughout, and the rows below only rise.
 #[test]
 fn two_leaving_messages_hand_their_days_separator_on_as_one() {
-    let thursday = placeholder_en::text(UiText::Thursday);
+    let thursday = "Thursday, 15 October 2026";
     let mut model = UiModel::new();
     let start = NOW - 2 * DAY;
     for (row, at) in [
@@ -1602,7 +1961,7 @@ fn two_leaving_messages_hand_their_days_separator_on_as_one() {
 /// takes -- and it is read at every render of the leave.
 #[test]
 fn a_leaving_run_across_a_day_hands_over_its_last_days_separator() {
-    let thursday = placeholder_en::text(UiText::Thursday);
+    let thursday = "Thursday, 15 October 2026";
     let mut model = UiModel::new();
     // Wednesday's last message, Thursday's first, then Thursday's next.
     let thursday_at = NOW - 2 * DAY;
