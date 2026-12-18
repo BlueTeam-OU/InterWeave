@@ -626,8 +626,21 @@ From the top:
   An earlier revision said that only the last message was cut in the
   list item. That was never true of the name, which was already cut
   beside "11:59" (rust-ui-dev-01's screenshots, 2026-12-18). A menu
-  item's label wraps rather than being cut. The app bar's title takes
-  one line, cut with an ellipsis; Chats' connectivity subtitle takes
+  item's label wraps rather than being cut. An app bar's title takes
+  one line, cut with an ellipsis, with one exception: Chats' title,
+  "Conversations", is never cut. It wraps at a word boundary, and a
+  word wider than its line breaks inside the word. That holds with one
+  identity held as with two or more. The identities note states the
+  rule and its reasons for the bar with the switch
+  (design/2026-11-04-identities.md §12, "The Chats bar when the switch
+  does not fit beside the title"). With one identity there is no
+  switch: the bar keeps one row, and the title wraps there, beside the
+  ⋮. The reason is the same with one identity: an ellipsis hides part of
+  the heading from the person who enlarged the text to read it (WCAG
+  1.4.4). Until 2026-12-18 this item said that every app bar's title,
+  Chats' included, is cut. That was not true for two or more identities
+  after 2026-11-23, and the build of that date still cuts the title
+  with one identity. Chats' connectivity subtitle takes
   one line and its short texts fit without one (Android review F7). Every control keeps its 48 dp target.
 - **A very long message.** The bubble wraps. It never widens the list.
 - **A message with no text** (only a part this client cannot show). The
@@ -951,6 +964,12 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     second view test (c4858137a) also tries "Yesterday" and a 12-hour
     time, each wider than the cap, left to right and right to left, on
     the desktop's fonts. Neither view test is the phone run.
+    With one identity held, at 200 % on a 360 dp phone and on the
+    desktop's 280 px list pane, every letter of "Conversations" is
+    shown, on one line or wrapped (inside the word when the word is
+    wider than its line), never ellipsised, and the ⋮ keeps its 48 dp
+    target beside it (§8). With two or more identities, the identities
+    note's acceptance 26 is the check.
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
 18. Under "Remove animations" no ripple plays.
