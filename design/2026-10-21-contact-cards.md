@@ -2796,13 +2796,15 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     contacts photo <contact-id> <image-file>`, then start the desktop
     client and open that contact's page, which shows
     `ContactPhotoChosen` with the day of the command. With two or more
-    identities held, a contact is one identity's (STATE.md, schema
-    v14): the command adds `--endpoint <identity>`, the EndpointId or
-    local alias of the identity holding the contact, and that identity
-    is the one in front when the desktop client is closed, so that it
-    is in front again at the start (STATE.md: the identity last in
-    front) and its Contacts hold the contact. On Android it is checked
-    in a test through the model's state, with the same line.
+    identities held, each contact belongs to one identity (STATE.md,
+    schema v14), and the command-line step above changes in two ways.
+    The identity holding the contact must be the one in front when the
+    desktop client is closed, so that it is in front again when the
+    desktop client starts (STATE.md records the identity last in
+    front) and that identity's Contacts hold the contact. And the
+    command also takes `--endpoint <identity>`, the EndpointId or
+    local alias of that identity. On Android the third state is
+    checked in a test through the model's state, with the same line.
     Not met on main at f2eb7ac1e: the `{date}` in `CardReceivedAt` and
     in each provenance line is the short date, not `DateFull`; a value
     with no recorded time is drawn with an empty `{date}`; and a photo
