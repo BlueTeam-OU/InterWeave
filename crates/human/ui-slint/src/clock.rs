@@ -11,9 +11,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{Datelike as _, Local, Offset as _, TimeZone as _};
-use interweave_human_ui_model::{
-    Day, LocalTime, UiText, Weekday, fill, local_time, placeholder_en,
-};
+use interweave_human_ui_model::{Day, LocalTime, UiText, fill, local_time, placeholder_en};
 
 /// Where the time comes from: the system's clock and zone, or a test's.
 pub(crate) struct Clock {
@@ -135,7 +133,8 @@ impl Clock {
     /// "Saturday, 17 October 2026", the year in every year. Also what a
     /// contact card's `{date}` takes, today's included (ux-designer-01's
     /// ruling, REPLY 01a285c8): never the list's relative day, which
-    /// would read "on Today" and go stale at midnight.
+    /// would read "on Today" and go stale at midnight
+    /// (`a_date_is_the_calendar_date_today_and_every_day`).
     pub(crate) fn full_date(&self, at_ms: u64) -> String {
         const MONTHS: [UiText; 12] = [
             UiText::JanuaryFull,
@@ -151,9 +150,6 @@ impl Clock {
             UiText::NovemberFull,
             UiText::DecemberFull,
         ];
-        let Some(date) = self.local_date(at_ms) else {
-            return String::new();
-        };
         const WEEKDAYS: [UiText; 7] = [
             UiText::Monday,
             UiText::Tuesday,
@@ -163,6 +159,9 @@ impl Clock {
             UiText::Saturday,
             UiText::Sunday,
         ];
+        let Some(date) = self.local_date(at_ms) else {
+            return String::new();
+        };
         let weekday = placeholder_en::text(WEEKDAYS[weekday0(date)]);
         let month = MONTHS[month0(date)];
         fill(

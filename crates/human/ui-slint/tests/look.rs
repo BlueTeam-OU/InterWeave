@@ -1530,8 +1530,8 @@ fn a_changed_hour_setting_wakes_the_root() {
 /// minute or more later) and for a day's only message.
 #[test]
 fn a_leaving_message_closes_its_space_without_a_jump() {
-    // Two days before NOW, a Saturday.
-    let thursday = placeholder_en::text(UiText::Thursday);
+    // Two days before NOW, a Saturday: its separator the whole date.
+    let thursday = "Thursday, 15 October 2026";
     for (next_after, label) in [
         (20_000, "run head, a run"),
         (MINUTE, "run head, a new run"),
@@ -1596,7 +1596,7 @@ fn a_leaving_message_closes_its_space_without_a_jump() {
 /// throughout, and the rows below only rise.
 #[test]
 fn two_leaving_messages_hand_their_days_separator_on_as_one() {
-    let thursday = placeholder_en::text(UiText::Thursday);
+    let thursday = "Thursday, 15 October 2026";
     let mut model = UiModel::new();
     let start = NOW - 2 * DAY;
     for (row, at) in [
@@ -1683,7 +1683,7 @@ fn two_leaving_messages_hand_their_days_separator_on_as_one() {
 /// takes -- and it is read at every render of the leave.
 #[test]
 fn a_leaving_run_across_a_day_hands_over_its_last_days_separator() {
-    let thursday = placeholder_en::text(UiText::Thursday);
+    let thursday = "Thursday, 15 October 2026";
     let mut model = UiModel::new();
     // Wednesday's last message, Thursday's first, then Thursday's next.
     let thursday_at = NOW - 2 * DAY;

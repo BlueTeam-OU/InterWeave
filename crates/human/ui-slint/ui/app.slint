@@ -5270,6 +5270,7 @@ component ProposalEntry inherits Rectangle {
         text: root.proposal.day;
         font-size: Type.body-small;
         wrap: word-wrap;
+        min-height: self.preferred-height;
         visible: false;
         accessible-role: none;
     }
@@ -10544,6 +10545,7 @@ export component AppWindow inherits Window {
                         text: row.day;
                         font-size: Type.body-small;
                         wrap: word-wrap;
+                        min-height: self.preferred-height;
                         visible: false;
                         accessible-role: none;
                     }
