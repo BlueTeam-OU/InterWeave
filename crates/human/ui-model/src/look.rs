@@ -103,8 +103,9 @@ pub enum Weekday {
     Sunday,
 }
 
-/// Which day a time falls on, seen from now (section 5.2): the same
-/// words name the list's time and a conversation's day separator.
+/// Which day a time falls on, seen from now (section 5.2): `Today` and
+/// `Yesterday` have words of their own in the list's time and a day
+/// separator; an earlier day is drawn as a date in both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Day {
     /// Today, or a time later than now (a clock set back): never a day
@@ -112,8 +113,11 @@ pub enum Day {
     Today,
     /// The day before today.
     Yesterday,
-    /// One of the five days before yesterday: within the last seven days,
-    /// so a weekday's name never also means today or yesterday.
+    /// One of the five days before yesterday, by its weekday: within the
+    /// last seven days, so two of them are never the same weekday. With
+    /// `Date`, what tells two earlier days apart where a view decides a
+    /// new day begins (ui-slint's
+    /// `a_separator_before_yesterday_reads_the_whole_date`).
     Weekday(Weekday),
     /// Earlier.
     Date {
@@ -123,9 +127,6 @@ pub enum Day {
         month: u8,
         /// 1 to 31.
         day: u8,
-        /// Whether it is the current year, which a short date may leave
-        /// out.
-        this_year: bool,
     },
 }
 
@@ -161,12 +162,7 @@ pub fn local_time(at_ms: u64, now_ms: u64, offset_at: &dyn Fn(u64) -> i32) -> Lo
         2..=6 => Day::Weekday(weekday(day_number)),
         _ => {
             let (year, month, day) = civil(day_number);
-            Day::Date {
-                year,
-                month,
-                day,
-                this_year: year == civil(today).0,
-            }
+            Day::Date { year, month, day }
         }
     };
     LocalTime {

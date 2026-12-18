@@ -309,6 +309,27 @@ fn a_replaced_character_in_a_name_is_read_in_words() {
     one(&view, &said("A\u{FFFD}"));
 }
 
+/// identities.rs speaks through the crate's one rule, app.slint's
+/// `Drawn.spoken`'s too: a no-break space a person typed in a card name,
+/// "A\u{a0}B", is read as a plain space -- the switcher is labelled
+/// "Identity: A B. Switch identity", the name isolated -- never with the
+/// no-break space it is drawn with. Mutation: identities.rs speaking
+/// through `cluster::spoken` alone.
+#[test]
+fn a_no_break_space_in_a_name_is_read_plain() {
+    let mut identities = held(&["a", "b"]);
+    identities[0].card_name = Some("A\u{a0}B".to_owned());
+    let (mut model, conversation) = model_with(&["a", "b"]);
+    hold(&mut model, identities);
+    let mut view = view(1000.0);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    one(
+        &view,
+        &format!("Identity: {}. Switch identity", isolated("A B")),
+    );
+}
+
 /// A press on the switcher's title after a Tab moves no focus
 /// (design/2026-10-16-android-look.md section 7): the title is a stop for
 /// the keyboard and the screen reader, not a text field. A pointer press

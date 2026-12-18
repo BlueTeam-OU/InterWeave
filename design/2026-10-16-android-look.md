@@ -752,10 +752,13 @@ The weekday, month, date and time values are final (language-culture,
   characters with no space between them (Chinese, Japanese, Thai), a
   no-break space does not hold the unit together. The code then needs
   another way, which has not been chosen or measured yet (no such locale
-  is shipped today). (rust-ui-dev-01's #933, open at da6291149, makes
-  the spaces in the list's time column no-break in the code in this way;
-  it does not do so for the status line, `ReaderSent` or
-  `CardReceivedAt`.)
+  is shipped today). (On main at 72ba0f428, rust-ui-dev-01's #933
+  makes the spaces in the filled value no-break in the code in four
+  places, each with a test: the list's time column
+  (`a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`), a
+  bubble's status line (`a_bubbles_time_of_day_is_drawn_unbroken`),
+  `ReaderSent` (`the_sent_lines_time_is_drawn_unbroken`) and
+  `CardReceivedAt` (`a_cards_received_time_is_drawn_unbroken`).)
 - Each date and time is one whole template, never assembled: a
   translation may reorder the parts ("Sep 30"), and may put its AM or
   PM word before the time. That is why AM and PM are two templates,
@@ -984,19 +987,21 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     locale. A desktop window 320 px wide with the font at 200 % checks
     the layout. The run on the phone, with Android's renderer and
     fonts, is owed, and this item is not met until that run is made.
-    At e3d4c4e75 (rust-ui-dev-01's #933), the view test of the
-    one-third cap tried only a date with a year. At a57e86132, a
-    second view test (c4858137a) also tries "Yesterday" and a 12-hour
-    time, each wider than the cap, left to right and right to left, on
-    the desktop's fonts. Neither view test is the phone run.
+    On main at 72ba0f428 (rust-ui-dev-01's #933), one view test of the
+    one-third cap tries a date with a year
+    (`a_long_row_time_wraps_and_leaves_the_name_room`), and a second
+    (`a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`)
+    tries "Yesterday" and a 12-hour time, each wider than the cap, left
+    to right and right to left, on the desktop's fonts. Neither view
+    test is the phone run.
     With one identity held, at 200 % on a 360 dp phone and on the
     desktop's 280 px list pane, every letter of "Conversations" is
     shown, on one line or wrapped (inside the word when the word is
     wider than its line), never cut with an ellipsis, and the ⋮ keeps
     its 48 dp target beside it (§8). With two or more identities, the identities
     note's acceptance 26 is the check. The check with one identity held
-    is not met on main at f2eb7ac1e: when the bar has no switch, it
-    keeps the title on one line and cuts it
+    is not met on main at 72ba0f428: when the bar has no switch, the
+    bar keeps the title on one line and cuts it
     (`crates/human/ui-slint/ui/app.slint`, the Chats bar).
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
