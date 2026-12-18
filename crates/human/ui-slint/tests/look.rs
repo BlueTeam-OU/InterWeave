@@ -1228,10 +1228,14 @@ fn a_separator_wraps_in_a_narrow_window() {
     );
 }
 
-/// Where a Chats row's name (`row-title`) and time sit, as
-/// (left, right) x-ranges: the name keeps a readable start beside the
-/// time, on the side away from it, never under it.
-fn assert_name_beside_time(view: &View, time_id: &str, rtl: bool, label: &str) {
+/// Where a Chats row's name (`row-title`) and time sit, as (left, right)
+/// x-ranges: the name takes the rest of the row's text area -- the window
+/// less the list's 5 px each side, the row's 16 px paddings, the 40 px
+/// avatar and its 16 px gap -- less the 16 px between it and the time, on
+/// the side away from the time. A name squeezed below the rest, however
+/// it is squeezed, fails here (`max-width: 0px` on its column leaves it
+/// one ellipsis wide); a hidden name is not found at all.
+fn assert_name_beside_time(view: &View, window: f32, time_id: &str, rtl: bool, label: &str) {
     let one = |id: &str| {
         let found: Vec<_> = ElementQuery::from_root(view.window())
             .match_id(id)
@@ -1242,10 +1246,10 @@ fn assert_name_beside_time(view: &View, time_id: &str, rtl: bool, label: &str) {
     };
     let name = one("AppWindow::row-title");
     let time = one(time_id);
-    // An ellipsis and a letter at 200 % body large are well past 20 px.
+    let rest = window - 10.0 - 32.0 - 40.0 - 16.0 - 16.0 - (time.1 - time.0);
     assert!(
-        name.1 - name.0 > 20.0,
-        "{label}: the name keeps a readable start: {name:?}"
+        ((name.1 - name.0) - rest).abs() <= 1.5,
+        "{label}: the name takes the rest, {rest}: {name:?} beside {time:?}"
     );
     if rtl {
         assert!(
@@ -1332,7 +1336,7 @@ fn a_long_row_time_wraps_and_leaves_the_name_room() {
         } else {
             "AppWindow::row-time"
         };
-        assert_name_beside_time(&view, id, rtl, "a date");
+        assert_name_beside_time(&view, 320.0, id, rtl, "a date");
         font(14.0);
     }
 }
@@ -1418,7 +1422,7 @@ fn a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line() {
                 size.width >= 1.9 * at_100.width,
                 "{piece}: drawn whole: {size:?} against {at_100:?} at 100 %"
             );
-            assert_name_beside_time(&view, id, rtl, piece);
+            assert_name_beside_time(&view, WIDTH, id, rtl, piece);
             font(14.0);
         }
     }
