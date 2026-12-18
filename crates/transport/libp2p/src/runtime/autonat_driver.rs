@@ -1317,12 +1317,21 @@ pub(super) fn reconcile(
                 DialOrigin::AutonatProbe,
                 now_ms,
             ) {
-                // Never `Joined`: only a circuit dial joins, and a probe
-                // is never one.
-                Ok(_) => {
+                Ok(super::dialing::Dialled::Started) => {
                     ticketed = true;
                     last = None;
                     break;
+                }
+                // UNREACHABLE: only a circuit dial joins
+                // (`dialing::joins`, held for every origin by
+                // `only_a_circuit_dial_joins`), and a probe is none. Were
+                // one to join, nothing was dialled: not ticketed, and the
+                // walk goes on.
+                Ok(super::dialing::Dialled::Joined) => {
+                    debug_assert!(
+                        super::dialing::joins(DialOrigin::AutonatProbe),
+                        "a probe dial joined a circuit dial"
+                    );
                 }
                 Err(refusal) => last = Some(refusal),
             }

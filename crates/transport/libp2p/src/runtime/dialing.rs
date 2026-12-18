@@ -47,6 +47,15 @@ pub(super) enum Dialled {
     Joined,
 }
 
+/// Whether a dial under `origin` may join a circuit dial in flight to its
+/// peer ([`attempt_dial`]): a circuit dial, which the gate pairs with
+/// `RelayCircuit` and no other origin. So a dial under any other origin
+/// is never answered [`Dialled::Joined`]; `only_a_circuit_dial_joins`
+/// holds it for every origin.
+pub(super) const fn joins(origin: DialOrigin) -> bool {
+    matches!(origin, DialOrigin::RelayCircuit)
+}
+
 /// Admit one dial, bind it to its ticket, and hand it to the Swarm.
 ///
 /// The single place a dial happens, whoever asked: the command path,
@@ -113,7 +122,7 @@ pub(super) fn attempt_dial(
         .handle()
         .admit(&request, now_ms)
         .map_err(DialRefusal::Policy)?;
-    if origin == DialOrigin::RelayCircuit && in_flight.dials_circuit_to(peer) {
+    if joins(origin) && in_flight.dials_circuit_to(peer) {
         drop(ticket);
         return Ok(Dialled::Joined);
     }
@@ -2322,6 +2331,25 @@ impl ActiveListeners {
 
 #[cfg(test)]
 mod tests {
+    /// ONLY A CIRCUIT DIAL JOINS (`joins`), every origin asked: what lets
+    /// the AutoNAT driver read `Dialled::Joined` as unreachable for its
+    /// probes, and the scheduler and commands read it as a circuit's.
+    #[test]
+    fn only_a_circuit_dial_joins() {
+        use interweave_transport_runtime::DialOrigin as O;
+        for origin in [
+            O::Manual,
+            O::ConnectionManager,
+            O::DiscoveryReconnect,
+            O::KademliaQuery,
+            O::RelayReservation,
+            O::AutonatProbe,
+            O::DcutrHolePunch,
+        ] {
+            assert!(!super::joins(origin), "{origin:?} joins nothing");
+        }
+        assert!(super::joins(O::RelayCircuit));
+    }
 
     /// Bind order survives every write the runtime makes: a listener's
     /// later address goes after its first, a later listener after an
