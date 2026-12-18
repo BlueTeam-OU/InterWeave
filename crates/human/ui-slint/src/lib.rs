@@ -5800,19 +5800,21 @@ const fn hue_index(hue: AvatarHue) -> i32 {
 /// needs it: an unset pure callback answers an empty string, which would
 /// leave every accessible text of the window empty (`tests/refusal.rs`
 /// finds its labels only through it).
-///
-/// What is spoken keeps plain spaces: a no-break space the drawn text holds
-/// to keep a time of day or a near day's word on one line
-/// (`clock::unbroken`) is read as the space it stands for, so a screen
-/// reader is given what it would be given had no line wrapped (look note
-/// section 9; tests/cards.rs `a_cards_received_time_is_drawn_unbroken`).
 pub(crate) fn wire_drawn(drawn: &generated::Drawn<'_>) {
     drawn.on_drawable(|text| cluster::drawable(&text).as_ref().into());
-    drawn.on_spoken(|text| {
-        cluster::spoken(&text, placeholder_en::text(UiText::ReplacedCharacter))
-            .replace('\u{a0}', " ")
-            .into()
-    });
+    drawn.on_spoken(|text| spoken(&text).into());
+}
+
+/// A text as a screen reader is given it, the one rule behind app.slint's
+/// `Drawn.spoken` and every string Rust speaks itself (identities.rs): a
+/// replaced character in words, and every no-break space as a plain one --
+/// whether `clock::unbroken` put it there to keep a time of day or a near
+/// day's word on one line, or a name or a translation holds it -- since a
+/// screen reader voices both alike and a line's wrapping is no part of
+/// what is read (look note section 9; `spoken_reads_a_no_break_space_plain`,
+/// tests/cards.rs `a_cards_received_time_is_drawn_unbroken`).
+pub(crate) fn spoken(text: &str) -> String {
+    cluster::spoken(text, placeholder_en::text(UiText::ReplacedCharacter)).replace('\u{a0}', " ")
 }
 
 /// An image's placeholder, in the view's words: its alt text, or only
@@ -6875,6 +6877,17 @@ mod tests {
     use std::cell::RefCell;
 
     use super::{Rows, update_by_key};
+
+    // Every no-break space is read as a plain one, whoever put it there,
+    // and the replaced character still in words; identities.rs speaks
+    // through the same function. Mutation: `spoken` without the no-break
+    // replacement.
+    #[test]
+    fn spoken_reads_a_no_break_space_plain() {
+        assert_eq!(super::spoken("12:00\u{a0}PM"), "12:00 PM");
+        assert_eq!(super::spoken("Ada\u{a0}Lovelace"), "Ada Lovelace");
+        assert!(!super::spoken("a\u{fffd}b").contains('\u{fffd}'));
+    }
 
     /// A handle is given once in a `Handles`' life: a key `retain` dropped
     /// and seen again gets a new one, no other key is given a dropped

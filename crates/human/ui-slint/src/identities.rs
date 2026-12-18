@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use interweave_human_ui_model::{
     IdentityFocus, IdentityIntent, IdentityKey, PageItem, RuntimeHost, Said, SendControl,
-    TryAgainControl, UiModel, UiText, cluster, fill, placeholder_en,
+    TryAgainControl, UiModel, UiText, fill, placeholder_en,
 };
 use slint::{Model as _, ModelRc, SharedString, VecModel};
 
@@ -195,9 +195,10 @@ fn press(presses: &RefCell<Presses>, shared: &RefCell<Shared>, intent: IdentityI
     }
 }
 
-/// A text as a screen reader is given it (app.slint's `Drawn.spoken`).
+/// A text as a screen reader is given it: the crate's one rule, which
+/// app.slint's `Drawn.spoken` is too.
 fn spoken(text: &str) -> String {
-    cluster::spoken(text, placeholder_en::text(UiText::ReplacedCharacter)).into_owned()
+    crate::spoken(text)
 }
 
 /// Sentences read one after another as one name: each ends in a full
