@@ -63,7 +63,8 @@ impl Clock {
     /// third of the row's text), so a time of day and a day's word are
     /// held whole with no-break spaces: "1:05 PM" never splits, while a
     /// date wraps between its words
-    /// (`a_row_time_of_day_never_breaks_and_a_date_may`).
+    /// (`a_row_time_of_day_never_breaks_and_a_date_may`; drawn, look.rs
+    /// `a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`).
     pub(crate) fn list_time(&self, at_ms: u64) -> String {
         let local = self.local(at_ms);
         let whole = |text: String| text.replace(' ', "\u{a0}");

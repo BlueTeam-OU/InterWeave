@@ -1228,13 +1228,45 @@ fn a_separator_wraps_in_a_narrow_window() {
     );
 }
 
+/// Where a Chats row's name (`row-title`) and time sit, as
+/// (left, right) x-ranges: the name keeps a readable start beside the
+/// time, on the side away from it, never under it.
+fn assert_name_beside_time(view: &View, time_id: &str, rtl: bool, label: &str) {
+    let one = |id: &str| {
+        let found: Vec<_> = ElementQuery::from_root(view.window())
+            .match_id(id)
+            .find_all();
+        assert_eq!(found.len(), 1, "{label}: one {id}");
+        let (at, size) = (found[0].absolute_position(), found[0].size());
+        (at.x, at.x + size.width)
+    };
+    let name = one("AppWindow::row-title");
+    let time = one(time_id);
+    // An ellipsis and a letter at 200 % body large are well past 20 px.
+    assert!(
+        name.1 - name.0 > 20.0,
+        "{label}: the name keeps a readable start: {name:?}"
+    );
+    if rtl {
+        assert!(
+            name.0 >= time.1 - 0.5,
+            "{label}: name right of the time: {name:?} {time:?}"
+        );
+    } else {
+        assert!(
+            name.1 <= time.0 + 0.5,
+            "{label}: name left of the time: {name:?} {time:?}"
+        );
+    }
+}
+
 /// ux-designer-01's ruling (REPLY 01a28688): a Chats row's time takes at
 /// most a third of the row's text area and wraps at a space past it, so
 /// the name keeps the rest; under the cap it takes its natural width on
 /// one line. Seen at 200 % on 320 px, the look note's own case, and at
 /// 100 % on 500 px, where the cap is well past the date's natural width.
 /// Mutations: the time column without its `max-width`; with a `width` of
-/// the cap.
+/// the cap; the name's column given no width (`max-width: 0px`).
 #[test]
 fn a_long_row_time_wraps_and_leaves_the_name_room() {
     let mut model = UiModel::new();
@@ -1295,6 +1327,12 @@ fn a_long_row_time_wraps_and_leaves_the_name_room() {
             at_200.height > 3.0 * at_100.height,
             "wrapped: {at_200:?} against {at_100:?} at 100 %"
         );
+        let id = if rtl {
+            "AppWindow::row-time-rtl"
+        } else {
+            "AppWindow::row-time"
+        };
+        assert_name_beside_time(&view, id, rtl, "a date");
         font(14.0);
     }
 }
@@ -1304,7 +1342,8 @@ fn a_long_row_time_wraps_and_leaves_the_name_room() {
 /// on one line -- the column takes it, never cut and never broken inside
 /// it -- and the name gives way, at 200 % on 320 px in both directions.
 /// Mutations: the row's text without its no-break space (`list_time`),
-/// which breaks "2:29 PM"; the time column with a `width` of the cap.
+/// which breaks "2:29 PM"; the time column with a `width` of the cap;
+/// the name's column given no width (`max-width: 0px`).
 #[test]
 fn a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line() {
     use interweave_human_ui_slint::TouchSettings;
@@ -1374,6 +1413,12 @@ fn a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line() {
                 place.x >= 5.0 + 16.0 - 0.5 && place.x + size.width <= WIDTH - 5.0 - 16.0 + 0.5,
                 "{piece}: whole inside the row's padding: {place:?} {size:?}"
             );
+            // Whole: twice its one-line width at 100 %, less rounding.
+            assert!(
+                size.width >= 1.9 * at_100.width,
+                "{piece}: drawn whole: {size:?} against {at_100:?} at 100 %"
+            );
+            assert_name_beside_time(&view, id, rtl, piece);
             font(14.0);
         }
     }

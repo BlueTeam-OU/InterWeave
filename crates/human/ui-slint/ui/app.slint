@@ -6687,9 +6687,13 @@ export component AppWindow inherits Window {
         root.own-discard-open = true;
         return true;
     }
-    // The most a Chats row's time column takes: a third of the row's
-    // text area, which is the row less its two 16 px paddings, the 40 px
+    // The cap on a Chats row's time column: a third of the row's text
+    // area, which is the row less its two 16 px paddings, the 40 px
     // avatar and the 16 px gap after it (ux-designer-01, REPLY 01a28688).
+    // A date wraps inside it; a time of day or Yesterday wider than it
+    // keeps its own width, since a wrapped Text never goes narrower than
+    // its longest unbreakable run (look note section 5, the time column;
+    // `a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`).
     pure function row-time-cap(row: length) -> length {
         return (row - 16px - 16px - 40px - 16px) / 3;
     }
@@ -7544,7 +7548,7 @@ export component AppWindow inherits Window {
                                     alignment: center;
                                     // The row's label and description already
                                     // say these.
-                                    OneLine {
+                                    row-title := OneLine {
                                         text: row.title;
                                         font-size: Type.body-large;
                                         font-weight: row.unread != "" ? 700 : 400;
@@ -7584,11 +7588,14 @@ export component AppWindow inherits Window {
                                 if !root.rtl: VerticalLayout {
                                     alignment: center;
                                     spacing: 4px;
-                                    // At most a third of the text area; past
-                                    // it the time wraps at a space and the
-                                    // name keeps the rest (ux-designer-01,
-                                    // REPLY 01a28688; look.rs
-                                    // `a_long_row_time_wraps_and_leaves_the_name_room`).
+                                    // Capped at a third of the text area
+                                    // (`row-time-cap`): a date wraps at a
+                                    // space past it and the name keeps the
+                                    // rest; a time of day or Yesterday wider
+                                    // than it keeps its whole width and the
+                                    // name gives way (look.rs
+                                    // `a_long_row_time_wraps_and_leaves_the_name_room`,
+                                    // `a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`).
                                     max-width: root.row-time-cap(summary.width);
                                     row-time := Text {
                                         text: row.time;
