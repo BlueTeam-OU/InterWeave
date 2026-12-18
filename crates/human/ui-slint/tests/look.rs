@@ -1429,6 +1429,34 @@ fn a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line() {
     }
 }
 
+/// Look note section 9: a bubble's time of day is drawn as one unit where
+/// its status line wraps -- its spaces no-break -- and read plain in the
+/// bubble's label. Mutation: the drawn time without `unbroken`.
+#[test]
+fn a_bubbles_time_of_day_is_drawn_unbroken() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.received(received(1, "hi", NOW - MINUTE));
+    let mut view = view();
+    view.set_touch_settings(TouchSettings {
+        hour24: false,
+        ..TouchSettings::default()
+    });
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    view.select(direct());
+    let _ = view.take_events(&model);
+    view.render(&model);
+    let row = view.window().get_messages().row_data(0).expect("a bubble");
+    assert_eq!(row.time.as_str(), "2:29\u{a0}PM");
+    assert!(
+        row.label.ends_with("2:29 PM"),
+        "read plain: {:?}",
+        row.label
+    );
+}
+
 /// Section 5.2 and ux-designer-01's ruling (REPLY 01a14817): every shown
 /// time follows the platform's 12- or 24-hour setting, read at each render.
 #[test]

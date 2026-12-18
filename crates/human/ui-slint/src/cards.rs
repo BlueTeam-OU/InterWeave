@@ -2473,7 +2473,11 @@ impl View {
             text(UiText::CardReceivedAt),
             &[
                 ("date", &self.clock.full_date(at_ms)),
-                ("time", &self.clock.time_text(at_ms)),
+                // One unit where the line wraps (look note section 9).
+                (
+                    "time",
+                    &crate::clock::unbroken(&self.clock.time_text(at_ms)),
+                ),
             ],
         )
     }
@@ -2915,24 +2919,30 @@ impl View {
         }
         window.set_contact_letters(initials(&contact.name).into());
         window.set_contact_hue(contact_hue(&contact));
-        let when = |at: Option<u64>| at.map_or_else(String::new, |at| self.clock.full_date(at));
+        // A provenance line whose time the store does not hold is not
+        // drawn, never drawn ending in ", " (cards section 6.3; tests/cards.rs
+        // `a_provenance_line_with_no_time_or_source_is_not_drawn`).
+        let provenance = |template: UiText, at: Option<u64>| {
+            at.map(|at| fill(text(template), &[("date", &self.clock.full_date(at))]))
+                .unwrap_or_default()
+        };
         let name_source = if contact.name_from_card {
             UiText::ContactNameFromCard
         } else {
             UiText::ContactNameTyped
         };
-        window.set_contact_name_source(
-            fill(text(name_source), &[("date", &when(contact.name_at))]).into(),
-        );
+        window.set_contact_name_source(provenance(name_source, contact.name_at).into());
+        // A photo whose source the store did not record is neither the
+        // person's choice nor known to be a card's, so it has no line.
         let photo_source = match (stored, contact.photo_from_card) {
             (true, Some(true)) => Some(UiText::ContactPhotoFromCard),
-            (true, _) => Some(UiText::ContactPhotoChosen),
+            (true, Some(false)) => Some(UiText::ContactPhotoChosen),
             (false, Some(false)) => Some(UiText::ContactPhotoRemoved),
-            (false, _) => None,
+            (true, None) | (false, _) => None,
         };
         window.set_contact_photo_source(
             photo_source
-                .map(|t| fill(text(t), &[("date", &when(contact.photo_at))]))
+                .map(|t| provenance(t, contact.photo_at))
                 .unwrap_or_default()
                 .into(),
         );

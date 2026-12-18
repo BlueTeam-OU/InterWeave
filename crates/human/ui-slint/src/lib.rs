@@ -6268,7 +6268,9 @@ fn message_row(
         status_glyph: mark.glyph,
         status_dot: mark.dot,
         status_error: mark.error,
-        time: placed.time.into(),
+        // Drawn unbroken where the status line wraps; the label keeps it
+        // plain (`a_bubbles_time_of_day_is_drawn_unbroken`).
+        time: clock::unbroken(&placed.time).into(),
         gap: placed.gap,
         day: placed.day.into(),
         source_pieces: drawn.source_pieces.clone(),

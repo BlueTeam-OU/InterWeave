@@ -9101,7 +9101,9 @@ export component AppWindow inherits Window {
                                 accepted => { root.contact-save(); }
                                 focused(k) => { root.focus-id = k; }
                             }
-                            Text {
+                            // None when the store holds no time for the name
+                                // (cards section 6.3): no line, and no room.
+                                if root.contact-name-source != "": Text {
                                 text: root.contact-name-source;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;

@@ -60,17 +60,15 @@ impl Clock {
     /// days included (look spec section 5.2).
     ///
     /// The row's time column wraps at a space once it reaches its cap (a
-    /// third of the row's text), so a time of day and a day's word are
-    /// held whole with no-break spaces: "1:05 PM" never splits, while a
-    /// date wraps between its words
+    /// third of the row's text), so a time of day is drawn `unbroken`:
+    /// "1:05 PM" never splits, while a date wraps between its words
     /// (`a_row_time_of_day_never_breaks_and_a_date_may`; drawn, look.rs
     /// `a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`).
     pub(crate) fn list_time(&self, at_ms: u64) -> String {
         let local = self.local(at_ms);
-        let whole = |text: String| text.replace(' ', "\u{a0}");
         match local.day {
-            Day::Today => whole(clock_text(local.hour, local.minute, self.hour24)),
-            day => near_day(day).map_or_else(|| self.row_date(at_ms), whole),
+            Day::Today => unbroken(&clock_text(local.hour, local.minute, self.hour24)),
+            day => near_day(day).unwrap_or_else(|| self.row_date(at_ms)),
         }
     }
 
@@ -290,15 +288,25 @@ pub(crate) fn clock_text(hour: u8, minute: u8, hour24: bool) -> String {
 }
 
 /// The words for a day that has them, `Today` or `Yesterday`, as a
-/// separator, the list and the reader say them; `None` for an earlier
-/// day, which is a date (`Clock::row_date`, `Clock::full_date`) and
-/// never a weekday's name alone.
+/// separator, the list and the reader say them, `unbroken`; `None` for an
+/// earlier day, which is a date (`Clock::row_date`, `Clock::full_date`)
+/// and never a weekday's name alone.
 pub(crate) fn near_day(day: Day) -> Option<String> {
     match day {
-        Day::Today => Some(placeholder_en::text(UiText::Today).to_owned()),
-        Day::Yesterday => Some(placeholder_en::text(UiText::Yesterday).to_owned()),
+        Day::Today => Some(unbroken(placeholder_en::text(UiText::Today))),
+        Day::Yesterday => Some(unbroken(placeholder_en::text(UiText::Yesterday))),
         Day::Weekday(_) | Day::Date { .. } => None,
     }
+}
+
+/// A filled time of day, `Today` or `Yesterday` laid out as one unit
+/// (look note section 9): each U+0020 inside it becomes a no-break space,
+/// before it goes into the line that holds it, so the line may wrap
+/// around it but never through it. Any other space a translation gives
+/// is kept, and a date is never passed here, since it may break between
+/// its words (`unbroken_holds_only_its_own_spaces`).
+pub(crate) fn unbroken(text: &str) -> String {
+    text.replace(' ', "\u{a0}")
 }
 
 #[cfg(test)]
@@ -376,6 +384,16 @@ mod tests {
         assert_eq!(clock.list_time(NOW), "1:05\u{a0}PM");
         assert_eq!(clock.time_text(NOW), "1:05 PM", "control: elsewhere plain");
         assert_eq!(clock.list_time(NOW - 372 * DAY), "Fri 17 Oct 2025");
+    }
+
+    // A time of day keeps every ASCII space as a no-break one, and only
+    // those: a narrow no-break space a translation typed stays as it is.
+    // Mutation: `unbroken` returning its text unchanged.
+    #[test]
+    fn unbroken_holds_only_its_own_spaces() {
+        assert_eq!(super::unbroken("1:05 PM"), "1:05\u{a0}PM");
+        assert_eq!(super::unbroken("1:05\u{202f}PM"), "1:05\u{202f}PM");
+        assert_eq!(super::unbroken("Yesterday"), "Yesterday");
     }
 
     #[test]

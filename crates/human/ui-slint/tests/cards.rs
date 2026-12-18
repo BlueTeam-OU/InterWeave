@@ -508,6 +508,64 @@ fn spoken(drawn: &str) -> String {
     interweave_human_ui_model::cluster::spoken(drawn, text(UiText::ReplacedCharacter)).into_owned()
 }
 
+/// Contact-cards section 6.3 and acceptance 30's two states no step on a
+/// device reaches, through the model's state: a name or photo whose time
+/// the store does not hold draws no provenance line, never one ending in
+/// ", ", and a photo whose source the store did not record draws no photo
+/// line. The control first: the same contact with its times and a recorded
+/// source draws both. Mutations: the missing time filled with nothing; the
+/// unrecorded source read as the person's choice.
+#[test]
+fn a_provenance_line_with_no_time_or_source_is_not_drawn() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let mut ada = contact("c1", "Ada", P);
+    ada.name_from_card = false;
+    ada.photo = Some(photo());
+    ada.photo_from_card = Some(false);
+    ada.photo_at = Some(NOW);
+    model.contacts_listed(vec![ada.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    let date = [("date", "Saturday, 24 October 2026")];
+    let typed = fill(text(UiText::ContactNameTyped), &date);
+    let chosen = fill(text(UiText::ContactPhotoChosen), &date);
+    assert_eq!(view.window().get_contact_name_source(), typed, "control");
+    assert_eq!(view.window().get_contact_photo_source(), chosen, "control");
+    assert!(shows(&view, &typed), "control: the name's line drawn");
+
+    // No time held for either value.
+    model.contacts_listed(vec![ContactView {
+        name_at: None,
+        photo_at: None,
+        ..ada.clone()
+    }]);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(view.window().get_contact_name_source(), "");
+    assert_eq!(view.window().get_contact_photo_source(), "");
+    let empty = [("date", "")];
+    for line in [
+        fill(text(UiText::ContactNameTyped), &empty),
+        fill(text(UiText::ContactPhotoChosen), &empty),
+    ] {
+        assert!(!shows(&view, &line), "never drawn as {line:?}");
+    }
+
+    // A photo whose source the store did not record, its time held.
+    model.contacts_listed(vec![ContactView {
+        photo_from_card: None,
+        ..ada
+    }]);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(view.window().get_contact_photo_source(), "");
+    assert!(!shows(&view, &chosen), "not the person's choice");
+    assert_eq!(
+        view.window().get_contact_name_source(),
+        typed,
+        "the name's line stays"
+    );
+}
+
 /// Plan section 29's exit gate and section 13 bullet 8: the contact page
 /// says where each value came from and when -- a card's name and photo,
 /// or the person's -- and a later card's Accept, as the facade lists the
@@ -1276,6 +1334,39 @@ fn a_card_before_yesterday_and_the_message_after_it_read_whole_dates() {
     assert_eq!((tuesday.len(), wednesday.len()), (1, 1));
     assert!(tuesday[0].absolute_position().y < card_top(&view) + 40.0);
     assert!(wednesday[0].absolute_position().y < top_of(&view, "wednesday's message"));
+}
+
+/// Look note section 9 and contact-cards acceptance 30: a card's
+/// `CardReceivedAt` line holds its time of day as one unit where it wraps
+/// (its space no-break) and its date whole, `DateFull`, for a card received
+/// today too. Mutation: the `{time}` without `unbroken`.
+#[test]
+fn a_cards_received_time_is_drawn_unbroken() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    // The phone's 12-hour setting before the conversation is drawn.
+    let mut view = view();
+    view.set_touch_settings(TouchSettings {
+        hour24: false,
+        ..TouchSettings::default()
+    });
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(900.0, 2400.0));
+    let _ = shown(&mut view, &mut model, P);
+    settle();
+    let line = fill(
+        text(UiText::CardReceivedAt),
+        &[
+            ("date", "Saturday, 24 October 2026"),
+            ("time", "12:00\u{a0}PM"),
+        ],
+    );
+    assert!(shows(&view, &line), "drawn: {line:?}");
 }
 
 /// A card's whole-date separator at a large text size in a narrow window
