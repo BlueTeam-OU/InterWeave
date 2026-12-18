@@ -12,7 +12,7 @@
 //! draws (`a4_shapes` in `tests/long_message.rs`).
 
 use interweave_human_ui_model::{
-    Day, ItemKey, MessageItem, UiText, body, cluster, fill, placeholder_en,
+    ItemKey, MessageItem, UiText, body, cluster, fill, placeholder_en,
 };
 use std::cell::RefCell;
 
@@ -94,27 +94,28 @@ impl Forms {
 
 /// When `local_at` reached this app, as the reader's first line shows it
 /// and as it is spoken (section 8, `ReaderSent`): Today, Yesterday, else
-/// the date; then the time as the row shows it.
+/// the list row's short date (long-message note, `ReaderSent`); then the
+/// time as the row shows it.
 pub(crate) fn sent(clock: &Clock, local_at: u64) -> (String, String) {
     let local = clock.local(local_at);
-    let day = match local.day {
-        Day::Today | Day::Yesterday => clock::day_text(local.day),
-        // Never a weekday's name: the date, so it reads the same tomorrow
-        // (tests::the_sent_line_names_a_date_where_the_list_names_a_weekday).
-        Day::Weekday(_) | Day::Date { .. } => clock.date_text(local_at),
-    };
+    // The row's short date before yesterday, never a weekday's name
+    // alone, so it reads the same tomorrow
+    // (tests::the_sent_line_is_the_rows_short_date).
+    let near = clock::near_day(local.day);
+    let day = near
+        .as_deref()
+        .map_or_else(|| clock.row_date(local_at), clock::unbroken);
     let time = clock::clock_text(local.hour, local.minute, clock.hour24);
+    // Drawn with the time of day unbroken where the line wraps; spoken
+    // plain (look note section 9; tests::the_sent_lines_time_is_drawn_unbroken).
     let shown = fill(
         placeholder_en::text(UiText::ReaderSent),
-        &[("day", &day), ("time", &time)],
+        &[("day", &day), ("time", &clock::unbroken(&time))],
     );
     // Spoken, a day before yesterday is the whole date, `DateFull`, not
     // the short one drawn (long-message note, `ReaderSent`;
-    // `tests::the_sent_line_names_a_date_where_the_list_names_a_weekday`).
-    let said_day = match local.day {
-        Day::Today | Day::Yesterday => day,
-        Day::Weekday(_) | Day::Date { .. } => clock.full_date(local_at),
-    };
+    // `tests::the_sent_line_is_the_rows_short_date`).
+    let said_day = near.unwrap_or_else(|| clock.full_date(local_at));
     let said = fill(
         placeholder_en::text(UiText::ReaderSent),
         &[("day", &said_day), ("time", &time)],
@@ -285,14 +286,29 @@ mod tests {
     use super::sent;
     use crate::clock::Clock;
 
+    // Look note section 9: the sent line's time of day is drawn as one
+    // unit, its space no-break, and spoken plain. Mutation: the shown
+    // line without `unbroken`.
     #[test]
-    fn the_sent_line_names_a_date_where_the_list_names_a_weekday() {
+    fn the_sent_lines_time_is_drawn_unbroken() {
+        const DAY: u64 = 86_400_000;
+        // 2026-10-17 14:30 UTC.
+        let now = 20_743 * DAY + 14 * 3_600_000 + 30 * 60_000;
+        let mut clock = Clock::new(move || now, |_| 0);
+        clock.hour24 = false;
+        let (shown, said) = sent(&clock, now);
+        assert_eq!(shown, "Today, 2:30\u{a0}PM");
+        assert_eq!(said, "Today, 2:30 PM");
+    }
+
+    #[test]
+    fn the_sent_line_is_the_rows_short_date() {
         const DAY: u64 = 86_400_000;
         // 2026-10-17 14:30 UTC.
         let now = 20_743 * DAY + 14 * 3_600_000 + 30 * 60_000;
         let clock = Clock::new(move || now, |_| 0);
-        assert_eq!(clock.list_time(now - 2 * DAY), "Thursday", "control");
-        assert_eq!(sent(&clock, now - 2 * DAY).0, "Oct 15, 14:30");
+        assert_eq!(sent(&clock, now - 2 * DAY).0, "Thu 15 Oct, 14:30");
+        assert_eq!(sent(&clock, now - 365 * DAY).0, "Fri 17 Oct 2025, 14:30");
         assert_eq!(sent(&clock, now).0, "Today, 14:30");
         assert_eq!(sent(&clock, now - DAY).0, "Yesterday, 14:30");
         // Spoken, the date is whole; today and yesterday as drawn.

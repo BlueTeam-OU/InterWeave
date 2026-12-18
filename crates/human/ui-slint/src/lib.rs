@@ -1319,6 +1319,12 @@ pub struct View {
     /// piece within the item extent before may not be, so each body is
     /// drawn, and measured, again.
     measured_for: (f32, f32),
+    /// The 12- or 24-hour setting last seen, and so the one an open
+    /// reader's rows were built in: its sent line holds a time of day, so a
+    /// change builds them again, as the list's times follow it at each
+    /// render
+    /// (`tests/long_message.rs` `an_open_readers_sent_line_follows_the_hour_setting`).
+    reader_hour24: Option<bool>,
     /// What the last render showed, to announce what changed since.
     seen: Seen,
     /// How many times the person opened something from Chats: a
@@ -1832,6 +1838,7 @@ impl View {
             action_models: HashMap::new(),
             bodies: HashMap::new(),
             measured_for: (0.0, 0.0),
+            reader_hour24: None,
             clock: clock::Clock::default(),
             monotonic: Rc::new(Instant::now),
             marks: window_marks::Marks::default(),
@@ -3429,6 +3436,7 @@ impl View {
             _ => placeholder_en::text(UiText::You).to_owned(),
         };
         let sent = reader::sent(&self.clock, item.local_at);
+        self.reader_hour24 = Some(self.clock.hour24);
         let build = Rc::new(RefCell::new(Build {
             window: slint::ComponentHandle::clone_strong(&self.window),
             formatting: Some(reader::Formatting::new(item, &sent, &image_text)),
@@ -3841,10 +3849,10 @@ impl View {
                     ConversationKey::Channel(_) => UiText::ChannelConversation,
                 });
                 let (preview, tag) = self.channel_preview(summary);
-                // Drawn short in the narrow time column, read whole: a
-                // weekday or "Oct 24" alone is no date to a listener
+                // Drawn short in the narrow time column, read whole:
+                // "Sat 17 Oct" is for the eye, not the ear
                 // (tests/views.rs
-                // `a_row_before_yesterday_reads_its_time_as_the_whole_date`).
+                // `a_row_before_yesterday_draws_its_date_short_and_reads_it_whole`).
                 let (time, said_time) = summary
                     .last
                     .as_ref()
@@ -4113,7 +4121,7 @@ impl View {
         let local = self.clock.local(item.local_at);
         let day = match previous {
             Some(before) if self.clock.local(before.local_at).day == local.day => String::new(),
-            _ => clock::day_text(local.day),
+            _ => self.clock.separator(item.local_at),
         };
         let run = previous.is_some_and(|before| {
             day.is_empty()
@@ -4136,17 +4144,31 @@ impl View {
     /// When what the drawn bodies were measured against beside their lines
     /// changed (`measured_for`): every drawn body dropped, so the render
     /// draws and measures each again, and an open reader's rows measured
-    /// again in place, in the form it shows.
+    /// again in place, in the form it shows. When only the 12- or 24-hour
+    /// setting differs from the one an open reader was built in
+    /// (`reader_hour24`): the reader alone, built again whole, as its sent
+    /// line's time takes the new form; the setting changes rarely while a
+    /// message is read, so patching that one row in each form is not worth
+    /// the second path.
     fn measure_again_if_changed(&mut self) {
         let basis = (
             self.window.get_measure_rem(),
             self.window.get_measure_width(),
         );
-        if basis == self.measured_for {
+        let hour24 = Some(self.clock.hour24);
+        let measured = basis != self.measured_for;
+        if !measured && self.reader_hour24 == hour24 {
             return;
         }
-        self.bodies.clear();
-        self.measured_for = basis;
+        // A change of the hour setting alone leaves the bodies as measured:
+        // a bubble's time is placed at each render, never in its drawn body
+        // (tests/look.rs `a_bubbles_time_follows_the_hour_setting`), and
+        // the reader's sent line is the one time kept in built rows.
+        if measured {
+            self.bodies.clear();
+            self.measured_for = basis;
+        }
+        self.reader_hour24 = hour24;
         if let Some(key) = self.reader.as_ref().map(|open| open.key) {
             if self.opening.is_some() {
                 self.open_reader(key, self.window.get_reader_as_source());
@@ -4473,7 +4495,7 @@ impl View {
                 rows[i].day = if card_day == day {
                     SharedString::new()
                 } else {
-                    clock::day_text(day).into()
+                    self.clock.separator(item.local_at).into()
                 };
                 rows[i].gap = 8.0;
                 rows[i].show_author = channel && item.direction == Direction::Inbound;
@@ -5780,11 +5802,19 @@ const fn hue_index(hue: AvatarHue) -> i32 {
 /// finds its labels only through it).
 pub(crate) fn wire_drawn(drawn: &generated::Drawn<'_>) {
     drawn.on_drawable(|text| cluster::drawable(&text).as_ref().into());
-    drawn.on_spoken(|text| {
-        cluster::spoken(&text, placeholder_en::text(UiText::ReplacedCharacter))
-            .as_ref()
-            .into()
-    });
+    drawn.on_spoken(|text| spoken(&text).into());
+}
+
+/// A text as a screen reader is given it, the one rule behind app.slint's
+/// `Drawn.spoken` and every string Rust speaks itself (identities.rs): a
+/// replaced character in words, and every no-break space as a plain one --
+/// whether `clock::unbroken` put it there to keep a time of day or a near
+/// day's word on one line, or a name or a translation holds it -- since a
+/// screen reader voices both alike and a line's wrapping is no part of
+/// what is read (look note section 9; `spoken_reads_a_no_break_space_plain`,
+/// tests/cards.rs `a_cards_received_time_is_drawn_unbroken`).
+pub(crate) fn spoken(text: &str) -> String {
+    cluster::spoken(text, placeholder_en::text(UiText::ReplacedCharacter)).replace('\u{a0}', " ")
 }
 
 /// An image's placeholder, in the view's words: its alt text, or only
@@ -6271,7 +6301,9 @@ fn message_row(
         status_glyph: mark.glyph,
         status_dot: mark.dot,
         status_error: mark.error,
-        time: placed.time.into(),
+        // Drawn unbroken; the item's label and the time's own are read
+        // plain (`a_bubbles_time_of_day_is_drawn_unbroken`).
+        time: clock::unbroken(&placed.time).into(),
         gap: placed.gap,
         day: placed.day.into(),
         source_pieces: drawn.source_pieces.clone(),
@@ -6845,6 +6877,26 @@ mod tests {
     use std::cell::RefCell;
 
     use super::{Rows, update_by_key};
+
+    // Every no-break space is read as a plain one, whoever put it there --
+    // "12:00\u{a0}PM" as "12:00 PM", "Ada\u{a0}Lovelace" as "Ada Lovelace"
+    // -- and a replaced character in "a\u{fffd}b" still in
+    // `ReplacedCharacter`'s words. That identities.rs speaks through this
+    // function is held by tests/identities.rs
+    // `a_no_break_space_in_a_name_is_read_plain`. Mutation: `spoken`
+    // without the no-break replacement.
+    #[test]
+    fn spoken_reads_a_no_break_space_plain() {
+        use interweave_human_ui_model::{UiText, placeholder_en};
+        assert_eq!(super::spoken("12:00\u{a0}PM"), "12:00 PM");
+        assert_eq!(super::spoken("Ada\u{a0}Lovelace"), "Ada Lovelace");
+        let replaced = super::spoken("a\u{fffd}b");
+        assert!(!replaced.contains('\u{fffd}'), "{replaced:?}");
+        assert!(
+            replaced.contains(placeholder_en::text(UiText::ReplacedCharacter).trim()),
+            "in words: {replaced:?}"
+        );
+    }
 
     /// A handle is given once in a `Handles`' life: a key `retain` dropped
     /// and seen again gets a new one, no other key is given a dropped

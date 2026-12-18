@@ -11,9 +11,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{Datelike as _, Local, Offset as _, TimeZone as _};
-use interweave_human_ui_model::{
-    Day, LocalTime, UiText, Weekday, fill, local_time, placeholder_en,
-};
+use interweave_human_ui_model::{Day, LocalTime, UiText, fill, local_time, placeholder_en};
 
 /// Where the time comes from: the system's clock and zone, or a test's.
 pub(crate) struct Clock {
@@ -58,30 +56,65 @@ impl Clock {
     }
 
     /// The list's time for a message at `at_ms`: its clock time today,
-    /// else its day.
+    /// `Yesterday`, else the short date (`row_date`), the last week's
+    /// days included (look spec section 5.2).
+    ///
+    /// The row's time column wraps at a space once it reaches its cap (a
+    /// third of the row's text), so a time of day is drawn `unbroken`:
+    /// "1:05 PM" never splits, while a date wraps between its words
+    /// (`a_row_time_of_day_never_breaks_and_a_date_may`; drawn, look.rs
+    /// `a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`).
     pub(crate) fn list_time(&self, at_ms: u64) -> String {
         let local = self.local(at_ms);
         match local.day {
-            Day::Today => clock_text(local.hour, local.minute, self.hour24),
-            day => day_text(day),
+            Day::Today => unbroken(&clock_text(local.hour, local.minute, self.hour24)),
+            day => near_day(day).map_or_else(|| self.row_date(at_ms), |word| unbroken(&word)),
         }
     }
 
-    /// The calendar date of `at_ms` in the local zone, the year left out
-    /// in the current one: what a `{date}` placeholder takes ("You shared
-    /// your card here on {date}."), never the list's relative day, which
-    /// would read "on 14:05" and go stale at midnight.
-    pub(crate) fn date_text(&self, at_ms: u64) -> String {
+    /// The date of `at_ms` in the local zone as a list row draws it
+    /// (`DateRowThisYear`, `DateRowOtherYear`): "Sat 17 Oct", the year
+    /// only outside the current one, decided against today's local date
+    /// and not by how many days ago it was
+    /// (`a_row_date_names_its_year_only_outside_this_one`).
+    pub(crate) fn row_date(&self, at_ms: u64) -> String {
+        const WEEKDAYS: [UiText; 7] = [
+            UiText::MondayShort,
+            UiText::TuesdayShort,
+            UiText::WednesdayShort,
+            UiText::ThursdayShort,
+            UiText::FridayShort,
+            UiText::SaturdayShort,
+            UiText::SundayShort,
+        ];
         let (Some(date), Some(today)) = (self.local_date(at_ms), self.local_date(self.now_ms()))
         else {
             return String::new();
         };
-        day_text(Day::Date {
-            year: date.year(),
-            month: u8::try_from(date.month()).unwrap_or(1),
-            day: u8::try_from(date.day()).unwrap_or(1),
-            this_year: date.year() == today.year(),
-        })
+        let template = if date.year() == today.year() {
+            UiText::DateRowThisYear
+        } else {
+            UiText::DateRowOtherYear
+        };
+        let weekday = WEEKDAYS[weekday0(date)];
+        fill(
+            placeholder_en::text(template),
+            &[
+                ("weekday", placeholder_en::text(weekday)),
+                ("day", &date.day().to_string()),
+                ("month", placeholder_en::text(SHORT_MONTHS[month0(date)])),
+                ("year", &date.year().to_string()),
+            ],
+        )
+    }
+
+    /// The day separator above a message, card or entry at `at_ms` that
+    /// begins a new local day (look spec section 6): `Today`, `Yesterday`,
+    /// else the whole date, `DateFull`, never a weekday alone
+    /// (`a_separator_before_yesterday_is_the_whole_date`).
+    pub(crate) fn separator(&self, at_ms: u64) -> String {
+        near_day(self.local(at_ms).day)
+            .map_or_else(|| self.full_date(at_ms), |word| unbroken(&word))
     }
 
     /// The calendar date of `ms` in the local zone.
@@ -93,20 +126,22 @@ impl Clock {
     /// The list's time for a message at `at_ms` as it is read aloud (look
     /// spec section 9, `ConversationDescription`): its clock time today,
     /// `Yesterday`, else the whole date (`full_date`), not the short form
-    /// the row draws, which a weekday alone or "Oct 24" would leave
-    /// without its year
-    /// (`a_said_list_time_is_the_whole_date_before_yesterday`).
+    /// the row draws, whose short words and missing year this year are
+    /// for the eye (`a_said_list_time_is_the_whole_date_before_yesterday`).
     pub(crate) fn said_list_time(&self, at_ms: u64) -> String {
         let local = self.local(at_ms);
         match local.day {
             Day::Today => clock_text(local.hour, local.minute, self.hour24),
-            Day::Yesterday => day_text(Day::Yesterday),
-            Day::Weekday(_) | Day::Date { .. } => self.full_date(at_ms),
+            day => near_day(day).unwrap_or_else(|| self.full_date(at_ms)),
         }
     }
 
     /// The date of `at_ms` in the local zone as `DateFull` reads it:
-    /// "Saturday, 17 October 2026", the year in every year.
+    /// "Saturday, 17 October 2026", the year in every year. Also what a
+    /// contact card's `{date}` takes, today's included (ux-designer-01's
+    /// ruling, REPLY 01a285c8): never the list's relative day, which
+    /// would read "on Today" and go stale at midnight
+    /// (`a_date_is_the_calendar_date_today_and_every_day`).
     pub(crate) fn full_date(&self, at_ms: u64) -> String {
         const MONTHS: [UiText; 12] = [
             UiText::JanuaryFull,
@@ -122,23 +157,24 @@ impl Clock {
             UiText::NovemberFull,
             UiText::DecemberFull,
         ];
+        const WEEKDAYS: [UiText; 7] = [
+            UiText::Monday,
+            UiText::Tuesday,
+            UiText::Wednesday,
+            UiText::Thursday,
+            UiText::Friday,
+            UiText::Saturday,
+            UiText::Sunday,
+        ];
         let Some(date) = self.local_date(at_ms) else {
             return String::new();
         };
-        let weekday = day_text(Day::Weekday(match date.weekday() {
-            chrono::Weekday::Mon => Weekday::Monday,
-            chrono::Weekday::Tue => Weekday::Tuesday,
-            chrono::Weekday::Wed => Weekday::Wednesday,
-            chrono::Weekday::Thu => Weekday::Thursday,
-            chrono::Weekday::Fri => Weekday::Friday,
-            chrono::Weekday::Sat => Weekday::Saturday,
-            chrono::Weekday::Sun => Weekday::Sunday,
-        }));
-        let month = MONTHS[usize::try_from(date.month0()).unwrap_or(0).min(11)];
+        let weekday = placeholder_en::text(WEEKDAYS[weekday0(date)]);
+        let month = MONTHS[month0(date)];
         fill(
             placeholder_en::text(UiText::DateFull),
             &[
-                ("weekday", &weekday),
+                ("weekday", weekday),
                 ("day", &date.day().to_string()),
                 ("month", placeholder_en::text(month)),
                 ("year", &date.year().to_string()),
@@ -183,6 +219,34 @@ impl Clock {
     }
 }
 
+/// The months' short names, January first.
+const SHORT_MONTHS: [UiText; 12] = [
+    UiText::January,
+    UiText::February,
+    UiText::March,
+    UiText::April,
+    UiText::May,
+    UiText::June,
+    UiText::July,
+    UiText::August,
+    UiText::September,
+    UiText::October,
+    UiText::November,
+    UiText::December,
+];
+
+/// The month of `date`, 0 to 11.
+fn month0(date: chrono::NaiveDate) -> usize {
+    usize::try_from(date.month0()).unwrap_or(0).min(11)
+}
+
+/// The weekday of `date`, Monday 0 to Sunday 6.
+fn weekday0(date: chrono::NaiveDate) -> usize {
+    usize::try_from(date.weekday().num_days_from_monday())
+        .unwrap_or(0)
+        .min(6)
+}
+
 /// The system's clock, in Unix milliseconds.
 fn system_now_ms() -> u64 {
     SystemTime::now()
@@ -224,63 +288,35 @@ pub(crate) fn clock_text(hour: u8, minute: u8, hour24: bool) -> String {
     }
 }
 
-/// A day's words: a day separator's, and the list's for any day but
-/// today.
-pub(crate) fn day_text(day: Day) -> String {
+/// The words for a day that has them, `Today` or `Yesterday`, as a
+/// separator, the list and the reader say them, with plain spaces: where
+/// one is drawn its caller makes it `unbroken`, and what is read aloud
+/// keeps them; `None` for an earlier day, which is a date
+/// (`Clock::row_date`, `Clock::full_date`) and never a weekday's name
+/// alone.
+pub(crate) fn near_day(day: Day) -> Option<String> {
     match day {
-        Day::Today => placeholder_en::text(UiText::Today).to_owned(),
-        Day::Yesterday => placeholder_en::text(UiText::Yesterday).to_owned(),
-        Day::Weekday(weekday) => placeholder_en::text(match weekday {
-            Weekday::Monday => UiText::Monday,
-            Weekday::Tuesday => UiText::Tuesday,
-            Weekday::Wednesday => UiText::Wednesday,
-            Weekday::Thursday => UiText::Thursday,
-            Weekday::Friday => UiText::Friday,
-            Weekday::Saturday => UiText::Saturday,
-            Weekday::Sunday => UiText::Sunday,
-        })
-        .to_owned(),
-        Day::Date {
-            year,
-            month,
-            day,
-            this_year,
-        } => {
-            const MONTHS: [UiText; 12] = [
-                UiText::January,
-                UiText::February,
-                UiText::March,
-                UiText::April,
-                UiText::May,
-                UiText::June,
-                UiText::July,
-                UiText::August,
-                UiText::September,
-                UiText::October,
-                UiText::November,
-                UiText::December,
-            ];
-            let month = MONTHS[usize::from(month.clamp(1, 12)) - 1];
-            let values = [
-                ("month", placeholder_en::text(month)),
-                ("day", &day.to_string()),
-                ("year", &year.to_string()),
-            ];
-            let template = if this_year {
-                UiText::DateThisYear
-            } else {
-                UiText::DateOtherYear
-            };
-            fill(placeholder_en::text(template), &values)
-        }
+        Day::Today => Some(placeholder_en::text(UiText::Today).to_owned()),
+        Day::Yesterday => Some(placeholder_en::text(UiText::Yesterday).to_owned()),
+        Day::Weekday(_) | Day::Date { .. } => None,
     }
+}
+
+/// A filled time of day, `Today` or `Yesterday` laid out as one unit
+/// (look note section 9): each U+0020 inside it becomes a no-break space,
+/// before it goes into the line that holds it, so the line may wrap
+/// around it but never through it. Any other space a translation gives
+/// is kept, and a date is never passed here, since it may break between
+/// its words (`unbroken_holds_only_its_own_spaces`).
+pub(crate) fn unbroken(text: &str) -> String {
+    text.replace(' ', "\u{a0}")
 }
 
 #[cfg(test)]
 mod tests {
     use interweave_human_ui_model::{Day, Weekday};
 
-    use super::{Clock, clock_text, day_text};
+    use super::{Clock, clock_text, near_day};
 
     #[test]
     fn a_clock_time_follows_the_hour_setting() {
@@ -293,28 +329,26 @@ mod tests {
         assert_eq!(clock_text(23, 59, false), "11:59 PM");
     }
 
-    // A `{date}` is the calendar date whatever the day: today's is a date
-    // and not a clock time, and the year shows only outside the current
-    // one. Mutations: `date_text` returning `list_time`; `this_year`
-    // always true.
+    // A card's `{date}` is `full_date` whatever the day: today's is a
+    // date, not "Today" or a clock time, and the year shows in every
+    // year. Mutation: `full_date` through `separator`.
     #[test]
     fn a_date_is_the_calendar_date_today_and_every_day() {
         // 2026-10-24 12:00 UTC, at offset zero.
         const NOW: u64 = 1_792_843_200_000;
         let clock = Clock::new(|| NOW, |_| 0);
-        assert_eq!(clock.date_text(NOW), "Oct 24");
-        assert_eq!(clock.date_text(NOW - 86_400_000), "Oct 23");
-        assert_eq!(clock.date_text(NOW - 365 * 86_400_000), "Oct 24, 2025");
+        assert_eq!(clock.full_date(NOW), "Saturday, 24 October 2026");
+        assert_eq!(clock.full_date(NOW - 86_400_000), "Friday, 23 October 2026");
         assert_eq!(clock.time_text(NOW), "12:00");
         // An offset that crosses midnight moves the date with it.
         let east = Clock::new(|| NOW, |_| 13 * 3600);
-        assert_eq!(east.date_text(NOW), "Oct 25");
+        assert_eq!(east.full_date(NOW), "Sunday, 25 October 2026");
     }
 
     // A row's time read aloud: the clock time today and "Yesterday" as the
     // row draws them; any earlier day whole, weekday and year included,
-    // where the row draws a weekday alone or a short date. Mutations: the
-    // Weekday arm to `day_text`; `full_date` without its year.
+    // where the row draws the short date. Mutations: `said_list_time`
+    // through `row_date`; `full_date` without its year.
     #[test]
     fn a_said_list_time_is_the_whole_date_before_yesterday() {
         // 2026-10-24 12:00 UTC, a Saturday, at offset zero.
@@ -323,12 +357,12 @@ mod tests {
         let clock = Clock::new(|| NOW, |_| 0);
         assert_eq!(clock.said_list_time(NOW), "12:00");
         assert_eq!(clock.said_list_time(NOW - DAY), "Yesterday");
-        assert_eq!(clock.list_time(NOW - 2 * DAY), "Thursday", "control");
+        assert_eq!(clock.list_time(NOW - 2 * DAY), "Thu 22 Oct", "control");
         assert_eq!(
             clock.said_list_time(NOW - 2 * DAY),
             "Thursday, 22 October 2026"
         );
-        assert_eq!(clock.list_time(NOW - 30 * DAY), "Sep 24", "control");
+        assert_eq!(clock.list_time(NOW - 30 * DAY), "Thu 24 Sep", "control");
         assert_eq!(
             clock.said_list_time(NOW - 30 * DAY),
             "Thursday, 24 September 2026"
@@ -340,32 +374,95 @@ mod tests {
         assert_eq!(clock.full_date(NOW - 160 * DAY), "Sunday, 17 May 2026");
     }
 
+    // A row's time of day is one unbreakable run, so the capped column
+    // never puts "PM" under "1:05"; a date keeps its plain spaces to wrap
+    // at. Mutation: `list_time`'s Today arm without `unbroken`.
     #[test]
-    fn each_day_has_its_words() {
-        assert_eq!(day_text(Day::Today), "Today");
-        assert_eq!(day_text(Day::Yesterday), "Yesterday");
-        assert_eq!(day_text(Day::Weekday(Weekday::Thursday)), "Thursday");
-        let date = |this_year| Day::Date {
-            year: 2025,
-            month: 12,
-            day: 21,
-            this_year,
-        };
-        assert_eq!(day_text(date(true)), "Dec 21");
-        assert_eq!(day_text(date(false)), "Dec 21, 2025");
+    fn a_row_time_of_day_never_breaks_and_a_date_may() {
+        const DAY: u64 = 86_400_000;
+        // 2026-10-24 13:05 UTC.
+        const NOW: u64 = 1_792_843_200_000 + 3_900_000;
+        let mut clock = Clock::new(|| NOW, |_| 0);
+        clock.hour24 = false;
+        assert_eq!(clock.list_time(NOW), "1:05\u{a0}PM");
+        assert_eq!(clock.time_text(NOW), "1:05 PM", "control: elsewhere plain");
+        assert_eq!(clock.list_time(NOW - 372 * DAY), "Fri 17 Oct 2025");
+    }
+
+    // A time of day keeps every ASCII space as a no-break one, and only
+    // those: a narrow no-break space a translation typed stays as it is.
+    // Mutation: `unbroken` returning its text unchanged.
+    #[test]
+    fn unbroken_holds_only_its_own_spaces() {
+        assert_eq!(super::unbroken("1:05 PM"), "1:05\u{a0}PM");
+        assert_eq!(super::unbroken("1:05\u{202f}PM"), "1:05\u{202f}PM");
+        assert_eq!(super::unbroken("Yesterday"), "Yesterday");
     }
 
     #[test]
-    fn the_list_shows_todays_clock_time_and_any_other_days_name() {
+    fn only_today_and_yesterday_have_words_of_their_own() {
+        assert_eq!(near_day(Day::Today).as_deref(), Some("Today"));
+        assert_eq!(near_day(Day::Yesterday).as_deref(), Some("Yesterday"));
+        assert_eq!(near_day(Day::Weekday(Weekday::Thursday)), None);
+    }
+
+    #[test]
+    fn the_list_shows_todays_clock_time_yesterday_and_a_date() {
         const DAY: u64 = 86_400_000;
         // 2026-10-17 14:30 UTC.
         let now = 20_743 * DAY + 14 * 3_600_000 + 30 * 60_000;
         let clock = Clock::new(move || now, |_| 0);
         assert_eq!(clock.list_time(now - 13 * 3_600_000 - 12 * 60_000), "01:18");
         assert_eq!(clock.list_time(now - DAY), "Yesterday");
-        assert_eq!(clock.list_time(now - 2 * DAY), "Thursday");
-        assert_eq!(clock.list_time(now - 7 * DAY), "Oct 10");
+        assert_eq!(clock.list_time(now - 2 * DAY), "Thu 15 Oct");
+        assert_eq!(clock.list_time(now - 7 * DAY), "Sat 10 Oct");
         assert_eq!(clock.next_day_ms(), now + 9 * 3_600_000 + 30 * 60_000);
+    }
+
+    // Look acceptance 6: before yesterday a row draws the short weekday,
+    // day and month, the last week's days included, and the year only
+    // when it is not the current one -- by the calendar, so four days
+    // back across New Year is another year while a day in January is
+    // this one. Mutations: the year decided by days ago, not the date's
+    // year; `DateRowThisYear` in every year; a weekday off by one.
+    #[test]
+    fn a_row_date_names_its_year_only_outside_this_one() {
+        const DAY: u64 = 86_400_000;
+        // 2026-10-24 12:00 UTC, a Saturday.
+        const NOW: u64 = 1_792_843_200_000;
+        let clock = Clock::new(|| NOW, |_| 0);
+        assert_eq!(clock.list_time(NOW - 7 * DAY), "Sat 17 Oct");
+        assert_eq!(clock.list_time(NOW - 6 * DAY), "Sun 18 Oct");
+        assert_eq!(clock.list_time(NOW - 372 * DAY), "Fri 17 Oct 2025");
+        // 2027-01-02 12:00 UTC, a Saturday.
+        let new_year = NOW + 70 * DAY;
+        let january = Clock::new(move || new_year, |_| 0);
+        assert_eq!(january.list_time(new_year - DAY), "Yesterday", "control");
+        assert_eq!(january.list_time(new_year - 4 * DAY), "Tue 29 Dec 2026");
+        assert_eq!(january.row_date(new_year), "Sat 2 Jan");
+        // The local date, not UTC's: 23:30 UTC on the 17th is the 18th at
+        // UTC+1.
+        let east = Clock::new(|| NOW, |_| 3600);
+        assert_eq!(
+            east.list_time(NOW - 7 * DAY + 11 * 3_600_000 + 1_800_000),
+            "Sun 18 Oct"
+        );
+    }
+
+    // Look acceptance 8: a day separator is Today, Yesterday, else the
+    // whole date, never the weekday alone it was within the last week.
+    // Mutation: `separator` through `row_date` for the Weekday arm.
+    #[test]
+    fn a_separator_before_yesterday_is_the_whole_date() {
+        const DAY: u64 = 86_400_000;
+        // 2026-10-24 12:00 UTC, a Saturday.
+        const NOW: u64 = 1_792_843_200_000;
+        let clock = Clock::new(|| NOW, |_| 0);
+        assert_eq!(clock.separator(NOW), "Today");
+        assert_eq!(clock.separator(NOW - DAY), "Yesterday");
+        assert_eq!(clock.separator(NOW - 2 * DAY), "Thursday, 22 October 2026");
+        assert_eq!(clock.separator(NOW - 7 * DAY), "Saturday, 17 October 2026");
+        assert_eq!(clock.separator(NOW - 372 * DAY), "Friday, 17 October 2025");
     }
 
     #[test]
