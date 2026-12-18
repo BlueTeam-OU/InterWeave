@@ -1079,6 +1079,11 @@ never looks like a message the app wrote:
   full PeerId under it in the code font, wrapping, selectable, with
   **Copy PeerId** (`CopyPeerId`);
 - the **context line**, exactly one of (§5.4.1);
+- `CardReceivedAt`, in body small: when the card reached this app,
+  "Card received {date} at {time}", `{date}` in the `DateFull` form
+  (§10) and `{time}` the time of day as a bubble shows it. It is the
+  row's time that the paragraph after this list names, and it wraps
+  rather than being cut;
 - `CardGoesAtClose`, in body small: if you do not accept it, it is removed
   when InterWeave stops;
 - actions at the end: **Decline** (`Decline`, text button) and **Accept**
@@ -1095,8 +1100,8 @@ never looks like a message the app wrote:
   layout everywhere also keeps the reading and focus order the same in
   every locale.
 
-The row carries the time and the status words of any received item
-(Unread, Read) under `human-client-ui.md` §5–§6. It has no Keep: Accept
+The row carries the time (`CardReceivedAt`, above) and the status
+words of any received item (Unread, Read) under `human-client-ui.md` §5–§6. It has no Keep: Accept
 is how a card is saved, and saving an unanswered claim would add a state
 the person cannot use (architect-cto confirmed, §12 A2).
 
@@ -1901,13 +1906,14 @@ when the row has none), so a screen-reader user
 can tell this button, the Chats ⋮ and a route row's menu button apart
 (WCAG 2.4.6, the reason §4 gives).
 
-- the 96 dp avatar, and **Remove photo** when there is one;
+- the 96 dp avatar; under it, the photo's provenance line when one
+  applies (below), and **Remove photo** when there is a photo;
 - **Name** (`ContactName`), an editable field with **Save** beside it on
   a wide layout and under it on a narrow one; saving marks the name a
   local edit; the same input rules as §5.2 (the name is local only, but
   one rule is easier to learn and keeps a later card comparable);
-- the provenance line `ContactNameFromCard` ("Name from their card,
-  {date}") or `ContactNameTyped` ("Name you entered");
+- the name's provenance line, `ContactNameFromCard` ("Name from their
+  card, {date}") or `ContactNameTyped` ("Name you entered, {date}");
 - **Routes**, one row each: the short PeerId and the route label as
   `DirectTitle` builds it, the trust state in words
   (`ContactRouteTrusted` "Trusted" / `ContactRouteNotTrusted` "Not
@@ -1976,6 +1982,30 @@ can tell this button, the Chats ⋮ and a route row's menu button apart
   (architect-cto, §12 A4). A route never moves between identities: a
   contact belongs to the identity that accepted it (ADR-0061 d. 4), and
   the picker lists the identity in front's contacts only.
+
+**The provenance lines** say where the name and the photo came from,
+and when, so the person can tell what a later card would change
+(§5.4.1). Each `{date}` is the `DateFull` form (§10) of the day that
+value was last written, by Accept or by the person. The photo's line is
+one of these, by the photo's state as §5.4.1 defines a local choice:
+
+- the contact shows a photo that a card wrote: `ContactPhotoFromCard`;
+- the contact shows a photo that is a local choice: `ContactPhotoChosen`.
+  This page has no control that chooses a photo, so the line shows only
+  for a photo the store records as the person's;
+- the contact has no photo by a local choice (after Remove photo):
+  `ContactPhotoRemoved`, which also says that a later card's photo
+  does not bring one back;
+- any other state, a contact that never had a photo, or a photo whose
+  source the store did not record: no photo line. A photo with no
+  recorded source is not a local choice (§5.4.1), and that it came from
+  a card is not recorded either, so neither line would be true.
+
+A line whose time the store does not hold is not drawn, rather than
+drawn with an empty `{date}` ("Name you entered, "). In the store as
+built on main on 2026-12-18 (`crates/human/store`, contacts), each
+write of a name or a photo records its time, and the two time columns
+came with schema v9, so the case is a contact stored before v9.
 
 **Remove photo**: at once, snackbar `ConfirmPhotoRemoved` with Undo
 (writes the bytes back). After Remove photo, the contact has no photo by a local
@@ -2135,7 +2165,7 @@ accessibility tree) are checked now.
 
 - Proposal (§5.4): one group, read as heading (the claim, with the full
   name), "includes a photo" (when shown, §5.4), "PeerId" and the PeerId, the context line,
-  the "goes at close" line, time and status; then Copy PeerId, Open
+  the time (`CardReceivedAt`), the "goes at close" line, and the status; then Copy PeerId, Open
   your contact {name} (when the row shows `CardSameName`), Decline,
   Accept (its case label) as controls. The PeerId is read character by
   character only on request (the platform's own); the label says what
@@ -2737,6 +2767,22 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     model's state (ui-model or
     ui-slint), not on a device.
 
+30. **Provenance lines and the card's time** (§5.4, §6.3). A proposal
+    shows `CardReceivedAt` between the context line and the "goes at
+    close" line, read in that place, its date in `DateFull` for a card
+    received today too ("Card received Friday, 18 December 2026 at
+    1:05 PM"), never "Today". On a contact's page: after Accept of a
+    card with a photo, `ContactNameFromCard` and `ContactPhotoFromCard`
+    with that day; after a name saved on the page, `ContactNameTyped`
+    with the day of the save; after Remove photo, the avatar shows no
+    photo and `ContactPhotoRemoved` shows with that day; a contact whose card
+    carried no photo and that was never given one shows no photo line.
+    Two states have no recorded step on a device, a photo with no
+    recorded source and a value with no recorded time; each is checked
+    in a test through the model's state (ui-model or ui-slint): no
+    photo line for the first, and no line at all, never a line ending
+    in ", ", for the second.
+
 ### 9.1 `human-client-ui.md` §13 criteria
 
 architect-cto ruled on this section's first proposal on #335
@@ -2774,7 +2820,8 @@ or saved name, plain text, isolated), `{title}` (a conversation's title),
 `{identity}` and `{front}` (an identity's card name, else its route
 label; `{front}` the identity in front), `{route}` (a route label),
 `{peer}` (a short PeerId),
-`{n}` (a number in digits), `{date}` (a date in the `DateFull` form
+`{n}` (a number in digits), `{time}` (a time of day in the look
+note's `Time24`, `TimeAm` or `TimePm` form), `{date}` (a date in the `DateFull` form
 of the look note's date table, design/2026-10-16-android-look.md §9,
 such as "Saturday, 17 October 2026"; today's date and yesterday's take
 that form too and never say `Today` or `Yesterday`; a `{date}` never
@@ -2825,6 +2872,7 @@ and are for them to write.
 | `CardPeerIdLabel` | PeerId | proposal, above the PeerId |
 | `CopyPeerId` | Copy PeerId | existing (#313) |
 | `CardGoesAtClose` | If you do not accept this card, it is removed when InterWeave stops. | proposal; Android's "closes" includes the system ending the app: language-culture to find the word that is true there |
+| `CardReceivedAt` | Card received {date} at {time} | proposal (§5.4): when the card reached this app, the row's time; `{time}` the time of day as a bubble shows it (`Time24`, `TimeAm` or `TimePm` of the look note's §9) |
 | `Accept` / `Decline` | Accept / Decline | proposal actions, case N |
 | `AcceptAsNew` | Accept as a new contact | cases D and P |
 | `UpdateContact` | Update contact | cases U, E |
@@ -2861,8 +2909,11 @@ and are for them to write.
 | `ContactTitleTwinBoth` | {name} ({peer}, {route}) | title of a contact sharing a name both with a contact on another PeerId and with one on its own PeerId, and of a conversation of a contact with two or more routes when the identity in front has another conversation with that conversation's PeerId (§6.1) |
 | `ContactTitleTwin` | {name} ({peer}) | title of a contact sharing a name: `{peer}` the short PeerId across devices, the route label within one device; and of each conversation of a contact with two or more routes, `{peer}` that conversation's own short PeerId, unless `ContactTitleTwinBoth` applies (§6.1) |
 | `ContactName` | Name | contact page field |
-| `ContactNameFromCard` | Name from their card, {date} | provenance |
-| `ContactNameTyped` | Name you entered | provenance |
+| `ContactNameFromCard` | Name from their card, {date} | the name's provenance (§6.3): a card wrote it; `{date}` the day the card that wrote it was accepted |
+| `ContactNameTyped` | Name you entered, {date} | the name's provenance (§6.3): the person wrote it; `{date}` the day they last wrote it. Revised, proposal: the first round's text had no date |
+| `ContactPhotoFromCard` | Photo from their card, {date} | the photo's provenance (§6.3): a card wrote the photo shown; `{date}` the day it was accepted. New text, proposal |
+| `ContactPhotoChosen` | Photo you chose, {date} | the photo's provenance (§6.3): the photo shown is a local choice; `{date}` when it was set. New text, proposal |
+| `ContactPhotoRemoved` | You removed the photo, {date}. A card they share later does not bring it back. | the photo's provenance (§6.3): no photo by a local choice; `{date}` the day of Remove photo; must say that a later card's photo is not used (§5.4.1). New text, proposal |
 | `ContactRouteTrusted` / `ContactRouteNotTrusted` | Trusted / Not trusted | route trust in words |
 | `OpenConversation` | Open conversation | route row |
 | `MoveRoute` | Move to another contact | route row |
