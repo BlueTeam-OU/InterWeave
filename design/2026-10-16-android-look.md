@@ -697,9 +697,9 @@ that exist.
 | short weekdays (seven keys, `MondayShort` to `SundayShort`) | Mon, Tue, Wed, Thu, Fri, Sat, Sun | inside the row templates only; the owner's "Sat 17 Oct", 2026-10-21; key names are rust-ui-dev's: one pattern for weekdays and months (today weekdays are full with a `Short` suffix for the short form, `Saturday`/`SaturdayShort`, and months short with a `Full` suffix for the full one, `October`/`OctoberFull`; one suffix for both) is a suggestion |
 | full months (twelve keys, `JanuaryFull` to `DecemberFull`) | January, February, March, April, May, June, July, August, September, October, November, December | inside `DateFull` only |
 | months (twelve keys, `January` to `December`) | Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec | inside the row templates only (`DateRowThisYear`, `DateRowOtherYear`); `DateFull` takes the full months |
-| `DateRowThisYear` | {weekday} {day} {month} | a list time before yesterday, this year: "Sat 17 Oct"; replaces `DateThisYear` and the weekday alone |
-| `DateRowOtherYear` | {weekday} {day} {month} {year} | the same, another year: "Fri 17 Oct 2025"; replaces `DateOtherYear` |
-| `DateFull` | {weekday}, {day} {month} {year} | a day separator before yesterday, a row's accessible label for its date, and every `{date}` in the contact-cards note's strings (design/2026-10-21-contact-cards.md §10), including today's date and yesterday's. Example: "Saturday, 17 October 2026", the owner's words |
+| `DateRowThisYear` | {weekday} {day} {month} | a list time before yesterday, this year: "Sat 17 Oct"; also the day the long-message reader's `ReaderSent` line shows on screen for such a day (design/2026-11-04-long-message.md §5.1); replaces `DateThisYear` and the weekday alone |
+| `DateRowOtherYear` | {weekday} {day} {month} {year} | the same, another year: "Fri 17 Oct 2025", in the list and on `ReaderSent`'s screen line; replaces `DateOtherYear` |
+| `DateFull` | {weekday}, {day} {month} {year} | a day separator before yesterday, a row's accessible label for its date, the `{day}` of `ReaderSent`'s accessible label before yesterday (design/2026-11-04-long-message.md §5.1, §8), and every `{date}` in the contact-cards note's strings (design/2026-10-21-contact-cards.md §10), including today's date and yesterday's. Example: "Saturday, 17 October 2026", the owner's words |
 | `Time24` | {hour}:{minute} | the time of day, phone set to 24-hour: "01:18", "13:05" |
 | `TimeAm` | {hour}:{minute} AM | the time of day, phone set to 12-hour, before noon: "1:18 AM", "12:05 AM" just after midnight |
 | `TimePm` | {hour}:{minute} PM | the same, from noon: "1:05 PM", "12:30 PM" |
@@ -722,15 +722,29 @@ The weekday, month, date and time values are final (language-culture,
   to read. For that reason, the row's accessible label reads the full
   date. The day separator has room, so `DateFull` takes the full
   weekday and the full month.
-  Two strings of the contact-cards note carry a `{date}`: the
-  provenance line `ContactNameFromCard` on the contact page, and
-  `DetailsCardShared` in Details, the line that says when the person
-  shared their card. Each of these lines has room too, and TalkBack
-  reads each line as it is shown. So their `{date}` is `DateFull` as
-  well (ruled 2026-12-17). That `{date}` never says Today or Yesterday. In
-  `DetailsCardShared`, "on Today" would not be correct English. The
-  provenance line uses `DateFull` too, so a date reads the same way in
-  both lines.
+  Every `{date}` of the contact-cards note's strings is `DateFull`
+  too; that note's §10 lists those strings, and this note does not
+  repeat the list. Each of them is a line with room, and TalkBack reads
+  it as it is shown (ruled 2026-12-17 for a card, and 2026-12-18 for the
+  contact page's other provenance lines). That `{date}` never says
+  Today or Yesterday: in `DetailsCardShared`, "on Today" would not be
+  correct English, and one form keeps a date reading the same way in
+  every line.
+- A time of day ("1:05 PM"), `Today` and `Yesterday` never break
+  across lines, wherever a line that holds one wraps: the list's time
+  column (§5), a bubble's status line (§8) and the long-message
+  reader's `ReaderSent`. A date may break between its words, and
+  `DateFull` and the row dates do. The templates in the table show a
+  plain space, and so does `labels.rs`. This note's proposal: a
+  translation writes ordinary spaces, and the code makes each space
+  inside a filled time of day, `Today` or `Yesterday` a no-break space
+  (U+00A0) where it lays the text out. Then no translator has to know
+  the rule or type a character they cannot see. Whether the template
+  should carry the no-break space instead is language-culture-en's to
+  answer (asked 2026-12-18); until they do, this bullet says what a
+  person sees and not where the character is. (rust-ui-dev-01's #933, open at
+  da6291149, makes the list's time column's spaces no-break in the code
+  in this way; it does not do so for the status line or `ReaderSent`.)
 - Each date and time is one whole template, never assembled: a
   translation may reorder the parts ("Sep 30"), and may put its AM or
   PM word before the time. That is why AM and PM are two templates,
