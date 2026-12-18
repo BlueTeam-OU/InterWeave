@@ -41,10 +41,78 @@ pub(super) enum Dialled {
     /// Admitted and handed to the Swarm: its ticket waits in the
     /// in-flight table for the outcome that settles it.
     Started,
-    /// A circuit dial to a peer another circuit dial is in flight to:
-    /// nothing admitted, nothing dialled, no ticket -- that dial's outcome
-    /// is this one's.
+    /// A circuit dial joined to one in flight to the same peer
+    /// ([`joins_a_circuit`]): admitted, then nothing dialled and the
+    /// ticket dropped unsettled -- that dial's outcome is this one's.
     Joined,
+}
+
+/// Where a dial's address came from, which decides what a circuit dial
+/// joins ([`joins_a_circuit`]). Not an origin: the gate pairs a circuit
+/// address with `RelayCircuit` alone, whoever asked, and this leaves that
+/// pairing as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Route {
+    /// From the address book: the reconnect scheduler, `DialPeer` and the
+    /// discovery round, a held send, the head-start race, an adapter's
+    /// configured targets. Nobody chose the relay, so a circuit dial
+    /// joins any circuit dial in flight to the peer.
+    Book,
+    /// Named by the caller: the `Dial` command. A circuit through another
+    /// relay than every one in flight is the caller's own route and is
+    /// dialled; through the same relay it joins.
+    Named,
+}
+
+/// The relay a circuit address goes through: the `/p2p` component just
+/// before its `/p2p-circuit`. `None` for an address that does not parse,
+/// carries no circuit, or names no relay there.
+pub(super) fn circuit_relay(address: &str) -> Option<TransportIdentity> {
+    let address: Multiaddr = address.parse().ok()?;
+    let parts: Vec<Protocol<'_>> = address.iter().collect();
+    let at = parts
+        .iter()
+        .position(|p| matches!(p, Protocol::P2pCircuit))?;
+    let Some(Protocol::P2p(relay)) = at.checked_sub(1).and_then(|i| parts.get(i)) else {
+        return None;
+    };
+    to_transport_identity(relay).ok()
+}
+
+/// Whether an admitted dial to `peer` at `address` joins a circuit dial in
+/// flight to it rather than being made (`CONNECTIVITY.md` §12, "One
+/// circuit dial to a peer in flight"): a circuit dial ([`joins`]) with one
+/// in flight to the peer, per PEER for a [`Route::Book`] dial, and per
+/// RELAY for a [`Route::Named`] one -- joined when a dial in flight goes
+/// through the relay it names, or when either relay cannot be read, since
+/// "another relay" is then not known. Pinned by `one_circuit_per_peer.rs`'s
+/// `a_dial_through_another_relay_is_dialled_while_a_circuit_dial_is_in_flight`
+/// and `the_scheduler_dials_no_circuit_while_another_origins_circuit_is_in_flight`.
+pub(super) fn joins_a_circuit(
+    origin: DialOrigin,
+    route: Route,
+    address: &str,
+    peer: &TransportIdentity,
+    in_flight: &InFlightTickets,
+) -> bool {
+    if !joins(origin) {
+        return false;
+    }
+    let dials = in_flight.circuit_dials_to(peer);
+    if dials.is_empty() {
+        return false;
+    }
+    match route {
+        Route::Book => true,
+        Route::Named => {
+            let own = circuit_relay(address);
+            own.is_none()
+                || dials.iter().any(|a| {
+                    let theirs = circuit_relay(a);
+                    theirs.is_none() || theirs == own
+                })
+        }
+    }
 }
 
 /// Whether a dial under `origin` may join a circuit dial in flight to its
@@ -68,10 +136,11 @@ pub(super) const fn joins(origin: DialOrigin) -> bool {
 /// `Dial`, `DialPeer` and the discovery round, a held send, the
 /// head-start race -- dials on its own cadence, and each one's guard saw
 /// only its own kind. A circuit dial to a peer another circuit dial is
-/// already in flight to (`InFlightTickets::dials_circuit_to`) JOINS it:
-/// nothing is dialled, and the answer is [`Dialled::Joined`]
-/// (`transport/libp2p/CONNECTIVITY.md` §12, "One circuit dial to a peer in
-/// flight"). ONLY AN ADMITTED DIAL JOINS: the join is asked after the
+/// already in flight to JOINS it ([`joins_a_circuit`]: per peer for a
+/// [`Route::Book`] dial, per relay for the `Dial` command's
+/// [`Route::Named`] one): nothing is dialled, and the answer is
+/// [`Dialled::Joined`] (`transport/libp2p/CONNECTIVITY.md` §12, "One
+/// circuit dial to a peer in flight"). ONLY AN ADMITTED DIAL JOINS: the join is asked after the
 /// gate, so a dial it refuses -- a held route, a quarantine, a backoff, a
 /// trust change, the drain -- is answered with that refusal as any dial
 /// is, and the head-start race still reports one (#938 review F1). The
@@ -88,6 +157,7 @@ pub(super) const fn joins(origin: DialOrigin) -> bool {
 /// path through another relay is `CONNECTIVITY.md` §25 item 2's, pinned
 /// by `relay_failover.rs`. Pinned by
 /// `tests/connectivity/tests/one_circuit_per_peer.rs`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn attempt_dial(
     swarm: &mut GatedSwarm,
     manager: &mut ConnectionManager,
@@ -95,6 +165,7 @@ pub(super) fn attempt_dial(
     peer: &TransportIdentity,
     address: &str,
     origin: DialOrigin,
+    route: Route,
     now_ms: u64,
 ) -> Result<Dialled, DialRefusal> {
     let request = DialRequest {
@@ -122,7 +193,7 @@ pub(super) fn attempt_dial(
         .handle()
         .admit(&request, now_ms)
         .map_err(DialRefusal::Policy)?;
-    if joins(origin) && in_flight.dials_circuit_to(peer) {
+    if joins_a_circuit(origin, route, address, peer, in_flight) {
         drop(ticket);
         return Ok(Dialled::Joined);
     }
@@ -711,15 +782,7 @@ pub(super) fn unreached_relay(
     if ticket.origin() != DialOrigin::RelayCircuit || !matches!(error, DialError::Transport(_)) {
         return None;
     }
-    let address: Multiaddr = ticket.address().parse().ok()?;
-    let parts: Vec<Protocol<'_>> = address.iter().collect();
-    let at = parts
-        .iter()
-        .position(|p| matches!(p, Protocol::P2pCircuit))?;
-    let Some(Protocol::P2p(relay)) = at.checked_sub(1).and_then(|i| parts.get(i)) else {
-        return None;
-    };
-    let relay = to_transport_identity(relay).ok()?;
+    let relay = circuit_relay(ticket.address())?;
     let direct = || {
         open.values()
             .filter(|c| c.peer == relay && c.path == PeerPath::Direct)

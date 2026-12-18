@@ -31,6 +31,10 @@
 //! - only an ADMITTED circuit dial joins: one the gate refuses (a held
 //!   route) is answered with that refusal while another is in flight, and
 //!   an admissible one beside it still joins (the control);
+//! - the join is per PEER for an origin that takes its route from the
+//!   book, and per RELAY for a `Dial` naming its own: a `Dial` through
+//!   another relay than the circuit dial in flight is dialled, one through
+//!   the same relay joins (the control);
 //! - with a circuit dial to the peer in flight, neither `DialPeer` (the
 //!   path a held send and the discovery round take too) nor a second
 //!   `Dial` of the circuit address makes another, and both are answered
@@ -761,9 +765,10 @@ fn assert_bounded_by_the_handshake_timeout(what: &str, took: Duration) {
 }
 
 /// A RELAY THAT ACCEPTS TCP AND NEVER ANSWERS holds a circuit dial through
-/// it for the handshake timeout and no longer; a circuit dial to the same
-/// peer through a healthy relay joins it until then (relay two asked
-/// nothing) and is made after (relay two asked once): the control.
+/// it for the handshake timeout and no longer; a `DialPeer` over the
+/// book's circuit through a healthy relay joins it until then (relay two
+/// asked nothing) and a dial is made after (relay two asked once): the
+/// control.
 #[tokio::test]
 async fn a_circuit_dial_through_a_relay_that_never_answers_ends_at_the_handshake_timeout() {
     let hole = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -789,6 +794,16 @@ async fn a_circuit_dial_through_a_relay_that_never_answers_ends_at_the_handshake
         trust(&[&far], &[&hole_peer, &two.peer]),
     );
 
+    // THE HEALTHY ROUTE IS THE BOOK'S, so the dial over it is a book
+    // route's, joined per peer; a `Dial` naming it would be dialled
+    // (`a_dial_through_another_relay_is_dialled_while_a_circuit_dial_is_in_flight`).
+    assert!(
+        dialer
+            .add_address(far.clone(), two.circuit_to(&far))
+            .await
+            .expect("answered"),
+        "the healthy circuit route is booked"
+    );
     let since = tokio::time::Instant::now();
     assert_eq!(
         dialer
@@ -798,10 +813,7 @@ async fn a_circuit_dial_through_a_relay_that_never_answers_ends_at_the_handshake
         Ok(())
     );
     assert_eq!(
-        dialer
-            .dial(far.clone(), two.circuit_to(&far))
-            .await
-            .expect("answered"),
+        dialer.dial_peer(far.clone()).await.expect("answered"),
         Ok(()),
         "joined while the hung dial is in flight"
     );
@@ -856,5 +868,59 @@ async fn a_circuit_dial_through_a_relay_gone_silent_ends_at_the_handshake_timeou
     );
     let took = failed_after(&mut dialer, &far, since).await;
     assert_bounded_by_the_handshake_timeout("a relay gone silent with its connection up", took);
+    dialer.shutdown().await.expect("shutdown");
+}
+
+/// THE JOIN IS PER RELAY FOR `Dial` (`CONNECTIVITY.md` §12, ruled
+/// 2026-12-18): with a circuit dial to `far` in flight through silent relay
+/// A, a `Dial` naming a circuit through relay B is the caller's own route
+/// and is dialled -- relay B is asked -- while a second `Dial` through
+/// relay A joins (the control: relay A is asked once).
+#[tokio::test]
+async fn a_dial_through_another_relay_is_dialled_while_a_circuit_dial_is_in_flight() {
+    let a = Relay::silent().await;
+    let b = Relay::identifying().await;
+    let far = new_peer();
+    let (mut dialer, me) = dialer_with(
+        SubstrateConfig::default(),
+        trust(&[&far], &[&a.peer, &b.peer]),
+    );
+    assert_eq!(
+        dialer
+            .dial(far.clone(), a.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(())
+    );
+    assert_eq!(
+        dialer
+            .dial(far.clone(), b.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(()),
+        "the Dial through relay B is admitted"
+    );
+    assert_eq!(
+        dialer
+            .dial(far.clone(), a.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(()),
+        "the control: a Dial through relay A joins"
+    );
+    assert!(
+        drive_until(&mut dialer, PATIENCE, || {
+            a.requests(&me, &far) > 0 && b.requests(&me, &far) > 0
+        })
+        .await,
+        "relay B was not asked: the Dial naming it was joined to relay A's"
+    );
+    drive_for(&mut dialer, WINDOW).await;
+    assert_eq!(b.requests(&me, &far), 1, "relay B asked once");
+    assert_eq!(
+        a.requests(&me, &far),
+        1,
+        "relay A asked once: the second joined"
+    );
     dialer.shutdown().await.expect("shutdown");
 }

@@ -250,19 +250,23 @@ impl InFlightTickets {
         self.lock().values().any(|t| t.peer() == Some(peer))
     }
 
-    /// Whether an admitted circuit dial to `peer` has not settled yet:
-    /// a ticket for it under `RelayCircuit`, the one origin the gate pairs
-    /// with a `/p2p-circuit` address: what a new circuit dial to the peer
-    /// joins rather than dialling a second (`dialing::attempt_dial`).
+    /// The addresses of the admitted circuit dials to `peer` not yet
+    /// settled: its tickets under `RelayCircuit`, the one origin the gate
+    /// pairs with a `/p2p-circuit` address. What a new circuit dial to the
+    /// peer joins rather than dialling a second, and, for a `Dial` naming
+    /// its own route, the relays it is compared with
+    /// (`dialing::joins_a_circuit`).
     #[must_use]
-    pub fn dials_circuit_to(&self, peer: &TransportIdentity) -> bool {
+    pub fn circuit_dials_to(&self, peer: &TransportIdentity) -> Vec<String> {
         self.lock()
             .values()
-            .any(|t| t.peer() == Some(peer) && t.origin() == DialOrigin::RelayCircuit)
+            .filter(|t| t.peer() == Some(peer) && t.origin() == DialOrigin::RelayCircuit)
+            .map(|t| t.address().to_owned())
+            .collect()
     }
 
     /// Every peer an admitted circuit dial is in flight to, once each: the
-    /// peers [`Self::dials_circuit_to`] answers `true` for.
+    /// peers [`Self::circuit_dials_to`] names a dial for.
     #[must_use]
     pub fn circuit_dial_peers(&self) -> Vec<TransportIdentity> {
         let mut peers: Vec<TransportIdentity> = self

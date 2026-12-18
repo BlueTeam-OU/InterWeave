@@ -1315,6 +1315,7 @@ pub(super) fn reconcile(
                 &peer,
                 &address,
                 DialOrigin::AutonatProbe,
+                super::dialing::Route::Book,
                 now_ms,
             ) {
                 Ok(super::dialing::Dialled::Started) => {

@@ -2060,6 +2060,7 @@ impl SwarmRuntime {
                                     &peer,
                                     address,
                                     DialOrigin::RelayCircuit,
+                                    dialing::Route::Book,
                                     now,
                                 ) {
                                     Ok(_) => {
@@ -2363,6 +2364,7 @@ impl SwarmRuntime {
                                     &peer,
                                     &address,
                                     origin,
+                                    dialing::Route::Book,
                                     now,
                                 ) {
                                     // A CIRCUIT ROUTE of a peer with a

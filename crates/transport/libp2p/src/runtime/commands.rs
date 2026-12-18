@@ -526,10 +526,12 @@ pub(super) fn handle_command(
             // destination and an infrastructure-only one is refused (D2)
             // before any socket; the gate's pairing of origin and
             // address is what refused it under `Manual` until now.
-            // A CIRCUIT DIAL to the peer already in flight is joined,
-            // `Ok` with nothing dialled (`attempt_dial`). One beside an
-            // open relayed connection is dialled: a second path through
-            // another relay (`CONNECTIVITY.md` §25 item 2).
+            // THE CALLER NAMED THIS ROUTE (`Route::Named`): a circuit
+            // dial to the peer already in flight through the SAME relay
+            // is joined, `Ok` with nothing dialled; one through another
+            // relay is dialled, and so is one beside an open relayed
+            // connection -- a second path through another relay is
+            // `Dial`'s alone (`CONNECTIVITY.md` §12 and §25 item 2).
             let answer = attempt_dial(
                 swarm,
                 manager,
@@ -537,6 +539,7 @@ pub(super) fn handle_command(
                 &peer,
                 &address.to_string(),
                 super::dialing::command_origin(&address),
+                super::dialing::Route::Named,
                 now_ms,
             )
             .map(|_| ());
@@ -1803,7 +1806,17 @@ pub(super) fn dial_peer(
     let plan = super::path_race::plan(candidates);
     let mut answer = Err(DialRefusal::NoKnownAddress);
     for address in &plan.direct {
-        answer = attempt_dial(swarm, manager, in_flight, peer, address, origin, now_ms).map(|_| ());
+        answer = attempt_dial(
+            swarm,
+            manager,
+            in_flight,
+            peer,
+            address,
+            origin,
+            super::dialing::Route::Book,
+            now_ms,
+        )
+        .map(|_| ());
         if answer.is_ok() {
             break;
         }
@@ -1824,6 +1837,7 @@ pub(super) fn dial_peer(
                     peer,
                     address,
                     DialOrigin::RelayCircuit,
+                    super::dialing::Route::Book,
                     now_ms,
                 )
                 .map(|_| ());
