@@ -36,6 +36,15 @@
 //!   `Dial` of the circuit address makes another, and both are answered
 //!   `Ok`; the first reaches the relay once (the control).
 //!
+//! - how long a join can last: a circuit dial through a relay that never
+//!   answers -- one that accepts TCP and says nothing, and one that goes
+//!   silent with the connection up -- ends at the transport's connection
+//!   timeout, the profile's pre-auth handshake timeout (10 s by default,
+//!   `PreAuthLimits`; `SwarmBuilder::with_connection_timeout` wraps the
+//!   whole transport, the relay's included, in `TransportTimeout`), and a
+//!   circuit dial to the same peer through a healthy relay joins it until
+//!   then and is made after.
+//!
 //! What is NOT proved here: the head-start race's deferred circuit
 //! (`path_race.rs`) meeting a circuit dial in flight, which needs a direct
 //! candidate that stays unanswered past the head-start and so a black
@@ -163,12 +172,14 @@ fn requests(asked: &Asked, from: &TransportIdentity, to: &TransportIdentity) -> 
         .count()
 }
 
-/// A relay running on its own task: its peer, its address, and what it
-/// was asked.
+/// A relay running on its own task: its peer, its address, what it was
+/// asked, and a switch that stops the task polling it -- the relay goes
+/// silent with its sockets open, as a hung process does.
 struct Relay {
     peer: TransportIdentity,
     addr: Multiaddr,
     asked: Asked,
+    paused: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Relay {
@@ -186,16 +197,30 @@ impl Relay {
         let addr = bound(&mut swarm).await;
         let asked = Asked::default();
         let noted = asked.clone();
+        let paused = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = paused.clone();
         tokio::spawn(async move {
             loop {
-                if let Libp2pSwarmEvent::Behaviour(IdentifyingRelayEvent::Relay(e)) =
-                    swarm.select_next_some().await
-                {
-                    note(&noted, &e);
+                if stopped.load(std::sync::atomic::Ordering::Acquire) {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+                tokio::select! {
+                    event = swarm.select_next_some() => {
+                        if let Libp2pSwarmEvent::Behaviour(IdentifyingRelayEvent::Relay(e)) = event {
+                            note(&noted, &e);
+                        }
+                    }
+                    () = tokio::time::sleep(Duration::from_millis(50)) => {}
                 }
             }
         });
-        Self { peer, addr, asked }
+        Self {
+            peer,
+            addr,
+            asked,
+            paused,
+        }
     }
 
     async fn silent() -> Self {
@@ -208,16 +233,30 @@ impl Relay {
         let addr = bound(&mut swarm).await;
         let asked = Asked::default();
         let noted = asked.clone();
+        let paused = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = paused.clone();
         tokio::spawn(async move {
             loop {
-                if let Libp2pSwarmEvent::Behaviour(SilentRelayEvent::Relay(e)) =
-                    swarm.select_next_some().await
-                {
-                    note(&noted, &e);
+                if stopped.load(std::sync::atomic::Ordering::Acquire) {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+                tokio::select! {
+                    event = swarm.select_next_some() => {
+                        if let Libp2pSwarmEvent::Behaviour(SilentRelayEvent::Relay(e)) = event {
+                            note(&noted, &e);
+                        }
+                    }
+                    () = tokio::time::sleep(Duration::from_millis(50)) => {}
                 }
             }
         });
-        Self { peer, addr, asked }
+        Self {
+            peer,
+            addr,
+            asked,
+            paused,
+        }
     }
 
     /// The circuit to `target` through this relay.
@@ -684,5 +723,138 @@ async fn a_retry_with_a_direct_route_is_dialled_while_a_circuit_dial_is_in_fligh
         "the scheduler did not dial the direct route while the circuit dial was in flight"
     );
     assert_eq!(one.requests(&me, &far), 0, "the circuit route joined");
+    dialer.shutdown().await.expect("shutdown");
+}
+
+/// The first `DialFailed` naming `peer`, and how long after `since` it came.
+async fn failed_after(
+    dialer: &mut SwarmRuntime,
+    peer: &TransportIdentity,
+    since: tokio::time::Instant,
+) -> Duration {
+    let deadline = since + RETRY;
+    loop {
+        tokio::select! {
+            event = dialer.next_event() => {
+                if let SwarmEvent::DialFailed { peer: Some(p), .. } = event.expect("alive")
+                    && p == *peer
+                {
+                    return since.elapsed();
+                }
+            }
+            () = tokio::time::sleep_until(deadline) => panic!("the circuit dial never ended"),
+        }
+    }
+}
+
+/// The bound a hung circuit dial puts on a join, asserted from both sides:
+/// not before the handshake timeout less a margin, not after it plus one.
+fn assert_bounded_by_the_handshake_timeout(what: &str, took: Duration) {
+    let timeout = Duration::from_millis(
+        interweave_transport_runtime::preauth::PreAuthLimits::default().handshake_timeout_ms(),
+    );
+    eprintln!("{what}: the circuit dial ended after {took:?} (handshake timeout {timeout:?})");
+    assert!(
+        took + Duration::from_secs(1) >= timeout && took <= timeout + Duration::from_secs(3),
+        "{what}: ended after {took:?}, not at the {timeout:?} handshake timeout"
+    );
+}
+
+/// A RELAY THAT ACCEPTS TCP AND NEVER ANSWERS holds a circuit dial through
+/// it for the handshake timeout and no longer; a circuit dial to the same
+/// peer through a healthy relay joins it until then (relay two asked
+/// nothing) and is made after (relay two asked once): the control.
+#[tokio::test]
+async fn a_circuit_dial_through_a_relay_that_never_answers_ends_at_the_handshake_timeout() {
+    let hole = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("binds");
+    let hole_addr: Multiaddr = format!(
+        "/ip4/127.0.0.1/tcp/{}",
+        hole.local_addr().expect("bound").port()
+    )
+    .parse()
+    .expect("addr");
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = hole.accept().await {
+            held.push(socket);
+        }
+    });
+    let hole_peer = identity_of(&identity::Keypair::generate_ed25519());
+    let two = Relay::identifying().await;
+    let far = new_peer();
+    let (mut dialer, me) = dialer_with(
+        SubstrateConfig::default(),
+        trust(&[&far], &[&hole_peer, &two.peer]),
+    );
+
+    let since = tokio::time::Instant::now();
+    assert_eq!(
+        dialer
+            .dial(far.clone(), circuit_of(&hole_addr, &hole_peer, &far))
+            .await
+            .expect("answered"),
+        Ok(())
+    );
+    assert_eq!(
+        dialer
+            .dial(far.clone(), two.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(()),
+        "joined while the hung dial is in flight"
+    );
+    let took = failed_after(&mut dialer, &far, since).await;
+    assert_bounded_by_the_handshake_timeout("a relay that accepts and never answers", took);
+    assert_eq!(
+        two.requests(&me, &far),
+        0,
+        "the healthy relay was joined, not asked"
+    );
+    assert_eq!(
+        dialer
+            .dial(far.clone(), two.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(())
+    );
+    assert!(
+        drive_until(&mut dialer, PATIENCE, || two.requests(&me, &far) == 1).await,
+        "the control: once the hung dial ended, the healthy relay is asked"
+    );
+    dialer.shutdown().await.expect("shutdown");
+}
+
+/// A RELAY THAT GOES SILENT WITH ITS CONNECTION UP -- connected, past the
+/// 2 s Identify hold, then never polled again, its sockets open -- holds a
+/// circuit dial through it for the handshake timeout too, counted from the
+/// dial: the hop request is asked on the open connection and never
+/// answered.
+#[tokio::test]
+async fn a_circuit_dial_through_a_relay_gone_silent_ends_at_the_handshake_timeout() {
+    let relay = Relay::silent().await;
+    let far = new_peer();
+    let (mut dialer, _me) = dialer_with(
+        SubstrateConfig::default(),
+        trust(&[&far, &relay.peer], &[&relay.peer]),
+    );
+    connect(&mut dialer, &relay).await;
+    drive_for(&mut dialer, Duration::from_secs(3)).await;
+    relay
+        .paused
+        .store(true, std::sync::atomic::Ordering::Release);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let since = tokio::time::Instant::now();
+    assert_eq!(
+        dialer
+            .dial(far.clone(), relay.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(())
+    );
+    let took = failed_after(&mut dialer, &far, since).await;
+    assert_bounded_by_the_handshake_timeout("a relay gone silent with its connection up", took);
     dialer.shutdown().await.expect("shutdown");
 }
