@@ -24,6 +24,9 @@
 //!   retry taken and released spent the one slot);
 //! - and it is not stranded: when the circuit dial it was passed over for
 //!   FAILS, the peer is dialled again by the scheduler;
+//! - only an ADMITTED circuit dial joins: one the gate refuses (a held
+//!   route) is answered with that refusal while another is in flight, and
+//!   an admissible one beside it still joins (the control);
 //! - with a circuit dial to the peer in flight, neither `DialPeer` (the
 //!   path a held send and the discovery round take too) nor a second
 //!   `Dial` of the circuit address makes another, and both are answered
@@ -50,10 +53,11 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use interweave_profile_identity::ProfileIdentity;
 use interweave_transport_api::TransportIdentity;
+use interweave_transport_libp2p::DialRefusal;
 use interweave_transport_libp2p::runtime::relay_driver::RelayClientSettings;
 use interweave_transport_libp2p::{SubstrateConfig, SwarmEvent, SwarmRuntime};
-use interweave_transport_runtime::TrustSources;
 use interweave_transport_runtime::relay::ReservationConfig;
+use interweave_transport_runtime::{DialDenial, TrustSources};
 use interweave_trust_api::{InfrastructureSet, PeerTrustPolicy};
 use libp2p::swarm::{NetworkBehaviour, SwarmEvent as Libp2pSwarmEvent};
 use libp2p::{Multiaddr, PeerId, identify, identity, relay};
@@ -562,5 +566,56 @@ async fn a_command_makes_no_second_circuit_dial_while_one_is_in_flight() {
         1,
         "a second circuit was asked for while the first dial was in flight"
     );
+    dialer.shutdown().await.expect("shutdown");
+}
+
+/// ONLY AN ADMITTED CIRCUIT DIAL JOINS (#938 review F1). With a circuit
+/// dial to `far` in flight through silent relay two, a `Dial` of `far`
+/// through relay one -- whose route a hop failure holds -- is answered
+/// `RouteHeld`, the gate's refusal, not `Ok`; the control: a second dial
+/// through relay two, which the gate admits, still joins, and relay two is
+/// asked once and relay one never.
+#[tokio::test]
+async fn a_circuit_dial_the_gate_refuses_is_refused_not_joined() {
+    let one = Relay::identifying().await;
+    let two = Relay::silent().await;
+    let far = new_peer();
+    let (mut dialer, me) = dialer_with(
+        SubstrateConfig::default(),
+        trust(&[&far], &[&one.peer, &two.peer]),
+    );
+
+    fail_at_the_hop(&mut dialer, &far, &one.peer).await;
+    assert_eq!(
+        dialer
+            .dial(far.clone(), two.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(()),
+        "a circuit through another relay is admitted"
+    );
+    assert_eq!(
+        dialer
+            .dial(far.clone(), one.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Err(DialRefusal::Policy(DialDenial::RouteHeld)),
+        "the held route is refused, not joined"
+    );
+    assert_eq!(
+        dialer
+            .dial(far.clone(), two.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(()),
+        "the control: an admissible circuit dial joins"
+    );
+    assert!(
+        drive_until(&mut dialer, PATIENCE, || two.requests(&me, &far) > 0).await,
+        "relay two was never asked"
+    );
+    drive_for(&mut dialer, WINDOW).await;
+    assert_eq!(two.requests(&me, &far), 1, "relay two was asked once");
+    assert_eq!(one.requests(&me, &far), 0, "relay one never");
     dialer.shutdown().await.expect("shutdown");
 }

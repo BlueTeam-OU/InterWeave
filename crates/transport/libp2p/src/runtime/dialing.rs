@@ -60,10 +60,18 @@ pub(super) enum Dialled {
 /// head-start race -- dials on its own cadence, and each one's guard saw
 /// only its own kind. A circuit dial to a peer another circuit dial is
 /// already in flight to (`InFlightTickets::dials_circuit_to`) JOINS it:
-/// nothing is admitted or dialled, and the answer is [`Dialled::Joined`]
+/// nothing is dialled, and the answer is [`Dialled::Joined`]
 /// (`transport/libp2p/CONNECTIVITY.md` §12, "One circuit dial to a peer in
-/// flight"). Asked before admission, so a joined dial holds no pending
-/// slot and settles nothing. Found by the desktop case
+/// flight"). ONLY AN ADMITTED DIAL JOINS: the join is asked after the
+/// gate, so a dial it refuses -- a held route, a quarantine, a backoff, a
+/// trust change, the drain -- is answered with that refusal as any dial
+/// is, and the head-start race still reports one (#938 review F1). The
+/// admitted ticket is then dropped unsettled, which returns every
+/// reservation it took and records nothing (`DialTicket`'s `Drop`), so the
+/// gate's decision is the join's and no copy of its rules stands here.
+/// Pinned by `one_circuit_per_peer.rs`'s
+/// `a_circuit_dial_the_gate_refuses_is_refused_not_joined`. Found by the
+/// desktop case
 /// `hole_punch_nats.rs`, whose relay accepted two circuits from one daemon
 /// to one peer: a command's circuit dial and the scheduler's retry, made
 /// due by the relay's first connection, in one turn of the loop. A
@@ -80,9 +88,6 @@ pub(super) fn attempt_dial(
     origin: DialOrigin,
     now_ms: u64,
 ) -> Result<Dialled, DialRefusal> {
-    if origin == DialOrigin::RelayCircuit && in_flight.dials_circuit_to(peer) {
-        return Ok(Dialled::Joined);
-    }
     let request = DialRequest {
         peer: Some(peer.clone()),
         // CANONICAL BEFORE ADMISSION, so one physical route cannot hold
@@ -108,6 +113,10 @@ pub(super) fn attempt_dial(
         .handle()
         .admit(&request, now_ms)
         .map_err(DialRefusal::Policy)?;
+    if origin == DialOrigin::RelayCircuit && in_flight.dials_circuit_to(peer) {
+        drop(ticket);
+        return Ok(Dialled::Joined);
+    }
 
     // DERIVED FROM THE ADMISSION, not paired with it. The destination
     // is read back out of the ticket rather than rebuilt from the
