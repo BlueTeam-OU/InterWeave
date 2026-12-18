@@ -2651,7 +2651,9 @@ fn the_last_way_of_leaving_chosen_while_save_runs_is_the_one_that_acts() {
 /// A Save's ending reaches no editor but its own (design 5.2, "The line
 /// above Save": the line stays until the next Save starts or the editor
 /// closes): the editor left while a Save runs by a way that is not held
-/// (a notification of the identity in front), the Save then refused, Your
+/// (the model's answer to a notification of the identity in front once
+/// nothing is unsaved, or after Close without saving: `show_front_chats`
+/// is called here directly, as app-core calls it), the Save then refused, Your
 /// card opened again asks the model to let the ending go, and the editor
 /// shows no line and no progress. Mutation (as run): `editor_held`
 /// ignoring the Save's state.
@@ -2717,6 +2719,171 @@ fn your_identities_over_a_change_asks_first() {
     );
     press(&view, text(UiText::DiscardChanges));
     settle();
+    let opened = view.take_identity_intents();
+    assert!(
+        opened.contains(&IdentityIntent::OpenIdentities),
+        "{opened:?}"
+    );
+}
+
+/// Design 5.2, "Leaving with unsaved changes": a notification's
+/// conversation opening over the editor, though it is of the identity in
+/// front (which switches nothing), asks `CardDiscardChanges` first as the
+/// model holds it: the dialog opens and the editor stays; Continue editing
+/// keeps the editor and its change; asked again, Close without saving lets
+/// the editor go, as app-core carries the model's answer
+/// (`ShowChats` then `show_front_chats`). Mutation (as run): the model's
+/// hold in `open_notification` dropped -- the first assert fails.
+#[test]
+fn a_notification_of_the_front_over_a_change_asks_first() {
+    use interweave_human_ui_model::{
+        FrontOutcome, IdentityIntent, IdentityKey, NotificationOpened,
+    };
+    let (mut view, mut model, _) = saving_editor_of(false, 2);
+    // The fields as saved, then changed: the editor holds a change, no Save.
+    view.window().set_own_given("Ada".into());
+    save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+    view.window().set_own_given("Grace".into());
+    settle();
+    assert!(view.unsaved_edit(), "control: a change");
+    let front = IdentityKey::new(endpoint_id("id0").as_str());
+    let opened = NotificationOpened::Identity(front);
+    assert_eq!(
+        model
+            .identities_mut()
+            .open_notification(opened.clone(), view.unsaved_edit(), 0),
+        FrontOutcome::AskDiscard
+    );
+    view.render(&model);
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+
+    press(&view, text(UiText::KeepEditing));
+    settle();
+    let answered = view.take_identity_intents();
+    assert!(
+        answered.contains(&IdentityIntent::KeepEditing),
+        "{answered:?}"
+    );
+    for intent in answered {
+        model.identities_mut().act(intent, true);
+    }
+    view.render(&model);
+    settle();
+    assert!(!model.identities().discard_asked(), "dropped");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "kept"
+    );
+    assert_eq!(
+        view.window().get_own_given().as_str(),
+        "Grace",
+        "the change"
+    );
+
+    // Asked again; Close without saving.
+    model
+        .identities_mut()
+        .open_notification(opened, view.unsaved_edit(), 0);
+    view.render(&model);
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked again");
+    press(&view, text(UiText::DiscardChanges));
+    settle();
+    let answered = view.take_identity_intents();
+    assert!(
+        answered.contains(&IdentityIntent::DiscardChanges),
+        "{answered:?}"
+    );
+    assert_eq!(
+        model.identities_mut().discard_confirmed(0),
+        FrontOutcome::ShowChats
+    );
+    view.show_front_chats();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None,
+        "the editor went"
+    );
+}
+
+/// The same notification while Save runs is held with no dialog, as a held
+/// switch is; the Save not written opens the dialog, and written asks
+/// nothing and goes on (the view answers the model's hold as Close without
+/// saving). Mutation (as run): `ask-for-switch` not going through
+/// `hold-while-saving` -- the first assert after the notification fails.
+#[test]
+fn a_notification_of_the_front_while_save_runs_is_held_until_it_ends() {
+    use interweave_human_ui_model::{
+        FrontOutcome, IdentityIntent, IdentityKey, NotificationOpened,
+    };
+    let opened = || NotificationOpened::Identity(IdentityKey::new(endpoint_id("id0").as_str()));
+    for written in [false, true] {
+        let (mut view, mut model, _) = saving_editor_of(false, 2);
+        // The fields as saved: only the Save under way makes it unsaved.
+        view.window().set_own_given("Ada".into());
+        assert_eq!(
+            model
+                .identities_mut()
+                .open_notification(opened(), view.unsaved_edit(), 0),
+            FrontOutcome::AskDiscard,
+            "the editor counts as unsaved while its Save runs"
+        );
+        view.render(&model);
+        settle();
+        assert!(!view.window().get_own_discard_open(), "held");
+        assert_eq!(
+            cards_page(&view),
+            interweave_human_ui_slint::CardsPage::OwnCard
+        );
+        if written {
+            save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+            assert!(!view.window().get_own_discard_open(), "nothing asked");
+            let raised = view.take_identity_intents();
+            assert!(
+                raised.contains(&IdentityIntent::DiscardChanges),
+                "{raised:?}"
+            );
+        } else {
+            save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+            assert!(view.window().get_own_discard_open(), "asked once it ended");
+            assert_eq!(
+                cards_page(&view),
+                interweave_human_ui_slint::CardsPage::OwnCard
+            );
+        }
+    }
+}
+
+/// Your identities, from the app options, chosen while the front editor's
+/// Save runs is held: no `OpenIdentities` is raised until it ends, and
+/// after a Save that wrote it opens at once. Mutation (as run):
+/// `hold-while-saving` returning false -- the first assert fails.
+#[test]
+fn your_identities_while_save_runs_is_held_until_it_ends() {
+    use interweave_human_ui_model::IdentityIntent;
+    // Wide, so the list and its app options stay beside the editor.
+    let (mut view, mut model, _) = saving_editor_of(false, 2);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1200.0, 1600.0));
+    view.render(&model);
+    settle();
+    assert!(view.window().get_own_saving(), "control: saving");
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::IdentitiesTitle));
+    settle();
+    let held = view.take_identity_intents();
+    assert!(!held.contains(&IdentityIntent::OpenIdentities), "{held:?}");
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    save_ends(&mut view, &mut model, OwnSaveEnd::Written);
     let opened = view.take_identity_intents();
     assert!(
         opened.contains(&IdentityIntent::OpenIdentities),

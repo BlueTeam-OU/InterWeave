@@ -1656,7 +1656,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// (identities §9): the model decides what it is
     /// ([`interweave_human_ui_model::Identities::open_notification`]) on
     /// a copy of the front's identities, as an act on the switch is
-    /// decided, and this carries it out. The notification of another
+    /// decided, and this carries it out. Over an unsaved card edit every
+    /// notification is held and asked first, so none of what follows is
+    /// carried out until Close without saving answers it
+    /// (`a_notification_that_switches_nothing_is_held_over_an_unsaved_edit`).
+    /// The notification of another
     /// identity brings that identity in front through [`Self::switch`]
     /// with the transition under way, so the old front's drain, the
     /// surface's call and the crossing are the switch's own; one with no
@@ -4688,6 +4692,51 @@ mod tests {
         assert_eq!(kept.front(), Some(&first()), "no switch");
         assert!(!kept.model().identities().discard_asked(), "dialog gone");
         assert!(log2.borrow().iter().all(|l| !l.starts_with("front")));
+    }
+
+    /// A notification that would switch nothing -- the front's own, one
+    /// of no one identity with news in two -- opened over an unsaved card
+    /// edit is held and asked first: the surface is not told to close
+    /// anything. Close without saving then shows what the notification
+    /// decides, once; Keep editing shows nothing. Mutations: the early
+    /// hold in `open_notification` dropped -- the first assert fails
+    /// (`show front chats` logged at once); `discard_confirmed` not
+    /// re-deciding the held notification -- the answer's log is empty.
+    #[test]
+    fn a_notification_that_switches_nothing_is_held_over_an_unsaved_edit() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        side.held_changed(&[
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ])
+        .expect("three held");
+        side.surface_mut().unsaved = true;
+        for (opened, shown) in [
+            (
+                NotificationOpened::Identity(key_of(&first())),
+                "show front chats",
+            ),
+            (
+                NotificationOpened::NoOneIdentity(vec![key_of(&second()), key_of(&third())]),
+                "show chats",
+            ),
+        ] {
+            assert!(open(&mut side, opened.clone(), 5));
+            assert!(side.model().identities().discard_asked(), "asked");
+            assert!(log.borrow().is_empty(), "nothing shown: {:?}", log.borrow());
+
+            act_at(&mut side, 9, vec![IdentityIntent::KeepEditing]);
+            assert!(!side.model().identities().discard_asked(), "dropped");
+            assert!(log.borrow().is_empty(), "kept: {:?}", log.borrow());
+
+            assert!(open(&mut side, opened, 5));
+            act_at(&mut side, 9, vec![IdentityIntent::DiscardChanges]);
+            assert!(!side.model().identities().discard_asked(), "dialog gone");
+            assert_eq!(*log.borrow(), [shown]);
+            log.borrow_mut().clear();
+        }
     }
 
     /// The acts that switch nothing change what the front's model shows

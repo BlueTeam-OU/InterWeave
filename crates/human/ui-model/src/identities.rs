@@ -342,13 +342,15 @@ pub enum FrontOutcome {
     /// transition shows (`nothing_switches_while_the_transition_shows`).
     /// A switcher closes.
     Unchanged,
-    /// An unsaved card edit is open: `CardDiscardChanges` is asked first,
-    /// and [`Identities::discard_confirmed`] or
+    /// An unsaved card edit is open: `CardDiscardChanges` is asked first
+    /// -- for a switch, and for every notification opened, of whichever
+    /// identity -- and [`Identities::discard_confirmed`] or
     /// [`Identities::discard_cancelled`] answers it.
     AskDiscard,
     /// The identity in front changed.
     Switched(Switched),
-    /// A notification of the identity in front: its Chats shows, with no
+    /// A notification of the identity in front, with nothing unsaved (or
+    /// once Close without saving answered): its Chats shows, with no
     /// transition and no switch.
     ShowChats,
     /// A notification of another identity: the transition begins; the
@@ -923,14 +925,17 @@ pub struct LockedEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
     Switch(IdentityKey),
-    Open(IdentityKey),
+    /// A notification, whichever way it would be decided: held whole, and
+    /// decided again by [`Identities::discard_confirmed`].
+    Open(NotificationOpened),
 }
 
 impl Pending {
-    /// The identity the held act would bring in front.
-    const fn to(&self) -> &IdentityKey {
+    /// The identity the held act would bring in front, when it names one.
+    const fn to(&self) -> Option<&IdentityKey> {
         match self {
-            Self::Switch(to) | Self::Open(to) => to,
+            Self::Switch(to) | Self::Open(NotificationOpened::Identity(to)) => Some(to),
+            Self::Open(NotificationOpened::NoOneIdentity(_)) => None,
         }
     }
 }
@@ -1250,7 +1255,7 @@ impl Identities {
         if self
             .pending
             .as_ref()
-            .is_some_and(|p| self.get(p.to()).is_none())
+            .is_some_and(|p| p.to().is_some_and(|to| self.get(to).is_none()))
             || change.came_in_front.is_some()
             || (had_page && self.page.is_none())
         {
@@ -3095,9 +3100,7 @@ impl Identities {
     pub fn discard_confirmed(&mut self, now: u64) -> FrontOutcome {
         match self.pending.take() {
             Some(Pending::Switch(to)) => self.switch(&to, false),
-            Some(Pending::Open(to)) => {
-                self.open_notification(NotificationOpened::Identity(to), false, now)
-            }
+            Some(Pending::Open(opened)) => self.open_notification(opened, false, now),
             None => FrontOutcome::Unchanged,
         }
     }
@@ -3116,6 +3119,15 @@ impl Identities {
         unsaved_edit: bool,
         now: u64,
     ) -> FrontOutcome {
+        // Every notification over an unsaved edit is asked about first,
+        // whichever outcome it would be: ShowChats and OpenSwitcher leave
+        // the editor as surely as a switch does
+        // (`a_notification_over_an_unsaved_edit_asks_before_whichever_it_would_be`).
+        // A transition under way is not asked: nothing is open to lose.
+        if unsaved_edit && self.opening.is_none() {
+            self.pending = Some(Pending::Open(opened));
+            return FrontOutcome::AskDiscard;
+        }
         let to = match opened {
             NotificationOpened::Identity(key) => key,
             NotificationOpened::NoOneIdentity(with_news) => {
@@ -3134,10 +3146,6 @@ impl Identities {
         };
         if self.opening.is_some() || self.get(&to).is_none() || self.front.as_ref() == Some(&to) {
             return FrontOutcome::ShowChats;
-        }
-        if unsaved_edit {
-            self.pending = Some(Pending::Open(to));
-            return FrontOutcome::AskDiscard;
         }
         let Some(previous) = self.front.replace(to.clone()) else {
             return FrontOutcome::ShowChats;
@@ -4470,10 +4478,59 @@ mod tests {
     #[test]
     fn a_notification_of_the_front_shows_its_chats_with_no_switch() {
         let mut m = model(&["a", "b"]);
-        let out = m.open_notification(NotificationOpened::Identity(key("a")), true, 0);
+        let out = m.open_notification(NotificationOpened::Identity(key("a")), false, 0);
         assert_eq!(out, FrontOutcome::ShowChats);
         assert!(!m.is_opening());
         assert_eq!(m.previous(), None);
+    }
+
+    #[test]
+    fn a_notification_over_an_unsaved_edit_asks_before_whichever_it_would_be() {
+        // Of the identity in front: ShowChats once Close without saving.
+        let mut m = model(&["a", "b"]);
+        let front = NotificationOpened::Identity(key("a"));
+        assert_eq!(
+            m.open_notification(front.clone(), true, 0),
+            FrontOutcome::AskDiscard
+        );
+        assert!(m.discard_asked());
+        assert_eq!(m.discard_confirmed(7), FrontOutcome::ShowChats);
+        assert!(!m.discard_asked());
+        assert!(!m.is_opening());
+        assert_eq!(m.previous(), None);
+        // Continue editing drops it.
+        m.open_notification(front, true, 0);
+        m.discard_cancelled();
+        assert!(!m.discard_asked());
+        assert_eq!(m.discard_confirmed(8), FrontOutcome::Unchanged);
+        // Of an identity not held: ShowChats once confirmed.
+        let mut m = model(&["a", "b"]);
+        let gone = NotificationOpened::Identity(key("gone"));
+        assert_eq!(m.open_notification(gone, true, 0), FrontOutcome::AskDiscard);
+        assert_eq!(m.discard_confirmed(1), FrontOutcome::ShowChats);
+        // Of no one identity, with news in two held: OpenSwitcher.
+        let mut m = model(&["a", "b", "c"]);
+        let two = NotificationOpened::NoOneIdentity(vec![key("b"), key("c")]);
+        assert_eq!(
+            m.open_notification(two.clone(), true, 0),
+            FrontOutcome::AskDiscard
+        );
+        assert!(m.discard_asked());
+        assert_eq!(m.front(), Some(&key("a")), "nothing switched while asked");
+        assert_eq!(m.discard_confirmed(2), FrontOutcome::OpenSwitcher);
+        assert!(!m.discard_asked());
+        // Of no one identity, with none held: ShowChats.
+        let mut m = model(&["a", "b"]);
+        let none = NotificationOpened::NoOneIdentity(vec![]);
+        assert_eq!(m.open_notification(none, true, 0), FrontOutcome::AskDiscard);
+        assert_eq!(m.discard_confirmed(2), FrontOutcome::ShowChats);
+        // No change: none is asked (the two-with-news case, again).
+        let mut m = model(&["a", "b", "c"]);
+        assert_eq!(
+            m.open_notification(two, false, 0),
+            FrontOutcome::OpenSwitcher
+        );
+        assert!(!m.discard_asked());
     }
 
     #[test]
