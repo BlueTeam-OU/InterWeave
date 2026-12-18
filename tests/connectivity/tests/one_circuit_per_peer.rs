@@ -626,11 +626,14 @@ async fn a_command_makes_no_second_circuit_dial_while_one_is_in_flight() {
 }
 
 /// ONLY AN ADMITTED CIRCUIT DIAL JOINS (#938 review F1). With a circuit
-/// dial to `far` in flight through silent relay two, a `Dial` of `far`
-/// through relay one -- whose route a hop failure holds -- is answered
-/// `RouteHeld`, the gate's refusal, not `Ok`; the control: a second dial
-/// through relay two, which the gate admits, still joins, and relay two is
-/// asked once and relay one never.
+/// dial to `far` in flight through silent relay two, a `DialPeer` -- a
+/// book route, which WOULD join that dial per peer whichever relay it
+/// names -- over the book's one route, relay one's circuit that a hop
+/// failure holds, is answered `RouteHeld`, the gate's refusal, not `Ok`
+/// (review of 66a15a51, F2: a `Dial` through relay one would not join a
+/// dial through relay two whatever the gate said, so it pinned nothing);
+/// the control: a second `Dial` through relay two, which the gate admits,
+/// still joins, and relay two is asked once and relay one never.
 #[tokio::test]
 async fn a_circuit_dial_the_gate_refuses_is_refused_not_joined() {
     let one = Relay::identifying().await;
@@ -651,10 +654,7 @@ async fn a_circuit_dial_the_gate_refuses_is_refused_not_joined() {
         "a circuit through another relay is admitted"
     );
     assert_eq!(
-        dialer
-            .dial(far.clone(), one.circuit_to(&far))
-            .await
-            .expect("answered"),
+        dialer.dial_peer(far.clone()).await.expect("answered"),
         Err(DialRefusal::Policy(DialDenial::RouteHeld)),
         "the held route is refused, not joined"
     );
