@@ -752,12 +752,13 @@ The weekday, month, date and time values are final (language-culture,
   characters with no space between them (Chinese, Japanese, Thai), a
   no-break space does not hold the unit together. The code then needs
   another way, which has not been chosen or measured yet (no such locale
-  is shipped today). (On main at 72ba0f428, rust-ui-dev-01's #933 does
-  this in the code for the list's time column, a bubble's status line,
-  `ReaderSent` and `CardReceivedAt`, each with a test:
-  `a_bubbles_time_of_day_is_drawn_unbroken`,
-  `the_sent_lines_time_is_drawn_unbroken`,
-  `a_cards_received_time_is_drawn_unbroken`.)
+  is shipped today). (On main at 72ba0f428, rust-ui-dev-01's #933
+  makes the spaces in the filled value no-break in the code in four
+  places, each with a test: the list's time column
+  (`a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`), a
+  bubble's status line (`a_bubbles_time_of_day_is_drawn_unbroken`),
+  `ReaderSent` (`the_sent_lines_time_is_drawn_unbroken`) and
+  `CardReceivedAt` (`a_cards_received_time_is_drawn_unbroken`).)
 - Each date and time is one whole template, never assembled: a
   translation may reorder the parts ("Sep 30"), and may put its AM or
   PM word before the time. That is why AM and PM are two templates,
@@ -999,8 +1000,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     wider than its line), never cut with an ellipsis, and the ⋮ keeps
     its 48 dp target beside it (§8). With two or more identities, the identities
     note's acceptance 26 is the check. The check with one identity held
-    is not met on main at 72ba0f428: when the bar has no switch, it
-    keeps the title on one line and cuts it
+    is not met on main at 72ba0f428: when the bar has no switch, the
+    bar keeps the title on one line and cuts it
     (`crates/human/ui-slint/ui/app.slint`, the Chats bar).
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
