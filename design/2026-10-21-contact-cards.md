@@ -2785,13 +2785,17 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     carried no photo and that was never given one shows no photo line.
     Two of the states, a photo with no recorded source and a value
     with no recorded time, cannot be reached by any step on a device
-    in the build of 2026-12-18; nor can a third, a photo the store
-    records as the person's (the page's only photo control is Remove
-    photo, and its Undo restores the photo's earlier source). Each is
-    checked in a test through the model's state (ui-model or ui-slint):
-    no photo line for the first; no line at all, never a line ending
-    in ", ", for the second; and `ContactPhotoChosen` with its day for
-    the third.
+    in the build of 2026-12-18. Each is checked in a test through the
+    model's state (ui-model or ui-slint): no photo line for the first;
+    no line at all, never a line ending in ", ", for the second. A
+    third state, a photo the store records as the person's, has no step
+    in either graphical client (the page's only photo control is Remove
+    photo, and its Undo restores the photo's earlier source). On the
+    desktop the command line reaches it: `interweave-human contacts
+    photo <contact-id> <image-file>`, then the contact's page in the
+    desktop client shows `ContactPhotoChosen` with that day. On Android
+    it is checked in a test through the model's state, with the same
+    result.
     Not met on main at f2eb7ac1e: the `{date}` in `CardReceivedAt` and
     in each provenance line is the short date, not `DateFull`; a value
     with no recorded time is drawn with an empty `{date}`; and a photo
