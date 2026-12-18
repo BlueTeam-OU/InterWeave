@@ -698,7 +698,7 @@ that exist.
 | short weekdays (seven keys, `MondayShort` to `SundayShort`) | Mon, Tue, Wed, Thu, Fri, Sat, Sun | inside the row templates only; the owner's "Sat 17 Oct", 2026-10-21; key names are rust-ui-dev's: one pattern for weekdays and months (today weekdays are full with a `Short` suffix for the short form, `Saturday`/`SaturdayShort`, and months short with a `Full` suffix for the full one, `October`/`OctoberFull`; one suffix for both) is a suggestion |
 | full months (twelve keys, `JanuaryFull` to `DecemberFull`) | January, February, March, April, May, June, July, August, September, October, November, December | inside `DateFull` only |
 | months (twelve keys, `January` to `December`) | Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec | inside the row templates only (`DateRowThisYear`, `DateRowOtherYear`); `DateFull` takes the full months |
-| `DateRowThisYear` | {weekday} {day} {month} | a list time before yesterday, this year: "Sat 17 Oct"; also the date that the long-message reader's `ReaderSent` line shows on screen for such a day (design/2026-11-04-long-message.md §5.1); replaces `DateThisYear` and the weekday alone |
+| `DateRowThisYear` | {weekday} {day} {month} | a list time before yesterday, this year: "Sat 17 Oct"; also the date that the long-message reader's `ReaderSent` line shows on screen for such a day (design/2026-11-04-long-message.md §5.1, §8); replaces `DateThisYear` and the weekday alone |
 | `DateRowOtherYear` | {weekday} {day} {month} {year} | the same, another year: "Fri 17 Oct 2025", in the list and in the `ReaderSent` line on screen; replaces `DateOtherYear` |
 | `DateFull` | {weekday}, {day} {month} {year} | a day separator before yesterday, a row's accessible label for its date, the day that `ReaderSent`'s accessible label reads for a day before yesterday (its `{day}`, design/2026-11-04-long-message.md §5.1, §8), and every `{date}` in the contact-cards note's strings (design/2026-10-21-contact-cards.md §10), including today's date and yesterday's. Example: "Saturday, 17 October 2026", the owner's words |
 | `Time24` | {hour}:{minute} | the time of day, phone set to 24-hour: "01:18", "13:05" |
@@ -992,7 +992,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     shown, on one line or wrapped (inside the word when the word is
     wider than its line), never cut with an ellipsis, and the ⋮ keeps
     its 48 dp target beside it (§8). With two or more identities, the identities
-    note's acceptance 26 is the check.
+    note's acceptance 26 is the check. The one-identity clause is not
+    met on main at f2eb7ac1e: with no switch the bar keeps the title on
+    one line and cuts it (`crates/human/ui-slint/ui/app.slint`, the
+    Chats bar).
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
 18. Under "Remove animations" no ripple plays.
