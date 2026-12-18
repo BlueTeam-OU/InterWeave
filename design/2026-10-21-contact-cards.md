@@ -2800,10 +2800,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     schema v14), and the command-line step above changes in two ways.
     The command also takes `--endpoint <identity>`, the EndpointId or
     local alias of the identity holding the contact. And after the
-    desktop client starts, that identity is brought in front with the
-    switcher (§5.7.1) before the contact's page is opened, so that the
-    Contacts on screen are that identity's and hold the contact,
-    whichever identity the start put in front (§5.7.3). On Android
+    desktop client starts, whichever identity the start put in front
+    (§5.7.3), the identity holding the contact is brought in front
+    with the switcher (§5.7.1) before the contact's page is opened, so
+    that the Contacts list on screen is that identity's and shows the
+    contact. On Android
     the third state is checked in a test through the model's state,
     with the same line.
     Not met on main at f2eb7ac1e: the `{date}` in `CardReceivedAt` and
