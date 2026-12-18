@@ -1319,9 +1319,10 @@ pub struct View {
     /// piece within the item extent before may not be, so each body is
     /// drawn, and measured, again.
     measured_for: (f32, f32),
-    /// The platform's 12- or 24-hour setting an open reader's rows were
-    /// built in: its sent line holds a time of day, so a change builds them
-    /// again, as the list's times follow it at each render
+    /// The 12- or 24-hour setting last seen, and so the one an open
+    /// reader's rows were built in: its sent line holds a time of day, so a
+    /// change builds them again, as the list's times follow it at each
+    /// render
     /// (`tests/long_message.rs` `an_open_readers_sent_line_follows_the_hour_setting`).
     reader_hour24: Option<bool>,
     /// What the last render showed, to announce what changed since.
@@ -4140,7 +4141,12 @@ impl View {
     /// When what the drawn bodies were measured against beside their lines
     /// changed (`measured_for`): every drawn body dropped, so the render
     /// draws and measures each again, and an open reader's rows measured
-    /// again in place, in the form it shows.
+    /// again in place, in the form it shows. When only the 12- or 24-hour
+    /// setting differs from the one an open reader was built in
+    /// (`reader_hour24`): the reader alone, built again whole, as its sent
+    /// line's time takes the new form; the setting changes rarely while a
+    /// message is read, so patching that one row in each form is not worth
+    /// the second path.
     fn measure_again_if_changed(&mut self) {
         let basis = (
             self.window.get_measure_rem(),
@@ -4152,7 +4158,9 @@ impl View {
             return;
         }
         // A change of the hour setting alone leaves the bodies as measured:
-        // only the reader's sent line holds a time of day.
+        // a bubble's time is placed at each render, never in its drawn body
+        // (tests/look.rs `a_bubbles_time_follows_the_hour_setting`), and
+        // the reader's sent line is the one time kept in built rows.
         if measured {
             self.bodies.clear();
             self.measured_for = basis;

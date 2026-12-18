@@ -1277,8 +1277,8 @@ ui_texts! {
     // PLACEHOLDER (en)
     ContactPhotoFromCard => "Photo from their card, {date}",
     /// A contact's page: the person removed the photo; a later card's
-    /// photo does not replace it. `{date}` when.
-    // PLACEHOLDER (en)
+    /// photo does not replace it. `{date}` when. Final English
+    /// (language-culture, 2026-12-18; contact-cards section 10).
     ContactPhotoRemoved => "You removed the photo on {date}. If this contact shares a card with a photo later, that photo is not added.",
     /// A contact's page: the person chose the photo; `{date}` when.
     // PLACEHOLDER (en)
