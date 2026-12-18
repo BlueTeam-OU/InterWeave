@@ -218,8 +218,8 @@ A page of its own: on a narrow layout it covers the app, on a wide one
 it takes the conversation's pane with the list beside it, as the
 contact page does. Its top app bar: Back (the navigation icon), the
 title: the sender's name as the conversation shows it (`You` for one's
-own), one line cut with an ellipsis as every app bar title but Chats'
-is (look spec §8), and two actions — Show source / Show
+own), on one line, cut with an ellipsis, like every app bar title
+except Chats' (look spec §8), and two actions — Show source / Show
 formatted (the same labels as the row's), and Copy (§5.3). Below the
 bar, the first line of the content, `ReaderSent`, gives the day and the
 time the message reached this app, as the row's time does (`local_at`,
