@@ -1289,6 +1289,86 @@ fn a_long_row_time_wraps_and_leaves_the_name_room() {
     }
 }
 
+/// Look note section 5, the time column (de4b02fbe), and acceptance 16: a
+/// time of day or "Yesterday" wider than the third keeps its whole width
+/// on one line -- the column takes it, never cut and never broken inside
+/// it -- and the name gives way, at 200 % on 320 px in both directions.
+/// Mutations: the row's text without its no-break space (`list_time`),
+/// which breaks "2:29 PM"; the time column with a `width` of the cap.
+#[test]
+fn a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line() {
+    use interweave_human_ui_slint::TouchSettings;
+    const WIDTH: f32 = 320.0;
+    // The row is the window less the list's 5 px padding each side; its
+    // text area that less 88 px (`row-time-cap`).
+    let cap = (WIDTH - 10.0 - 88.0) / 3.0;
+    for (at, hour24, piece) in [
+        (NOW - DAY, true, "Yesterday"),
+        (NOW - MINUTE, false, "2:29\u{a0}PM"),
+    ] {
+        let mut model = UiModel::new();
+        model.received(received(1, "hi", at));
+        let mut view = view();
+        view.set_touch_settings(TouchSettings {
+            hour24,
+            ..TouchSettings::default()
+        });
+        view.render(&model);
+        let row = view
+            .window()
+            .get_conversations()
+            .row_data(0)
+            .expect("a row");
+        assert_eq!(row.time.as_str(), piece, "control: the piece drawn");
+        for rtl in [false, true] {
+            view.window().set_rtl(rtl);
+            let id = if rtl {
+                "AppWindow::row-time-rtl"
+            } else {
+                "AppWindow::row-time"
+            };
+            let time = |view: &View| {
+                let found: Vec<_> = ElementQuery::from_root(view.window())
+                    .match_id(id)
+                    .find_all();
+                assert_eq!(found.len(), 1, "one row time, {id}");
+                (found[0].absolute_position(), found[0].size())
+            };
+            let font = |px: f32| {
+                i_slint_core::window::WindowInner::from_pub(view.window().window())
+                    .context()
+                    .set_platform_default_font_size(Some(
+                        i_slint_core::lengths::LogicalLength::new(px),
+                    ));
+            };
+            font(14.0);
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(WIDTH, 800.0));
+            slint::platform::update_timers_and_animations();
+            let (_, at_100) = time(&view);
+            font(28.0);
+            slint::platform::update_timers_and_animations();
+            let (place, size) = time(&view);
+            assert!(
+                size.width > cap,
+                "{piece}: wider than the cap {cap}: {size:?}"
+            );
+            // Twice the text on one line is twice the height; a second
+            // line would make it three times or more.
+            assert!(
+                size.height < 2.5 * at_100.height,
+                "{piece}: one line: {size:?} against {at_100:?} at 100 %"
+            );
+            assert!(
+                place.x >= 5.0 + 16.0 - 0.5 && place.x + size.width <= WIDTH - 5.0 - 16.0 + 0.5,
+                "{piece}: whole inside the row's padding: {place:?} {size:?}"
+            );
+            font(14.0);
+        }
+    }
+}
+
 /// Section 5.2 and ux-designer-01's ruling (REPLY 01a14817): every shown
 /// time follows the platform's 12- or 24-hour setting, read at each render.
 #[test]
