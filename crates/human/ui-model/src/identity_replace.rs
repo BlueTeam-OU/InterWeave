@@ -756,6 +756,7 @@ mod tests {
             .map(|(i, t)| HeldIdentity {
                 key: key(t),
                 card_name: Some(format!("Name {t}")),
+                card_saved: true,
                 alias: format!("alias-{t}"),
                 state: IdentityState::Ready,
                 is_first: i == 0,
@@ -925,7 +926,7 @@ mod tests {
         );
 
         let mut held = holding(&["a"], &[("a", KeyProblem::Missing)]);
-        held[0].card_name = None;
+        held[0].card_saved = false;
         let mut m = Identities::new();
         m.set_changes(true);
         m.set_replaces_first(true);
@@ -1976,13 +1977,13 @@ mod tests {
     #[test]
     fn no_card_partly_removed_or_no_changes_offers_no_replace() {
         let mut held = holding(&["a", "b"], &[("b", KeyProblem::Missing)]);
-        held[1].card_name = None;
+        held[1].card_saved = false;
         let mut m = Identities::new();
         m.set_changes(true);
         m.set_replaces_first(true);
         m.held_changed(held.clone()).unwrap();
         assert_eq!(m.replace_block(&key("b")).unwrap().action, None, "no card");
-        held[1].card_name = Some("Name b".to_owned());
+        held[1].card_saved = true;
         held[1].state = IdentityState::PartlyRemoved;
         m.held_changed(held.clone()).unwrap();
         assert_eq!(m.replace_block(&key("b")).unwrap().action, None, "partly");
@@ -2025,9 +2026,12 @@ mod tests {
     /// Replace would otherwise be offered and Save is allowed, shows
     /// `KeyNoNewKey`, then `KeyReplaceNeedsName`, and no Replace -- on an
     /// added identity and on the first identity whose card was never
-    /// saved -- and once a name is saved (the held row told with it, as
-    /// the page opened again reads it) Replace in the line's place and no
-    /// line. "temporarily unusable": no `KeyNoNewKey`, the line (after Try
+    /// saved, whatever name its card reads (a replacement's copy of a
+    /// label never saved reads as a name) -- and once the card is saved,
+    /// the route label kept as the name included (the held row told with
+    /// its saved mark, as the page opened again reads it), Replace in the
+    /// line's place and no line: the offer reads the mark, never the
+    /// name. "temporarily unusable": no `KeyNoNewKey`, the line (after Try
     /// again, which the view draws). No line where Replace would not be
     /// offered with a name either: a root that does not replace the first
     /// identity (before and after a Save), a partly removed identity
@@ -2037,8 +2041,10 @@ mod tests {
     /// `offers_replace` -- no line; the line set whatever the offer
     /// (`offers == Offer::NeedsName` dropped, the line set before the
     /// `Offer::No` return) -- a line on the root that does not replace
-    /// the first; the name check dropped from `offers_replace` (`Yes`
-    /// for every replaceable identity) -- Replace with no name.
+    /// the first; the mark check dropped from `offers_replace` (`Yes`
+    /// for every replaceable identity) -- Replace with no name;
+    /// `offers_replace` asking `card_name` (non-empty) again in place of
+    /// the mark -- fails on "a name never saved is none".
     #[test]
     fn a_page_whose_card_has_no_name_says_a_saved_name_brings_replace() {
         assert_eq!(
@@ -2052,32 +2058,33 @@ mod tests {
         for tag in ["b", "a"] {
             let i = usize::from(tag == "b");
             let mut held = holding(&["a", "b"], &[(tag, KeyProblem::Missing)]);
-            held[i].card_name = None;
+            held[i].card_saved = false;
             let mut m = holding_model(held.clone(), true);
             assert_eq!(needs_name_parts(&m, tag), (no_new_key, line, None), "{tag}");
-            held[i].card_name = Some(String::new());
-            m.held_changed(held.clone()).unwrap();
-            assert_eq!(
-                needs_name_parts(&m, tag),
-                (no_new_key, line, None),
-                "{tag}: an empty name is none"
-            );
             held[i].card_name = Some(format!("Name {tag}"));
             m.held_changed(held.clone()).unwrap();
             assert_eq!(
                 needs_name_parts(&m, tag),
+                (no_new_key, line, None),
+                "{tag}: a name never saved is none"
+            );
+            held[i].card_name = None;
+            held[i].card_saved = true;
+            m.held_changed(held.clone()).unwrap();
+            assert_eq!(
+                needs_name_parts(&m, tag),
                 (no_new_key, None, replace.clone()),
-                "{tag}: saved"
+                "{tag}: the label saved as the name"
             );
             // "temporarily unusable": Try again, then the line.
-            held[i].card_name = None;
+            held[i].card_saved = false;
             held[i].key_problem = Some(KeyProblem::NotNow);
             m.held_changed(held).unwrap();
             assert_eq!(needs_name_parts(&m, tag), (None, line, None), "{tag}");
         }
         // The first identity held alone, its page the one Your card opens.
         let mut held = holding(&["a"], &[("a", KeyProblem::Missing)]);
-        held[0].card_name = None;
+        held[0].card_saved = false;
         let m = holding_model(held, true);
         assert_eq!(needs_name_parts(&m, "a"), (no_new_key, line, None));
 
@@ -2088,12 +2095,12 @@ mod tests {
             &["a", "b"],
             &[("a", KeyProblem::Missing), ("b", KeyProblem::Missing)],
         );
-        held[0].card_name = None;
-        held[1].card_name = None;
+        held[0].card_saved = false;
+        held[1].card_saved = false;
         let mut m = holding_model(held.clone(), false);
         assert_eq!(needs_name_parts(&m, "a"), (no_new_key, None, None));
         assert_eq!(needs_name_parts(&m, "b"), (no_new_key, line, None));
-        held[0].card_name = Some("Name a".to_owned());
+        held[0].card_saved = true;
         m.held_changed(held.clone()).unwrap();
         assert_eq!(needs_name_parts(&m, "a"), (no_new_key, None, None), "saved");
 

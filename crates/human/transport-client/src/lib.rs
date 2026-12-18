@@ -33,7 +33,7 @@ pub use admin_budget::{AdminBudget, BUDGET_WHEN_UNKNOWN, BudgetedPort, budget_fo
 pub use admin_call::ADD_WAIT_MS;
 pub use client::{
     AssertingBinding, CancelledSend, ClientConfig, OPEN_WAIT_MS, STATUS_WAIT_MS, SessionBinding,
-    TransportClient, WallClock,
+    TransportClient, WallClock, card_fits,
 };
 pub use endpoint_admin::{DefaultChange, DefaultEnd, EnabledChange, EndpointsRead, ListFailed};
 pub use identity_add::{

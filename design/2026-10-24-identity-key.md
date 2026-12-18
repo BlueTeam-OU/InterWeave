@@ -273,7 +273,7 @@ directly, so the state is one tap from the menu either way.
 
 Opened while the conversation's identity is in this state, the sheet
 keeps its title and its "as {identity}" line, and replaces the preview
-and `ShareCardNote` with the reason line (for "key folder not safe",
+and the note (cards §5.3) with the reason line (for "key folder not safe",
 `KeyDirUnsafe` with `KeyDirUnsafePath` under it, as in §4.1, since
 the reason refers to the location shown) and `KeyCannotShareHere`
 ("You cannot share your card without this identity's key").
@@ -288,8 +288,13 @@ the page where the name is added too, and a name alone would not make
 the card shareable.
 
 From §4.1, after Try again opened the key (§6), Back returns to the
-sheet, which then shows the preview and Share as usual; in every other
-case it returns to the sheet in this state. The sheet does not show
+sheet, which then shows the state that cards §5.3 gives the card: the
+preview and Share as usual when the card has a name, or No name yet
+with Add your name when it has none (cards §5.7.6); in every other
+case Back returns to the sheet in this state. After Try again opened
+the key, focus goes where cards §5.3, "Focus when the sheet opens",
+puts it for the state the sheet now shows, and so never to Share
+(cards §5.2's rule for a sheet control that is no longer shown). The sheet does not show
 `KeyNoNewKey`: Open your card leads to the page that says it. The offer in an empty
 conversation (cards §5.3) stays: it opens this sheet.
 
@@ -1659,7 +1664,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Try again, refused again | `KeyNotNowAgain` | keyboard; screen reader |
 | Try again, refused with another kind (§6; the Try again button may be gone) | the new kind's reason line (for "key folder not safe", `KeyDirUnsafe`, with `KeyDirUnsafePath` next in reading order), announced by being focused, not again; Tab then reaches the kind's action (for "key folder not safe", after the `KeyDirUnsafePath` line): Try again where §3 keeps it, else Replace with a new identity where §5.1 offers it, else the page's next control | keyboard; screen reader |
 | Open your card from the sheet | as cards §5.2 | keyboard |
-| Back from §4.1 to the sheet, Try again opened the key | the sheet's Share | keyboard |
+| Back from §4.1 to the sheet, Try again opened the key | where focus would go if the sheet opened in the state it now shows (cards §5.2, §5.3 "Focus when the sheet opens"): Cancel when the card can be shared, never Share | keyboard |
 | Back from §4.1 to the sheet, no key | Open your card | keyboard |
 
 The Stage 21 rows for Make a new key, its dialog, `KeyMaking` and the

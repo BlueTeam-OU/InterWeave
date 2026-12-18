@@ -489,6 +489,7 @@ const fn command_name(command: &interweave_human_app_core::Command) -> &'static 
             "read reply target"
         }
         Command::ShareCard(_) => "share card",
+        Command::ShareCardWithoutPhoto(_) => "share card without photo",
         Command::PrepareOwnPhoto { .. } => "prepare own photo",
         Command::RemoveOwnPhoto => "remove own photo",
         Command::ForgetOwnPhoto => "forget own photo",

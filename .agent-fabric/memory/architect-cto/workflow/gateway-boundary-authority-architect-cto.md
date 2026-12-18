@@ -2,10 +2,10 @@
 role: "architect-cto"
 class: workflow
 topic: "gateway-boundary-authority-architect-cto"
-description: "STALE as of 2026-10-20: agent-fabric-gateway and agent-fabric name fabric-coordinator as commits.boundary_authority, not architect-cto; what remains true is how an AUTHORIZES DECISION is shaped and judged (InterWeave is still…"
+description: "agent-fabric-gateway arming authority is architect-cto again since 2026-11-14 (settings repos/agent-fabric-gateway.json); agent-fabric stays fabric-coordinator's; how an AUTHORIZES word is shaped and judged"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -15,10 +15,23 @@ derived_from:
   - 2ac4f2bcb85b779c
   - 2ae2c7a18fdefa15
   - 874bf9c199ef0ca8
+  - 9a45a29b22b5fda3
   - cce50b0d8f93ade1
 ---
 
-## STALE as of 2026-10-20: agent-fabric-gateway and agent-fabric name fabric-coordinator as commits.boundary_authority, not architect-cto; what remains true is how an AUTHORIZES DECISION is shaped and judged (InterWeave is still architect-cto's)
+## agent-fabric-gateway arming authority is architect-cto again since 2026-11-14 (settings repos/agent-fabric-gateway.json); agent-fabric stays fabric-coordinator's; how an AUTHORIZES word is shaped and judged
+
+**Correction 2026-12-07 (read by me through the GitHub API):** the
+settings repository's `repos/agent-fabric-gateway.json` names architect-cto
+as `below_min_authority` and `boundary_authority`, `authority_own_prs`
+false, by its commit of 2026-11-14 ("as the owner chose on 2026-11-14 when
+the gateway's project truth passed to architect-cto"). A gateway arm
+REQUEST is mine to judge, by the list below; the 2026-10-22 paragraph
+describes the weeks between and no longer holds for the gateway. Read the
+settings file before answering "not mine". A session that has left its job
+cannot run `fabric-pr arm --dry-run` (the job hook refuses it) and cannot
+switch before replying: judge from `gh pr view/diff/checks`, the reviews
+API and the settings file, which are reads.
 
 **Correction 2026-10-22 (rust-services-dev-01's OBSERVATION 01a1649b, re-read
 by me through the GitHub API the same day):** agent-fabric-settings
@@ -57,6 +70,6 @@ once it exists (dropped included). Add a plain job with
 
 **Why:** three different refusals (header field, auto mode, no working
 copy) on three successive authorizations; none should be rediscovered.
-**How to apply:** a gateway or agent-fabric arm REQUEST is answered as fabric-coordinator's to arm (the settings have named it since 2026-10-20), never judged by this list; the judging list above applies to InterWeave and gzapp alone, where architect-cto holds the authority.
+**How to apply:** read the repository's settings file first; where it names architect-cto (InterWeave, gzapp, and the gateway since 2026-11-14) judge by the list above; an agent-fabric arm REQUEST is fabric-coordinator's.
 
-*Observed 2026-10-30 (architect-cto)*
+*Observed 2026-12-07 (architect-cto)*

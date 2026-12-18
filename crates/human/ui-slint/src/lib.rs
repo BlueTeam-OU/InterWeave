@@ -6620,6 +6620,8 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         Intent::ShareCard(_) => UiText::ShareCard,
         // A restore is an Undo's, never a button of its own.
         Intent::MarkRead(_)
+        // The share sheet's own primary raises it (`CardsInput::Share`).
+        | Intent::ShareCardWithoutPhoto(_)
         | Intent::Send { .. }
         | Intent::OpenLink(_)
         | Intent::Restore(_)
@@ -6879,6 +6881,7 @@ mod tests {
             .map(|(i, tag)| interweave_human_ui_model::HeldIdentity {
                 key: id(tag),
                 card_name: None,
+                card_saved: false,
                 alias: (*tag).to_owned(),
                 state: interweave_human_ui_model::IdentityState::Ready,
                 is_first: i == 0,

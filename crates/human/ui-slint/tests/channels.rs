@@ -66,6 +66,7 @@ fn held(tag: &str, first: bool) -> HeldIdentity {
     HeldIdentity {
         key: IdentityKey::new(tag),
         card_name: Some(format!("Ann {tag}")),
+        card_saved: true,
         alias: String::new(),
         state: IdentityState::Ready,
         is_first: first,

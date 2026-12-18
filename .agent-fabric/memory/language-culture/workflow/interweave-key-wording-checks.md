@@ -5,7 +5,7 @@ topic: "interweave-key-wording-checks"
 description: "InterWeave keys: check a word against the Where cell, a new string with the same text as another, a key draft against the design table"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 770cdc0e5551b0e3
   - 934634418b48803b
+  - aac8b18eb64d8884
   - f3f8987861d2fad4
 ---
 
@@ -50,6 +51,8 @@ Before I finalise a new string, I search the strings table (and labels.rs) for t
 
 **How to apply:** for each new key, run `grep -n '| <text> |'` over the s10 table and grep labels.rs before the cold read. Treat a match as a finding. Related: the section word-against-the-where-cell in this file, the section one-text-read-in-each-place in [[interweave-key-text-and-readme-checks]].
 
+The reverse case: a request that reuses an existing key on another page. Read the key's subject nouns ("this page", "each peer") against the new page. On j550 (2026-12-08), PeersTrustUnread ("this page does not show whether each peer is trusted") was proposed for a contact page's route rows, where "each peer" suggests a list of peers. Delivered as ContactTrustUnread, ContactTrustUnreadAs and ContactTrustNotPermitted ("whether the PeerId of each route is trusted", commit 19e9426a3). Also check that the reuse keeps the As form the source page uses with two or more identities held.
+
 A guard exists for UiText: the test `every_ui_text_appears_once_in_all` in labels.rs fails on two keys with the same English, unless the pair is listed in `ONE_ENGLISH_WORD` with a reason. In j404 I said that no such guard existed, and rust-ui-dev-01 corrected me (REPLY 01a2086c, #743 commit 3152263e3). When I deliberately give two keys one text (one statement that two screens own), my delivery asks for the `ONE_ENGLISH_WORD` entry and gives its reason.
 
 ### key-draft-vs-design-table
@@ -65,4 +68,4 @@ When a request for one key's English quotes a draft from a design note, read tha
 
 *Anchors: `crates/human/ui-model/src/labels.rs::ONE_ENGLISH_WORD`, `design/2026-10-19-android-identity.md::## 9. Strings`, `packaging/linux/uninstall.sh::XDG_RUNTIME_DIR`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-08 (language-culture)*

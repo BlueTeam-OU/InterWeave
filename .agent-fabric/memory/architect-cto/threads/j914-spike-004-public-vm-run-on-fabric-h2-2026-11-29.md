@@ -2,10 +2,10 @@
 role: "architect-cto"
 class: threads
 topic: "j914-spike-004-public-vm-run-on-fabric-h2-2026-11-29"
-description: "j914 — SPIKE-004 public-VM run on the second host: the two conditions and what it needs; the owner's word of 2026-11-29 is yes to both, REQUEST 01a226d9-d763 sent to p2p-network-dev-01, the plan s14 text for the row still owed"
+description: "j914 - SPIKE-004 public-VM run on the second host: the owner said yes to both conditions 2026-11-29 and the REQUEST went to p2p-network-dev-01; the two conditions and what the run needed; the run's record is on main with #842 (2026-12-05)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -13,9 +13,10 @@ origin:
     working_copy: interweave
 derived_from:
   - 70fd3260907b87d5
+  - 71152007034fb625
 ---
 
-## j914 — SPIKE-004 public-VM run on the second host: the two conditions and what it needs; the owner's word of 2026-11-29 is yes to both, REQUEST 01a226d9-d763 sent to p2p-network-dev-01, the plan s14 text for the row still owed
+## j914 - SPIKE-004 public-VM run on the second host: the owner said yes to both conditions 2026-11-29 and the REQUEST went to p2p-network-dev-01; the two conditions and what the run needed; the run's record is on main with #842 (2026-12-05)
 
 2026-11-29, fabric-coordinator's REQUEST 01a224d0-cb83: the second
 host's forward is confirmed from outside (one TCP port, port and source
@@ -57,6 +58,9 @@ reply expected), REPLY 01a226d9-d82d to fabric-coordinator. #792
 merged, the text is on main. j914 and j915 are blocked on that
 REQUEST. Still owed by me: the plan s14 text for the row when the
 run's result arrives; no plan note of the word is written yet.
+
+**CLOSED 2026-12-05:** the run was made on a declared address and its record, with the plan text, is on main
+with InterWeave #842 (merged 2026-12-05; read on main 2026-12-10). Nothing is owed here.
 
 *References: j908-adr-0055-internet-reached-second-host-2026-11-28, j915-declared-address-relay-gate-2026-11-29*
 

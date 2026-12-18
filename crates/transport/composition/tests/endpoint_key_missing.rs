@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! The load's key-missing line (`ENDPOINTS.md` §Configured endpoint set,
-//! ADR-0067 A 2026-12-13): a start writes one `warn` for each endpoint it
-//! loads in the key-missing state -- `config.yaml`'s and the overlay's
+//! The key-missing line, written where the start composes the endpoint
+//! set (`ENDPOINTS.md` §Configured endpoint set, ADR-0067 A 2026-12-13):
+//! a start writes one `warn` for each endpoint it loads in the key-missing
+//! state -- `config.yaml`'s and the overlay's
 //! added alike -- with the `EndpointId`, the alias and the cause's class,
 //! no path, and starts anyway.
 //!
