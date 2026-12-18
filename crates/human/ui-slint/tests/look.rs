@@ -1432,9 +1432,10 @@ fn a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line() {
 /// Look note section 9: a bubble's time of day is filled with a no-break
 /// space, so its status line holds it as one unit, and its label reads it
 /// plain. In a 390 px window, phone-sized, set to 12 hours, a message
-/// received at 14:29 is drawn "2:29\u{a0}PM" and labelled "... 2:29 PM".
-/// It holds the filled value, not a drawn wrap. Mutation: the drawn time
-/// without `unbroken`.
+/// received at 14:29 is drawn "2:29\u{a0}PM"; the item's label ends "...
+/// 2:29 PM" and the time's own node is labelled "2:29 PM". It holds the
+/// filled value, not a drawn wrap. Mutations: the drawn time without
+/// `unbroken`; `Drawn.spoken` passing the no-break space on.
 #[test]
 fn a_bubbles_time_of_day_is_drawn_unbroken() {
     use interweave_human_ui_slint::TouchSettings;
@@ -1458,6 +1459,9 @@ fn a_bubbles_time_of_day_is_drawn_unbroken() {
         "read plain: {:?}",
         row.label
     );
+    // The time's own node, beside the item's label, is read plain too.
+    assert_eq!(labelled(&view, "2:29 PM").len(), 1, "the time read plain");
+    assert!(labelled(&view, "2:29\u{a0}PM").is_empty(), "never unbroken");
 }
 
 /// Look note section 9: a bubble's time follows the platform's 12- or

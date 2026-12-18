@@ -288,11 +288,13 @@ ui_texts! {
     NovemberFull => "November",
     /// A month's full name.
     DecemberFull => "December",
-    /// A date before yesterday in full (look spec section 9): a
-    /// conversation's day separator, a list row's time in its
-    /// description, and the reader's sent line in its accessible label. `{weekday}` a weekday, `{month}` a month's
-    /// full name, `{day}` the day's number with no leading zero, `{year}`
-    /// the four-digit year, always: "Saturday, 17 October 2026".
+    /// A date in full (look spec section 9): before yesterday, a
+    /// conversation's day separator, a list row's time in its description
+    /// and the reader's sent line in its accessible label; and, today's
+    /// included, every `{date}` of a card and a contact's page
+    /// (contact-cards section 10). `{weekday}` a weekday, `{month}` a
+    /// month's full name, `{day}` the day's number with no leading zero,
+    /// `{year}` the four-digit year, always: "Saturday, 17 October 2026".
     DateFull => "{weekday}, {day} {month} {year}",
     /// A clock time on a phone set to 24 hours: `{hour}` 00 to 23 and
     /// `{minute}` 00 to 59, each two digits, in ASCII digits.

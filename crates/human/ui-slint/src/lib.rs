@@ -5800,11 +5800,17 @@ const fn hue_index(hue: AvatarHue) -> i32 {
 /// needs it: an unset pure callback answers an empty string, which would
 /// leave every accessible text of the window empty (`tests/refusal.rs`
 /// finds its labels only through it).
+///
+/// What is spoken keeps plain spaces: a no-break space the drawn text holds
+/// to keep a time of day or a near day's word on one line
+/// (`clock::unbroken`) is read as the space it stands for, so a screen
+/// reader is given what it would be given had no line wrapped (look note
+/// section 9; tests/cards.rs `a_cards_received_time_is_drawn_unbroken`).
 pub(crate) fn wire_drawn(drawn: &generated::Drawn<'_>) {
     drawn.on_drawable(|text| cluster::drawable(&text).as_ref().into());
     drawn.on_spoken(|text| {
         cluster::spoken(&text, placeholder_en::text(UiText::ReplacedCharacter))
-            .as_ref()
+            .replace('\u{a0}', " ")
             .into()
     });
 }
@@ -6293,7 +6299,7 @@ fn message_row(
         status_glyph: mark.glyph,
         status_dot: mark.dot,
         status_error: mark.error,
-        // Drawn unbroken where the status line wraps; the label keeps it
+        // Drawn unbroken; the item's label and the time's own are read
         // plain (`a_bubbles_time_of_day_is_drawn_unbroken`).
         time: clock::unbroken(&placed.time).into(),
         gap: placed.gap,

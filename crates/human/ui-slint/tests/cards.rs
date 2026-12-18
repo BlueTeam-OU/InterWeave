@@ -1398,9 +1398,11 @@ fn a_card_before_yesterday_and_the_message_after_it_read_whole_dates() {
 /// `CardReceivedAt` time of day is filled with a no-break space, so its
 /// line holds it as one unit, and its date is whole, `DateFull`, for a
 /// card received today too: received at NOW, 12:00 UTC, set to 12 hours
-/// before the 900 px conversation is drawn, it reads "Card received
-/// Saturday, 24 October 2026 at 12:00\u{a0}PM". It holds the filled value,
-/// not a drawn wrap. Mutation: the `{time}` without `unbroken`.
+/// before the 900 px conversation is drawn, its row draws "Card received
+/// Saturday, 24 October 2026 at 12:00\u{a0}PM", and a screen reader is given
+/// it with a plain space, "... at 12:00 PM". It holds the filled value, not a
+/// drawn wrap. Mutations: the `{time}` without `unbroken`; `Drawn.spoken`
+/// passing the no-break space on.
 #[test]
 fn a_cards_received_time_is_drawn_unbroken() {
     use interweave_human_ui_slint::TouchSettings;
@@ -1420,14 +1422,20 @@ fn a_cards_received_time_is_drawn_unbroken() {
         .set_size(slint::LogicalSize::new(900.0, 2400.0));
     let _ = shown(&mut view, &mut model, P);
     settle();
-    let line = fill(
-        text(UiText::CardReceivedAt),
-        &[
-            ("date", "Saturday, 24 October 2026"),
-            ("time", "12:00\u{a0}PM"),
-        ],
-    );
-    assert!(shows(&view, &line), "drawn: {line:?}");
+    let line = |time: &str| {
+        fill(
+            text(UiText::CardReceivedAt),
+            &[("date", "Saturday, 24 October 2026"), ("time", time)],
+        )
+    };
+    let row = view
+        .window()
+        .get_proposals()
+        .row_data(0)
+        .expect("a card row");
+    assert_eq!(row.received.as_str(), line("12:00\u{a0}PM"), "drawn");
+    assert!(shows(&view, &line("12:00 PM")), "read plain");
+    assert!(!shows(&view, &line("12:00\u{a0}PM")), "never read unbroken");
 }
 
 /// Contact-cards section 5.4 and look note section 9: a card row's
@@ -1435,8 +1443,8 @@ fn a_cards_received_time_is_drawn_unbroken() {
 /// follows the platform's 12- or 24-hour setting at the next render, as
 /// the list's times do -- there and back -- never keeping the form it was
 /// first drawn in: received at NOW, 12:00 UTC, in the 900 px conversation,
-/// it reads "Card received Saturday, 24 October 2026 at 12:00", then "... at
-/// 12:00\u{a0}PM", then "... at 12:00" again. Mutation: the proposal rows
+/// it is read "Card received Saturday, 24 October 2026 at 12:00", then "...
+/// at 12:00 PM", then "... at 12:00" again. Mutation: the proposal rows
 /// rebuilt only when the cards or their places change.
 #[test]
 fn a_cards_received_time_follows_the_hour_setting() {
@@ -1454,7 +1462,7 @@ fn a_cards_received_time_follows_the_hour_setting() {
         )
     };
     assert!(shows(&view, &line("12:00")), "24-hour until told");
-    for (hour24, time) in [(false, "12:00\u{a0}PM"), (true, "12:00")] {
+    for (hour24, time) in [(false, "12:00 PM"), (true, "12:00")] {
         view.set_touch_settings(TouchSettings {
             hour24,
             ..TouchSettings::default()

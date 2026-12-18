@@ -149,7 +149,6 @@ fn yesterday_this_week_and_earlier_each_have_their_day() {
             year: 2026,
             month: 10,
             day: 10,
-            this_year: true,
         }
     );
     assert_eq!(
@@ -158,7 +157,6 @@ fn yesterday_this_week_and_earlier_each_have_their_day() {
             year: 2025,
             month: 12,
             day: 21,
-            this_year: false,
         }
     );
 }

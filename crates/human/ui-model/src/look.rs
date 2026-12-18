@@ -127,8 +127,6 @@ pub enum Day {
         month: u8,
         /// 1 to 31.
         day: u8,
-        /// Whether it is the current year.
-        this_year: bool,
     },
 }
 
@@ -164,12 +162,7 @@ pub fn local_time(at_ms: u64, now_ms: u64, offset_at: &dyn Fn(u64) -> i32) -> Lo
         2..=6 => Day::Weekday(weekday(day_number)),
         _ => {
             let (year, month, day) = civil(day_number);
-            Day::Date {
-                year,
-                month,
-                day,
-                this_year: year == civil(today).0,
-            }
+            Day::Date { year, month, day }
         }
     };
     LocalTime {
