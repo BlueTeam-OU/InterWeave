@@ -233,11 +233,12 @@ pub(super) fn attempt_dial(
         // `record_relay_hop_unreached` learn the route they settle): the
         // route the caller named would be lost, and if the dial in flight
         // fails the retry walks a book without it (#938 review of
-        // 68031f96, F1). The book's own bounded, authorization-checked
-        // door, as a settlement uses. Pinned by `one_circuit_per_peer.rs`'s
+        // 68031f96, F1). Through [`learn_route`], the canonicalizing door
+        // to the book's bounded, authorization-checked learn, as the
+        // `AddAddress` command uses. Pinned by `one_circuit_per_peer.rs`'s
         // `a_joined_dial_books_the_route_it_named`.
         if route == Route::Named {
-            let _ = manager.learn_address(peer, &request.address, now_ms);
+            let _ = learn_route(manager, peer, address, now_ms);
         }
         return Ok(Dialled::Joined);
     }
