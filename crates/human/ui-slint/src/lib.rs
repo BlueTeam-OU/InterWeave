@@ -1319,6 +1319,11 @@ pub struct View {
     /// piece within the item extent before may not be, so each body is
     /// drawn, and measured, again.
     measured_for: (f32, f32),
+    /// The platform's 12- or 24-hour setting an open reader's rows were
+    /// built in: its sent line holds a time of day, so a change builds them
+    /// again, as the list's times follow it at each render
+    /// (`tests/long_message.rs` `an_open_readers_sent_line_follows_the_hour_setting`).
+    reader_hour24: Option<bool>,
     /// What the last render showed, to announce what changed since.
     seen: Seen,
     /// How many times the person opened something from Chats: a
@@ -1832,6 +1837,7 @@ impl View {
             action_models: HashMap::new(),
             bodies: HashMap::new(),
             measured_for: (0.0, 0.0),
+            reader_hour24: None,
             clock: clock::Clock::default(),
             monotonic: Rc::new(Instant::now),
             marks: window_marks::Marks::default(),
@@ -3426,6 +3432,7 @@ impl View {
             _ => placeholder_en::text(UiText::You).to_owned(),
         };
         let sent = reader::sent(&self.clock, item.local_at);
+        self.reader_hour24 = Some(self.clock.hour24);
         let build = Rc::new(RefCell::new(Build {
             window: slint::ComponentHandle::clone_strong(&self.window),
             formatting: Some(reader::Formatting::new(item, &sent, &image_text)),
@@ -4139,11 +4146,18 @@ impl View {
             self.window.get_measure_rem(),
             self.window.get_measure_width(),
         );
-        if basis == self.measured_for {
+        let hour24 = Some(self.clock.hour24);
+        let measured = basis != self.measured_for;
+        if !measured && self.reader_hour24 == hour24 {
             return;
         }
-        self.bodies.clear();
-        self.measured_for = basis;
+        // A change of the hour setting alone leaves the bodies as measured:
+        // only the reader's sent line holds a time of day.
+        if measured {
+            self.bodies.clear();
+            self.measured_for = basis;
+        }
+        self.reader_hour24 = hour24;
         if let Some(key) = self.reader.as_ref().map(|open| open.key) {
             if self.opening.is_some() {
                 self.open_reader(key, self.window.get_reader_as_source());
