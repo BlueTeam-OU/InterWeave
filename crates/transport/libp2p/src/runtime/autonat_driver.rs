@@ -1312,6 +1312,7 @@ pub(super) fn reconcile(
                 swarm,
                 manager,
                 in_flight,
+                open,
                 &peer,
                 &address,
                 DialOrigin::AutonatProbe,

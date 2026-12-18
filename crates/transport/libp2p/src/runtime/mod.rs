@@ -2044,7 +2044,8 @@ impl SwarmRuntime {
                     // meanwhile -- in which case the race is over and
                     // the relay stays a route in the book for later --
                     // and joined, not dialled, while another circuit
-                    // dial to the peer is in flight (`attempt_dial`).
+                    // dial to the peer is in flight or a relayed
+                    // connection to it has opened since (`attempt_dial`).
                     () = tokio::time::sleep_until(race_due.unwrap_or_else(tokio::time::Instant::now)), if race_due.is_some() => {
                         let now = now_ms(started);
                         for (peer, relayed) in races.take_due(now) {
@@ -2057,6 +2058,7 @@ impl SwarmRuntime {
                                     &mut swarm,
                                     &mut manager,
                                     &in_flight,
+                                    &open,
                                     &peer,
                                     address,
                                     DialOrigin::RelayCircuit,
@@ -2361,6 +2363,7 @@ impl SwarmRuntime {
                                     &mut swarm,
                                     &mut manager,
                                     &in_flight,
+                                    &open,
                                     &peer,
                                     &address,
                                     origin,

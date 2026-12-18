@@ -35,6 +35,12 @@
 //!   book, and per RELAY for a `Dial` naming its own: a `Dial` through
 //!   another relay than the circuit dial in flight is dialled, one through
 //!   the same relay joins (the control);
+//! - beside an OPEN relayed connection no origin that takes its route
+//!   from the book dials a circuit: `DialPeer` with no direct candidate
+//!   answers `Ok` and asks no relay, with one dials it alone (the direct
+//!   route reached is the control) and arms no head-start fallback, and
+//!   the reconnect scheduler's retry, left due by a direct route's failure
+//!   beside it, dials the direct route and no circuit;
 //! - with a circuit dial to the peer in flight, neither `DialPeer` (the
 //!   path a held send and the discovery round take too) nor a second
 //!   `Dial` of the circuit address makes another, and both are answered
@@ -923,4 +929,268 @@ async fn a_dial_through_another_relay_is_dialled_while_a_circuit_dial_is_in_flig
         "relay A asked once: the second joined"
     );
     dialer.shutdown().await.expect("shutdown");
+}
+
+/// A listener this test owns, counting what reaches it: held open
+/// (`keep_open`), so a dial to it stays in flight to the handshake timeout, or
+/// closed at once, so a dial to it fails at once.
+async fn listener(keep_open: bool) -> (Multiaddr, Arc<std::sync::atomic::AtomicUsize>) {
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("binds");
+    let addr: Multiaddr = format!(
+        "/ip4/127.0.0.1/tcp/{}",
+        socket.local_addr().expect("bound").port()
+    )
+    .parse()
+    .expect("addr");
+    let reached = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = reached.clone();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((s, _)) = socket.accept().await {
+            counted.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            if keep_open {
+                held.push(s);
+            }
+        }
+    });
+    (addr, reached)
+}
+
+fn reached(count: &Arc<std::sync::atomic::AtomicUsize>) -> usize {
+    count.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// A dialer relayed to a target reserved on an identifying relay: the
+/// relayed connection open (announced `Relayed`), the relay having
+/// accepted that one circuit (the control the tests count from).
+struct RelayedPair {
+    relay: Relay,
+    target: SwarmRuntime,
+    target_peer: TransportIdentity,
+    dialer: SwarmRuntime,
+    me: TransportIdentity,
+}
+
+async fn relayed_pair() -> RelayedPair {
+    let relay = Relay::identifying().await;
+    let dialer_id = ProfileIdentity::generate();
+    let me = dialer_id.transport_identity().expect("peer id");
+    let target_id = ProfileIdentity::generate();
+    let target_peer = target_id.transport_identity().expect("peer id");
+    let mut target = SwarmRuntime::start(
+        &target_id,
+        SubstrateConfig {
+            relay_client: Some(RelayClientSettings {
+                static_relays: vec![
+                    interweave_transport_libp2p::runtime::relay_driver::StaticRelay {
+                        peer: relay.peer.clone(),
+                        address: relay.direct().to_string(),
+                    },
+                ],
+                ..client_without_relays()
+            }),
+            ..SubstrateConfig::default()
+        },
+        trust(&[&me], &[&relay.peer]),
+    )
+    .expect("the target starts");
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        tokio::select! {
+            event = target.next_event() => {
+                if let Some(SwarmEvent::RelayReservationChanged {
+                    outcome: interweave_transport_libp2p::RelayReservationOutcome::Accepted,
+                    ..
+                }) = event
+                {
+                    break;
+                }
+            }
+            () = tokio::time::sleep_until(deadline) => panic!("the reservation was never accepted"),
+        }
+    }
+    let dialer = SwarmRuntime::start(
+        &dialer_id,
+        SubstrateConfig {
+            relay_client: Some(client_without_relays()),
+            ..SubstrateConfig::default()
+        },
+        trust(&[&target_peer], &[&relay.peer]),
+    )
+    .expect("the dialer starts");
+    let mut pair = RelayedPair {
+        relay,
+        target,
+        target_peer,
+        dialer,
+        me,
+    };
+    // Through `DialPeer` over the booked circuit, so the book holds it and
+    // it is the peer's known-good route.
+    assert!(
+        pair.dialer
+            .add_address(
+                pair.target_peer.clone(),
+                pair.relay.circuit_to(&pair.target_peer)
+            )
+            .await
+            .expect("answered"),
+        "the circuit route is booked"
+    );
+    assert_eq!(
+        pair.dialer
+            .dial_peer(pair.target_peer.clone())
+            .await
+            .expect("answered"),
+        Ok(())
+    );
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        tokio::select! {
+            event = pair.dialer.next_event() => {
+                if let SwarmEvent::Connected { peer, path } = event.expect("alive")
+                    && peer == pair.target_peer
+                {
+                    assert_eq!(
+                        path,
+                        interweave_transport_libp2p::PeerPath::Relayed,
+                        "the control: relayed"
+                    );
+                    break;
+                }
+            }
+            _ = pair.target.next_event() => {}
+            () = tokio::time::sleep_until(deadline) => panic!("the circuit never connected"),
+        }
+    }
+    assert_eq!(
+        pair.relay.requests(&pair.me, &pair.target_peer),
+        1,
+        "the control: one circuit"
+    );
+    pair
+}
+
+impl RelayedPair {
+    /// Drive both runtimes for `window`.
+    async fn settle(&mut self, window: Duration) {
+        let until = tokio::time::Instant::now() + window;
+        loop {
+            tokio::select! {
+                _ = self.dialer.next_event() => {}
+                _ = self.target.next_event() => {}
+                () = tokio::time::sleep_until(until) => return,
+            }
+        }
+    }
+
+    async fn stop(self) {
+        self.dialer.shutdown().await.expect("shutdown");
+        self.target.shutdown().await.expect("shutdown");
+    }
+}
+
+/// BESIDE AN OPEN RELAYED CONNECTION, `DialPeer` WITH NO DIRECT CANDIDATE
+/// answers `Ok` and dials nothing: the relay is asked for no second
+/// circuit (`CONNECTIVITY.md` §12, ruled 2026-12-18).
+#[tokio::test]
+async fn a_dial_peer_beside_an_open_relayed_connection_with_no_direct_route_dials_nothing() {
+    let mut pair = relayed_pair().await;
+    assert_eq!(
+        pair.dialer
+            .dial_peer(pair.target_peer.clone())
+            .await
+            .expect("answered"),
+        Ok(()),
+        "answered by the relayed connection"
+    );
+    pair.settle(WINDOW).await;
+    assert_eq!(
+        pair.relay.requests(&pair.me, &pair.target_peer),
+        1,
+        "a second circuit beside the open relayed connection"
+    );
+    pair.stop().await;
+}
+
+/// BESIDE AN OPEN RELAYED CONNECTION, `DialPeer` WITH A DIRECT CANDIDATE
+/// dials it alone and arms no head-start fallback: the direct listener is
+/// reached (the control), held open so the direct dial is still in flight
+/// when the 750 ms head-start would have run out, and the relay is asked
+/// for no second circuit.
+#[tokio::test]
+async fn a_dial_peer_beside_an_open_relayed_connection_dials_the_direct_route_alone() {
+    let mut pair = relayed_pair().await;
+    let (direct, count) = listener(true).await;
+    assert!(
+        pair.dialer
+            .add_address(pair.target_peer.clone(), direct)
+            .await
+            .expect("answered"),
+        "the direct route is booked"
+    );
+    assert_eq!(
+        pair.dialer
+            .dial_peer(pair.target_peer.clone())
+            .await
+            .expect("answered"),
+        Ok(())
+    );
+    pair.settle(WINDOW).await;
+    assert!(
+        reached(&count) > 0,
+        "the control: the direct route was dialled"
+    );
+    assert_eq!(
+        pair.relay.requests(&pair.me, &pair.target_peer),
+        1,
+        "the head-start fallback dialled a circuit beside the open relayed connection"
+    );
+    pair.stop().await;
+}
+
+/// THE RECONNECT SCHEDULER BESIDE AN OPEN RELAYED CONNECTION. A retry can
+/// stand for a peer that is connected: the connection's success cleared
+/// the last one, but a dial to the peer that fails afterwards schedules
+/// another (`record_failure`) -- here `DialPeer`'s direct dial to a
+/// listener that closes at once. When it falls due the walk's first
+/// candidate is the circuit, the book's known-good route; it dials no
+/// circuit, and dials the direct route (reached a second time: the
+/// control that the retry ran).
+#[tokio::test]
+async fn a_retry_due_beside_an_open_relayed_connection_dials_no_circuit() {
+    let mut pair = relayed_pair().await;
+    let (direct, count) = listener(false).await;
+    assert!(
+        pair.dialer
+            .add_address(pair.target_peer.clone(), direct)
+            .await
+            .expect("answered"),
+        "the direct route is booked"
+    );
+    assert_eq!(
+        pair.dialer
+            .dial_peer(pair.target_peer.clone())
+            .await
+            .expect("answered"),
+        Ok(())
+    );
+    let deadline = tokio::time::Instant::now() + RETRY + PATIENCE;
+    while reached(&count) < 2 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the scheduler never retried the direct route ({} reached)",
+            reached(&count)
+        );
+        pair.settle(Duration::from_millis(200)).await;
+    }
+    pair.settle(WINDOW).await;
+    assert_eq!(
+        pair.relay.requests(&pair.me, &pair.target_peer),
+        1,
+        "the scheduler's retry dialled a circuit beside the open relayed connection"
+    );
+    pair.stop().await;
 }

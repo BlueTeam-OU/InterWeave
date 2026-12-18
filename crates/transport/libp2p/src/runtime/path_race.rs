@@ -11,7 +11,9 @@
 //! candidates are dialled at once, and a relayed one only after the
 //! head-start has passed with no direct connection completed -- and
 //! then joined rather than dialled while another circuit dial to the
-//! peer is in flight (`dialing::attempt_dial`). A
+//! peer is in flight or a relayed connection to it is open
+//! (`dialing::attempt_dial`); beside an open relayed connection no race
+//! is armed at all (`commands::dial_peer`). A
 //! losing attempt is not cancelled -- the pinned Swarm has no way to
 //! abandon a dial in flight -- so a direct connection that lands after
 //! the circuit is a second path, announced as step 7 announces one,

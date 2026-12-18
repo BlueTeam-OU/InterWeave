@@ -536,6 +536,7 @@ pub(super) fn handle_command(
                 swarm,
                 manager,
                 in_flight,
+                open,
                 &peer,
                 &address.to_string(),
                 super::dialing::command_origin(&address),
@@ -602,10 +603,13 @@ pub(super) fn handle_command(
             // route in the book waits out the head-start behind them,
             // and is dialled only if no direct connection has landed
             // by then -- or at once when there is no direct candidate
-            // (joined, not dialled, while a circuit dial to the peer is
-            // in flight: `attempt_dial`)
             // to give a head-start to. A circuit address is a relay
-            // circuit dial (step 7), as on the `Dial` command.
+            // circuit dial (step 7), as on the `Dial` command. A circuit
+            // dial joins rather than being made while another circuit
+            // dial to the peer is in flight, and beside an open relayed
+            // connection no circuit leg is armed at all: the direct
+            // candidates are dialled alone, and with none the answer is
+            // `Ok` with nothing dialled (`dial_peer`, `attempt_dial`).
             //
             // A RECONNECT asks for a connection, not a path: the check is
             // any open connection to the peer, not a direct data-plane
@@ -662,6 +666,7 @@ pub(super) fn handle_command(
                 swarm,
                 manager,
                 in_flight,
+                open,
                 races,
                 head_start_ms,
                 &peer,
@@ -963,6 +968,7 @@ pub(super) fn handle_command(
                         swarm,
                         manager,
                         in_flight,
+                        open,
                         races,
                         head_start_ms,
                         &peer,
@@ -1775,7 +1781,9 @@ fn buffer_kademlia_event(
 /// when there is no direct candidate to give a head-start to. A circuit
 /// dial to the peer already in flight is joined rather than dialled
 /// again, here and when the head-start runs out (`attempt_dial`), and
-/// answers `Ok`.
+/// answers `Ok`; beside an open relayed connection no circuit leg is armed:
+/// the direct candidates are dialled alone, and with none the answer is
+/// `Ok` with nothing dialled.
 ///
 /// The one dial `DialPeer` and a held send share, so the two cannot
 /// disagree on what "dial a known path" means.
@@ -1784,6 +1792,7 @@ pub(super) fn dial_peer(
     swarm: &mut GatedSwarm,
     manager: &mut ConnectionManager,
     in_flight: &InFlightTickets,
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
     races: &mut super::path_race::Races,
     head_start_ms: u64,
     peer: &TransportIdentity,
@@ -1810,6 +1819,7 @@ pub(super) fn dial_peer(
             swarm,
             manager,
             in_flight,
+            open,
             peer,
             address,
             origin,
@@ -1821,19 +1831,29 @@ pub(super) fn dial_peer(
             break;
         }
     }
+    // BESIDE AN OPEN RELAYED CONNECTION the circuit leg is not armed: the
+    // relayed connection is the path it exists to get (`CONNECTIVITY.md`
+    // §12, ruled 2026-12-18), so the direct candidates are dialled alone,
+    // and with none admitted the circuit routes below join the open
+    // connection and answer `Ok` with nothing dialled (`attempt_dial`).
+    // Pinned by `one_circuit_per_peer.rs`'s
+    // `a_dial_peer_beside_an_open_relayed_connection_dials_the_direct_route_alone`.
     if !plan.relayed.is_empty() {
         if answer.is_ok() {
-            races.defer(
-                peer.clone(),
-                now_ms.saturating_add(head_start_ms),
-                plan.relayed,
-            );
+            if !super::dialing::relayed_path_open(open, peer) {
+                races.defer(
+                    peer.clone(),
+                    now_ms.saturating_add(head_start_ms),
+                    plan.relayed,
+                );
+            }
         } else {
             for address in &plan.relayed {
                 answer = attempt_dial(
                     swarm,
                     manager,
                     in_flight,
+                    open,
                     peer,
                     address,
                     DialOrigin::RelayCircuit,

@@ -632,7 +632,10 @@ impl SwarmRuntime {
     /// circuit route in the book is dialled only after the relay
     /// client's `direct_head_start_ms` has passed with no direct
     /// connection landed, or at once when there is no direct
-    /// candidate. The answer is the first dial admitted; a deferred
+    /// candidate -- and never beside an open relayed connection to the
+    /// peer, when the direct candidates are dialled alone and with none
+    /// the answer is `Ok` with nothing dialled (`CONNECTIVITY.md` §12).
+    /// The answer is the first dial admitted; a deferred
     /// circuit's outcome reaches the consumer as events -- `Connected`
     /// or `PeerPathChanged`, or a `DialFailed` naming the race if the
     /// gate refuses it when its turn comes.

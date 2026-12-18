@@ -41,9 +41,10 @@ pub(super) enum Dialled {
     /// Admitted and handed to the Swarm: its ticket waits in the
     /// in-flight table for the outcome that settles it.
     Started,
-    /// A circuit dial joined to one in flight to the same peer
+    /// A circuit dial joined to the circuit that stands or is under way
     /// ([`joins_a_circuit`]): admitted, then nothing dialled and the
-    /// ticket dropped unsettled -- that dial's outcome is this one's.
+    /// ticket dropped unsettled -- the open relayed connection, or the
+    /// dial in flight's outcome, is this one's answer.
     Joined,
 }
 
@@ -79,24 +80,46 @@ pub(super) fn circuit_relay(address: &str) -> Option<TransportIdentity> {
     to_transport_identity(relay).ok()
 }
 
-/// Whether an admitted dial to `peer` at `address` joins a circuit dial in
-/// flight to it rather than being made (`CONNECTIVITY.md` §12, "One
-/// circuit dial to a peer in flight"): a circuit dial ([`joins`]) with one
-/// in flight to the peer, per PEER for a [`Route::Book`] dial, and per
-/// RELAY for a [`Route::Named`] one -- joined when a dial in flight goes
-/// through the relay it names, or when either relay cannot be read, since
-/// "another relay" is then not known. Pinned by `one_circuit_per_peer.rs`'s
-/// `a_dial_through_another_relay_is_dialled_while_a_circuit_dial_is_in_flight`
-/// and `the_scheduler_dials_no_circuit_while_another_origins_circuit_is_in_flight`.
+/// Whether a relayed connection to `peer` is open, in either direction.
+pub(super) fn relayed_path_open(
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
+    peer: &TransportIdentity,
+) -> bool {
+    open.values()
+        .any(|c| c.peer == *peer && c.path == PeerPath::Relayed)
+}
+
+/// Whether an admitted dial to `peer` at `address` joins a circuit rather
+/// than being made (`CONNECTIVITY.md` §12, "One circuit dial to a peer in
+/// flight"): a circuit dial ([`joins`]) and
+///
+/// - for a [`Route::Book`] dial, a relayed connection to the peer OPEN
+///   ([`relayed_path_open`]): the path its circuit leg exists to get, so it
+///   dials none beside it (ruled 2026-12-18); or a circuit dial in flight
+///   to the peer, through whichever relay -- per PEER;
+/// - for a [`Route::Named`] dial, a circuit dial in flight through the
+///   relay it names, or with either relay unreadable, since "another
+///   relay" is then not known -- per RELAY; beside an open relayed
+///   connection it is dialled, a second path being `Dial`'s alone.
+///
+/// Pinned by `one_circuit_per_peer.rs`'s
+/// `a_dial_through_another_relay_is_dialled_while_a_circuit_dial_is_in_flight`,
+/// `the_scheduler_dials_no_circuit_while_another_origins_circuit_is_in_flight`,
+/// `a_dial_peer_beside_an_open_relayed_connection_with_no_direct_route_dials_nothing`
+/// and `a_retry_due_beside_an_open_relayed_connection_dials_no_circuit`.
 pub(super) fn joins_a_circuit(
     origin: DialOrigin,
     route: Route,
     address: &str,
     peer: &TransportIdentity,
     in_flight: &InFlightTickets,
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
 ) -> bool {
     if !joins(origin) {
         return false;
+    }
+    if route == Route::Book && relayed_path_open(open, peer) {
+        return true;
     }
     let dials = in_flight.circuit_dials_to(peer);
     if dials.is_empty() {
@@ -152,16 +175,18 @@ pub(super) const fn joins(origin: DialOrigin) -> bool {
 /// desktop case
 /// `hole_punch_nats.rs`, whose relay accepted two circuits from one daemon
 /// to one peer: a command's circuit dial and the scheduler's retry, made
-/// due by the relay's first connection, in one turn of the loop. A
-/// circuit dial beside an OPEN relayed connection is not joined: a second
-/// path through another relay is `CONNECTIVITY.md` §25 item 2's, pinned
-/// by `relay_failover.rs`. Pinned by
+/// due by the relay's first connection, in one turn of the loop. BESIDE
+/// AN OPEN RELAYED CONNECTION a book-route circuit dial joins it too, and
+/// the `Dial` command's is made: a second path through another relay is
+/// `CONNECTIVITY.md` §25 item 2's and `Dial`'s alone, pinned by
+/// `relay_failover.rs`. Pinned by
 /// `tests/connectivity/tests/one_circuit_per_peer.rs`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn attempt_dial(
     swarm: &mut GatedSwarm,
     manager: &mut ConnectionManager,
     in_flight: &InFlightTickets,
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
     peer: &TransportIdentity,
     address: &str,
     origin: DialOrigin,
@@ -193,7 +218,7 @@ pub(super) fn attempt_dial(
         .handle()
         .admit(&request, now_ms)
         .map_err(DialRefusal::Policy)?;
-    if joins_a_circuit(origin, route, address, peer, in_flight) {
+    if joins_a_circuit(origin, route, address, peer, in_flight, open) {
         drop(ticket);
         return Ok(Dialled::Joined);
     }
