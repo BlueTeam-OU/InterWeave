@@ -2427,15 +2427,47 @@ impl ConnectionManager {
     /// released mid-tick is taken back with [`Self::reclaim_retry`].
     #[must_use]
     pub fn take_due_retries(&mut self, now_ms: u64, limit: usize) -> Vec<TransportIdentity> {
+        self.take_due_retries_passing_over(now_ms, limit, |_| false)
+    }
+
+    /// [`Self::take_due_retries`], passing over every due peer `busy`
+    /// names: not claimed, not counted against `limit`, but OFFERED, so
+    /// [`Self::next_retry_wake`] does not name it and the scheduler's next
+    /// tick asks again.
+    ///
+    /// For a peer whose retry would only join a dial another origin has
+    /// in flight (the runtime's circuit dial, `CONNECTIVITY.md` §12, "One
+    /// circuit dial to a peer in flight"). Taken, it was released again
+    /// with nothing dialled, at the front of every later take of the tick
+    /// since its due time is the oldest -- spending the tick's budget on a
+    /// peer nothing could dial while a retry falling due behind it waited
+    /// for the refill. Neither clearing nor holding the claim is right in
+    /// every settlement of that dial: a failure that reschedules nothing
+    /// (`record_permanent_failure`, an identity mismatch, a local refusal)
+    /// would leave a cleared peer with no retry, and one not owning the
+    /// claim leaves a held one claimed for good. Passed over, the entry is
+    /// untouched for whatever the dial's settlement decides: rewritten by
+    /// a failure that reschedules, removed by a success, or still due at
+    /// the next tick otherwise. Pinned by
+    /// `a_busy_peer_is_passed_over_without_spending_the_budget` and, over
+    /// real sockets, by `tests/connectivity/tests/one_circuit_per_peer.rs`.
+    #[must_use]
+    pub fn take_due_retries_passing_over(
+        &mut self,
+        now_ms: u64,
+        limit: usize,
+        busy: impl Fn(&TransportIdentity) -> bool,
+    ) -> Vec<TransportIdentity> {
         self.observe(now_ms);
         let mut due: Vec<(TransportIdentity, u64)> = self
             .retries
             .iter_mut()
             .filter(|(_, r)| !r.claimed && now_ms >= r.due_at_ms)
-            .map(|(p, r)| {
-                // OFFERED, whether the budget below takes it or not.
+            .filter_map(|(p, r)| {
+                // OFFERED, whether the budget below takes it or not, and
+                // whether or not it is passed over.
                 r.offered = true;
-                (p.clone(), r.due_at_ms)
+                (!busy(p)).then(|| (p.clone(), r.due_at_ms))
             })
             .collect();
         due.sort_by_key(|(_, at)| *at);
@@ -4473,6 +4505,54 @@ mod tests {
     /// hold's end (`defer_retry_to_route_hold`): a new due time, so it is
     /// not offered there yet and the wake names it -- the offer mark is
     /// cleared with the due time it was made at (`Retry::set_due`).
+    /// A BUSY PEER IS PASSED OVER WITHOUT SPENDING THE BUDGET, and is
+    /// neither claimed nor the wake's: the peer due behind it is taken on
+    /// a budget of one, and the busy one is taken once it is not busy.
+    /// The control: without `busy`, the older one is taken and the other
+    /// is left -- what a joined retry did to the tick's budget.
+    #[test]
+    fn a_busy_peer_is_passed_over_without_spending_the_budget() {
+        let (older, newer) = (peer(P1), peer(P2));
+        // Two failures a second apart: two retries due by 40 s, P1's
+        // the older.
+        let two_due = || {
+            let mut m = manager(8);
+            let t1 = m
+                .handle()
+                .load()
+                .admit(&request(P1, "/a"), 0)
+                .expect("admitted");
+            m.record_failure(t1, 0);
+            let t2 = m
+                .handle()
+                .load()
+                .admit(&request(P2, "/b"), 1_000)
+                .expect("admitted");
+            m.record_failure(t2, 1_000);
+            m
+        };
+        let mut m = two_due();
+        let mut control = two_due();
+        assert_eq!(
+            control.take_due_retries(40_000, 1),
+            std::slice::from_ref(&older),
+            "the control: the older retry takes the one slot"
+        );
+
+        assert_eq!(
+            m.take_due_retries_passing_over(40_000, 1, |p| *p == older),
+            std::slice::from_ref(&newer),
+            "the busy peer spent nothing"
+        );
+        assert_eq!(m.next_retry_wake(), None, "and is not the wake's");
+        assert!(m.is_retry_due(&older, 40_000), "still due, not claimed");
+        assert_eq!(
+            m.take_due_retries_passing_over(41_000, 1, |_| false),
+            std::slice::from_ref(&older),
+            "taken once it is not busy"
+        );
+    }
+
     #[test]
     fn a_retry_moved_to_a_holds_end_is_the_wakes_again() {
         let circuit = format!("/ip4/10.0.0.9/tcp/4001/p2p/{P2}/p2p-circuit");

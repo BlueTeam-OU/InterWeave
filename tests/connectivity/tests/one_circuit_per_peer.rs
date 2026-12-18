@@ -18,6 +18,12 @@
 //!   the peer is in flight -- the order the desktop case met, the command
 //!   first and the scheduler's wake after it -- and the command's circuit
 //!   is the one the relay sees (the control);
+//! - that retry, passed over, spends none of the tick's budget: on a
+//!   budget of one, another peer's retry falling due while the dial is in
+//!   flight is dialled at once (it is the control of the pass-over: a
+//!   retry taken and released spent the one slot);
+//! - and it is not stranded: when the circuit dial it was passed over for
+//!   FAILS, the peer is dialled again by the scheduler;
 //! - with a circuit dial to the peer in flight, neither `DialPeer` (the
 //!   path a held send and the discovery round take too) nor a second
 //!   `Dial` of the circuit address makes another, and both are answered
@@ -29,10 +35,16 @@
 //! hole this host does not have; it passes the same admission site as
 //! every origin here (`dialing::attempt_dial`). Nor a circuit dial beside
 //! an OPEN relayed connection, which is not joined: a second path through
-//! another relay is §25 item 2's, pinned by `relay_failover.rs`.
+//! another relay is §25 item 2's, pinned by `relay_failover.rs`. Nor the
+//! in-flight dial ending in a settlement that reschedules nothing (an
+//! undialable route, an identity mismatch), which a relay cannot be made
+//! to produce here: the failure measured is the relay's denial, which
+//! reschedules; the unit test `a_busy_peer_is_passed_over_without_
+//! spending_the_budget` holds that a passed-over entry stays due.
 
 #![allow(clippy::expect_used, clippy::panic)]
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::StreamExt as _;
@@ -52,6 +64,9 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// circuit waits for its relay's Identify (`DCUTR.md` §2), so a circuit
 /// a fix let through late would still be seen.
 const WINDOW: Duration = Duration::from_secs(4);
+
+/// The peer retry delay after a failed dial (ADR-0011 A 2026-11-14).
+const RETRY: Duration = Duration::from_secs(30);
 
 #[derive(NetworkBehaviour)]
 struct IdentifyingRelay {
@@ -88,24 +103,6 @@ fn swarm<B: NetworkBehaviour>(
         .build()
 }
 
-fn identifying_relay(keys: identity::Keypair) -> libp2p::Swarm<IdentifyingRelay> {
-    swarm(keys, |k| IdentifyingRelay {
-        identify: identify::Behaviour::new(identify::Config::new(
-            "/interweave-relay-test-server/1".to_owned(),
-            k.public(),
-        )),
-        relay: relay::Behaviour::new(k.public().to_peer_id(), relay::Config::default()),
-        ping: libp2p::ping::Behaviour::new(libp2p::ping::Config::new()),
-    })
-}
-
-fn silent_relay(keys: identity::Keypair) -> libp2p::Swarm<SilentRelay> {
-    swarm(keys, |k| SilentRelay {
-        relay: relay::Behaviour::new(k.public().to_peer_id(), relay::Config::default()),
-        ping: libp2p::ping::Behaviour::new(libp2p::ping::Config::new()),
-    })
-}
-
 async fn bound<B: NetworkBehaviour>(swarm: &mut libp2p::Swarm<B>) -> Multiaddr {
     swarm
         .listen_on("/ip4/127.0.0.1/tcp/0".parse().expect("a listen address"))
@@ -125,37 +122,110 @@ async fn bound<B: NetworkBehaviour>(swarm: &mut libp2p::Swarm<B>) -> Multiaddr {
 }
 
 /// Circuit requests a relay saw, accepted or denied, as (source,
-/// destination): a request is a circuit dial that left this host,
+/// destination): a request is a circuit dial that left the dialer,
 /// whatever the relay answered.
-#[derive(Default, Debug)]
-struct Asked {
-    accepted: Vec<(PeerId, PeerId)>,
-    denied: Vec<(PeerId, PeerId)>,
+type Asked = Arc<Mutex<Vec<(PeerId, PeerId)>>>;
+
+fn note(asked: &Asked, event: &relay::Event) {
+    if let relay::Event::CircuitReqAccepted {
+        src_peer_id,
+        dst_peer_id,
+        ..
+    }
+    | relay::Event::CircuitReqDenied {
+        src_peer_id,
+        dst_peer_id,
+        ..
+    } = event
+    {
+        asked
+            .lock()
+            .expect("unpoisoned")
+            .push((*src_peer_id, *dst_peer_id));
+    }
 }
 
-impl Asked {
-    fn note(&mut self, event: &relay::Event) {
-        match event {
-            relay::Event::CircuitReqAccepted {
-                src_peer_id,
-                dst_peer_id,
-                ..
-            } => self.accepted.push((*src_peer_id, *dst_peer_id)),
-            relay::Event::CircuitReqDenied {
-                src_peer_id,
-                dst_peer_id,
-                ..
-            } => self.denied.push((*src_peer_id, *dst_peer_id)),
-            _ => {}
-        }
+fn requests(asked: &Asked, from: &TransportIdentity, to: &TransportIdentity) -> usize {
+    let pair = (pid(from), pid(to));
+    asked
+        .lock()
+        .expect("unpoisoned")
+        .iter()
+        .filter(|c| **c == pair)
+        .count()
+}
+
+/// A relay running on its own task: its peer, its address, and what it
+/// was asked.
+struct Relay {
+    peer: TransportIdentity,
+    addr: Multiaddr,
+    asked: Asked,
+}
+
+impl Relay {
+    async fn identifying() -> Self {
+        let keys = identity::Keypair::generate_ed25519();
+        let peer = identity_of(&keys);
+        let mut swarm = swarm(keys, |k| IdentifyingRelay {
+            identify: identify::Behaviour::new(identify::Config::new(
+                "/interweave-relay-test-server/1".to_owned(),
+                k.public(),
+            )),
+            relay: relay::Behaviour::new(k.public().to_peer_id(), relay::Config::default()),
+            ping: libp2p::ping::Behaviour::new(libp2p::ping::Config::new()),
+        });
+        let addr = bound(&mut swarm).await;
+        let asked = Asked::default();
+        let noted = asked.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Libp2pSwarmEvent::Behaviour(IdentifyingRelayEvent::Relay(e)) =
+                    swarm.select_next_some().await
+                {
+                    note(&noted, &e);
+                }
+            }
+        });
+        Self { peer, addr, asked }
     }
 
-    fn requests(&self, from: PeerId, to: PeerId) -> usize {
-        self.accepted
-            .iter()
-            .chain(&self.denied)
-            .filter(|c| **c == (from, to))
-            .count()
+    async fn silent() -> Self {
+        let keys = identity::Keypair::generate_ed25519();
+        let peer = identity_of(&keys);
+        let mut swarm = swarm(keys, |k| SilentRelay {
+            relay: relay::Behaviour::new(k.public().to_peer_id(), relay::Config::default()),
+            ping: libp2p::ping::Behaviour::new(libp2p::ping::Config::new()),
+        });
+        let addr = bound(&mut swarm).await;
+        let asked = Asked::default();
+        let noted = asked.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Libp2pSwarmEvent::Behaviour(SilentRelayEvent::Relay(e)) =
+                    swarm.select_next_some().await
+                {
+                    note(&noted, &e);
+                }
+            }
+        });
+        Self { peer, addr, asked }
+    }
+
+    /// The circuit to `target` through this relay.
+    fn circuit_to(&self, target: &TransportIdentity) -> Multiaddr {
+        circuit_of(&self.addr, &self.peer, target)
+    }
+
+    /// The direct address of this relay, for the dialer to connect to it.
+    fn direct(&self) -> Multiaddr {
+        format!("{}/p2p/{}", self.addr, self.peer.as_str())
+            .parse()
+            .expect("addr")
+    }
+
+    fn requests(&self, from: &TransportIdentity, to: &TransportIdentity) -> usize {
+        requests(&self.asked, from, to)
     }
 }
 
@@ -165,6 +235,12 @@ fn identity_of(keys: &identity::Keypair) -> TransportIdentity {
 
 fn pid(peer: &TransportIdentity) -> PeerId {
     peer.as_str().parse().expect("a libp2p identity")
+}
+
+fn new_peer() -> TransportIdentity {
+    ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id")
 }
 
 fn trust(data_plane: &[&TransportIdentity], infra: &[&TransportIdentity]) -> TrustSources {
@@ -197,57 +273,21 @@ fn circuit_of(
     .expect("a circuit address")
 }
 
-/// THE ORDER THE DESKTOP CASE MET: a command's circuit is in flight when
-/// the scheduler's retry falls due, and the scheduler dials no second.
-///
-/// The far end is known by a circuit through relay ONE at a closed port:
-/// the first dial fails at the hop, which holds the route and leaves the
-/// peer's retry waiting on relay one (ADR-0011 A 2026-10-09). A `Dial` of
-/// the far end's circuit through relay TWO is admitted -- a hold is the
-/// relay's -- and stays in flight for 2 s, since relay two speaks no
-/// Identify. Inside that window relay one is connected directly, which
-/// makes the retry due at once; the scheduler's dial would be a second
-/// circuit, through relay one. The control: relay two sees the command's
-/// circuit, the one dial that was asked for first.
-#[tokio::test]
-async fn the_scheduler_dials_no_circuit_while_another_origins_circuit_is_in_flight() {
-    let one_keys = identity::Keypair::generate_ed25519();
-    let one_peer = identity_of(&one_keys);
-    let mut one = identifying_relay(one_keys);
-    let one_addr = bound(&mut one).await;
-    let two_keys = identity::Keypair::generate_ed25519();
-    let two_peer = identity_of(&two_keys);
-    let mut two = silent_relay(two_keys);
-    let two_addr = bound(&mut two).await;
+/// A circuit to `target` through `relay` at a CLOSED port, dialled and
+/// failed at the hop: the route through that relay is held and `target`'s
+/// retry waits on the relay's first connection (ADR-0011 A 2026-10-09).
+async fn fail_at_the_hop(
+    dialer: &mut SwarmRuntime,
+    target: &TransportIdentity,
+    relay: &TransportIdentity,
+) {
     let closed = interweave_test_support::net::free_port(std::net::Ipv4Addr::LOCALHOST);
     let unreached: Multiaddr = format!("/ip4/127.0.0.1/tcp/{closed}")
         .parse()
         .expect("addr");
-
-    let far_peer = ProfileIdentity::generate()
-        .transport_identity()
-        .expect("peer id");
-    let dialer_id = ProfileIdentity::generate();
-    let dialer_peer = dialer_id.transport_identity().expect("peer id");
-    let mut dialer = SwarmRuntime::start(
-        &dialer_id,
-        SubstrateConfig {
-            relay_client: Some(client_without_relays()),
-            ..SubstrateConfig::default()
-        },
-        // Relay one is data-plane too, so the test can dial it directly.
-        trust(&[&far_peer, &one_peer], &[&one_peer, &two_peer]),
-    )
-    .expect("the dialer starts");
-    let (mut asked_one, mut asked_two) = (Asked::default(), Asked::default());
-
-    // THE HOP FAILS: relay one's closed port.
     assert_eq!(
         dialer
-            .dial(
-                far_peer.clone(),
-                circuit_of(&unreached, &one_peer, &far_peer)
-            )
+            .dial(target.clone(), circuit_of(&unreached, relay, target))
             .await
             .expect("the command reaches the task"),
         Ok(())
@@ -259,90 +299,213 @@ async fn the_scheduler_dials_no_circuit_while_another_origins_circuit_is_in_flig
                 if let SwarmEvent::DialFailed { detail, .. } = event.expect("alive")
                     && detail.contains(&closed.to_string())
                 {
-                    break;
+                    return;
                 }
             }
             () = tokio::time::sleep_until(deadline) => panic!("the circuit never failed at its hop"),
         }
     }
+}
 
-    // THE COMMAND'S CIRCUIT, through relay two, in flight for 2 s.
+/// Connect `relay` directly and wait for it: what makes the retries
+/// waiting on it due.
+async fn connect(dialer: &mut SwarmRuntime, relay: &Relay) {
     assert_eq!(
         dialer
-            .dial(
-                far_peer.clone(),
-                circuit_of(&two_addr, &two_peer, &far_peer)
-            )
-            .await
-            .expect("the command reaches the task"),
-        Ok(()),
-        "a circuit through another relay is admitted"
-    );
-    // RELAY ONE CONNECTS: the retry waiting on it is due now.
-    assert_eq!(
-        dialer
-            .dial(
-                one_peer.clone(),
-                format!("{one_addr}/p2p/{}", one_peer.as_str())
-                    .parse()
-                    .expect("addr"),
-            )
+            .dial(relay.peer.clone(), relay.direct())
             .await
             .expect("answered"),
         Ok(())
     );
     let deadline = tokio::time::Instant::now() + PATIENCE;
-    let mut one_connected = false;
-    while !one_connected || asked_two.requests(pid(&dialer_peer), pid(&far_peer)) == 0 {
+    loop {
         tokio::select! {
             event = dialer.next_event() => {
                 if let SwarmEvent::Connected { peer, .. } = event.expect("alive")
-                    && peer == one_peer
+                    && peer == relay.peer
                 {
-                    one_connected = true;
+                    return;
                 }
             }
-            event = one.select_next_some() => {
-                if let Libp2pSwarmEvent::Behaviour(IdentifyingRelayEvent::Relay(e)) = &event {
-                    asked_one.note(e);
-                }
-            }
-            event = two.select_next_some() => {
-                if let Libp2pSwarmEvent::Behaviour(SilentRelayEvent::Relay(e)) = &event {
-                    asked_two.note(e);
-                }
-            }
-            () = tokio::time::sleep_until(deadline) => panic!(
-                "relay one never connected ({one_connected}) or relay two was never asked: {asked_two:?}"
-            ),
+            () = tokio::time::sleep_until(deadline) => panic!("the relay never connected"),
         }
     }
-    let quiet = tokio::time::Instant::now() + WINDOW;
-    loop {
+}
+
+/// Drive `dialer` until `done` holds or `within` passes; whether it held.
+async fn drive_until(
+    dialer: &mut SwarmRuntime,
+    within: Duration,
+    mut done: impl FnMut() -> bool,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + within;
+    while !done() {
         tokio::select! {
             _ = dialer.next_event() => {}
-            event = one.select_next_some() => {
-                if let Libp2pSwarmEvent::Behaviour(IdentifyingRelayEvent::Relay(e)) = &event {
-                    asked_one.note(e);
-                }
-            }
-            event = two.select_next_some() => {
-                if let Libp2pSwarmEvent::Behaviour(SilentRelayEvent::Relay(e)) = &event {
-                    asked_two.note(e);
-                }
-            }
-            () = tokio::time::sleep_until(quiet) => break,
+            () = tokio::time::sleep(Duration::from_millis(50)) => {}
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return done();
         }
     }
+    true
+}
+
+/// Drive `dialer` for `window`, for a negative to be read after.
+async fn drive_for(dialer: &mut SwarmRuntime, window: Duration) {
+    drive_until(dialer, window, || false).await;
+}
+
+fn dialer_with(config: SubstrateConfig, trust: TrustSources) -> (SwarmRuntime, TransportIdentity) {
+    let id = ProfileIdentity::generate();
+    let peer = id.transport_identity().expect("peer id");
+    let runtime = SwarmRuntime::start(
+        &id,
+        SubstrateConfig {
+            relay_client: Some(client_without_relays()),
+            ..config
+        },
+        trust,
+    )
+    .expect("the dialer starts");
+    (runtime, peer)
+}
+
+/// THE ORDER THE DESKTOP CASE MET: a command's circuit is in flight when
+/// the scheduler's retry falls due, and the scheduler dials no second.
+///
+/// The far end is known by a circuit through relay ONE at a closed port:
+/// the first dial fails at the hop, which holds the route and leaves the
+/// peer's retry waiting on relay one. A `Dial` of the far end's circuit
+/// through relay TWO is admitted -- a hold is the relay's -- and stays in
+/// flight for 2 s, since relay two speaks no Identify. Inside that window
+/// relay one is connected directly, which makes the retry due at once;
+/// the scheduler's dial would be a second circuit, through relay one. The
+/// control: relay two sees the command's circuit, the one dial that was
+/// asked for first.
+#[tokio::test]
+async fn the_scheduler_dials_no_circuit_while_another_origins_circuit_is_in_flight() {
+    let one = Relay::identifying().await;
+    let two = Relay::silent().await;
+    let far = new_peer();
+    // Relay one is data-plane too, so the test can dial it directly.
+    let (mut dialer, me) = dialer_with(
+        SubstrateConfig::default(),
+        trust(&[&far, &one.peer], &[&one.peer, &two.peer]),
+    );
+
+    fail_at_the_hop(&mut dialer, &far, &one.peer).await;
     assert_eq!(
-        asked_two.requests(pid(&dialer_peer), pid(&far_peer)),
+        dialer
+            .dial(far.clone(), two.circuit_to(&far))
+            .await
+            .expect("the command reaches the task"),
+        Ok(()),
+        "a circuit through another relay is admitted"
+    );
+    connect(&mut dialer, &one).await;
+    assert!(
+        drive_until(&mut dialer, PATIENCE, || two.requests(&me, &far) > 0).await,
+        "relay two was never asked"
+    );
+    drive_for(&mut dialer, WINDOW).await;
+    assert_eq!(
+        two.requests(&me, &far),
         1,
-        "the control: the command's circuit reached relay two once: {asked_two:?}"
+        "the control: the command's circuit reached relay two once"
     );
     assert_eq!(
-        asked_one.requests(pid(&dialer_peer), pid(&far_peer)),
+        one.requests(&me, &far),
         0,
-        "the scheduler's retry dialled a second circuit while the first was in flight: {asked_one:?}"
+        "the scheduler's retry dialled a second circuit while the first was in flight"
+    );
+    dialer.shutdown().await.expect("shutdown");
+}
+
+/// A RETRY PASSED OVER SPENDS NONE OF THE TICK'S BUDGET. The scheduler
+/// holds a budget of one and a tick an hour long, so every retry here is
+/// a wake's, and the one slot is all there is. `far`'s retry falls due at
+/// relay one's connection while a command's circuit dial to `far` is in
+/// flight through silent relay two; `other`'s falls due after it, at
+/// relay three's. Taken and released, `far`'s retry spent the slot and
+/// `other` waited for the tick; passed over, `other` is dialled at once --
+/// relay three is asked, which is the control that the slot was there.
+#[tokio::test]
+async fn a_retry_behind_a_circuit_dial_in_flight_spends_no_budget() {
+    let one = Relay::identifying().await;
+    let two = Relay::silent().await;
+    let three = Relay::identifying().await;
+    let (far, other) = (new_peer(), new_peer());
+    let (mut dialer, me) = dialer_with(
+        SubstrateConfig {
+            retry_tick: Duration::from_secs(3_600),
+            max_retries_per_tick: 1,
+            ..SubstrateConfig::default()
+        },
+        trust(
+            &[&far, &other, &one.peer, &three.peer],
+            &[&one.peer, &two.peer, &three.peer],
+        ),
+    );
+
+    fail_at_the_hop(&mut dialer, &far, &one.peer).await;
+    fail_at_the_hop(&mut dialer, &other, &three.peer).await;
+    assert_eq!(
+        dialer
+            .dial(far.clone(), two.circuit_to(&far))
+            .await
+            .expect("the command reaches the task"),
+        Ok(())
+    );
+    connect(&mut dialer, &one).await;
+    connect(&mut dialer, &three).await;
+    assert!(
+        drive_until(&mut dialer, WINDOW, || three.requests(&me, &other) > 0).await,
+        "the retry due behind the passed-over one was not dialled: the slot was spent"
+    );
+    assert_eq!(
+        one.requests(&me, &far),
+        0,
+        "and the passed-over retry dialled nothing"
+    );
+    dialer.shutdown().await.expect("shutdown");
+}
+
+/// A RETRY PASSED OVER IS NOT STRANDED: the circuit dial it was passed
+/// over for FAILS -- relay two denies it, the far end holding no
+/// reservation -- and the scheduler dials the peer again, within the
+/// retry delay that failure set and the patience beside it. What a claim
+/// held for a dial the scheduler does not own would never do.
+#[tokio::test]
+async fn a_retry_passed_over_for_a_circuit_dial_that_fails_is_still_made() {
+    let one = Relay::identifying().await;
+    let two = Relay::silent().await;
+    let far = new_peer();
+    let (mut dialer, me) = dialer_with(
+        SubstrateConfig::default(),
+        trust(&[&far, &one.peer], &[&one.peer, &two.peer]),
+    );
+
+    fail_at_the_hop(&mut dialer, &far, &one.peer).await;
+    assert_eq!(
+        dialer
+            .dial(far.clone(), two.circuit_to(&far))
+            .await
+            .expect("the command reaches the task"),
+        Ok(())
+    );
+    connect(&mut dialer, &one).await;
+    assert!(
+        drive_until(&mut dialer, PATIENCE, || two.requests(&me, &far) == 1).await,
+        "the command's circuit never reached relay two"
+    );
+    assert_eq!(one.requests(&me, &far), 0, "passed over meanwhile");
+    assert!(
+        drive_until(&mut dialer, RETRY + PATIENCE, || {
+            one.requests(&me, &far) + two.requests(&me, &far) > 1
+        })
+        .await,
+        "the peer was never dialled again after the circuit dial failed"
     );
     dialer.shutdown().await.expect("shutdown");
 }
@@ -356,28 +519,13 @@ async fn the_scheduler_dials_no_circuit_while_another_origins_circuit_is_in_flig
 /// what was asked.
 #[tokio::test]
 async fn a_command_makes_no_second_circuit_dial_while_one_is_in_flight() {
-    let relay_keys = identity::Keypair::generate_ed25519();
-    let relay_peer = identity_of(&relay_keys);
-    let mut relay = silent_relay(relay_keys);
-    let relay_addr = bound(&mut relay).await;
-    let far_peer = ProfileIdentity::generate()
-        .transport_identity()
-        .expect("peer id");
-    let dialer_id = ProfileIdentity::generate();
-    let dialer_peer = dialer_id.transport_identity().expect("peer id");
-    let mut dialer = SwarmRuntime::start(
-        &dialer_id,
-        SubstrateConfig {
-            relay_client: Some(client_without_relays()),
-            ..SubstrateConfig::default()
-        },
-        trust(&[&far_peer], &[&relay_peer]),
-    )
-    .expect("the dialer starts");
-    let circuit = circuit_of(&relay_addr, &relay_peer, &far_peer);
+    let relay = Relay::silent().await;
+    let far = new_peer();
+    let (mut dialer, me) = dialer_with(SubstrateConfig::default(), trust(&[&far], &[&relay.peer]));
+    let circuit = relay.circuit_to(&far);
     assert!(
         dialer
-            .add_address(far_peer.clone(), circuit.clone())
+            .add_address(far.clone(), circuit.clone())
             .await
             .expect("answered"),
         "the operator's circuit route is booked"
@@ -385,54 +533,34 @@ async fn a_command_makes_no_second_circuit_dial_while_one_is_in_flight() {
 
     assert_eq!(
         dialer
-            .dial(far_peer.clone(), circuit.clone())
+            .dial(far.clone(), circuit.clone())
             .await
             .expect("answered"),
         Ok(()),
         "the first circuit dial is admitted"
     );
     assert_eq!(
-        dialer.dial_peer(far_peer.clone()).await.expect("answered"),
+        dialer.dial_peer(far.clone()).await.expect("answered"),
         Ok(()),
         "DialPeer joins the circuit dial in flight"
     );
     assert_eq!(
         dialer
-            .dial(far_peer.clone(), circuit.clone())
+            .dial(far.clone(), circuit.clone())
             .await
             .expect("answered"),
         Ok(()),
         "a second Dial joins it too"
     );
-    let mut asked = Asked::default();
-    let deadline = tokio::time::Instant::now() + PATIENCE;
-    while asked.requests(pid(&dialer_peer), pid(&far_peer)) == 0 {
-        tokio::select! {
-            _ = dialer.next_event() => {}
-            event = relay.select_next_some() => {
-                if let Libp2pSwarmEvent::Behaviour(SilentRelayEvent::Relay(e)) = &event {
-                    asked.note(e);
-                }
-            }
-            () = tokio::time::sleep_until(deadline) => panic!("the relay was never asked"),
-        }
-    }
-    let quiet = tokio::time::Instant::now() + WINDOW;
-    loop {
-        tokio::select! {
-            _ = dialer.next_event() => {}
-            event = relay.select_next_some() => {
-                if let Libp2pSwarmEvent::Behaviour(SilentRelayEvent::Relay(e)) = &event {
-                    asked.note(e);
-                }
-            }
-            () = tokio::time::sleep_until(quiet) => break,
-        }
-    }
+    assert!(
+        drive_until(&mut dialer, PATIENCE, || relay.requests(&me, &far) > 0).await,
+        "the relay was never asked"
+    );
+    drive_for(&mut dialer, WINDOW).await;
     assert_eq!(
-        asked.requests(pid(&dialer_peer), pid(&far_peer)),
+        relay.requests(&me, &far),
         1,
-        "a second circuit was asked for while the first dial was in flight: {asked:?}"
+        "a second circuit was asked for while the first dial was in flight"
     );
     dialer.shutdown().await.expect("shutdown");
 }

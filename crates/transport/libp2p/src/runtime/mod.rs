@@ -2216,7 +2216,20 @@ impl SwarmRuntime {
                         for send in held_sends.take_expired(now) {
                             let _ = send.reply.send(Err(DirectError::PeerUnreachable));
                         }
-                        let due = manager.take_due_retries(now, retry_budget);
+                        // A PEER WITH A CIRCUIT DIAL IN FLIGHT IS PASSED
+                        // OVER, not taken: its retry would only join that
+                        // dial (`attempt_dial`), and taken and released
+                        // it led every later take of the tick, its due
+                        // time the oldest, spending the budget a retry
+                        // due behind it needed (ADR-0011 A 2026-11-14's
+                        // 30 s). The dial's own settlement decides the
+                        // retry; `take_due_retries_passing_over` says why
+                        // neither clearing nor holding the claim would.
+                        // Pinned by `one_circuit_per_peer.rs`'s
+                        // `a_retry_behind_a_circuit_dial_in_flight_spends_no_budget`.
+                        let due = manager.take_due_retries_passing_over(now, retry_budget, |p| {
+                            in_flight.dials_circuit_to(p)
+                        });
                         retry_budget = retry_budget.saturating_sub(due.len());
                         for peer in due {
                             // NOT THIS SCHEDULER'S TO REACH. A failed
@@ -2347,20 +2360,14 @@ impl SwarmRuntime {
                                     origin,
                                     now,
                                 ) {
-                                    // A CIRCUIT DIAL TO THE PEER IS IN
-                                    // FLIGHT, another origin's: this
-                                    // retry dials no second one
-                                    // (`attempt_dial`), and walks on to
-                                    // the peer's other routes. Nothing
-                                    // here owns a ticket, so with none
-                                    // started the claim is released
-                                    // (`retry_claim`): the circuit's own
-                                    // settlement clears the retry or
-                                    // schedules the next, and a tick
-                                    // finds it again meanwhile. Holding
-                                    // the claim instead would strand it,
-                                    // since only the scheduler's own
-                                    // ticket settles a claim.
+                                    // NOT REACHED from the take above,
+                                    // which passes over a peer with a
+                                    // circuit dial in flight, and this
+                                    // walk breaks at the first dial it
+                                    // starts. Should a join come, the
+                                    // walk goes on to the peer's other
+                                    // routes and, with none started, the
+                                    // claim is released (`retry_claim`).
                                     Ok(dialing::Dialled::Joined) => {}
                                     Ok(dialing::Dialled::Started) => {
                                         // A ticket now owns the claim:
