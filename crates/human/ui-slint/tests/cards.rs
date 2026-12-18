@@ -2228,7 +2228,7 @@ fn the_own_card_refuses_an_empty_name_in_place_and_saves_a_valid_one() {
 /// The Save under way ended as `end` says, as the facade side tells it,
 /// and the root's turn after the update: the view drawn, then what it
 /// raised taken and applied -- a letting go of the editor applied as
-/// model_side applies it.
+/// `model_side` applies it.
 fn save_ends(view: &mut View, model: &mut UiModel, end: OwnSaveEnd) -> Vec<Intent> {
     model.own_save_ended(end);
     view.render(model);
@@ -7351,7 +7351,7 @@ fn page_turn(view: &mut View, model: &mut UiModel, behind: &UiModel) -> (Vec<Int
 }
 
 /// [`page_turn`] with each model starting the Save its take raised, as
-/// model_side starts it in the model the Save is made on: the front's, or
+/// `model_side` starts it in the model the Save is made on: the front's, or
 /// the page's own.
 fn save_turn(
     view: &mut View,

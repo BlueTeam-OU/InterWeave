@@ -798,17 +798,13 @@ pub(crate) struct CardScreens {
     /// numbered it: a number above it is announced once, while the editor
     /// is shown (design 5.2, "Focus and speech in the photo step").
     own_said_taken: HashMap<String, u64>,
-    /// The shown editor follows a Save of its card: from its press, or
-    /// from a render that finds one under way, until a render after the
-    /// model applied it finds it ended (`View::render_own_save`).
-    own_save_watched: bool,
+    /// Where the shown editor stands with a Save of its card
+    /// (`View::render_own_save`).
+    own_save_view: EditorSave,
     /// A written Save closed the editor and owes its model the editor's
     /// letting go: `true` for the model of a page behind the front
     /// (`View::take_own_save_owed`).
     own_save_owed: Option<bool>,
-    /// Where a Save that wrote nothing puts focus, asked at the next
-    /// render (`View::render_own_save`).
-    own_focus_owed: Option<&'static str>,
     /// The photo the editor's circle was last given, once it was given
     /// one: redrawn whenever what it should show changes, a saved card's
     /// photo included, not only when the step does (#449 F1).
@@ -875,6 +871,22 @@ pub(crate) struct CardScreens {
     /// Move's dialog as last drawn: its id and whether it was the
     /// confirmation, so its first focus is asked once per stage.
     move_shown: Option<(u64, bool)>,
+}
+
+/// Where the shown own card editor stands with a Save of its card
+/// (`View::render_own_save`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum EditorSave {
+    /// No Save followed.
+    #[default]
+    Idle,
+    /// It follows a Save: from its press, or from a render that finds one
+    /// under way, until a render after the model applied it finds it
+    /// ended.
+    Following,
+    /// The Save it followed wrote nothing: the next render asks focus on
+    /// this control, which the render that drew the ending made.
+    FocusOwed(&'static str),
 }
 
 /// Which page a Move or its Undo opened.
@@ -1337,7 +1349,7 @@ impl View {
         // Save: what is written is what the person saw when they chose it
         // (design 5.2, "While Save runs";
         // `a_save_keeps_the_editor_open_until_it_is_written`).
-        if self.cards.own_save_watched {
+        if self.cards.own_save_view == EditorSave::Following {
             return Vec::new();
         }
         match input {
@@ -1439,7 +1451,10 @@ impl View {
         // A second activation does nothing: not even the input rules,
         // whose lines would change what the person saw when they chose it
         // (`a_save_keeps_the_editor_open_until_it_is_written`).
-        if shown && (self.cards.own_save_watched || model.own_save() == OwnSaveState::Saving) {
+        if shown
+            && (self.cards.own_save_view == EditorSave::Following
+                || model.own_save() == OwnSaveState::Saving)
+        {
             return Vec::new();
         }
         let given = given.trim().to_owned();
@@ -1478,7 +1493,7 @@ impl View {
             // Followed until it ends; focus on Save, which keeps it while
             // the controls around it go inert -- a Save chosen by Enter in
             // a field would otherwise lose it with the field.
-            self.cards.own_save_watched = true;
+            self.cards.own_save_view = EditorSave::Following;
             self.focus_key("own-save".to_owned());
             return vec![save];
         }
@@ -1507,19 +1522,21 @@ impl View {
         // which a control made in the same render does not see
         // (`View::focus_key_after_draw`; desktop-e2e's card_save.rs,
         // `a_save_the_store_refuses_leaves_the_editor_open_with_its_line`).
-        if let Some(to) = self.cards.own_focus_owed.take()
-            && shown
-        {
-            self.focus_key_after_draw(to.to_owned());
+        if let EditorSave::FocusOwed(to) = self.cards.own_save_view {
+            self.cards.own_save_view = EditorSave::Idle;
+            if shown {
+                self.focus_key_after_draw(to.to_owned());
+            }
         }
+        let following = self.cards.own_save_view == EditorSave::Following;
         if !shown {
-            self.cards.own_save_watched = false;
+            self.cards.own_save_view = EditorSave::Idle;
         } else if state == OwnSaveState::Saving {
             // One the editor did not start -- a Save held for a page left,
             // the editor opened again -- is followed as its own.
-            self.cards.own_save_watched = true;
-        } else if self.cards.own_save_watched && !self.cards.rendering_in_take {
-            self.cards.own_save_watched = false;
+            self.cards.own_save_view = EditorSave::Following;
+        } else if following && !self.cards.rendering_in_take {
+            self.cards.own_save_view = EditorSave::Idle;
             match state {
                 OwnSaveState::Saved => self.own_save_written(window),
                 OwnSaveState::NotSaved(line) => {
@@ -1529,7 +1546,7 @@ impl View {
                         "own-not-saved"
                     };
                     if !window.invoke_own_save_ended(false, to.into()) {
-                        self.cards.own_focus_owed = Some(to);
+                        self.cards.own_save_view = EditorSave::FocusOwed(to);
                         self.wake_after(std::time::Duration::ZERO);
                     }
                 }
@@ -1537,7 +1554,7 @@ impl View {
                 OwnSaveState::Idle | OwnSaveState::Saving => {}
             }
         }
-        let saving = shown && self.cards.own_save_watched;
+        let saving = shown && self.cards.own_save_view == EditorSave::Following;
         window.set_own_saving(saving);
         window.set_own_saving_label(text(UiText::CardSaving).into());
         let line = match state {

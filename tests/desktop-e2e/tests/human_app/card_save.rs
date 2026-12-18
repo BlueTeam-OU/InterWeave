@@ -27,7 +27,7 @@
 //! saves again) and app-core's; `StorageDegraded` shown beside the line
 //! (the refusal raises it, and it is not read here); 28 (e), a kill while
 //! Save runs; a screen reader's own speech (announcements are read off
-//! the bus); the file dialog itself; TalkBack.
+//! the bus); the file dialog itself; Android's screen reader.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
