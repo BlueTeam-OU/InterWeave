@@ -261,6 +261,21 @@ impl InFlightTickets {
             .any(|t| t.peer() == Some(peer) && t.origin() == DialOrigin::RelayCircuit)
     }
 
+    /// Every peer an admitted circuit dial is in flight to, once each: the
+    /// peers [`Self::dials_circuit_to`] answers `true` for.
+    #[must_use]
+    pub fn circuit_dial_peers(&self) -> Vec<TransportIdentity> {
+        let mut peers: Vec<TransportIdentity> = self
+            .lock()
+            .values()
+            .filter(|t| t.origin() == DialOrigin::RelayCircuit)
+            .filter_map(|t| t.peer().cloned())
+            .collect();
+        peers.sort();
+        peers.dedup();
+        peers
+    }
+
     /// Take the ticket a settlement owns, if this dial was ours.
     #[must_use]
     pub fn settle(&self, id: ConnectionId) -> Option<DialTicket> {

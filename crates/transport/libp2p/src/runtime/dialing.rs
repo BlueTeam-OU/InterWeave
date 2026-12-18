@@ -1739,6 +1739,31 @@ pub(super) fn book_origin(address: &str, otherwise: DialOrigin) -> DialOrigin {
         .map_or(otherwise, |a| origin_for(&a, otherwise))
 }
 
+/// The origin the reconnect scheduler dials a book `address` under:
+/// `RelayCircuit` for a circuit route, its own otherwise. One function for
+/// the scheduler's walk and for its question whether a peer holds only
+/// circuit routes (`circuit_routes_only`), so the two cannot read a route
+/// differently.
+pub(super) fn retry_origin(address: &str) -> DialOrigin {
+    book_origin(address, DialOrigin::ConnectionManager)
+}
+
+/// Whether every dial candidate the scheduler's walk would try for `peer`
+/// is a circuit route: read as the walk reads them
+/// (`ConnectionManager::dial_candidates`, [`retry_origin`]). Such a peer's
+/// retry, with a circuit dial to it in flight, would only join that dial;
+/// one with a direct route would dial it (#938 review F2).
+pub(super) fn circuit_routes_only(
+    manager: &ConnectionManager,
+    peer: &TransportIdentity,
+    now_ms: u64,
+) -> bool {
+    manager
+        .dial_candidates(peer, now_ms)
+        .iter()
+        .all(|address| retry_origin(address) == DialOrigin::RelayCircuit)
+}
+
 /// The origin a connection's retention is asked under: `RelayCircuit`
 /// for one that runs over a circuit, whatever dialled it or answered
 /// it -- the far end of a circuit is an application destination and
