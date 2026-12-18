@@ -180,7 +180,8 @@ async fn the_rule_takes_no_pending_add_record_and_never_the_first_identity() {
 /// A Remove that ended not finished, and was applied later, makes its
 /// identity leave at the next list that lacks it: the Remove dialog's
 /// opening is such a moment. It was in front, so the default comes in
-/// front.
+/// front, and the last-front row names it (STATE.md, A 2026-12-18).
+/// Mutation: `unhold` without its write -- the row reads none.
 #[tokio::test]
 async fn a_remove_applied_late_makes_the_identity_leave_at_the_next_list() {
     let device = Device::new(2);
@@ -222,6 +223,14 @@ async fn a_remove_applied_late_makes_the_identity_leave_at_the_next_list() {
     assert_eq!(left(&told), std::slice::from_ref(&a), "{told:?}");
     assert!(!holds(&roster, &a));
     assert_eq!(roster.front(), &b, "the default in front");
+    assert_eq!(
+        device
+            .open(StoreOptions::default())
+            .last_front()
+            .expect("the row reads"),
+        Some(b),
+        "the row names it, the Remove's delete having taken the one naming a"
+    );
 }
 
 /// A list that names another default moves the roster's: the held list

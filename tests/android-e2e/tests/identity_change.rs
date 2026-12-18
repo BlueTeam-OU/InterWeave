@@ -288,8 +288,8 @@ fn a_name_saved_on_an_added_identitys_page_renames_it_on_the_phone() {
 /// the row state over the real embedded host, which android-platform
 /// asserts in
 /// `the_first_turned_off_is_listed_off_and_a_start_with_no_front_recorded_puts_the_default_in_front`,
-/// which also proves the start with no front recorded puts the default
-/// in front; nor that the runtime stops serving the first's endpoint (no
+/// which also proves that a start whose row names no identity held puts
+/// the default in front; nor that the runtime stops serving the first's endpoint (no
 /// peer here).
 #[test]
 #[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL naming it; Creates an identity and Removes it"]

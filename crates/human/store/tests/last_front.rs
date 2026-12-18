@@ -2,7 +2,8 @@
 // Copyright 2026 Andrea Benetton
 //! The identity last in front (STATE.md, one client process, several
 //! identities, A 2026-11-25): one content-free `settings` row, the
-//! `EndpointId` and nothing else, written at the switch. The client's, not
+//! `EndpointId` and nothing else, written by the root whenever an identity
+//! comes in front (A 2026-12-18; when is the root's). The client's, not
 //! an identity's: every handle of one open reads the one row. What a
 //! missing row, or one naming an identity the client does not hold,
 //! resolves to is the root's (`interweave-human-app-core`'s roster), not
@@ -22,7 +23,7 @@ fn open(path: &std::path::Path) -> HumanStore {
     HumanStore::open(path, &endpoint_id("human"), StoreOptions::default()).expect("opens")
 }
 
-/// A store never switched holds no row; a write is read back, a second
+/// A store never written holds no row; a write is read back, a second
 /// write replaces it, and the row outlives a reopen. Mutation:
 /// `set_last_front` writing under another key -- the read finds none.
 #[test]
@@ -30,7 +31,7 @@ fn the_last_front_row_is_absent_then_written_replaced_and_kept() {
     let dir = common::private_tempdir();
     let path = dir.path().join("state").join("human.sqlite3");
     let mut store = open(&path);
-    assert_eq!(store.last_front().expect("read"), None, "never switched");
+    assert_eq!(store.last_front().expect("read"), None, "never written");
 
     store
         .set_last_front(&endpoint_id("second"))
@@ -43,7 +44,7 @@ fn the_last_front_row_is_absent_then_written_replaced_and_kept() {
     assert_eq!(
         store.last_front().expect("read"),
         Some(endpoint_id("human")),
-        "the newer switch replaces the row"
+        "the newer write replaces the row"
     );
     drop(store);
 
