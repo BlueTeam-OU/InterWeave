@@ -2005,12 +2005,12 @@ shows depends on the photo's state (§5.4.1 defines a local choice):
 A line whose time the store does not hold is not drawn, rather than
 drawn with an empty `{date}` ("Name you entered, "). In the store as
 built on main on 2026-12-18 (`crates/human/store`, contacts), each
-write that leaves a name or a photo in place records its time, and the
-two time columns came with schema v9, so a line has no time only for a
-contact stored before v9. An Accept that removes a card's photo clears
-the photo's source and time with it; that contact has no photo and no
-recorded source, which is the last state in the list above, with no
-photo line.
+write of a name or a photo records its time, Remove photo included. An
+Accept that removes a card's photo does not: it clears the photo's
+source and time with the photo. The contact then has no photo and no
+recorded source, the last state in the list above, which shows no
+photo line. The two time columns came with schema v9, so a line has no
+time only for a contact stored before v9.
 
 **Remove photo**: at once, snackbar `ConfirmPhotoRemoved` with Undo
 (writes the bytes back). After Remove photo, the contact has no photo by a local
@@ -2789,17 +2789,17 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     records as the person's (the page's only photo control is Remove
     photo, and its Undo restores the photo's earlier source). Each is
     checked in a test through the model's state (ui-model or ui-slint):
-    no photo line for the first, no line at all, never a line ending
-    in ", ", for the second, and `ContactPhotoChosen` with its day for
+    no photo line for the first; no line at all, never a line ending
+    in ", ", for the second; and `ContactPhotoChosen` with its day for
     the third.
-    Not met on main at f2eb7ac1e: a card's and a provenance line's
-    `{date}` takes the short date, not `DateFull`; a value with no
-    recorded time is drawn with an empty `{date}`; and a photo with no
-    recorded source shows `ContactPhotoChosen`
+    Not met on main at f2eb7ac1e: the `{date}` in `CardReceivedAt` and
+    in each provenance line is the short date, not `DateFull`; a value
+    with no recorded time is drawn with an empty `{date}`; and a photo
+    with no recorded source shows `ContactPhotoChosen`
     (`crates/human/ui-slint/src/cards.rs`, the contact page and the
     proposal's received line). rust-ui-dev-01's #933, open at
-    da6291149, builds `DateFull` for these lines; the other two are
-    not built there.
+    da6291149, gives these lines `DateFull`; it does not fix the other
+    two.
 
 ### 9.1 `human-client-ui.md` §13 criteria
 

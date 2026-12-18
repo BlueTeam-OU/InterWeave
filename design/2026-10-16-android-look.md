@@ -994,10 +994,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     shown, on one line or wrapped (inside the word when the word is
     wider than its line), never cut with an ellipsis, and the ⋮ keeps
     its 48 dp target beside it (§8). With two or more identities, the identities
-    note's acceptance 26 is the check. The one-identity clause is not
-    met on main at f2eb7ac1e: with no switch the bar keeps the title on
-    one line and cuts it (`crates/human/ui-slint/ui/app.slint`, the
-    Chats bar).
+    note's acceptance 26 is the check. The check with one identity held
+    is not met on main at f2eb7ac1e: when the bar has no switch, it
+    keeps the title on one line and cuts it
+    (`crates/human/ui-slint/ui/app.slint`, the Chats bar).
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
 18. Under "Remove animations" no ripple plays.
