@@ -14,7 +14,7 @@
 
 mod common;
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{Destination, Origin, Received};
 use interweave_human_core::RowId;
@@ -1217,6 +1217,67 @@ fn a_separator_wraps_in_a_narrow_window() {
     );
 }
 
+/// ux-designer-01's ruling (REPLY 01a28688): a Chats row's time takes at
+/// most a third of the row's text area and wraps at a space past it, so
+/// the name keeps the rest; under the cap it takes its natural width on
+/// one line. Seen at 200 % on 320 px, the look note's own case, and at
+/// 100 % on 360 px. Mutation: the time column without its `max-width`.
+#[test]
+fn a_long_row_time_wraps_and_leaves_the_name_room() {
+    let mut model = UiModel::new();
+    // A year and a week before NOW: "Fri 10 Oct 2025".
+    model.received(received(1, "hi", NOW - 372 * DAY));
+    let mut view = view();
+    view.render(&model);
+    let time = |view: &View, rtl: bool| {
+        let id = if rtl {
+            "AppWindow::row-time-rtl"
+        } else {
+            "AppWindow::row-time"
+        };
+        let found: Vec<_> = ElementQuery::from_root(view.window())
+            .match_id(id)
+            .find_all();
+        assert_eq!(found.len(), 1, "one row time, {id}");
+        found[0].size()
+    };
+    for rtl in [false, true] {
+        view.window().set_rtl(rtl);
+        let font = |px: f32| {
+            i_slint_core::window::WindowInner::from_pub(view.window().window())
+                .context()
+                .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(
+                    px,
+                )));
+        };
+        font(14.0);
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(360.0, 800.0));
+        slint::platform::update_timers_and_animations();
+        let at_100 = time(&view, rtl);
+        assert!(
+            at_100.width < (360.0 - 88.0) / 3.0,
+            "under the cap: {at_100:?}"
+        );
+        font(28.0);
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(320.0, 800.0));
+        slint::platform::update_timers_and_animations();
+        let at_200 = time(&view, rtl);
+        let cap = (320.0 - 88.0) / 3.0;
+        assert!(at_200.width <= cap + 0.5, "capped at {cap}: {at_200:?}");
+        // Twice the text size on one line would be twice the height: more
+        // than that is a second line.
+        assert!(
+            at_200.height > 3.0 * at_100.height,
+            "wrapped: {at_200:?} against {at_100:?} at 100 %"
+        );
+        font(14.0);
+    }
+}
+
 /// Section 5.2 and ux-designer-01's ruling (REPLY 01a14817): every shown
 /// time follows the platform's 12- or 24-hour setting, read at each render.
 #[test]
@@ -1241,7 +1302,8 @@ fn times_follow_the_platforms_hour_setting() {
         ..TouchSettings::default()
     });
     view.render(&model);
-    assert_eq!(time(&view), "2:29 PM");
+    // Held whole in the row by a no-break space (`list_time`).
+    assert_eq!(time(&view), "2:29\u{a0}PM");
     view.set_touch_settings(TouchSettings::default());
     view.render(&model);
     assert_eq!(time(&view), "14:29");

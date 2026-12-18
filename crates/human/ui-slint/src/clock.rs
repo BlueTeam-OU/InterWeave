@@ -58,11 +58,18 @@ impl Clock {
     /// The list's time for a message at `at_ms`: its clock time today,
     /// `Yesterday`, else the short date (`row_date`), the last week's
     /// days included (look spec section 5.2).
+    ///
+    /// The row's time column wraps at a space once it reaches its cap (a
+    /// third of the row's text), so a time of day and a day's word are
+    /// held whole with no-break spaces: "1:05 PM" never splits, while a
+    /// date wraps between its words
+    /// (`a_row_time_of_day_never_breaks_and_a_date_may`).
     pub(crate) fn list_time(&self, at_ms: u64) -> String {
         let local = self.local(at_ms);
+        let whole = |text: String| text.replace(' ', "\u{a0}");
         match local.day {
-            Day::Today => clock_text(local.hour, local.minute, self.hour24),
-            day => near_day(day).unwrap_or_else(|| self.row_date(at_ms)),
+            Day::Today => whole(clock_text(local.hour, local.minute, self.hour24)),
+            day => near_day(day).map_or_else(|| self.row_date(at_ms), whole),
         }
     }
 
@@ -353,6 +360,21 @@ mod tests {
             "Friday, 24 October 2025"
         );
         assert_eq!(clock.full_date(NOW - 160 * DAY), "Sunday, 17 May 2026");
+    }
+
+    // A row's time of day is one unbreakable run, so the capped column
+    // never puts "PM" under "1:05"; a date keeps its plain spaces to wrap
+    // at. Mutation: `list_time` without `whole`.
+    #[test]
+    fn a_row_time_of_day_never_breaks_and_a_date_may() {
+        const DAY: u64 = 86_400_000;
+        // 2026-10-24 13:05 UTC.
+        const NOW: u64 = 1_792_843_200_000 + 3_900_000;
+        let mut clock = Clock::new(|| NOW, |_| 0);
+        clock.hour24 = false;
+        assert_eq!(clock.list_time(NOW), "1:05\u{a0}PM");
+        assert_eq!(clock.time_text(NOW), "1:05 PM", "control: elsewhere plain");
+        assert_eq!(clock.list_time(NOW - 372 * DAY), "Fri 17 Oct 2025");
     }
 
     #[test]
