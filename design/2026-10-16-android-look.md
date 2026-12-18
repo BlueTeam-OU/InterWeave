@@ -251,7 +251,8 @@ From the top:
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
   - the **name** in body large (today's "...x6gY6Eri / human"), bold
-    when the conversation has unread messages;
+    when the conversation has unread messages, on one line, cut with an
+    ellipsis where it meets the time column;
   - the **last message** under it in body medium, one line, cut with an
     ellipsis (§5.2);
   - at the end, the **time** of the last message in body small and,
@@ -260,6 +261,24 @@ From the top:
     badge. When the last message is the person's own and still
     pending and nothing is unread, a clock icon takes the badge's
     place; with unread messages the badge shows, never the clock.
+  - **The time column** (the time, with the badge or the clock under
+    it) takes its text's own width up to a third of the row's text
+    area, the row less its two 16 dp side paddings, the 40 dp avatar
+    and the 16 dp gap after it. Past that third the time wraps at its
+    spaces ("Fri 17 Oct 2025" over two or three lines), and the name
+    and the last message keep the rest of the width. A time of day
+    ("11:59 PM") and "Yesterday" never break. Where one of them is
+    wider than the third, as at 200 % on a 320 dp screen, the column
+    takes that piece's width: the time is never cut and never broken
+    inside a piece, and the name is cut instead. Right to left, the
+    column sits at the left edge, under the same cap. A row with no
+    time (a joined channel with no post yet, §5.2) has the badge alone
+    there, if any. Why: a row whose name shows only as "…" cannot be
+    told from its neighbours (WCAG 1.4.4, resize text). The long
+    date-with-year form did that at 200 % on 320 dp. A third keeps
+    the most of the name a date with a year allows. (Ruled 2026-12-18
+    on rust-ui-dev-01's question, REPLY 01a28688. The case of a whole
+    piece wider than the third was settled in this revision.)
 - **The selected conversation** (a wide screen shows the list and the
   conversation side by side) takes `primary-container` as its fill and
   a 4 dp bar in `primary` along its start edge, so it is not shown by
@@ -590,11 +609,15 @@ From the top:
 
 ## 8. Edge cases
 
-- **System font size 200 %.** The list item grows in height and nothing
-  is cut, apart from the subtitle's one line. A menu item's label
-  wraps rather than being cut. The app bar's title takes one line, cut
-  with an ellipsis; Chats' connectivity subtitle takes one line and
-  its short texts fit without one (Android review F7). Every control keeps its 48 dp target.
+- **System font size 200 %.** The list item grows in height. On it,
+  only the name and the last message are cut, each on one line with an
+  ellipsis, and the time wraps inside its column (§5, the time column).
+  An earlier revision said nothing on the list item was cut but the
+  last message. That was never true of the name, which was already cut
+  beside "11:59" (rust-ui-dev-01's screenshots, 2026-12-18). A menu
+  item's label wraps rather than being cut. The app bar's title takes
+  one line, cut with an ellipsis; Chats' connectivity subtitle takes
+  one line and its short texts fit without one (Android review F7). Every control keeps its 48 dp target.
 - **A very long message.** The bubble wraps. It never widens the list.
 - **A message with no text** (only a part this client cannot show). The
   bubble shows the existing placeholder text, in `on-surface-variant`.
@@ -892,8 +915,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     above the bottom of the safe area on the Chats list and in a
     conversation with network access withheld, and in an RTL locale has its text at the
     start and Undo at the end.
-16. At 200 % font size nothing overlaps or is cut, apart from the
-    one-line subtitles' ellipsis.
+16. At 200 % font size nothing overlaps, and nothing is cut apart
+    from the one-line texts §8 names as cut. On a 320 dp screen at
+    200 %, a Chats row whose time is a date with a year shows that date whole over
+    more than one line, in a column no wider than a third of the text
+    area (§5), with at least the first letter of the name before its
+    ellipsis. A row whose time is "Yesterday", and a row at "11:59 PM"
+    in the 12-hour setting, each show that piece whole on one line,
+    with the name beside it. The same holds right to left. A desktop
+    window 320 px wide with the font at 200 % checks the layout. The
+    run on the phone, with Android's renderer and fonts, is owed, and
+    this item is not met until it is taken.
+    As of rust-ui-dev-01's #933 at e3d4c4e75, its view test of the cap
+    tries only a date with a year.
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
 18. Under "Remove animations" no ripple plays.
