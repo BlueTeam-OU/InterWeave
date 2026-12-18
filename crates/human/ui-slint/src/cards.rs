@@ -714,6 +714,10 @@ pub(crate) struct CardScreens {
     /// Where each drawn card row sits among the messages: the message it
     /// follows and its day separator, as last drawn.
     proposal_places: Vec<(i32, String)>,
+    /// The platform's 12- or 24-hour setting the rows were drawn in: each
+    /// row's `CardReceivedAt` time is in it, so a change draws them again
+    /// (`a_cards_received_time_follows_the_hour_setting`).
+    proposals_hour24: Option<bool>,
     proposals: Option<Rc<VecModel<ProposalRow>>>,
     /// Each drawn row's card and whether it is a confirmation row, in the
     /// order drawn: the rows are updated in place by it, so a touch on a
@@ -2553,7 +2557,10 @@ impl View {
                 .proposals
                 .get_or_insert_with(|| Rc::new(VecModel::default())),
         );
-        if shown != self.cards.proposals_shown || places != self.cards.proposal_places {
+        if shown != self.cards.proposals_shown
+            || places != self.cards.proposal_places
+            || self.cards.proposals_hour24 != Some(self.clock.hour24)
+        {
             let mut answers = HashMap::new();
             let mut swipes = HashMap::new();
             let mut handles = HashMap::new();
@@ -2669,6 +2676,7 @@ impl View {
             self.cards.proposals_shown = shown;
             shared_after(&self.shared, &places);
             self.cards.proposal_places = places;
+            self.cards.proposals_hour24 = Some(self.clock.hour24);
         }
         window.set_proposals(ModelRc::from(rows));
         // Back from the contact a link opened: the link, drawn again; its

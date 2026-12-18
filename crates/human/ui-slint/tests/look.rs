@@ -1457,6 +1457,36 @@ fn a_bubbles_time_of_day_is_drawn_unbroken() {
     );
 }
 
+/// Look note section 9: a bubble's time follows the platform's 12- or
+/// 24-hour setting at the next render, there and back, as the list's
+/// times do: a message received at 14:29 reads "14:29", "2:29\u{a0}PM",
+/// then "14:29". Mutation: `placement`'s time filled with the 24-hour
+/// form whatever the setting.
+#[test]
+fn a_bubbles_time_follows_the_hour_setting() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.received(received(1, "hi", NOW - MINUTE));
+    let mut view = opened(&model, false);
+    let time = |view: &View| {
+        view.window()
+            .get_messages()
+            .row_data(0)
+            .expect("a bubble")
+            .time
+            .to_string()
+    };
+    assert_eq!(time(&view), "14:29", "24-hour until told");
+    for (hour24, drawn) in [(false, "2:29\u{a0}PM"), (true, "14:29")] {
+        view.set_touch_settings(TouchSettings {
+            hour24,
+            ..TouchSettings::default()
+        });
+        view.render(&model);
+        assert_eq!(time(&view), drawn, "once the setting is {hour24}");
+    }
+}
+
 /// Section 5.2 and ux-designer-01's ruling (REPLY 01a14817): every shown
 /// time follows the platform's 12- or 24-hour setting, read at each render.
 #[test]

@@ -1369,6 +1369,42 @@ fn a_cards_received_time_is_drawn_unbroken() {
     assert!(shows(&view, &line), "drawn: {line:?}");
 }
 
+/// Contact-cards section 5.4 and look note section 9: a card row's
+/// `CardReceivedAt` time is the time of day as a bubble shows it, so it
+/// follows the platform's 12- or 24-hour setting at the next render, as
+/// the list's times do -- there and back -- never keeping the form it was
+/// first drawn in. Mutation: the proposal rows rebuilt only when the cards
+/// or their places change.
+#[test]
+fn a_cards_received_time_follows_the_hour_setting() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    let mut view = conversation(&mut model);
+    let line = |time: &str| {
+        fill(
+            text(UiText::CardReceivedAt),
+            &[("date", "Saturday, 24 October 2026"), ("time", time)],
+        )
+    };
+    assert!(shows(&view, &line("12:00")), "24-hour until told");
+    for (hour24, time) in [(false, "12:00\u{a0}PM"), (true, "12:00")] {
+        view.set_touch_settings(TouchSettings {
+            hour24,
+            ..TouchSettings::default()
+        });
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(
+            shows(&view, &line(time)),
+            "{time:?} once the setting is {hour24}"
+        );
+    }
+}
+
 /// A card's whole-date separator at a large text size in a narrow window
 /// keeps the room of its wrapped lines inside the window, above the card:
 /// its space is measured at the width it is drawn at. Mutation: its
