@@ -13,8 +13,9 @@ use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
     AddDone, AddEnding, AddForm, AddIntent, AddValues, ChannelAct, ConnectGate, ConversationKey,
     FrontOutcome, HeldChange, HeldIdentity, HeldProblem, Identities, IdentityIntent, IdentityKey,
-    Intent, JoinOutcome, Leave, LeaveEnding, MigratedNotice, NotificationOpened, RemoveEnding,
-    StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
+    Intent, JoinOutcome, Leave, LeaveEnding, MigratedNotice, NotificationOpened, OwnSaveEnd,
+    OwnSaveState, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent,
+    WindowEvent, WindowInput,
 };
 use interweave_transport_api::{ChannelId, EndpointId};
 
@@ -1655,7 +1656,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// (identities §9): the model decides what it is
     /// ([`interweave_human_ui_model::Identities::open_notification`]) on
     /// a copy of the front's identities, as an act on the switch is
-    /// decided, and this carries it out. The notification of another
+    /// decided, and this carries it out. Over an unsaved card edit every
+    /// notification is held and asked first, so none of what follows is
+    /// carried out until Close without saving answers it
+    /// (`a_notification_that_switches_nothing_is_held_over_an_unsaved_edit`).
+    /// The notification of another
     /// identity brings that identity in front through [`Self::switch`]
     /// with the transition under way, so the old front's drain, the
     /// surface's call and the crossing are the switch's own; one with no
@@ -1787,6 +1792,19 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// left as they are, as the front's always were
     /// (`a_stop_reaches_the_identity_behind_as_it_does_the_front`).
     pub fn stopped(&mut self) {
+        self.fail_in_flight();
+        self.sessions_not_running();
+        self.daemon_seen(Some(false));
+    }
+
+    /// What [`Self::stopped`] does to commands alone: in every identity
+    /// held, in front or behind, each command in flight fails as
+    /// [`Failure::ServiceStopped`], and each Leave sent and not told ends
+    /// failed. No session notice and no daemon flag changes: a root whose
+    /// facade is gone for a reason that says nothing of the daemon (the
+    /// desktop's thread ended) frees what waits, and claims nothing about
+    /// the daemon (`fail_in_flight_ends_commands_and_leaves_the_session_as_it_was`).
+    pub fn fail_in_flight(&mut self) {
         self.stop_front();
         // Each identity behind is brought in front of its own fields for
         // the stop, as `apply_as` does, so one routine serves both.
@@ -1798,12 +1816,35 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
         self.behind = behind;
         self.leaves_failed();
-        self.daemon_seen(Some(false));
     }
 
-    /// The stop of [`Self::stopped`] for the model held in the front's
-    /// fields: its commands in flight failed and its session reading
-    /// "not running".
+    /// Draw the model now. For a root that changed it after its turn's
+    /// render (a command it failed) and has no further turn to draw it.
+    pub fn redraw(&mut self) {
+        self.surface.render(&self.model);
+    }
+
+    /// Every identity's session read as a fresh model's with no service:
+    /// re-opening, said as "not running" while nothing serves the profile.
+    fn sessions_not_running(&mut self) {
+        self.model
+            .client_event(ClientEvent::Session(SessionState::Reconnecting {
+                attempt: 0,
+                next_at: 0,
+            }));
+        let mut behind = std::mem::take(&mut self.behind);
+        for (_, held) in &mut behind {
+            held.model
+                .client_event(ClientEvent::Session(SessionState::Reconnecting {
+                    attempt: 0,
+                    next_at: 0,
+                }));
+        }
+        self.behind = behind;
+    }
+
+    /// The failing of [`Self::fail_in_flight`] for the model held in the
+    /// front's fields: its commands in flight failed.
     fn stop_front(&mut self) {
         let in_flight: Vec<InFlight> = self.in_flight.drain().collect();
         for waiting in in_flight {
@@ -1823,13 +1864,6 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 }),
             }
         }
-        // The session a model made with no service reads: re-opening, said
-        // as "not running" while nothing serves the profile.
-        self.model
-            .client_event(ClientEvent::Session(SessionState::Reconnecting {
-                attempt: 0,
-                next_at: 0,
-            }));
     }
 
     /// Every draft holding text ([`UiModel::drafts`]) of every identity
@@ -2136,6 +2170,23 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
     }
 
+    /// A Save of the own card ended: `Done` (`why` `None`) only once the
+    /// store wrote it (`FacadeSide`'s `own_saves_due`), what the editor
+    /// closes on; `Failed`, the editor keeps what it held and the line
+    /// above Save says why (contact-cards design 5.2). Any other command
+    /// changes nothing here.
+    fn own_save_told(&mut self, command: &Command, why: Option<Failure>) {
+        if !matches!(command, Command::SetOwnCard { .. }) {
+            return;
+        }
+        self.model.own_save_ended(match why {
+            None => OwnSaveEnd::Written,
+            Some(Failure::PhotoUnusable) => OwnSaveEnd::PhotoUnusable,
+            Some(Failure::PhotoNotReady) => OwnSaveEnd::PhotoNotReady,
+            Some(_) => OwnSaveEnd::NotWritten,
+        });
+    }
+
     fn apply_update(&mut self, update: Update) {
         match update {
             Update::Started(start) => self.started(*start),
@@ -2282,9 +2333,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             Update::Done(Command::JoinChannel(_) | Command::JoinAgain(_)) => {}
             Update::Done(command) => {
                 self.in_flight.remove(&InFlight::of(&command));
+                self.own_save_told(&command, None);
             }
             Update::Failed { command, why } => {
                 self.in_flight.remove(&InFlight::of(&command));
+                self.own_save_told(&command, Some(why));
                 // A Join that ends failed -- the store unread, or no
                 // service to carry it -- ends on the Join page too; one
                 // already ended is not running, and this changes nothing.
@@ -2858,6 +2911,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
             Intent::ShareCard(key) => Command::ShareCard(key),
             Intent::ShareCardWithoutPhoto(key) => Command::ShareCardWithoutPhoto(key),
+            // While a Save runs the photo's buttons are not operable, so
+            // what is written is what the person saw when they chose Save
+            // (contact-cards design 5.2, "While Save runs").
+            Intent::ChooseOwnPhoto(_) | Intent::RemoveOwnPhoto
+                if self.model.own_save() == OwnSaveState::Saving =>
+            {
+                return None;
+            }
             Intent::ChooseOwnPhoto(chosen) => {
                 let seq = self.model.own_photo_chosen();
                 let basis = self.model.own_photo_basis();
@@ -2878,8 +2939,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 surname,
                 photo,
             } => {
-                // Saved, or saved without it: the editor's choice is done.
-                self.model.own_photo_forgotten();
+                // The editor keeps its photo until the Save's ending says
+                // it was written (`own_save_ended`); a second Save while
+                // one runs asks nothing (design 5.2, "While Save runs").
+                if !self.model.own_save_started() {
+                    return None;
+                }
                 Command::SetOwnCard {
                     name,
                     surname,
@@ -3250,6 +3315,59 @@ mod tests {
         );
         assert!(side.command_for(Intent::MarkRead(row)).is_some(), "freed");
         assert!(side.command_for(sent).is_some(), "its send no longer waits");
+    }
+
+    /// `fail_in_flight` ends the commands in flight of the front and of the
+    /// identity behind as failed, and leaves what the person is told of the
+    /// session -- the notice and the daemon flag -- as it was. Mutations
+    /// run: it calling `stopped` -- the notice reads `NoDaemon`; it
+    /// stopping only the front -- the one behind's command stays in
+    /// flight.
+    #[test]
+    fn fail_in_flight_ends_commands_and_leaves_the_session_as_it_was() {
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.hold(&[first(), second()], &first());
+        let ready = || Update::Client(ClientEvent::Session(SessionState::Ready { endpoint: None }));
+        side.apply_as(&first(), ready());
+        side.apply_as(&second(), ready());
+        side.daemon_seen(Some(true));
+        assert!(side.switch(&second(), |_| {}));
+        let read = side
+            .command_for(Intent::MarkRead(RowId::from_stored(7)))
+            .expect("issued");
+        assert!(side.switch(&first(), |_| {}));
+        let first_read = side
+            .command_for(Intent::MarkRead(RowId::from_stored(8)))
+            .expect("issued");
+        let notice = side.model().session_notice();
+        assert_eq!(notice, None, "control: Ready");
+        side.take_problems();
+
+        side.fail_in_flight();
+
+        let problems = side.take_problems();
+        let failed = |command| Problem::Command {
+            command,
+            why: Failure::ServiceStopped,
+        };
+        assert!(
+            problems.contains(&failed(first_read.clone())),
+            "the front's"
+        );
+        assert!(problems.contains(&failed(read.clone())), "the one behind's");
+        assert!(
+            side.command_for(Intent::MarkRead(RowId::from_stored(8)))
+                .is_some(),
+            "the front's is freed"
+        );
+        assert_eq!(side.model().session_notice(), notice, "the front's notice");
+        assert!(side.switch(&second(), |_| {}));
+        assert_eq!(side.model().session_notice(), None, "the one behind's");
+        assert!(
+            side.command_for(Intent::MarkRead(RowId::from_stored(7)))
+                .is_some(),
+            "the one behind's is freed"
+        );
     }
 
     /// The drafts of every held identity, the front's and the one behind
@@ -3646,6 +3764,7 @@ mod tests {
             row,
             outcome: CardOutcome::Accepted {
                 contact_id: "c1".to_owned(),
+                name: "Ada".to_owned(),
                 created: false,
                 photo_dropped: false,
                 photo_removed: false,
@@ -4655,6 +4774,51 @@ mod tests {
         assert_eq!(kept.front(), Some(&first()), "no switch");
         assert!(!kept.model().identities().discard_asked(), "dialog gone");
         assert!(log2.borrow().iter().all(|l| !l.starts_with("front")));
+    }
+
+    /// A notification that would switch nothing -- the front's own, one
+    /// of no one identity with news in two -- opened over an unsaved card
+    /// edit is held and asked first: the surface is not told to close
+    /// anything. Close without saving then shows what the notification
+    /// decides, once; Keep editing shows nothing. Mutations: the early
+    /// hold in `open_notification` dropped -- the first assert fails
+    /// (`show front chats` logged at once); `discard_confirmed` not
+    /// re-deciding the held notification -- the answer's log is empty.
+    #[test]
+    fn a_notification_that_switches_nothing_is_held_over_an_unsaved_edit() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        side.held_changed(&[
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ])
+        .expect("three held");
+        side.surface_mut().unsaved = true;
+        for (opened, shown) in [
+            (
+                NotificationOpened::Identity(key_of(&first())),
+                "show front chats",
+            ),
+            (
+                NotificationOpened::NoOneIdentity(vec![key_of(&second()), key_of(&third())]),
+                "show chats",
+            ),
+        ] {
+            assert!(open(&mut side, opened.clone(), 5));
+            assert!(side.model().identities().discard_asked(), "asked");
+            assert!(log.borrow().is_empty(), "nothing shown: {:?}", log.borrow());
+
+            act_at(&mut side, 9, vec![IdentityIntent::KeepEditing]);
+            assert!(!side.model().identities().discard_asked(), "dropped");
+            assert!(log.borrow().is_empty(), "kept: {:?}", log.borrow());
+
+            assert!(open(&mut side, opened, 5));
+            act_at(&mut side, 9, vec![IdentityIntent::DiscardChanges]);
+            assert!(!side.model().identities().discard_asked(), "dialog gone");
+            assert_eq!(*log.borrow(), [shown]);
+            log.borrow_mut().clear();
+        }
     }
 
     /// The acts that switch nothing change what the front's model shows

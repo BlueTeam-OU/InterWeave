@@ -4434,6 +4434,9 @@ component NameField inherits VerticalLayout {
     in-out property <string> value;
     // Takes no input while what it fills runs (the add form's Create).
     in property <bool> read-only;
+    // Takes no input and is no stop, drawn as it is: the own card's fields
+    // while its Save runs (contact-cards design 5.2, "While Save runs").
+    in property <bool> inert;
     callback focused(string);
     callback accepted();
     changed focus-seq => {
@@ -4464,7 +4467,10 @@ component NameField inherits VerticalLayout {
             color: Palette.on-surface;
             vertical-alignment: center;
             single-line: true;
-            read-only: root.read-only;
+            read-only: root.read-only || root.inert;
+            // Kept enabled while it holds focus (see the own card's
+            // `own-saving`): a disabled FocusScope ignores its FocusOut.
+            enabled: !root.inert || self.has-focus;
             text <=> root.value;
             accessible-label: Drawn.spoken(root.label);
             accessible-description: Drawn.spoken(root.error);
@@ -4552,6 +4558,10 @@ component CreateButton inherits FocusScope {
     // does nothing, while it keeps its stop (the Join page's Join with no
     // session, channel join section 6.1).
     in property <bool> inactive;
+    // The progress drawn in place of the label rather than beside it, the
+    // button keeping its size: the own card's Save (contact-cards design
+    // 5.2, "While Save runs").
+    in property <bool> progress-in-place;
     callback pressed();
     callback focused(string);
     function press() {
@@ -4587,7 +4597,8 @@ component CreateButton inherits FocusScope {
         if (self.has-focus) { root.focused(root.focus-key); }
     }
     min-height: 48px;
-    min-width: label.preferred-width + 48px + (root.progress ? 28px : 0px);
+    min-width: label.preferred-width + 48px
+        + (root.progress && !root.progress-in-place ? 28px : 0px);
     Rectangle {
         opacity: root.inactive ? 0.38 : 1;
         background: root.danger ? Palette.error : Palette.primary;
@@ -4597,7 +4608,7 @@ component CreateButton inherits FocusScope {
             padding-right: 24px;
             spacing: 8px;
             alignment: center;
-            if root.progress: VerticalLayout {
+            if root.progress && !root.progress-in-place: VerticalLayout {
                 alignment: center;
                 ProgressRing {
                     size: 20px;
@@ -4605,14 +4616,24 @@ component CreateButton inherits FocusScope {
                     reduced-motion: root.reduced-motion;
                 }
             }
+            // In place: still laid out, so the button keeps the width
+            // its label gives it, but not drawn.
             label := Text {
                 text: root.text;
                 font-size: Type.label-large;
                 font-weight: 500;
-                color: root.danger ? Palette.on-error : Palette.on-primary;
+                color: root.progress && root.progress-in-place ? transparent
+                    : root.danger ? Palette.on-error : Palette.on-primary;
                 vertical-alignment: center;
                 accessible-role: none;
             }
+        }
+        if root.progress && root.progress-in-place: ProgressRing {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            size: 20px;
+            ink: root.danger ? Palette.on-error : Palette.on-primary;
+            reduced-motion: root.reduced-motion;
         }
     }
     TapArea {
@@ -6577,6 +6598,24 @@ export component AppWindow inherits Window {
     in property <string> own-peer;
     callback own-card-save();
     callback own-card-remove-photo();
+    // The own card's Save (contact-cards design 5.2, "While Save runs,
+    // and a Save that writes nothing"): while it runs, Save shows its
+    // progress in place of its label and is named `own-saving-label`, and
+    // the fields, the photo's buttons and the overflow button stay shown
+    // with what they held -- the buttons drawn disabled -- inert and out of
+    // the Tab order. Each stays an enabled FocusScope while it holds focus
+    // (`enabled: !root.own-saving || self.has-focus`): Rust moves focus to
+    // Save as the Save starts, and a FocusScope disabled before that move
+    // ignores its FocusOut, keeping a stale `has-focus` -- its ring drawn
+    // beside Save's, and its next focus request reporting nothing
+    // (`a_save_an_unusable_photo_stopped_focuses_the_photos_button_and_says_why_once`).
+    // After a Save that wrote
+    // nothing, `own-not-saved` is the line above Save, in `error`, a stop
+    // (cards.rs `render_own_save`; tests/cards.rs
+    // `a_save_keeps_the_editor_open_until_it_is_written`).
+    in property <bool> own-saving;
+    in property <string> own-saving-label;
+    in property <string> own-not-saved;
     // Share a card (design section 5.3): offered in a direct conversation's
     // overflow, never in a channel's; the sheet shows what goes first.
     in property <bool> share-offered;
@@ -6646,7 +6685,8 @@ export component AppWindow inherits Window {
     // Close without saving the way taken goes on -- 0 Back, 1 the
     // conversation picked (its handle below), 2 Trust, 3 Peers, 4
     // Contacts, 5 an identity switch the model holds (`ask-for-switch`),
-    // 6 a share-again row (`a_share_again_row_over_a_change_asks_first`)
+    // 6 a share-again row (`a_share_again_row_over_a_change_asks_first`),
+    // 7 Your identities (`your_identities_over_a_change_asks_first`)
     // (`a_conversation_picked_beside_the_editor_with_a_change_asks_first`,
     // `a_page_from_the_app_options_with_a_change_asks_first`,
     // `another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving`).
@@ -6673,6 +6713,9 @@ export component AppWindow inherits Window {
             }
             return true;
         }
+        if (root.hold-while-saving(then, handle)) {
+            return true;
+        }
         if (root.own-discard-open || !root.editor-unsaved()) {
             return false;
         }
@@ -6687,10 +6730,58 @@ export component AppWindow inherits Window {
     // about first, a switch included, which Rust reads as the model's
     // `unsaved_edit` (`View::unsaved_edit`). A partly removed identity's
     // page draws no field to hold a change (identities section 7).
+    // While its Save runs the editor counts as unsaved whatever its fields
+    // hold, so that a switch the model decides is held and asked about
+    // (`ask-for-switch`), as every other way off it is.
     public pure function editor-unsaved() -> bool {
         return root.cards-page == CardsPage.own-card
-            && root.page-key-missing == ""
-            && root.own-card-unsaved(root.own-given, root.own-surname);
+            && (root.own-saving
+                || (root.page-key-missing == ""
+                    && root.own-card-unsaved(root.own-given, root.own-surname)));
+    }
+    // A way off the own card's editor chosen while its Save runs (design
+    // 5.2, "A way of leaving chosen while Save runs"): held, the last one
+    // chosen replacing any earlier, by its `own-discard-then` number and
+    // handle; -1, none. Every way off the editor comes here, through
+    // `ask-before-leaving` or `ask-for-switch`, so the rule holds for a
+    // way added later too. Rust lets it go when the page closes.
+    in-out property <int> own-held-then: -1;
+    property <int> own-held-handle;
+    function hold-while-saving(then: int, handle: int) -> bool {
+        if (root.cards-page != CardsPage.own-card || !root.own-saving) {
+            return false;
+        }
+        // A switch the model holds, replaced by a later way: the model lets
+        // it go, as on Continue editing, or each render would ask it again.
+        if (root.own-held-then == 5 && then != 5) {
+            root.id-discard-answered(false);
+        }
+        root.own-held-then = then;
+        root.own-held-handle = handle;
+        return true;
+    }
+    // The Save ended (cards.rs `own_save_ended`): true when a way of
+    // leaving was held, which now acts. Written, there is no unsaved
+    // change, so it goes on at once, in place of Save's own closing, as
+    // Close without saving would make it go on; not written, the changes
+    // are still unsaved and CardDiscardChanges opens over the editor and
+    // its line, Continue editing putting focus on `back-to`, where the
+    // Save's ending puts it
+    // (`a_way_of_leaving_chosen_while_save_runs_acts_when_it_ends`).
+    public function own-save-ended(written: bool, back-to: string) -> bool {
+        if (root.own-held-then < 0) {
+            return false;
+        }
+        root.own-discard-then = root.own-held-then;
+        root.own-discard-then-handle = root.own-held-handle;
+        root.own-held-then = -1;
+        if (written) {
+            root.discard-changes();
+        } else {
+            root.own-discard-return = back-to;
+            root.own-discard-open = true;
+        }
+        return true;
     }
     // The model holds a switch and asks CardDiscardChanges first (cards
     // section 5.7.3): the dialog opens, its answer going back to the
@@ -6699,6 +6790,9 @@ export component AppWindow inherits Window {
     // snackbar's Switch back, both gone with what they were on
     // (`a_switch_over_an_unsaved_page_asks_first_and_goes_on_on_close_without_saving`).
     public function ask-for-switch() {
+        if (root.hold-while-saving(5, -1)) {
+            return;
+        }
         root.own-discard-then = 5;
         root.own-discard-then-handle = -1;
         root.own-discard-return = "identity-switch";
@@ -6710,6 +6804,11 @@ export component AppWindow inherits Window {
     // does, with no answer left to give
     // (`the_switch_dialog_is_open_while_the_model_holds_the_switch`).
     public function switch-ask-dropped() {
+        // A switch held while Save runs goes with the model's hold: the
+        // way the person chose last before it, if any, is gone already.
+        if (root.own-held-then == 5) {
+            root.own-held-then = -1;
+        }
         if (root.own-discard-open && root.own-discard-then == 5) {
             root.own-discard-then = 0;
             root.own-discard-open = false;
@@ -6811,8 +6910,26 @@ export component AppWindow inherits Window {
         root.own-discard-then = 0;
         return true;
     }
+    // Your identities, from the app options or the switcher: off the own
+    // card's editor a way of leaving like any other (design 5.2), asked
+    // first with a change and held while Save runs. True when it opened
+    // at once; the add form and the other pages keep their own rule.
+    function open-your-identities(back-to: string) -> bool {
+        if (root.cards-page == CardsPage.own-card
+                && root.ask-before-leaving(7, -1, back-to)) {
+            return false;
+        }
+        root.id-your-identities();
+        return true;
+    }
     // The way taken off the editor or the add form, other than Back.
     function go-on() {
+        // Your identities: the model opens the list in the editor's place,
+        // which closes it as another page taking the pane does.
+        if (root.own-discard-then == 7) {
+            root.id-your-identities();
+            return;
+        }
         // Another page opens: the editor's way back -- to a share sheet,
         // to a proposal's link -- is Back's alone
         // (`closing_without_saving_after_a_pick_opens_no_share_sheet`).
@@ -9529,6 +9646,8 @@ export component AppWindow inherits Window {
                                             text-button: true;
                                             wraps: true;
                                             target: 48px;
+                                            enabled: !root.own-saving || self.has-focus;
+                                            enabled-action: !root.own-saving;
                                             focus-key: "own-choose-photo";
                                             focus-seq: root.focus-seq;
                                             focus-wanted: root.focus-target == "own-choose-photo";
@@ -9543,6 +9662,8 @@ export component AppWindow inherits Window {
                                             text-button: true;
                                             wraps: true;
                                             target: 48px;
+                                            enabled: !root.own-saving || self.has-focus;
+                                            enabled-action: !root.own-saving;
                                             focus-key: "own-remove-photo";
                                             focus-seq: root.focus-seq;
                                             focus-wanted: root.focus-target == "own-remove-photo";
@@ -9567,6 +9688,7 @@ export component AppWindow inherits Window {
                                 label: root.name-label;
                                 error: root.own-given-error;
                                 value <=> root.own-given;
+                                inert: root.own-saving;
                                 focus-key: "own-given";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-given";
@@ -9577,6 +9699,7 @@ export component AppWindow inherits Window {
                                 label: root.surname-label;
                                 error: root.own-surname-error;
                                 value <=> root.own-surname;
+                                inert: root.own-saving;
                                 focus-key: "own-surname";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-surname";
@@ -9651,12 +9774,31 @@ export component AppWindow inherits Window {
                                 accessible-role: text;
                                 accessible-label: Drawn.spoken(self.text);
                             }
+                            // After a Save that wrote nothing: why, above
+                            // Save, a stop the screen reader reads as focus
+                            // moves to it (design 5.2), the text following
+                            // the photo in place, so focus on it stays.
+                            if root.page-key-missing == "" && root.own-not-saved != "": FocusNote {
+                                text: root.own-not-saved;
+                                ink: Palette.error;
+                                rtl: root.rtl;
+                                focus-key: "own-not-saved";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "own-not-saved";
+                                focused(k) => { root.focus-id = k; }
+                            }
+                            // While Save runs, its progress in place of its
+                            // label and named CardSaving; a press then is
+                            // refused by Rust (`save_own`), so a second one
+                            // writes nothing.
                             if root.page-key-missing == "": HorizontalLayout {
                                 alignment: start;
-                                ActionButton {
+                                CreateButton {
                                     text: root.save-label;
-                                    filled: true;
-                                    target: 48px;
+                                    name: root.own-saving ? root.own-saving-label : "";
+                                    running: root.own-saving;
+                                    progress-in-place: true;
+                                    reduced-motion: root.reduced-motion;
                                     focus-key: "own-save";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-save";
@@ -10070,6 +10212,10 @@ export component AppWindow inherits Window {
                         rtl: root.rtl;
                         label: root.own-overflow-changing != "" ? root.own-overflow-changing
                             : root.identity-options-label;
+                        // Inert and out of the Tab order while the card's
+                        // Save runs (contact-cards design 5.2).
+                        enabled: !root.own-saving || self.has-focus;
+                        active: !root.own-saving;
                         focus-key: "own-options";
                         focus-seq: root.focus-seq;
                         focus-wanted: root.focus-target == "own-options";
@@ -12257,7 +12403,7 @@ export component AppWindow inherits Window {
                         } else {
                             root.list-shown = false;
                             if (root.id-listed) {
-                                root.id-your-identities();
+                                root.open-your-identities("app-options");
                             } else {
                                 root.open-own-card();
                             }
@@ -12657,7 +12803,13 @@ export component AppWindow inherits Window {
             closed => { root.id-switcher-closed(); }
             chosen(i) => { root.id-row-chosen(i); }
             try-again(i) => { root.id-try-again(i); }
-            identities => { root.id-your-identities(); }
+            identities => {
+                // Asked, or held while Save runs: the switcher closes, as
+                // its choice would close it, focus on the switch.
+                if (!root.open-your-identities("identity-switch")) {
+                    root.id-switcher-closed();
+                }
+            }
             focused(k) => { root.focus-id = k; }
             keyboard-mode(on) => { FocusMode.keyboard = on; }
         }

@@ -18,9 +18,9 @@ use i_slint_backend_testing::ElementHandle;
 use interweave_human_chat_protocol::{Card, CardPhoto, CardRoute, Classified, classify};
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
-    CardOutcome, ContactRef, ContactView, ConversationKey, IdentityView, Intent, KeyView, Photo,
-    PhotoEdit, Proposal, ProposalContext, RouteView, RuntimeHost, UiModel, UiText, fill, isolated,
-    placeholder_en,
+    CardOutcome, ContactRef, ContactView, ConversationKey, IdentityView, Intent, KeyView,
+    OwnSaveEnd, Photo, PhotoEdit, Proposal, ProposalContext, RouteView, RuntimeHost, UiModel,
+    UiText, fill, isolated, placeholder_en,
 };
 use interweave_human_ui_slint::{PhotoPick, PhotoRequest, View, ViewEvent};
 use interweave_test_support::endpoint_keys::endpoint_id;
@@ -111,6 +111,11 @@ fn intents(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                 ViewEvent::Intent(intent) => {
                     if let Intent::MarkRead(row) = &intent {
                         model.read(*row);
+                    }
+                    // A Save starts in the model as model_side starts it;
+                    // how it ends is each test's to say (`save_ends`).
+                    if matches!(intent, Intent::SetOwnCard { .. }) {
+                        assert!(model.own_save_started(), "no Save under way");
                     }
                     out.push(intent);
                 }
@@ -292,6 +297,7 @@ fn a_proposal_names_the_claim_beside_the_full_peer_id_and_draws_no_image_before_
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -315,6 +321,46 @@ fn a_proposal_names_the_claim_beside_the_full_peer_id_and_draws_no_image_before_
     press(&view, text(UiText::ContactsTitle));
     let _ = intents(&mut view, &mut model);
     assert!(images(&view) >= 1, "the accepted photo is drawn");
+}
+
+/// An Accept's answer row is drawn from the `CardResolved` on, before the
+/// contacts it wrote are listed: the desktop draws between the facade's
+/// updates, and a conversation whose proposal went and whose row did not
+/// come is blank. A listing that holds the contact keeps the one row.
+/// Mutation: `card_answers` keeps only answers whose contact is held (the
+/// first render has no confirmation row).
+#[test]
+fn the_confirmation_row_is_drawn_before_the_contacts_are_listed() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.card_received(proposal(1, P, card("Ada", false), context()));
+    let _ = shown(&mut view, &mut model, P);
+    press(&view, text(UiText::CardAccept));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::AcceptCard(row(1))]
+    );
+    model.card_resolved(
+        row(1),
+        CardOutcome::Accepted {
+            contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
+            created: true,
+            photo_dropped: false,
+            photo_removed: false,
+        },
+    );
+    let heading = fill(text(UiText::CardProposal), &[("name", &isolated("Ada"))]);
+    let saved = fill(text(UiText::CardAccepted), &[("name", &isolated("Ada"))]);
+    view.render(&model);
+    assert!(!shows(&view, &heading), "the proposal is gone");
+    assert!(shows(&view, &saved), "the row stands with no contact held");
+    model.contacts_listed(vec![contact("c1", "Ada", P)]);
+    view.render(&model);
+    assert!(
+        shows(&view, &saved),
+        "and stands once the contact is listed"
+    );
 }
 
 /// Section 13 bullets 2 and 4: Accept's label and context line say what it
@@ -564,6 +610,7 @@ fn the_contact_page_says_where_each_value_came_from_and_a_local_edit_stands() {
         row(2),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: false,
             photo_dropped: false,
             photo_removed: false,
@@ -1202,6 +1249,7 @@ fn an_answered_card_between_messages_is_whole_with_large_text() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: true,
             photo_removed: false,
@@ -1332,6 +1380,12 @@ fn saving_your_card_closes_it_back_to_the_list() {
             .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
         "saved: {raised:?}"
     );
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "open until the store has written it"
+    );
+    let raised = save_ends(&mut view, &mut model, OwnSaveEnd::Written);
     // The page left as Back leaves it: its key step closed too.
     assert!(raised.contains(&Intent::CloseKeyStep), "{raised:?}");
     assert_eq!(
@@ -2155,15 +2209,685 @@ fn the_own_card_refuses_an_empty_name_in_place_and_saves_a_valid_one() {
     press(&view, text(UiText::Save));
     assert_eq!(
         intents(&mut view, &mut model),
-        vec![
-            Intent::SetOwnCard {
-                name: "Ada".to_owned(),
-                surname: Some("Lovelace".to_owned()),
-                photo: PhotoEdit::Remove,
-            },
-            Intent::CloseKeyStep,
-        ],
+        vec![Intent::SetOwnCard {
+            name: "Ada".to_owned(),
+            surname: Some("Lovelace".to_owned()),
+            photo: PhotoEdit::Remove,
+        }],
         "the names and the removal, written together"
+    );
+    // The page and its key step close once the Save is written.
+    let raised = save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+    assert!(raised.contains(&Intent::CloseKeyStep), "{raised:?}");
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::None
+    );
+}
+
+/// The Save under way ended as `end` says, as the facade side tells it,
+/// and the root's turn after the update: the view drawn, then what it
+/// raised taken and applied -- a letting go of the editor applied as
+/// `model_side` applies it.
+fn save_ends(view: &mut View, model: &mut UiModel, end: OwnSaveEnd) -> Vec<Intent> {
+    model.own_save_ended(end);
+    view.render(model);
+    let raised = intents(view, model);
+    if raised.contains(&Intent::ForgetOwnPhoto) {
+        model.own_photo_forgotten();
+    }
+    settle();
+    raised
+}
+
+fn ready() -> interweave_human_ui_model::OwnKey {
+    interweave_human_ui_model::OwnKey::Ready {
+        fingerprint: "0123456789abcdef".to_owned(),
+    }
+}
+
+/// The front's own editor, one identity held on a root that can add (so
+/// its overflow offers Add another identity), "Ada" with a photo, her
+/// given name changed to "Bianca" and, with `photo`, a picture chosen and
+/// still being prepared (its choice number returned); then Save, the
+/// Save under way in the model.
+fn saving_editor(photo: bool) -> (View, UiModel, Option<u64>) {
+    saving_editor_of(photo, 1)
+}
+
+/// [`saving_editor`] with `held` identities held, the front's own editor
+/// opened as the share sheet's Edit your card opens it.
+fn saving_editor_of(photo: bool, held: usize) -> (View, UiModel, Option<u64>) {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    record_picks(&mut view);
+    let mut model = held_model(held);
+    model.identity_shown(if held == 1 {
+        ada(true, ready())
+    } else {
+        // The identity in front, as `held_model` names it.
+        IdentityView {
+            endpoint: endpoint_id("id0"),
+            ..ada(true, ready())
+        }
+    });
+    if held == 1 {
+        own_card(&mut view, &mut model);
+    } else {
+        view.render(&model);
+        // As the share sheet's Edit your card opens it, in the list's
+        // place on a phone.
+        view.window().set_list_shown(false);
+        view.window().invoke_open_own_card();
+        let _ = intents(&mut view, &mut model);
+        for intent in view.take_identity_intents() {
+            model.identities_mut().act(intent, false);
+        }
+        view.render(&model);
+        settle();
+    }
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "control: the editor"
+    );
+    let seq = photo.then(|| {
+        pick(&mut view, &mut model, Some(vec![1, 2, 3]));
+        let raised = intents(&mut view, &mut model);
+        assert!(
+            raised
+                .iter()
+                .any(|i| matches!(i, Intent::ChooseOwnPhoto(_))),
+            "{raised:?}"
+        );
+        // As model_side applies the choice.
+        let seq = model.own_photo_chosen();
+        view.render(&model);
+        seq
+    });
+    view.window().set_own_given("Bianca".into());
+    press(&view, text(UiText::Save));
+    let raised = intents(&mut view, &mut model);
+    settle();
+    assert!(
+        raised
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Bianca")),
+        "{raised:?}"
+    );
+    (view, model, seq)
+}
+
+/// Contact-cards design 5.2, "While Save runs", and section 9 item 1's
+/// row for it: a valid Save leaves the editor open, Save showing its
+/// progress and named `CardSaving`, focus on it; the fields, the photo's
+/// buttons and the overflow button are inert and Tab does not reach them;
+/// a second Save, by its button or by Enter in a field, and the photo's
+/// buttons ask nothing. Once the Save is written the editor closes as a
+/// valid Save closed it, and the model is owed the key step's close and
+/// the editor's letting go. Mutations (as run): `save_own` closing at the
+/// press again; the second-activation guard dropped; a name field not
+/// inert; the overflow button left active; a pick opened while saving.
+#[test]
+fn a_save_keeps_the_editor_open_until_it_is_written() {
+    let (mut view, mut model, _) = saving_editor(false);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "open while it runs"
+    );
+    assert!(view.window().get_own_saving());
+    assert!(
+        shows(&view, text(UiText::CardSaving)),
+        "Save named CardSaving"
+    );
+    assert_eq!(focus(&view), "own-save", "focus on Save");
+    assert_eq!(view.window().get_own_given(), "Bianca", "as chosen");
+
+    // Tab goes round the page and never stops on an inert control.
+    let inert = [
+        "own-given",
+        "own-surname",
+        "own-choose-photo",
+        "own-remove-photo",
+        "own-options",
+    ];
+    let mut stops = Vec::new();
+    for _ in 0..30 {
+        let on = tab_stops(&view, 1).remove(0);
+        if on == "own-save" {
+            break;
+        }
+        stops.push(on);
+    }
+    assert!(
+        stops.iter().any(|s| s == "cards-title"),
+        "Tab went round: {stops:?}"
+    );
+    assert!(
+        !stops.iter().any(|s| inert.contains(&s.as_str())),
+        "{stops:?}"
+    );
+
+    // Nothing asks anything while it runs.
+    let picks_before = picks().len();
+    press(&view, text(UiText::CardSaving));
+    view.window().invoke_own_card_save();
+    view.window().invoke_own_card_choose_photo();
+    view.window().invoke_own_card_remove_photo();
+    labelled(&view, text(UiText::IdentityOptions))[0].invoke_accessible_default_action();
+    settle();
+    assert!(intents(&mut view, &mut model).is_empty(), "nothing asked");
+    assert_eq!(picks().len(), picks_before, "no picker opened");
+    assert!(!view.window().get_own_menu_open(), "no menu");
+    assert!(view.window().get_own_saving(), "still saving");
+    assert_eq!(focus(&view), "own-save", "focus kept");
+
+    // Written: the card as written, then Done.
+    model.identity_shown(IdentityView {
+        given: "Bianca".to_owned(),
+        name: "Bianca".to_owned(),
+        ..ada(true, ready())
+    });
+    let raised = save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None,
+        "closed once written"
+    );
+    assert!(view.window().get_list_shown(), "the Chats list");
+    assert_eq!(focus(&view), "app-options");
+    assert!(raised.contains(&Intent::CloseKeyStep), "{raised:?}");
+    assert!(raised.contains(&Intent::ForgetOwnPhoto), "{raised:?}");
+    assert_eq!(
+        model.own_save(),
+        interweave_human_ui_model::OwnSaveState::Idle,
+        "let go"
+    );
+}
+
+/// The line above Save, as the window draws it.
+fn line_above_save(view: &View) -> String {
+    view.window().get_own_not_saved().to_string()
+}
+
+/// Design 5.2, "A Save that wrote nothing", and acceptance 28 (a): the
+/// store's refusal (or the queue's 5 s bound) leaves the editor open with
+/// what it held, `CardNotSaved` above Save, in a stop focus moves to, no
+/// announcement; Back then asks `CardDiscardChanges`; and the next Save
+/// takes the line away while it runs. Mutations (as run): focus left on
+/// Save; the line announced; the line kept while the next Save runs.
+#[test]
+fn a_save_the_store_refused_says_so_above_save_and_focuses_it() {
+    let (mut view, mut model, _) = saving_editor(false);
+    let said = announced(&view);
+    save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    assert!(!view.window().get_own_saving(), "operable again");
+    assert_eq!(view.window().get_own_given(), "Bianca", "the change kept");
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSaved));
+    assert!(shows(&view, text(UiText::CardNotSaved)), "a stop, read");
+    assert_eq!(focus(&view), "own-not-saved", "focus on the line");
+    assert_eq!(announced(&view), said, "nothing announced");
+    let line = bounds(&view, text(UiText::CardNotSaved));
+    let save = bounds(&view, text(UiText::Save));
+    assert!(line.3 <= save.1, "the line above Save");
+
+    // Still unsaved: Back asks.
+    assert!(view.window().invoke_handle_back());
+    settle();
+    assert!(view.window().get_own_discard_open(), "Back asks");
+    press(&view, text(UiText::KeepEditing));
+    settle();
+
+    // The next Save takes the line while it runs.
+    press(&view, text(UiText::Save));
+    let raised = intents(&mut view, &mut model);
+    assert!(
+        raised
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { .. })),
+        "Save is the way on: {raised:?}"
+    );
+    assert_eq!(line_above_save(&view), "", "gone while it runs");
+    assert!(view.window().get_own_saving());
+}
+
+/// Design 5.2, "A photo that cannot be used, found while Save waits for
+/// it", and acceptance 28 (d): the line is `CardNotSavedPhoto`, focus
+/// goes to the photo's button (Change photo, the card having one), and
+/// `CardNotSavedPhoto` is announced once, `PhotoUnusable` never, though
+/// it shows under the circle; a second render says nothing again.
+/// Mutations (as run): focus on the line; the view announcing the photo
+/// step's own `PhotoUnusable` beside the model's.
+#[test]
+fn a_save_an_unusable_photo_stopped_focuses_the_photos_button_and_says_why_once() {
+    let (mut view, mut model, _) = saving_editor(true);
+    save_ends(&mut view, &mut model, OwnSaveEnd::PhotoUnusable);
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSavedPhoto));
+    assert!(
+        shows(&view, text(UiText::PhotoUnusable)),
+        "under the circle"
+    );
+    assert_eq!(focus(&view), "own-choose-photo");
+    assert!(shows(&view, text(UiText::ChangePhoto)), "Change photo");
+    let said = announced(&view);
+    assert!(
+        said.iter().any(|s| s == text(UiText::CardNotSavedPhoto)),
+        "{said:?}"
+    );
+    assert!(
+        !said.iter().any(|s| s.contains(text(UiText::PhotoUnusable))),
+        "{said:?}"
+    );
+    view.render(&model);
+    settle();
+    assert_eq!(announced(&view), said, "once");
+}
+
+/// Design 5.2, "A photo not ready within 30 seconds" and "The line above
+/// Save", acceptance 28 (d2): the line is `CardNotSavedPhotoSlow`, focus
+/// on it, nothing announced, the circle still preparing and the editor
+/// operable; the picture then prepared makes the line `CardNotSaved` in
+/// place, focus staying on it, and `PhotoAdded` alone is announced.
+/// Mutations (as run): the slow ending focusing the photo's button; the
+/// line drawn from the ending once and not the model's line.
+#[test]
+fn a_save_whose_photo_was_slow_says_so_and_the_line_follows_the_photo() {
+    let (mut view, mut model, seq) = saving_editor(true);
+    let said = announced(&view);
+    save_ends(&mut view, &mut model, OwnSaveEnd::PhotoNotReady);
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSavedPhotoSlow));
+    assert_eq!(focus(&view), "own-not-saved");
+    assert_eq!(announced(&view), said, "nothing announced");
+    assert!(view.window().get_own_photo_preparing(), "still preparing");
+    assert!(!view.window().get_own_saving(), "operable");
+
+    model.own_photo_prepared(seq.expect("a choice"), Some(photo()));
+    view.render(&model);
+    settle();
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSaved));
+    assert_eq!(focus(&view), "own-not-saved", "focus stays on it");
+    let now = announced(&view);
+    assert!(now.iter().any(|s| s == text(UiText::PhotoAdded)), "{now:?}");
+    assert!(
+        !now.iter().any(|s| s.contains(text(UiText::CardNotSaved))),
+        "the change of text not announced: {now:?}"
+    );
+}
+
+/// Design 5.2, "A way of leaving chosen while Save runs", and section 9
+/// item 1's row for it: Back while Save runs does nothing then; after a
+/// Save that wrote it acts at once, in place of Save's own closing, with
+/// no `CardDiscardChanges`; after one that wrote nothing the dialog opens
+/// over the editor and its line, and Continue editing puts focus on the
+/// line -- or on the photo's button after a photo that cannot be used.
+/// Close without saving then lets the editor go, its line with it. A
+/// switch the model holds meanwhile (`ask-for-switch`) is held the same
+/// way. Mutations (as run): the hold dropped (Back closing at once); a
+/// held way acting after a Save that wrote nothing without asking;
+/// Continue editing returning focus to Save.
+#[test]
+fn a_way_of_leaving_chosen_while_save_runs_acts_when_it_ends() {
+    // Written: Back acts at once when it ends, nothing asked.
+    let (mut view, mut model, _) = saving_editor(false);
+    assert!(view.window().invoke_handle_back(), "Back taken");
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "nothing while it runs"
+    );
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    let raised = save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(!view.window().get_own_discard_open(), "nothing asked after");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None,
+        "Back closed it"
+    );
+    assert_eq!(focus(&view), "app-options", "where Back puts it");
+    assert!(raised.contains(&Intent::ForgetOwnPhoto), "{raised:?}");
+
+    // Not written: the dialog, then Continue editing on the line.
+    let (mut view, mut model, _) = saving_editor(false);
+    assert!(view.window().invoke_handle_back());
+    settle();
+    save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+    assert!(view.window().get_own_discard_open(), "asked");
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSaved));
+    press(&view, text(UiText::KeepEditing));
+    settle();
+    assert_eq!(focus(&view), "own-not-saved");
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSaved));
+    // Back again, Close without saving: the editor goes with its line.
+    assert!(view.window().invoke_handle_back());
+    settle();
+    press(&view, text(UiText::DiscardChanges));
+    let raised = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert!(raised.contains(&Intent::ForgetOwnPhoto), "{raised:?}");
+
+    // A photo that cannot be used: Continue editing on its button.
+    let (mut view, mut model, _) = saving_editor(true);
+    assert!(view.window().invoke_handle_back());
+    settle();
+    save_ends(&mut view, &mut model, OwnSaveEnd::PhotoUnusable);
+    assert!(view.window().get_own_discard_open(), "asked");
+    press(&view, text(UiText::KeepEditing));
+    settle();
+    assert_eq!(focus(&view), "own-choose-photo");
+
+    // A switch the model holds: held, then asked.
+    let (mut view, mut model, _) = saving_editor_of(false, 2);
+    let other = interweave_human_ui_model::IdentityKey::new(endpoint_id("id1").as_str());
+    // The fields as saved: only the Save under way makes it unsaved.
+    view.window().set_own_given("Ada".into());
+    assert_eq!(
+        model.identities_mut().switch(&other, view.unsaved_edit()),
+        interweave_human_ui_model::FrontOutcome::AskDiscard,
+        "the editor counts as unsaved while its Save runs"
+    );
+    view.render(&model);
+    settle();
+    assert!(!view.window().get_own_discard_open(), "held");
+    save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+    assert!(view.window().get_own_discard_open(), "asked once it ended");
+}
+
+/// The last way of leaving chosen while Save runs is the one that acts
+/// (design 5.2): on a wide window, a conversation picked beside the
+/// editor, then Back -- Back acts; and Back, then the pick -- the
+/// conversation opens, its header title what the pick opened. Mutation:
+/// the first way kept.
+#[test]
+fn the_last_way_of_leaving_chosen_while_save_runs_is_the_one_that_acts() {
+    for pick_last in [false, true] {
+        let (mut view, mut model, title) = wide_editor_with_a_change();
+        press(&view, text(UiText::Save));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(view.window().get_own_saving(), "control: saving");
+        let pick = |view: &View| {
+            labelled(view, &title)[0].invoke_accessible_default_action();
+            settle();
+        };
+        if pick_last {
+            assert!(view.window().invoke_handle_back());
+            pick(&view);
+        } else {
+            pick(&view);
+            assert!(view.window().invoke_handle_back());
+        }
+        settle();
+        assert!(!view.window().get_own_discard_open(), "nothing asked");
+        save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert_eq!(
+            cards_page(&view),
+            interweave_human_ui_slint::CardsPage::None
+        );
+        if pick_last {
+            assert_eq!(view.window().get_header_title().as_str(), title);
+        } else {
+            assert_eq!(focus(&view), "app-options", "Back's");
+        }
+    }
+}
+
+/// A Save's ending reaches no editor but its own (design 5.2, "The line
+/// above Save": the line stays until the next Save starts or the editor
+/// closes): the editor left while a Save runs by a way that is not held
+/// (the model's answer to a notification of the identity in front once
+/// nothing is unsaved, or after Close without saving: `show_front_chats`
+/// is called here directly, as app-core calls it), the Save then refused, Your
+/// card opened again asks the model to let the ending go, and the editor
+/// shows no line and no progress. Mutation (as run): `editor_held`
+/// ignoring the Save's state.
+#[test]
+fn an_editor_opened_again_starts_with_no_save_ending() {
+    let (mut view, mut model, _) = saving_editor(false);
+    view.show_front_chats();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None,
+        "control: left unheld"
+    );
+    model.own_save_ended(OwnSaveEnd::NotWritten);
+    view.render(&model);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::OwnCardTitle));
+    let raised = intents(&mut view, &mut model);
+    assert!(raised.contains(&Intent::ForgetOwnPhoto), "{raised:?}");
+    model.own_photo_forgotten();
+    view.render(&model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    assert_eq!(line_above_save(&view), "", "no line of another editor");
+    assert!(!view.window().get_own_saving());
+}
+
+/// Design 5.2, "Leaving with unsaved changes": Your identities, from the
+/// app options or the switcher, is a way off the editor like any other:
+/// with a change it asks first, and Close without saving opens it; while
+/// Save runs it is held. Mutation: Your identities opening at once.
+#[test]
+fn your_identities_over_a_change_asks_first() {
+    use interweave_human_ui_model::IdentityIntent;
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    let mut model = held_model(2);
+    model.identity_shown(ada(false, ready()));
+    view.render(&model);
+    // The front's own editor, as the share sheet's Edit your card opens it.
+    view.window().invoke_open_own_card();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    view.window().set_own_given("Grace".into());
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::IdentitiesTitle));
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked");
+    let asked = view.take_identity_intents();
+    assert!(
+        !asked.contains(&IdentityIntent::OpenIdentities),
+        "nothing opened: {asked:?}"
+    );
+    press(&view, text(UiText::DiscardChanges));
+    settle();
+    let opened = view.take_identity_intents();
+    assert!(
+        opened.contains(&IdentityIntent::OpenIdentities),
+        "{opened:?}"
+    );
+}
+
+/// Design 5.2, "Leaving with unsaved changes": a notification's
+/// conversation opening over the editor, though it is of the identity in
+/// front (which switches nothing), asks `CardDiscardChanges` first as the
+/// model holds it: the dialog opens and the editor stays; Continue editing
+/// keeps the editor and its change; asked again, Close without saving lets
+/// the editor go, as app-core carries the model's answer
+/// (`ShowChats` then `show_front_chats`). Mutation (as run): the model's
+/// hold in `open_notification` dropped -- the first assert fails.
+#[test]
+fn a_notification_of_the_front_over_a_change_asks_first() {
+    use interweave_human_ui_model::{
+        FrontOutcome, IdentityIntent, IdentityKey, NotificationOpened,
+    };
+    let (mut view, mut model, _) = saving_editor_of(false, 2);
+    // The fields as saved, then changed: the editor holds a change, no Save.
+    view.window().set_own_given("Ada".into());
+    save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+    view.window().set_own_given("Grace".into());
+    settle();
+    assert!(view.unsaved_edit(), "control: a change");
+    let front = IdentityKey::new(endpoint_id("id0").as_str());
+    let opened = NotificationOpened::Identity(front);
+    assert_eq!(
+        model
+            .identities_mut()
+            .open_notification(opened.clone(), view.unsaved_edit(), 0),
+        FrontOutcome::AskDiscard
+    );
+    view.render(&model);
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+
+    press(&view, text(UiText::KeepEditing));
+    settle();
+    let answered = view.take_identity_intents();
+    assert!(
+        answered.contains(&IdentityIntent::KeepEditing),
+        "{answered:?}"
+    );
+    for intent in answered {
+        model.identities_mut().act(intent, true);
+    }
+    view.render(&model);
+    settle();
+    assert!(!model.identities().discard_asked(), "dropped");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "kept"
+    );
+    assert_eq!(
+        view.window().get_own_given().as_str(),
+        "Grace",
+        "the change"
+    );
+
+    // Asked again; Close without saving.
+    model
+        .identities_mut()
+        .open_notification(opened, view.unsaved_edit(), 0);
+    view.render(&model);
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked again");
+    press(&view, text(UiText::DiscardChanges));
+    settle();
+    let answered = view.take_identity_intents();
+    assert!(
+        answered.contains(&IdentityIntent::DiscardChanges),
+        "{answered:?}"
+    );
+    assert_eq!(
+        model.identities_mut().discard_confirmed(0),
+        FrontOutcome::ShowChats
+    );
+    view.show_front_chats();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None,
+        "the editor went"
+    );
+}
+
+/// The same notification while Save runs is held with no dialog, as a held
+/// switch is; the Save not written opens the dialog, and written asks
+/// nothing and goes on (the view answers the model's hold as Close without
+/// saving). Mutation (as run): `ask-for-switch` not going through
+/// `hold-while-saving` -- the first assert after the notification fails.
+#[test]
+fn a_notification_of_the_front_while_save_runs_is_held_until_it_ends() {
+    use interweave_human_ui_model::{
+        FrontOutcome, IdentityIntent, IdentityKey, NotificationOpened,
+    };
+    let opened = || NotificationOpened::Identity(IdentityKey::new(endpoint_id("id0").as_str()));
+    for written in [false, true] {
+        let (mut view, mut model, _) = saving_editor_of(false, 2);
+        // The fields as saved: only the Save under way makes it unsaved.
+        view.window().set_own_given("Ada".into());
+        assert_eq!(
+            model
+                .identities_mut()
+                .open_notification(opened(), view.unsaved_edit(), 0),
+            FrontOutcome::AskDiscard,
+            "the editor counts as unsaved while its Save runs"
+        );
+        view.render(&model);
+        settle();
+        assert!(!view.window().get_own_discard_open(), "held");
+        assert_eq!(
+            cards_page(&view),
+            interweave_human_ui_slint::CardsPage::OwnCard
+        );
+        if written {
+            save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+            assert!(!view.window().get_own_discard_open(), "nothing asked");
+            let raised = view.take_identity_intents();
+            assert!(
+                raised.contains(&IdentityIntent::DiscardChanges),
+                "{raised:?}"
+            );
+        } else {
+            save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+            assert!(view.window().get_own_discard_open(), "asked once it ended");
+            assert_eq!(
+                cards_page(&view),
+                interweave_human_ui_slint::CardsPage::OwnCard
+            );
+        }
+    }
+}
+
+/// Your identities, from the app options, chosen while the front editor's
+/// Save runs is held: no `OpenIdentities` is raised until it ends, and
+/// after a Save that wrote it opens at once. Mutation (as run):
+/// `hold-while-saving` returning false -- the first assert fails.
+#[test]
+fn your_identities_while_save_runs_is_held_until_it_ends() {
+    use interweave_human_ui_model::IdentityIntent;
+    // Wide, so the list and its app options stay beside the editor.
+    let (mut view, mut model, _) = saving_editor_of(false, 2);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1200.0, 1600.0));
+    view.render(&model);
+    settle();
+    assert!(view.window().get_own_saving(), "control: saving");
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::IdentitiesTitle));
+    settle();
+    let held = view.take_identity_intents();
+    assert!(!held.contains(&IdentityIntent::OpenIdentities), "{held:?}");
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+    let opened = view.take_identity_intents();
+    assert!(
+        opened.contains(&IdentityIntent::OpenIdentities),
+        "{opened:?}"
     );
 }
 
@@ -2768,6 +3492,7 @@ fn a_cards_answer_shows_its_snackbar_and_undo_draws_the_proposal_again() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: true,
             photo_removed: false,
@@ -2810,6 +3535,7 @@ fn an_accept_snackbar_waits_while_focus_is_in_its_span() {
             row(n),
             CardOutcome::Accepted {
                 contact_id: "c1".to_owned(),
+                name: "Ada".to_owned(),
                 created: true,
                 photo_dropped: false,
                 photo_removed: false,
@@ -2886,6 +3612,7 @@ fn an_accept_snackbar_waits_on_a_message_after_its_row_and_not_before() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -3553,6 +4280,7 @@ fn an_unusable_photo_note_says_when_the_previous_photo_went() {
             row(n),
             CardOutcome::Accepted {
                 contact_id: format!("c{n}"),
+                name: "Ada".to_owned(),
                 created: false,
                 photo_dropped: true,
                 photo_removed: removed,
@@ -3778,6 +4506,7 @@ fn a_card_page_left_another_way_forgets_its_way_back() {
     open_card_from_share(&mut view, &mut model);
     press(&view, text(UiText::Save));
     let _ = intents(&mut view, &mut model);
+    save_ends(&mut view, &mut model, OwnSaveEnd::Written);
     assert!(view.window().get_share_open(), "saved, back to the sheet");
     view.window().set_share_open(false);
 
@@ -5165,6 +5894,7 @@ fn an_accept_snackbar_waits_on_a_gaps_try_again_after_its_row() {
         card_row,
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -5541,6 +6271,7 @@ fn no_focus_ring_on_an_answered_card_covers_a_neighbour() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -6786,6 +7517,43 @@ fn page_turn(view: &mut View, model: &mut UiModel, behind: &UiModel) -> (Vec<Int
     (page, front)
 }
 
+/// [`page_turn`] with each model starting the Save its take raised, as
+/// `model_side` starts it in the model the Save is made on: the front's, or
+/// the page's own.
+fn save_turn(
+    view: &mut View,
+    model: &mut UiModel,
+    behind: &mut UiModel,
+) -> (Vec<Intent>, Vec<Intent>) {
+    let (mut page, mut front) = (Vec::new(), Vec::new());
+    let started = |model: &mut UiModel, intent: &Intent| {
+        if matches!(intent, Intent::SetOwnCard { .. }) {
+            assert!(model.own_save_started(), "no Save under way");
+        }
+    };
+    for _ in 0..4 {
+        for event in view.take_events(model) {
+            if let ViewEvent::Intent(intent) = event {
+                started(model, &intent);
+                front.push(intent);
+            }
+        }
+        for intent in view.take_identity_intents() {
+            model.identities_mut().act(intent, false);
+        }
+        for event in view.take_page_events(behind) {
+            if let ViewEvent::Intent(intent) = event {
+                started(behind, &intent);
+                page.push(intent);
+            }
+        }
+        view.render(model);
+        view.render_page(behind);
+        settle();
+    }
+    (page, front)
+}
+
 /// Two held, "Ada" in front, the page of the second identity opened from
 /// its row of Your identities.
 fn behind_page() -> (View, UiModel, UiModel) {
@@ -7055,32 +7823,50 @@ fn on_the_list_at(view: &View, model: &UiModel, id: &str) {
 /// takes for another page taking the pane, and closes the list.
 #[test]
 fn a_valid_save_on_a_page_behind_returns_to_its_row() {
-    let (mut view, mut model, behind) = behind_page();
+    let (mut view, mut model, mut behind) = behind_page();
     view.window().set_own_given("Bruna".into());
     press(&view, text(UiText::Save));
-    let (page, _front) = page_turn(&mut view, &mut model, &behind);
+    let (page, _front) = save_turn(&mut view, &mut model, &mut behind);
     assert!(
         page.iter()
             .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Bruna")),
         "saved: {page:?}"
     );
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "open until the page's own model has it written"
+    );
+    assert!(view.window().get_own_saving(), "the page's Save under way");
+    behind.own_save_ended(OwnSaveEnd::Written);
+    let (page, front) = save_turn(&mut view, &mut model, &mut behind);
     on_the_list_at(&view, &model, "id1");
+    // The page's model, never the front's, is owed the letting go.
+    assert!(page.contains(&Intent::ForgetOwnPhoto), "{page:?}");
+    assert!(!front.contains(&Intent::ForgetOwnPhoto), "{front:?}");
 }
 
 /// The same for the page of the identity in front, whose Save is the
 /// front's own. Mutation: as above.
 #[test]
 fn a_valid_save_on_the_front_identitys_page_returns_to_its_row() {
-    let (mut view, mut model, behind, _) = front_page();
+    let (mut view, mut model, mut behind, _) = front_page();
     view.window().set_own_given("Augusta".into());
     press(&view, text(UiText::Save));
-    let (_page, front) = page_turn(&mut view, &mut model, &behind);
+    let (_page, front) = save_turn(&mut view, &mut model, &mut behind);
     assert!(
         front
             .iter()
             .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
         "saved: {front:?}"
     );
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "open until written"
+    );
+    model.own_save_ended(OwnSaveEnd::Written);
+    save_turn(&mut view, &mut model, &mut behind);
     on_the_list_at(&view, &model, "id0");
 }
 
@@ -7106,7 +7892,7 @@ fn a_save_on_your_card_from_the_app_options_closes_to_chats() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
     ));
-    let behind = behind_model();
+    let mut behind = behind_model();
     own_card(&mut view, &mut model);
     assert_eq!(
         cards_page(&view),
@@ -7114,13 +7900,17 @@ fn a_save_on_your_card_from_the_app_options_closes_to_chats() {
     );
     view.window().set_own_given("Augusta".into());
     press(&view, text(UiText::Save));
-    let (_page, front) = page_turn(&mut view, &mut model, &behind);
+    let (_page, front) = save_turn(&mut view, &mut model, &mut behind);
     assert!(
         front
             .iter()
             .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
         "saved: {front:?}"
     );
+    model.own_save_ended(OwnSaveEnd::Written);
+    let (_page, front) = save_turn(&mut view, &mut model, &mut behind);
+    assert!(front.contains(&Intent::ForgetOwnPhoto), "{front:?}");
+    model.own_photo_forgotten();
     assert_eq!(
         cards_page(&view),
         interweave_human_ui_slint::CardsPage::None
@@ -8693,6 +9483,11 @@ fn edit_your_card_returns_to_the_sheet_on_back_and_on_save() {
         );
         settle();
         assert!(
+            !view.window().get_share_open(),
+            "{case}: not before it is written"
+        );
+        save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+        assert!(
             view.window().get_share_open(),
             "{case}: after Save: the sheet"
         );
@@ -8815,19 +9610,12 @@ fn add_your_name_returns_to_the_sheet_on_back_and_on_save() {
             .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Ada")),
         "the Save writes: {raised:?}"
     );
-    // The sheet takes its focus before the facade answers, while the card
-    // still reads as never saved.
     settle();
-    assert!(view.window().get_share_open(), "after Save: the sheet");
-    assert_eq!(
-        view.window().get_focus_id(),
-        "share-cancel",
-        "after Save, before the answer: Cancel"
-    );
-    // The facade's answer: the card as saved.
+    assert!(!view.window().get_share_open(), "not before it is written");
+    // The facade's answer: the card as written, then the Save's ending
+    // (app-core's `own_saves_due` tells Done after the card).
     model.identity_shown(sharer());
-    view.render(&model);
-    settle();
+    save_ends(&mut view, &mut model, OwnSaveEnd::Written);
     assert!(view.window().get_share_open(), "after Save: the sheet");
     assert!(shows(&view, &isolated("Ada")), "the preview filled");
     assert!(shows(&view, text(UiText::ShareCardAction)));
@@ -9439,6 +10227,51 @@ fn the_own_card_page_stays_inside_a_narrow_window() {
             own_card(&mut view, &mut model);
             assert_inside(&view, width, &format!("own card page, rtl {rtl}"));
         }
+    }
+}
+
+/// Design 5.2's line above Save and Save while it runs, at 360 px with
+/// 200 % text (Android's 28 px), in both directions, with the longest
+/// line (`CardNotSavedPhoto`) and a long given name: nothing outside the
+/// window, the line wrapped over several lines inside it, and Save the
+/// same size running as not. Mutations (as run): the line's Text without
+/// `min-width: 0`; the progress drawn beside the label, widening Save.
+#[test]
+fn the_line_above_save_and_save_running_stay_inside_360_px_at_200_percent() {
+    let scale = |view: &View, px: Option<f32>| {
+        i_slint_core::window::WindowInner::from_pub(view.window().window())
+            .context()
+            .set_platform_default_font_size(px.map(i_slint_core::lengths::LogicalLength::new));
+    };
+    for rtl in [false, true] {
+        let (mut view, mut model, _) = saving_editor(true);
+        view.window().set_rtl(rtl);
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(360.0, 4000.0));
+        scale(&view, Some(28.0));
+        view.window()
+            .set_own_given("Annamaria Benedetta Rossi-Bianchi-Esposito".into());
+        view.render(&model);
+        settle();
+        assert!(view.window().get_own_saving(), "control: running");
+        let running = bounds(&view, text(UiText::CardSaving));
+        assert_inside(&view, 360.0, &format!("Save running, rtl {rtl}"));
+
+        save_ends(&mut view, &mut model, OwnSaveEnd::PhotoUnusable);
+        assert_inside(&view, 360.0, &format!("the photo's line, rtl {rtl}"));
+        let line = bounds(&view, text(UiText::CardNotSavedPhoto));
+        let save = bounds(&view, text(UiText::Save));
+        assert!(
+            line.3 - line.1 > 3.0 * 28.0,
+            "rtl {rtl}: the line wraps inside the window: {line:?}"
+        );
+        assert!(line.3 <= save.1, "rtl {rtl}: above Save");
+        assert!(
+            ((save.2 - save.0) - (running.2 - running.0)).abs() < 0.5,
+            "rtl {rtl}: Save keeps its width: {save:?} against {running:?}"
+        );
+        scale(&view, None);
     }
 }
 

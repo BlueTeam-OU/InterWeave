@@ -66,6 +66,11 @@ pub enum ToFacade {
         identity: Option<EndpointId>,
         /// What to carry out.
         command: Command,
+        /// When the hub took it from the view: the press's moment, stamped
+        /// here and never when the facade takes it up, as
+        /// [`Self::Identity`]'s is, for the own card's Save, which the
+        /// facade bounds from the press (`CHANGE_QUEUE_WAIT_MS`).
+        asked: std::time::Instant,
     },
     /// Bring this identity in front: sent after every command of the
     /// identity it replaces, which therefore runs first
@@ -98,6 +103,25 @@ pub enum ToFacade {
         /// Where the dialog stands.
         moment: Box<interweave_human_app_core::test_hooks::MoveMoment>,
     },
+}
+
+#[cfg(test)]
+impl ToFacade {
+    /// A command with its stamp set to `at`, so a test that compares what
+    /// crossed need not know the moment the hub took it; any other message
+    /// as it is.
+    pub(crate) fn stamped_as(self, at: std::time::Instant) -> Self {
+        match self {
+            Self::Command {
+                identity, command, ..
+            } => Self::Command {
+                identity,
+                command,
+                asked: at,
+            },
+            other => other,
+        }
+    }
 }
 
 /// What a view is sent.
@@ -967,7 +991,11 @@ impl Hub {
             // `a_view_attached_before_ok_is_carried_out_shows_no_notice`).
             self.migrated_acknowledged();
         }
-        match self.to_facade(ToFacade::Command { identity, command }) {
+        match self.to_facade(ToFacade::Command {
+            identity,
+            command,
+            asked: std::time::Instant::now(),
+        }) {
             Ok(()) => Ok(()),
             Err(ToFacade::Command { command, .. }) => Err(command),
             Err(_) => unreachable!("handed back as it was sent"),
@@ -2187,16 +2215,18 @@ mod tests {
         assert_eq!(hub.add(AddAct::Opened), Ok(()));
         assert!(hub.cross(Crossing::Front(me())).is_ok());
         assert_eq!(hub.add(AddAct::Left), Ok(()));
+        let stamp = std::time::Instant::now();
         let mut order = Vec::new();
         while let Ok(message) = rx.try_recv() {
-            order.push(message);
+            order.push(message.stamped_as(stamp));
         }
         assert_eq!(
             order,
             vec![
                 ToFacade::Command {
                     identity: None,
-                    command: Command::Reopen
+                    command: Command::Reopen,
+                    asked: stamp,
                 },
                 ToFacade::Add(AddAct::Opened),
                 ToFacade::Front(me()),
@@ -2478,11 +2508,13 @@ mod tests {
         hub.started(commands, held());
         assert!(hub.cross(command).is_ok());
         assert!(hub.cross(Crossing::Front(me())).is_ok());
+        let stamp = std::time::Instant::now();
         assert_eq!(
-            rx.try_recv().ok(),
+            rx.try_recv().ok().map(|m| m.stamped_as(stamp)),
             Some(ToFacade::Command {
                 identity: Some(me()),
-                command: Command::Reopen
+                command: Command::Reopen,
+                asked: stamp,
             })
         );
         assert_eq!(rx.try_recv().ok(), Some(ToFacade::Front(me())));
@@ -3377,7 +3409,8 @@ mod tests {
             rx.try_recv(),
             Ok(ToFacade::Command {
                 identity: None,
-                command: Command::Reopen
+                command: Command::Reopen,
+                ..
             })
         ));
         hub.retire(g);
@@ -3579,7 +3612,8 @@ mod tests {
             rx2.try_recv(),
             Ok(ToFacade::Command {
                 identity: None,
-                command: Command::Reopen
+                command: Command::Reopen,
+                ..
             })
         ));
         hub.ended(new);

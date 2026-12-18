@@ -146,10 +146,16 @@ async fn carry<F: Facade>(
     note: &dyn Fn(FacadeNote),
 ) -> Routed {
     match message {
-        ToFacade::Command { identity, command } => {
+        ToFacade::Command {
+            identity,
+            command,
+            asked,
+        } => {
             let identity = identity.unwrap_or_else(|| facade.front());
+            let asked_at =
+                u64::try_from(asked.saturating_duration_since(start).as_millis()).unwrap_or(0);
             facade
-                .execute(&identity, command, now)
+                .execute_asked(&identity, command, asked_at, now)
                 .await
                 .unwrap_or_default()
         }
@@ -700,6 +706,8 @@ mod closing_tests {
         /// The list and front a command leaves, as a Remove done of the
         /// front does.
         moves_front: Option<(Vec<EndpointId>, EndpointId)>,
+        /// The `(asked_at, now)` each command was carried out with.
+        command_times: Vec<(u64, u64)>,
         /// An identity the next turn holds, as a settle does: it is held
         /// before the turn answers, which routes an update to it.
         holds_in_turn: Option<EndpointId>,
@@ -760,6 +768,7 @@ mod closing_tests {
                 rows: None,
                 after_command: None,
                 moves_front: None,
+                command_times: Vec::new(),
                 holds_in_turn: None,
                 more: Vec::new(),
                 told: Vec::new(),
@@ -811,6 +820,16 @@ mod closing_tests {
                 .into_iter()
                 .map(|identity| (identity, Ok(a_start())))
                 .collect()
+        }
+        fn execute_asked(
+            &mut self,
+            identity: &EndpointId,
+            command: Command,
+            asked_at: u64,
+            now: u64,
+        ) -> impl Future<Output = Option<Routed>> {
+            self.command_times.push((asked_at, now));
+            self.execute(identity, command, now)
         }
         fn add(&mut self, act: AddAct, _now: u64) {
             self.events.lock().expect("unpoisoned").push("add");
@@ -1081,7 +1100,33 @@ mod closing_tests {
         ToFacade::Command {
             identity,
             command: Command::Reopen,
+            asked: Instant::now(),
         }
+    }
+
+    /// A command is carried to the facade with the moment the hub stamped
+    /// it on the loop's clock -- not the moment the loop takes it up --
+    /// and the clock it is taken up on, the counterpart of the identity
+    /// act's. Mutations: `asked_at` read as `now` fails the stamp assert.
+    #[test]
+    fn a_command_is_carried_to_the_facade_stamped_on_the_loops_clock() {
+        let mut facade = Recorder::new(vec![me()], me());
+        let note = |_| {};
+        let zero = Instant::now();
+        let asked = zero + Duration::from_millis(1_500);
+        let carried = run(carry(
+            &mut facade,
+            ToFacade::Command {
+                identity: None,
+                command: Command::Reopen,
+                asked,
+            },
+            4_000,
+            zero,
+            &note,
+        ));
+        assert!(!carried.is_empty(), "the command was answered");
+        assert_eq!(facade.command_times, vec![(1_500, 4_000)]);
     }
 
     /// A command naming no identity runs as the one in front and is
@@ -1762,12 +1807,17 @@ mod closing_tests {
             assert_eq!(hub.command(None, Command::Reopen), Ok(()));
         }
         let accepted = closing(&hub, generation, &mut waiting);
+        let stamp = Instant::now();
         assert_eq!(
-            accepted,
+            accepted
+                .into_iter()
+                .map(|m| m.stamped_as(stamp))
+                .collect::<Vec<_>>(),
             vec![
                 ToFacade::Command {
                     identity: None,
-                    command: Command::Reopen
+                    command: Command::Reopen,
+                    asked: stamp,
                 };
                 3
             ]

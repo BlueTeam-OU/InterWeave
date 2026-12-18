@@ -27,7 +27,11 @@
 //! client holds the store. A client that cannot set the environment -- the
 //! debug APK, an app process forked from zygote -- arms the same races and
 //! names the same file through [`arm_leave_race`], [`arm_move_race`] and
-//! [`name_send_hold_file`]. Nothing that ships builds this module
+//! [`name_send_hold_file`]. And the own card editor's waits
+//! ([`OWN_PHOTO_HOLD_FILE_VARIABLE`], [`OWN_SAVE_HOLD_FILE_VARIABLE`]): a
+//! photo's preparation held and released usable or not, and a Save held
+//! from starting its write, for design/2026-10-21-contact-cards.md
+//! acceptance 28's desktop runs. Nothing that ships builds this module
 //! (architect-cto's A1 for j68).
 
 use std::collections::HashSet;
@@ -290,6 +294,79 @@ pub const LEAVE_RACE_VARIABLE: &str = "INTERWEAVE_TEST_LEAVE_RACE";
 /// nothing is held. Read once, when the identity's facade is built;
 /// a file [`name_send_hold_file`] named is used in its place.
 pub const SEND_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SEND_HOLD_FILE";
+
+/// The variable naming a file that holds the own card's photo
+/// preparations, for contact-cards design acceptance 28 (b) to (d2): a
+/// preparation that ends while a file exists at that path holds its
+/// answer -- the circle shows progress and a Save waits for it -- until
+/// the file holds `usable` (the answer as prepared), `unusable` (answered
+/// as a picture that cannot be used, whatever was prepared), or is
+/// removed (as prepared), or [`OWN_PHOTO_HOLD_LIMIT`] passes (as
+/// prepared). Anything else in it holds on. Unset or empty, nothing is
+/// held. Read once, when the identity's facade is built; a test of the
+/// facade side lays one with `FacadeSide::hold_own_photos_while`
+/// (`a_held_photo_is_released_as_the_file_says`).
+pub const OWN_PHOTO_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_OWN_PHOTO_HOLD_FILE";
+
+/// The longest a held preparation waits: past the 30 s a Save waits for
+/// its photo ([`crate::OWN_PHOTO_WAIT_MS`]), so acceptance 28 (d2) can
+/// hold one beyond it.
+pub const OWN_PHOTO_HOLD_LIMIT: Duration = Duration::from_secs(120);
+
+/// The variable naming a file that holds the own card's Saves from
+/// starting their write, for contact-cards design acceptance 28 (d3):
+/// while a file exists at that path, a Save whose photo is ready stays in
+/// the facade's queue, unwritten, and the turns still judge its 5 s bound
+/// ([`crate::CHANGE_QUEUE_WAIT_MS`]), so it is dropped at the first turn
+/// at or past it; removed, the Saves still queued are written. Unset or
+/// empty, nothing is held. Read once, when the identity's facade is
+/// built; a test of the facade side lays one with
+/// `FacadeSide::hold_own_saves_while`
+/// (`a_held_save_is_dropped_at_its_bound_and_never_written`).
+pub const OWN_SAVE_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_OWN_SAVE_HOLD_FILE";
+
+/// The file `variable` names, if set and not empty.
+fn env_file(variable: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The own photo's hold file, from [`OWN_PHOTO_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_own_photo_hold_file() -> Option<PathBuf> {
+    env_file(OWN_PHOTO_HOLD_FILE_VARIABLE)
+}
+
+/// The own card's Save hold file, from [`OWN_SAVE_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_own_save_hold_file() -> Option<PathBuf> {
+    env_file(OWN_SAVE_HOLD_FILE_VARIABLE)
+}
+
+/// What a preparation that came to `prepared` answers under the hold
+/// `file` ([`OWN_PHOTO_HOLD_FILE_VARIABLE`]): at once with no file named
+/// or none there; else once the file says how, or goes, or the limit
+/// passes. Called on the preparation's own thread, so the wait holds no
+/// facade turn.
+pub(crate) fn own_photo_released(
+    file: Option<&std::path::Path>,
+    prepared: Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let Some(file) = file else {
+        return prepared;
+    };
+    let until = std::time::Instant::now() + OWN_PHOTO_HOLD_LIMIT;
+    while std::time::Instant::now() < until {
+        match std::fs::read_to_string(file) {
+            Err(_) => return prepared,
+            Ok(said) => match said.trim() {
+                "usable" => return prepared,
+                "unusable" => return None,
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            },
+        }
+    }
+    prepared
+}
 
 /// What races a Leave dialog, acting once its counts are read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -585,6 +662,51 @@ pub(crate) fn env_send_hold_file() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::LeaveRace;
+
+    /// The own photo's hold answers at once with no file named or none
+    /// there, holds while the file holds anything else, and answers as
+    /// the file then says: `usable` as prepared, `unusable` as nothing,
+    /// the file removed as prepared. Mutations: `unusable` answered as
+    /// prepared; an empty file answering at once.
+    #[test]
+    fn a_held_photo_is_released_as_the_file_says() {
+        use super::own_photo_released;
+        use std::time::{Duration, Instant};
+        let bytes = || Some(vec![1_u8, 2, 3]);
+        assert_eq!(own_photo_released(None, bytes()), bytes(), "no file named");
+        let dir = tempfile::tempdir().expect("dir");
+        let file = dir.path().join("hold");
+        assert_eq!(
+            own_photo_released(Some(&file), bytes()),
+            bytes(),
+            "no file there"
+        );
+        for (said, answer) in [
+            (Some("usable"), bytes()),
+            (Some("unusable\n"), None),
+            (None, bytes()),
+        ] {
+            std::fs::write(&file, "").expect("held");
+            let releaser = {
+                let file = file.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    match said {
+                        Some(said) => std::fs::write(&file, said).expect("said"),
+                        None => std::fs::remove_file(&file).expect("removed"),
+                    }
+                })
+            };
+            let started = Instant::now();
+            assert_eq!(own_photo_released(Some(&file), bytes()), answer, "{said:?}");
+            assert!(
+                started.elapsed() >= Duration::from_millis(200),
+                "held until the file said: {said:?}"
+            );
+            releaser.join().expect("released");
+            let _ = std::fs::remove_file(&file);
+        }
+    }
 
     /// The race's variable is read from its three values exactly, and
     /// anything else races nothing. Mutation: `post-held` read as `post`
