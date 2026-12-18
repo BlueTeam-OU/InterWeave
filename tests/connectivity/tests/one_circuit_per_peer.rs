@@ -1228,3 +1228,54 @@ async fn a_scheduler_circuit_retry_that_fails_is_retried_again() {
     );
     dialer.shutdown().await.expect("shutdown");
 }
+
+/// A JOINED `Dial` KEEPS ITS ROUTE (#938 review of 68031f96, F1). `far` is
+/// known by nothing but the `Dial`s here, and a `Dial` books its route only
+/// when it settles. With a circuit dial through silent relay A in flight, a
+/// second `Dial` names another address of the SAME relay -- a closed port
+/// -- and joins; its route is booked as it joins, so the in-flight dial's
+/// settlement and the retry carry it: `DialPeer`, which dials from the book
+/// alone, finds it and joins too (`Ok`), where an empty book answers
+/// `NoKnownAddress` -- the control, asked before the second `Dial`.
+#[tokio::test]
+async fn a_joined_dial_books_the_route_it_named() {
+    let a = Relay::silent().await;
+    let far = new_peer();
+    let (mut dialer, me) = dialer_with(SubstrateConfig::default(), trust(&[&far], &[&a.peer]));
+    assert_eq!(
+        dialer
+            .dial(far.clone(), a.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(())
+    );
+    assert_eq!(
+        dialer.dial_peer(far.clone()).await.expect("answered"),
+        Err(DialRefusal::NoKnownAddress),
+        "the control: the book holds nothing yet"
+    );
+    let closed = interweave_test_support::net::free_port(std::net::Ipv4Addr::LOCALHOST);
+    let other: Multiaddr = format!("/ip4/127.0.0.1/tcp/{closed}")
+        .parse()
+        .expect("addr");
+    assert_eq!(
+        dialer
+            .dial(far.clone(), circuit_of(&other, &a.peer, &far))
+            .await
+            .expect("answered"),
+        Ok(()),
+        "another address of the same relay joins"
+    );
+    assert_eq!(
+        dialer.dial_peer(far.clone()).await.expect("answered"),
+        Ok(()),
+        "the joined Dial's route was not booked"
+    );
+    assert!(
+        drive_until(&mut dialer, PATIENCE, || a.requests(&me, &far) > 0).await,
+        "relay A was never asked"
+    );
+    drive_for(&mut dialer, WINDOW).await;
+    assert_eq!(a.requests(&me, &far), 1, "joined, not dialled");
+    dialer.shutdown().await.expect("shutdown");
+}

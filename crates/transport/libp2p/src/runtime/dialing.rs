@@ -228,6 +228,17 @@ pub(super) fn attempt_dial(
     }
     if joins_a_circuit(origin, route, address, peer, in_flight, open) {
         drop(ticket);
+        // A NAMED ROUTE THAT JOINS IS BOOKED NOW. It is never dialled,
+        // so no settlement books it (`record_failure` and
+        // `record_relay_hop_unreached` learn the route they settle): the
+        // route the caller named would be lost, and if the dial in flight
+        // fails the retry walks a book without it (#938 review of
+        // 68031f96, F1). The book's own bounded, authorization-checked
+        // door, as a settlement uses. Pinned by `one_circuit_per_peer.rs`'s
+        // `a_joined_dial_books_the_route_it_named`.
+        if route == Route::Named {
+            let _ = manager.learn_address(peer, &request.address, now_ms);
+        }
         return Ok(Dialled::Joined);
     }
 
