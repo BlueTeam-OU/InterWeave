@@ -5,13 +5,14 @@ topic: "e2e-runs-prebuilt-binary"
 description: "desktop-e2e launches target/<profile>/<bin> as last built; reverting source and running one e2e test tests the OLD binary unless the app crate is rebuilt"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 05f484f824bd1a3a
   - cb5a516fbd15c218
 ---
 
@@ -34,6 +35,12 @@ result.
 - A full `cargo test --workspace` builds it.
 
 Related: [[no-commit-during-suite]].
+
+2026-12-10 (#872): the same lookup applies to the daemon. In a job copy whose target was cleaned, `transport-daemon` (and `transportctl`) are missing, and every human_app case panics with "is missing: build it first". Before the e2e run, build `-p interweave-transport-daemon -p interweave-transportctl -p interweave-human-desktop`, not the client alone.
+
+2026-12-12 (j207): the full human_app binary also needs `interweave-human-cli` built (channels, cli_list,
+identities_* cases run `target/debug/interweave-human`; 17 failed "is missing" without it). Build list:
+`-p interweave-transport-daemon -p interweave-transportctl -p interweave-human-desktop -p interweave-human-cli`.
 
 *References: no-commit-during-suite*
 

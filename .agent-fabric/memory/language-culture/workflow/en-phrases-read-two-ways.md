@@ -2,10 +2,10 @@
 role: "language-culture"
 class: workflow
 topic: "en-phrases-read-two-ways"
-description: "idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them"
+description: "idioms and verbs a second-language reader misreads: at once, may, but and but for as except, stands for, finds itself, for now, leaves them"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,11 +14,12 @@ origin:
 derived_from:
   - 1eb9a88dbcc790e5
   - 7018b24207f669a6
+  - 70ab5b894ecacc54
   - 75acaa57c1100e9a
   - fd4914e7229a7286
 ---
 
-## idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them
+## idioms and verbs a second-language reader misreads: at once, may, but and but for as except, stands for, finds itself, for now, leaves them
 
 General English phrases that a second-language reader read wrongly in my or an author's text, each with the wording that replaced it. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text.
 
@@ -60,7 +61,9 @@ In the design spec prose, "After all of these but `IdStorageUnknown`" uses "but"
 
 **Why:** "but" between a list and a name has two readings, and "written" put a second verb beside the screen's "saved".
 
-**How to apply:** grep each pass for "all ... but" and "none but". When a sentence describes a notice's case, take the notice's verb from labels.rs. Related: [[interweave-test-step-prose]], [[interweave-terms-taken-words]].
+"Unchanged but for X in Y's place" is the same trap, with a second one. "But for" also reads as "if not for", and "in Y's place" does not say which key shows. On #859 r3 (j546, 2026-12-07, a562e44df) four sentences had it. I wrote "unchanged except that X shows in place of Y". An exception inserted into a sentence can also split a condition from its clause ("shows the same block, but for ..., while the record names it"). Move the condition first. A trailing "unless" after an inserted "which takes no focus" attaches to the focus clause. Write "a change that takes no focus; where ..., the block instead shows".
+
+**How to apply:** grep each pass for "all ... but", "none but" and "but for". When a sentence describes a notice's case, take the notice's verb from labels.rs. Related: [[interweave-test-step-prose]], [[interweave-terms-taken-words]].
 
 ### stands-for-reads-as-represents
 
@@ -108,4 +111,4 @@ Related: [[that-is-and-only-once]], the section last-under-wraparound in [[en-ti
 
 *Anchors: `design/2026-10-19-android-identity.md::right after R4 opens`, `design/2026-10-24-identity-key.md::so the text also says that the folder must give no permissions`, `crates/human/ui-model/src/labels.rs::IdStorageUnknown`, `design/2026-10-19-android-identity.md::remains the rule for the`, `design/2026-10-24-identity-key.md::The client finds out for itself`, `crates/human/ui-model/src/labels.rs::ConfirmDefaultSetOne`, `design/2026-10-19-android-identity.md::typing does not remove`, `apps/human-cli/src/startup.rs::interweave-human`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-07 (language-culture)*

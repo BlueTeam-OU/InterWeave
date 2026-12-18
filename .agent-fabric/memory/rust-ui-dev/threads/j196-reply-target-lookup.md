@@ -5,7 +5,7 @@ topic: "j196-reply-target-lookup"
 description: "j196 (architect-cto REQUEST 01a1a079): reply-target lookup per start-window §5.2 — store v13 index + reply_target_present + model answers; state and first steps"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - ce0f01fc136b204d
+  - efa5e1f32f8963be
 ---
 
 ## j196 (architect-cto REQUEST 01a1a079): reply-target lookup per start-window §5.2 — store v13 index + reply_target_present + model answers; state and first steps
@@ -28,7 +29,7 @@ References: design/2026-10-27-start-window.md, architecture/clients/human/STATE.
 
 First steps in the fresh session:
 - Cut the branch off origin/main.
-- Push it, and send a REPLY naming it. The REPLY also covers their j178 question: feat/j178-android-platform-hub-rs-313-before (415888e4) is patch-equivalent to main's 827d44e9 (via #527), per git cherry `-`. So delete it from origin, which the hook refused in the herdr session, and say so.
+- Push it, and send a REPLY naming it. The REPLY also covers their j178 question: feat/j178-android-platform-hub-rs-313-before (415888e4) is patch-equivalent to main's 827d44e9 (via #527), per git cherry `-`. So delete it from origin, which the hook refused in another project's session, and say so.
 - Then fold their supply when it arrives, build, run the full suite, do one blind review, and arm.
 
 Handover 2026-11-03 ~08:25Z: REPLY 01a1a07b sent. It named the branch `feat/j196-reply-target-lookup` and promised an INFO with the head. fabric-jobs switch made the branch develop-qzapp/rust-ui-dev-01/feat/j196-next-job-the-reply-target-lookup in ~/projects/interweave-j196-next-job-the-reply-target-lookup instead. Use that branch: push it, then send the INFO with its real name and head, correcting the REPLY. Also delete the j178 branch from origin.
@@ -41,4 +42,4 @@ PR #535 opened 2026-11-03. Review rounds: r1 found F1-F4 (judged real, fixed); r
 2026-11-03 ~11:55Z: AUTHORIZES 01a1a141 received; #535 armed at 21792a6e2, and wait-merged is running. Do not push to the branch. After the merge: fabric-jobs switch (job j197 is queued).
 DONE 2026-11-03: #535 merged 6f302ae8; j196 closed by sweep. Left over: the local j178 branch is patch-equivalent to main (origin copy deleted), and the switch kept it as 'commits off main'; delete it at the next branch sweep. j197 is next: branch develop-qzapp/rust-ui-dev-01/fix/j197-desktop-e2e-kept-disable-flakes-under, worktree ~/projects/interweave-j197-desktop-e2e-kept-disable-flakes-under; fix endpoints_admin in tests/desktop-e2e/tests/human_app/kept_disable.rs to retry BackendUnavailable until the deadline too.
 
-*Observed 2026-11-03 (rust-ui-dev)*
+*Observed 2026-12-10 (rust-ui-dev)*

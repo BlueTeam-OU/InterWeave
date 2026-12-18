@@ -2,10 +2,10 @@
 role: "rust-ui-dev"
 class: solution
 topic: "j332-start-unchecked-pr750"
-description: "j332 C4 IdStartUnchecked on #750 — how the PeerId comparison is wired; MERGED 2026-11-24 as 1fea407cb (14 work, 11 fix), j332/j335 done, final English is j339 on the next PR"
+description: "j332 DONE: C4 IdStartUnchecked merged as #750 1fea407cb 2026-11-24 (14 work, 11 fix); how the PeerId comparison is wired"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - 4b5403c65075f728
 ---
 
-## j332 C4 IdStartUnchecked on #750 — how the PeerId comparison is wired; MERGED 2026-11-24 as 1fea407cb (14 work, 11 fix), j332/j335 done, final English is j339 on the next PR
+## j332 DONE: C4 IdStartUnchecked merged as #750 1fea407cb 2026-11-24 (14 work, 11 fix); how the PeerId comparison is wired
 
 j332 (2026-11-23): PR #750, branch develop-qzapp/rust-ui-dev-01/feat/j332-interweave-c4-after-a-failed-read, 4 work commits
 (7949ef8a4 ui-model, 3d5b5dd05 android-platform, 059517fc3 ui-slint, 180448d96 human-android) + fold 7848a57d1.

@@ -3,7 +3,7 @@ role: "fabric-coordinator"
 class: index
 description: "What fabric-coordinator knows and where it lives."
 tier: 1
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 ---
 
 # fabric-coordinator — knowledge index
@@ -14,15 +14,17 @@ session-start hook) — nothing below. Open a slice when its cue
 matches what you are doing; a `workflow` slice says how a kind of
 work is done here, so read the matching ones before that work.
 Paths are relative to this working copy; `../agent-fabric/` is the
-control plane checked out beside it.
+control plane checked out beside it, and `../blueteam-fabric/` the
+operator's repository beside that, which holds the roles, the
+domain and shared memory and the other instance data.
 
 ## charter
 
-- [`../agent-fabric/identities/roles/fabric-coordinator/charter.md`](../agent-fabric/identities/roles/fabric-coordinator/charter.md) — Owns the control plane: agent-fabric's role definitions, catalogue, routing policy, authority rules and the GZCoord protocol; the only role that changes what other roles are.
+- [`../blueteam-fabric/identities/roles/fabric-coordinator/charter.md`](../blueteam-fabric/identities/roles/fabric-coordinator/charter.md) — Owns the control plane: agent-fabric's role definitions, catalogue, routing policy, authority rules and the GZCoord protocol; the only role that changes what other roles are.
 
 ## brief
 
-- [`../agent-fabric/identities/roles/fabric-coordinator/brief.md`](../agent-fabric/identities/roles/fabric-coordinator/brief.md) — How fabric-coordinator works day to day: the control plane's only writer — roles, routing, policy, the protocol, the launch — changed in small verified commits, distributed to every account, never project truth.
+- [`../blueteam-fabric/identities/roles/fabric-coordinator/brief.md`](../blueteam-fabric/identities/roles/fabric-coordinator/brief.md) — How fabric-coordinator works day to day: the control plane's only writer — roles, routing, policy, the protocol, the launch — changed in small verified commits, distributed to every account, never project truth.
 
 ## solution
 
@@ -40,6 +42,7 @@ control plane checked out beside it.
 
 - [`.agent-fabric/memory/fabric-coordinator/workflow/a40-stay-awake-is-owners-setting.md`](.agent-fabric/memory/fabric-coordinator/workflow/a40-stay-awake-is-owners-setting.md) — Both test phones' (A40, Pixel 9a) stay_on_while_plugged_in=7 is the owner's own setting (cable + stay-awake); a run must never reset it to 0
 - [`.agent-fabric/memory/fabric-coordinator/workflow/arm-defer-carried-findings.md`](.agent-fabric/memory/fabric-coordinator/workflow/arm-defer-carried-findings.md) — fabric-pr arm refuses a PR whose review chain holds findings moved to other jobs until each is passed as --defer "<chain head8>:F<n>" "<why>"
+- [`.agent-fabric/memory/fabric-coordinator/workflow/arm-refuses-on-branch-blocked-job.md`](.agent-fabric/memory/fabric-coordinator/workflow/arm-refuses-on-branch-blocked-job.md) — fabric-pr arm refuses while a job on the PR's branch is blocked; --defer-job, then start --despite to close it after merge
 - [`.agent-fabric/memory/fabric-coordinator/workflow/arming-word-arrives-as-reply.md`](.agent-fabric/memory/fabric-coordinator/workflow/arming-word-arrives-as-reply.md) — when a PR under the work-commit minimum waits on architect-cto, the word is a REPLY with AUTHORIZES; find it with gzcoord-inbox --history
 - [`.agent-fabric/memory/fabric-coordinator/workflow/arming-word-may-have-arrived.md`](.agent-fabric/memory/fabric-coordinator/workflow/arming-word-may-have-arrived.md) — a job blocked on an arming word may already have it; read gzcoord-inbox --history before waiting
 - [`.agent-fabric/memory/fabric-coordinator/workflow/block-on-request-not-prose.md`](.agent-fabric/memory/fabric-coordinator/workflow/block-on-request-not-prose.md) — a job waiting on another agent's reply: block it with --on request:<message-id>, not prose, or an answered request goes unseen
@@ -56,7 +59,10 @@ control plane checked out beside it.
 - [`.agent-fabric/memory/fabric-coordinator/workflow/head-pinned-word-leaves-local-fold.md`](.agent-fabric/memory/fabric-coordinator/workflow/head-pinned-word-leaves-local-fold.md) — When the owner's arming word (or an AUTHORIZES) names a head, arm that head and leave any later local fold of main unpushed
 - [`.agent-fabric/memory/fabric-coordinator/workflow/held-rehome-slice-check-twin-first.md`](.agent-fabric/memory/fabric-coordinator/workflow/held-rehome-slice-check-twin-first.md) — A drain-held "rehome" slice may already have a twin from the author's other working-copy home; grep the target corpus by subject before landing it
 - [`.agent-fabric/memory/fabric-coordinator/workflow/inherited-job-premise-can-be-stale.md`](.agent-fabric/memory/fabric-coordinator/workflow/inherited-job-premise-can-be-stale.md) — A job moved in from another coordinator carries the premise of its date; check later records before doing it literally
+- [`.agent-fabric/memory/fabric-coordinator/workflow/lint-project-corpus-against-unmerged-hygiene.md`](.agent-fabric/memory/fabric-coordinator/workflow/lint-project-corpus-against-unmerged-hygiene.md) — how to check a project's committed slices against a hygiene pattern not yet on agent-fabric main, and what a redaction of a heading must also touch
 - [`.agent-fabric/memory/fabric-coordinator/workflow/never-list-work-as-contributor-patches.md`](.agent-fabric/memory/fabric-coordinator/workflow/never-list-work-as-contributor-patches.md) — When python-devs are idle and the only Python work is on CONTRIBUTOR_NEVER, they write it as a patch the coordinator commits
+- [`.agent-fabric/memory/fabric-coordinator/workflow/no-interweave-drain-before-j191.md`](.agent-fabric/memory/fabric-coordinator/workflow/no-interweave-drain-before-j191.md) — Hold every InterWeave drain until agent-fabric j191's outside-address patterns (d4730d2a4) are on origin/main, or the drain writes the redacted literal back
+- [`.agent-fabric/memory/fabric-coordinator/workflow/one-job-one-working-copy-for-commits.md`](.agent-fabric/memory/fabric-coordinator/workflow/one-job-one-working-copy-for-commits.md) — a job spanning two repositories cannot commit in the second from this session; the commit guard judges the cwd before any `cd` in the same command
 - [`.agent-fabric/memory/fabric-coordinator/workflow/oversized-claim-is-the-authors-split.md`](.agent-fabric/memory/fabric-coordinator/workflow/oversized-claim-is-the-authors-split.md) — a slice over the 1800-token budget that is ONE section is an atomic claim the assembler cannot split — ask its origin agent to split the memory; lint fails only past 1800 x 1.35
 - [`.agent-fabric/memory/fabric-coordinator/workflow/per-job-auto-mode-entry-procedure.md`](.agent-fabric/memory/fabric-coordinator/workflow/per-job-auto-mode-entry-procedure.md) — How a per-job auto-mode allow entry (policies/auto-mode.json) is landed and what bit last time — owner's choice, own PR, revert elsewhere, review against the driver
 - [`.agent-fabric/memory/fabric-coordinator/workflow/registry-request-mis-homed-to-project.md`](.agent-fabric/memory/fabric-coordinator/workflow/registry-request-mis-homed-to-project.md) — a REQUEST about projects/registry.json can arrive as a job in the PROJECT's worktree; the job guard then refuses the agent-fabric commit
@@ -76,4 +82,4 @@ control plane checked out beside it.
 
 ## recall
 
-- [`../agent-fabric/identities/roles/fabric-coordinator/recall.md`](../agent-fabric/identities/roles/fabric-coordinator/recall.md) — How to ask the control plane about itself: status, routing, lint, migration records.
+- [`../blueteam-fabric/identities/roles/fabric-coordinator/recall.md`](../blueteam-fabric/identities/roles/fabric-coordinator/recall.md) — How to ask the control plane about itself: status, routing, lint, migration records.

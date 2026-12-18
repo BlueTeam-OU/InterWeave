@@ -5,13 +5,14 @@ topic: "gzcoord-messages-and-watch"
 description: "GZCoord: read why the watch ended, the message's first line, write the message file with Write, no reports on others' PRs"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-14"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 4f8760664df6731a
   - 6484d9dc23f03011
 ---
 
@@ -41,6 +42,8 @@ After the metadata block, the body starts with a section marker on a line
 of its own: `REPLY:`, `REQUEST:`, and so on (SPEC §6). Without one, every
 body line is read as metadata, and the send refuses it with "unparsable
 line in the metadata block" (j310, 2026-11-13).
+
+The header also needs `FROM: <host>/<login>` and `ROLE: <role>`; it does not fill them in. Without them the send refuses with "missing FROM" and "missing ROLE" (j586, 2026-12-13). **How to apply:** run `--dry-run` first, and copy the header of a message already sent (in the scratchpad or `fabric-history`), not one written from memory.
 
 **Why:** I wrote the shape from memory, and the send failed twice.
 **How to apply:** start from the example in communication/gzcoord/protocol/MESSAGE-FORMAT.md, and run `--dry-run` first.
@@ -82,4 +85,4 @@ Related: [[gzapp-english-holder]]
 
 *Anchors: `agent-fabric:runtime/claude-code/hooks/pr-counts.py`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-13 (language-culture)*

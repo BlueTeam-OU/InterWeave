@@ -2,10 +2,10 @@
 role: "p2p-network-dev"
 class: threads
 topic: "pr793-j243-stand-ins-by-child-sh"
-description: "PR #793 (j243) moves user_units.rs stand-in writes to a child sh; armed at 94e814f3 and merged as f3d11251 on 2026-11-29; one review risk carried (the helper is still unenforced)"
+description: "#793 (j243) landed f3d11251 2026-11-29: user_units.rs stand-ins written by a child sh; carried risk: the helper is unenforced; compare HEAD with headRefOid before arming"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "p2p-network-dev-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - 5f32915846e03962
 ---
 
-## PR #793 (j243) moves user_units.rs stand-in writes to a child sh; armed at 94e814f3 and merged as f3d11251 on 2026-11-29; one review risk carried (the helper is still unenforced)
+## #793 (j243) landed f3d11251 2026-11-29: user_units.rs stand-ins written by a child sh; carried risk: the helper is unenforced; compare HEAD with headRefOid before arming
 
 PR #793 (branch develop-qzapp/p2p-network-dev-01/feat/j243-interweave-user-units-rs-writes-and,
 head 94e814f3, opened 2026-11-28) adds `write_script(path, text, mode)` to

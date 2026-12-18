@@ -5,13 +5,14 @@ topic: "arming-own-pr-with-its-job-blocked-on-the-word"
 description: "fabric-pr arm refuses while the PR's own job is blocked on the arming word; how to arm, and how to close that job after the merge"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 601983703d81e912
   - daed0d24f9eb045f
 ---
 
