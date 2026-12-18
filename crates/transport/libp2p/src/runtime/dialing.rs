@@ -59,6 +59,11 @@ pub(super) enum Route {
     /// configured targets. Nobody chose the relay, so a circuit dial
     /// joins any circuit dial in flight to the peer.
     Book,
+    /// From the address book, for the reconnect SCHEDULER: a [`Self::Book`]
+    /// route whose ticket carries the scheduler's retry claim whatever its
+    /// origin (`DialTicket::carry_scheduler_claim`), since a circuit route
+    /// is admitted under `RelayCircuit`, not the scheduler's own origin.
+    Retry,
     /// Named by the caller: the `Dial` command. A circuit through another
     /// relay than every one in flight is the caller's own route and is
     /// dialled; through the same relay it joins.
@@ -118,7 +123,7 @@ pub(super) fn joins_a_circuit(
     if !joins(origin) {
         return false;
     }
-    if route == Route::Book && relayed_path_open(open, peer) {
+    if route != Route::Named && relayed_path_open(open, peer) {
         return true;
     }
     let dials = in_flight.circuit_dials_to(peer);
@@ -126,7 +131,7 @@ pub(super) fn joins_a_circuit(
         return false;
     }
     match route {
-        Route::Book => true,
+        Route::Book | Route::Retry => true,
         Route::Named => {
             let own = circuit_relay(address);
             own.is_none()
@@ -214,10 +219,13 @@ pub(super) fn attempt_dial(
     // The gate classifies from the trust sources it publishes, and
     // there is no longer an argument through which a call site could
     // say otherwise.
-    let ticket = manager
+    let mut ticket = manager
         .handle()
         .admit(&request, now_ms)
         .map_err(DialRefusal::Policy)?;
+    if route == Route::Retry {
+        ticket.carry_scheduler_claim();
+    }
     if joins_a_circuit(origin, route, address, peer, in_flight, open) {
         drop(ticket);
         return Ok(Dialled::Joined);

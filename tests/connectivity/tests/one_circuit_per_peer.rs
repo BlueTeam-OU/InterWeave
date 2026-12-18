@@ -41,6 +41,9 @@
 //!   route reached is the control) and arms no head-start fallback, and
 //!   the reconnect scheduler's retry, left due by a direct route's failure
 //!   beside it, dials the direct route and no circuit;
+//! - the scheduler's own circuit retry that fails is retried again: its
+//!   ticket carries the scheduler's claim though the gate admits it under
+//!   `RelayCircuit`;
 //! - with a circuit dial to the peer in flight, neither `DialPeer` (the
 //!   path a held send and the discovery round take too) nor a second
 //!   `Dial` of the circuit address makes another, and both are answered
@@ -1193,4 +1196,35 @@ async fn a_retry_due_beside_an_open_relayed_connection_dials_no_circuit() {
         "the scheduler's retry dialled a circuit beside the open relayed connection"
     );
     pair.stop().await;
+}
+
+/// THE SCHEDULER'S OWN CIRCUIT RETRY THAT FAILS IS RETRIED AGAIN. `far` is
+/// known by a circuit alone and never reserved, so every circuit dial is
+/// denied by the relay -- a transient failure. The first is a `Dial`; the
+/// scheduler retries at 30 s under `RelayCircuit`, is denied, and retries
+/// again at 60 s: the relay is asked three times. Before its ticket
+/// carried the scheduler's claim (`DialTicket::carry_scheduler_claim`) the
+/// second failure rescheduled the retry still claimed, and the relay was
+/// asked twice and never again.
+#[tokio::test]
+async fn a_scheduler_circuit_retry_that_fails_is_retried_again() {
+    let relay = Relay::identifying().await;
+    let far = new_peer();
+    let (mut dialer, me) = dialer_with(SubstrateConfig::default(), trust(&[&far], &[&relay.peer]));
+    assert_eq!(
+        dialer
+            .dial(far.clone(), relay.circuit_to(&far))
+            .await
+            .expect("answered"),
+        Ok(())
+    );
+    assert!(
+        drive_until(&mut dialer, RETRY + RETRY + PATIENCE, || {
+            relay.requests(&me, &far) >= 3
+        })
+        .await,
+        "the scheduler stopped retrying after its own circuit dial failed: asked {}",
+        relay.requests(&me, &far)
+    );
+    dialer.shutdown().await.expect("shutdown");
 }

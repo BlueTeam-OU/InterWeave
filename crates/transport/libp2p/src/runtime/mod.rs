@@ -2367,7 +2367,7 @@ impl SwarmRuntime {
                                     &peer,
                                     &address,
                                     origin,
-                                    dialing::Route::Book,
+                                    dialing::Route::Retry,
                                     now,
                                 ) {
                                     // A CIRCUIT ROUTE of a peer with a

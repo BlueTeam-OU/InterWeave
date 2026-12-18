@@ -435,6 +435,11 @@ impl PolicySnapshot {
             peer: request.peer.clone(),
             address: request.address.clone(),
             origin: request.origin,
+            claim: if matches!(request.origin, DialOrigin::ConnectionManager) {
+                ClaimHolder::Scheduler
+            } else {
+                ClaimHolder::Other
+            },
             settled: false,
             connection_kept: false,
             admitted_at_ms: now_ms,
@@ -613,16 +618,27 @@ pub struct DialTicket {
     /// `outcome_reserved`.
     outcomes: Arc<AtomicUsize>,
     outcome_reserved: bool,
-    /// Why this dial was asked for.
-    ///
-    /// Read for exactly one question: does settling this ticket own the
-    /// peer's SCHEDULER CLAIM? Only the reconnect scheduler claims, so
-    /// only a `ConnectionManager`-origin ticket may consume or release
-    /// one. A manual dial settling must leave the schedule alone --
-    /// the retry entry is peer-scoped while a dial outcome is
-    /// address-scoped, and conflating them let one bad address cancel
-    /// the reconnect that would have tried a good one.
+    /// Why this dial was asked for: the origin/class pair revalidated at
+    /// establishment.
     origin: DialOrigin,
+    /// Whose dial this is for the peer's SCHEDULER CLAIM. Only
+    /// the reconnect scheduler claims, so only its own dials may consume
+    /// or release one: a manual dial settling must leave the schedule
+    /// alone -- the retry entry is peer-scoped while a dial outcome is
+    /// address-scoped, and conflating them let one bad address cancel the
+    /// reconnect that would have tried a good one.
+    ///
+    /// A FLAG, NOT THE ORIGIN. It was read off the origin
+    /// (`ConnectionManager`), but the scheduler dials a circuit route
+    /// under `RelayCircuit`, the one origin the gate pairs with a circuit
+    /// address: such a ticket did not own the claim it was dialled for,
+    /// so a failure rescheduled the retry still claimed and nothing ever
+    /// released it -- a circuit-only peer whose scheduled circuit dial
+    /// failed was never retried by the scheduler again (#938 review of
+    /// 68031f96, measured on main). Set at admission for a
+    /// `ConnectionManager` origin, and by the scheduler for any other
+    /// ([`Self::carry_scheduler_claim`]).
+    claim: ClaimHolder,
     peer: Option<TransportIdentity>,
     address: String,
     settled: bool,
@@ -675,12 +691,20 @@ impl DialTicket {
         self.origin
     }
 
-    /// Whether settling this ticket owns the peer's scheduler claim.
-    ///
-    /// Only the reconnect scheduler claims a retry entry, so only its
-    /// own dials may consume or release one.
+    /// Whether settling this ticket owns the peer's scheduler claim
+    /// ([`Self::carry_scheduler_claim`]).
     const fn owns_scheduler_claim(&self) -> bool {
-        matches!(self.origin, DialOrigin::ConnectionManager)
+        matches!(self.claim, ClaimHolder::Scheduler)
+    }
+
+    /// Mark this ticket as the reconnect scheduler's own dial, whatever
+    /// its origin: its settlement consumes or releases the peer's retry
+    /// claim as a `ConnectionManager`-origin dial's does. For the
+    /// scheduler's circuit routes, which the gate admits under
+    /// `RelayCircuit` alone. Pinned for every settlement by
+    /// `every_settlement_of_a_scheduler_circuit_dial_gives_its_claim_back`.
+    pub fn carry_scheduler_claim(&mut self) {
+        self.claim = ClaimHolder::Scheduler;
     }
 
     /// The address this permission was granted for.
@@ -712,6 +736,17 @@ impl DialTicket {
         address.clone_into(&mut self.address);
         true
     }
+}
+
+/// Whose dial a ticket is, as far as the peer's retry claim goes
+/// ([`DialTicket::carry_scheduler_claim`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClaimHolder {
+    /// The reconnect scheduler's: settling it consumes or releases the
+    /// claim.
+    Scheduler,
+    /// Any other origin's: settling it leaves the claim alone.
+    Other,
 }
 
 impl Drop for DialTicket {
@@ -4583,6 +4618,127 @@ mod tests {
             Some(90_000),
             "the hold's end, the wake's"
         );
+    }
+
+    /// EVERY SETTLEMENT OF A SCHEDULER CIRCUIT DIAL GIVES ITS CLAIM BACK.
+    /// The scheduler dials a circuit route under `RelayCircuit` and marks
+    /// the ticket (`carry_scheduler_claim`); each way the dial can end
+    /// leaves the retry as the scheduler's own `ConnectionManager` dial
+    /// would: rescheduled and unclaimed (a transient failure, a relay hop
+    /// unreached), still due and unclaimed (an unusable route, an identity
+    /// mismatch), cleared (authorization withdrawn, a local refusal), or
+    /// removed with the connection (a success). THE CONTROL: the same
+    /// ticket UNMARKED, another origin's dial, leaves the claim in place,
+    /// as `record_failure` documents -- and that is what a scheduler
+    /// circuit dial did before the flag (measured on main: never retried).
+    #[test]
+    fn every_settlement_of_a_scheduler_circuit_dial_gives_its_claim_back() {
+        type Settle = fn(&mut ConnectionManager, DialTicket, u64);
+        let circuit = format!("/ip4/10.0.0.9/tcp/4001/p2p/{P2}/p2p-circuit");
+        let p = peer(P1);
+        let relay = peer(P2);
+        // (what ends the dial, the take at 200 s after it: the peer, or
+        // nothing when the retry is gone; and whether any retry stands)
+        let cases: [(&str, Settle, bool, bool); 7] = [
+            (
+                "transient failure",
+                |m, t, now| {
+                    let _ = m.record_failure(t, now);
+                },
+                true,
+                true,
+            ),
+            (
+                "relay hop unreached",
+                |m, t, now| {
+                    let _ = m.record_relay_hop_unreached(t, &peer(P2), false, now);
+                },
+                true,
+                true,
+            ),
+            (
+                "unusable route",
+                |m, t, now| m.record_permanent_failure(t, now),
+                true,
+                true,
+            ),
+            (
+                "identity mismatch",
+                |m, t, now| {
+                    let _ = m.record_identity_mismatch(t, now);
+                },
+                true,
+                true,
+            ),
+            (
+                "authorization withdrawn",
+                |m, t, now| m.record_authorization_withdrawn(t, now),
+                false,
+                false,
+            ),
+            (
+                "locally refused",
+                |m, t, now| m.record_locally_refused(t, now),
+                false,
+                false,
+            ),
+            (
+                "success",
+                |m, t, now| {
+                    let _ = m.record_success(t, now);
+                },
+                false,
+                false,
+            ),
+        ];
+        for (what, settle, taken_again, stands) in cases {
+            for marked in [true, false] {
+                let mut m = manager(4);
+                // A second route, so an unusable or mismatched circuit
+                // leaves the peer something to be retried at.
+                assert!(m.learn_address(&p, "/ip4/10.0.0.8/tcp/4001", 0));
+                let first = m
+                    .handle()
+                    .load()
+                    .admit(&request_at(P1, &circuit, DialOrigin::RelayCircuit), 0)
+                    .expect("admitted");
+                let _ = m.record_failure(first, 0);
+                assert_eq!(
+                    m.take_due_retries(31_000, 8, |_| false),
+                    std::slice::from_ref(&p),
+                    "{what}: the first retry"
+                );
+                let mut retry = m
+                    .handle()
+                    .load()
+                    .admit(&request_at(P1, &circuit, DialOrigin::RelayCircuit), 31_000)
+                    .expect("the scheduler's circuit dial is admitted");
+                if marked {
+                    retry.carry_scheduler_claim();
+                }
+                m.reclaim_retry(&p);
+                settle(&mut m, retry, 31_000);
+                m.relay_reached(&relay, 31_000);
+                let later = m.take_due_retries(231_000, 8, |_| false);
+                if marked {
+                    assert_eq!(
+                        later.contains(&p),
+                        taken_again,
+                        "{what}: the scheduler's claim given back"
+                    );
+                    assert_eq!(
+                        m.scheduled_retries() > 0,
+                        stands,
+                        "{what}: the retry stands"
+                    );
+                } else if stands {
+                    assert!(
+                        later.is_empty(),
+                        "{what}: the control -- another origin's dial leaves the claim"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
