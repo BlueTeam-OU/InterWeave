@@ -1279,7 +1279,7 @@ ui_texts! {
     /// A contact's page: the person removed the photo; a later card's
     /// photo does not replace it. `{date}` when.
     // PLACEHOLDER (en)
-    ContactPhotoRemoved => "You removed the photo, {date}. A card they share later does not bring it back.",
+    ContactPhotoRemoved => "You removed the photo on {date}. If this contact shares a card with a photo later, that photo is not added.",
     /// A contact's page: the person chose the photo; `{date}` when.
     // PLACEHOLDER (en)
     ContactPhotoChosen => "Photo you chose, {date}",
