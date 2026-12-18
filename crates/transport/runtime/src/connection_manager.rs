@@ -2425,13 +2425,9 @@ impl ConnectionManager {
     /// with [`Self::clear_retry_claim`], because a peer with nothing to
     /// try is not usefully "due" again a moment later; and a claim
     /// released mid-tick is taken back with [`Self::reclaim_retry`].
-    #[must_use]
-    pub fn take_due_retries(&mut self, now_ms: u64, limit: usize) -> Vec<TransportIdentity> {
-        self.take_due_retries_passing_over(now_ms, limit, |_| false)
-    }
-
-    /// [`Self::take_due_retries`], passing over every due peer `busy`
-    /// names: not claimed, not counted against `limit`, but OFFERED, so
+    ///
+    /// EVERY DUE PEER `busy` NAMES IS PASSED OVER: not claimed, not
+    /// counted against `limit`, but OFFERED, so
     /// [`Self::next_retry_wake`] does not name it and the scheduler's next
     /// tick asks again.
     ///
@@ -2452,7 +2448,7 @@ impl ConnectionManager {
     /// `a_busy_peer_is_passed_over_without_spending_the_budget` and, over
     /// real sockets, by `tests/connectivity/tests/one_circuit_per_peer.rs`.
     #[must_use]
-    pub fn take_due_retries_passing_over(
+    pub fn take_due_retries(
         &mut self,
         now_ms: u64,
         limit: usize,
@@ -3600,10 +3596,13 @@ mod tests {
             "apart from the quarantine"
         );
         assert_eq!(state.backoff_until_ms, None, "and from a backoff");
-        assert!(m.take_due_retries(1, 8).is_empty(), "not due yet");
+        assert!(
+            m.take_due_retries(1, 8, |_| false).is_empty(),
+            "not due yet"
+        );
         m.relay_reached(&peer(P1), 2);
         assert!(
-            m.take_due_retries(2, 8).is_empty(),
+            m.take_due_retries(2, 8, |_| false).is_empty(),
             "another peer's connection is not the relay"
         );
         assert_eq!(
@@ -3613,7 +3612,7 @@ mod tests {
         );
         m.relay_reached(&relay, 3);
         assert_eq!(
-            m.take_due_retries(3, 8),
+            m.take_due_retries(3, 8, |_| false),
             std::slice::from_ref(&p),
             "due the moment the relay connects"
         );
@@ -3693,7 +3692,7 @@ mod tests {
                 .delay_ms;
             let _ = m.network_added(5_000);
             assert_eq!(
-                m.take_due_retries(5_000, 4),
+                m.take_due_retries(5_000, 4, |_| false),
                 std::slice::from_ref(&p),
                 "the network addition made it due during the hold"
             );
@@ -3717,18 +3716,18 @@ mod tests {
 
         let (mut released, _) = held(true);
         assert_eq!(
-            released.take_due_retries(6_000, 4),
+            released.take_due_retries(6_000, 4, |_| false),
             std::slice::from_ref(&p),
             "the control: released, it is offered again next tick"
         );
 
         let (mut m, hold_ends) = held(false);
         assert!(
-            m.take_due_retries(6_000, 4).is_empty(),
+            m.take_due_retries(6_000, 4, |_| false).is_empty(),
             "deferred: not next tick"
         );
         assert_eq!(
-            m.take_due_retries(hold_ends, 4),
+            m.take_due_retries(hold_ends, 4, |_| false),
             std::slice::from_ref(&p),
             "due when the hold ends"
         );
@@ -3736,7 +3735,7 @@ mod tests {
         let (mut m, _) = held(false);
         m.relay_reached(&relay, 7_000);
         assert_eq!(
-            m.take_due_retries(7_000, 4),
+            m.take_due_retries(7_000, 4, |_| false),
             std::slice::from_ref(&p),
             "or at once when the relay connects"
         );
@@ -3792,14 +3791,14 @@ mod tests {
         assert!(last_end > first_end, "the control: the two holds end apart");
         let _ = m.network_added(15_000);
         assert_eq!(
-            m.take_due_retries(15_000, 4),
+            m.take_due_retries(15_000, 4, |_| false),
             std::slice::from_ref(&p),
             "a network addition made it due during both holds"
         );
         assert!(refused(&m, &through_r1, 15_000) && refused(&m, &through_r2, 15_000));
         m.defer_retry_to_route_hold(&p, 15_000);
         assert!(
-            m.take_due_retries(first_end - 1, 4).is_empty(),
+            m.take_due_retries(first_end - 1, 4, |_| false).is_empty(),
             "deferred: not before the first hold ends"
         );
         assert!(
@@ -3807,7 +3806,7 @@ mod tests {
             "R1's circuit is admitted at its end"
         );
         assert_eq!(
-            m.take_due_retries(first_end, 4),
+            m.take_due_retries(first_end, 4, |_| false),
             std::slice::from_ref(&p),
             "and the retry is due then, not at the later hold's end"
         );
@@ -3815,7 +3814,7 @@ mod tests {
         let mut m = both_held();
         m.relay_reached(&peer(P1), 11_000);
         assert!(
-            m.take_due_retries(11_000, 4).is_empty(),
+            m.take_due_retries(11_000, 4, |_| false).is_empty(),
             "the control: another peer's connection makes nothing due"
         );
         m.relay_reached(&r1, 12_000);
@@ -3824,7 +3823,7 @@ mod tests {
             "R1's circuit is admitted"
         );
         assert_eq!(
-            m.take_due_retries(12_000, 4),
+            m.take_due_retries(12_000, 4, |_| false),
             std::slice::from_ref(&p),
             "due at R1's connection, though the last failure named R2"
         );
@@ -3833,7 +3832,7 @@ mod tests {
         // is admitted again while R1's is still held.
         let mut m = both_held();
         assert!(
-            m.take_due_retries(13_000, 4).is_empty(),
+            m.take_due_retries(13_000, 4, |_| false).is_empty(),
             "the control: not due yet"
         );
         m.relay_reached(&r2, 13_000);
@@ -3843,7 +3842,7 @@ mod tests {
         );
         assert!(refused(&m, &through_r1, 13_000), "R1's is still held");
         assert_eq!(
-            m.take_due_retries(13_000, 4),
+            m.take_due_retries(13_000, 4, |_| false),
             std::slice::from_ref(&p),
             "due at R2's connection"
         );
@@ -3911,11 +3910,11 @@ mod tests {
             "R's connection lifts C's hold"
         );
         assert!(
-            m.take_due_retries(50_000, 4).is_empty(),
+            m.take_due_retries(50_000, 4, |_| false).is_empty(),
             "but inside the backoff the retry is not due"
         );
         assert_eq!(
-            m.take_due_retries(backoff_end, 4),
+            m.take_due_retries(backoff_end, 4, |_| false),
             std::slice::from_ref(&p),
             "it is due at the backoff's end"
         );
@@ -3931,7 +3930,7 @@ mod tests {
 
         let mut m = held_then_backed_off();
         assert_eq!(
-            m.take_due_retries(backoff_end, 4),
+            m.take_due_retries(backoff_end, 4, |_| false),
             std::slice::from_ref(&p),
             "due at the backoff's end"
         );
@@ -3948,12 +3947,12 @@ mod tests {
         m.defer_retry_to_route_hold(&p, backoff_end);
         let at = backoff_end + 5_000;
         assert!(
-            m.take_due_retries(at, 4).is_empty(),
+            m.take_due_retries(at, 4, |_| false).is_empty(),
             "the control: deferred to the hold"
         );
         m.relay_reached(&relay, at);
         assert_eq!(
-            m.take_due_retries(at, 4),
+            m.take_due_retries(at, 4, |_| false),
             std::slice::from_ref(&p),
             "R's connection makes it due, though its last failure named no relay"
         );
@@ -4006,11 +4005,11 @@ mod tests {
             "reported as the delay that applies"
         );
         assert!(
-            m.take_due_retries(6_000, 8).is_empty(),
+            m.take_due_retries(6_000, 8, |_| false).is_empty(),
             "not due inside the backoff"
         );
         assert_eq!(
-            m.take_due_retries(backoff_end, 8),
+            m.take_due_retries(backoff_end, 8, |_| false),
             std::slice::from_ref(&p),
             "due at its end"
         );
@@ -4040,7 +4039,7 @@ mod tests {
             .expect("scheduled");
         assert_eq!(now.delay_ms, 0, "reported as the delay that applies");
         assert_eq!(
-            m.take_due_retries(1, 8),
+            m.take_due_retries(1, 8, |_| false),
             std::slice::from_ref(&p),
             "due at once"
         );
@@ -4051,12 +4050,12 @@ mod tests {
             .record_relay_hop_unreached(ticket, &relay, false, 0)
             .expect("scheduled");
         assert!(
-            m.take_due_retries(1, 8).is_empty(),
+            m.take_due_retries(1, 8, |_| false).is_empty(),
             "the control: waits on the relay"
         );
         let due = first.delay_ms;
         assert_eq!(
-            m.take_due_retries(due, 8),
+            m.take_due_retries(due, 8, |_| false),
             std::slice::from_ref(&p),
             "or its delay"
         );
@@ -4091,7 +4090,10 @@ mod tests {
         let _ = m
             .record_relay_hop_unreached(ticket, &relay, false, 0)
             .expect("scheduled");
-        assert_eq!(m.take_due_retries(30_000, 8), std::slice::from_ref(&p));
+        assert_eq!(
+            m.take_due_retries(30_000, 8, |_| false),
+            std::slice::from_ref(&p)
+        );
         let ticket = admit(&mut m, 30_000);
         let second = m
             .record_relay_hop_unreached(ticket, &relay, false, 30_000)
@@ -4117,7 +4119,10 @@ mod tests {
         let _ = m
             .record_relay_hop_unreached(ticket, &relay, false, 0)
             .expect("scheduled");
-        assert_eq!(m.take_due_retries(30_000, 8), std::slice::from_ref(&p));
+        assert_eq!(
+            m.take_due_retries(30_000, 8, |_| false),
+            std::slice::from_ref(&p)
+        );
         let ticket = admit(&mut m, 30_000);
         let second = m
             .record_relay_hop_unreached(ticket, &relay, false, 30_000)
@@ -4173,7 +4178,7 @@ mod tests {
         // ...and the scheduled retry can therefore actually dial. The
         // backoff has to have elapsed, which is what the retry delay is.
         let later = 60_000;
-        let due = m.take_due_retries(later, 8);
+        let due = m.take_due_retries(later, 8, |_| false);
         assert_eq!(due, vec![p.clone()], "the peer is due");
         assert!(
             !m.dial_candidates(&p, later).is_empty(),
@@ -4334,9 +4339,9 @@ mod tests {
         m.record_failure(t, 0);
 
         let due = 30_000;
-        let first = m.take_due_retries(due, 8);
+        let first = m.take_due_retries(due, 8, |_| false);
         assert_eq!(first, vec![peer(P1)]);
-        let second = m.take_due_retries(due, 8);
+        let second = m.take_due_retries(due, 8, |_| false);
         assert!(second.is_empty(), "already claimed; not offered again");
     }
 
@@ -4355,13 +4360,13 @@ mod tests {
             .expect("admitted");
         m.record_failure(stale, 0);
         assert!(
-            m.take_due_retries(1_000, 8).is_empty(),
+            m.take_due_retries(1_000, 8, |_| false).is_empty(),
             "the control: the retry waits its backoff"
         );
 
         assert!(m.learn_address(&peer(P1), "/fresh", 1_000));
         assert_eq!(
-            m.take_due_retries(1_000, 8),
+            m.take_due_retries(1_000, 8, |_| false),
             vec![peer(P1)],
             "the fresh route is tried now"
         );
@@ -4376,7 +4381,7 @@ mod tests {
 
         assert!(m.learn_address(&peer(P1), "/fresh", 2_000), "already known");
         assert!(
-            m.take_due_retries(2_000, 8).is_empty(),
+            m.take_due_retries(2_000, 8, |_| false).is_empty(),
             "a re-learned address with a record of its own moves nothing"
         );
     }
@@ -4400,7 +4405,7 @@ mod tests {
         m.record_failure(seed, 0);
 
         // The scheduler takes the claim and its dial is still in flight.
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(30_000, 8, |_| false), vec![peer(P1)]);
 
         // A MANUAL dial to a different address fails transiently while
         // that one is pending. Past the backoff so it is admitted on its
@@ -4412,7 +4417,7 @@ mod tests {
         m.record_failure(manual, 31_000);
 
         assert!(
-            m.take_due_retries(300_000, 8).is_empty(),
+            m.take_due_retries(300_000, 8, |_| false).is_empty(),
             "the scheduler's dial is still in flight: no duplicate"
         );
     }
@@ -4428,7 +4433,7 @@ mod tests {
             .admit(&request(P1, "/a"), 0)
             .expect("admitted");
         m.record_failure(seed, 0);
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(30_000, 8, |_| false), vec![peer(P1)]);
 
         let claimed = m
             .handle()
@@ -4438,7 +4443,7 @@ mod tests {
         m.record_failure(claimed, 30_000);
 
         assert_eq!(
-            m.take_due_retries(300_000, 8),
+            m.take_due_retries(300_000, 8, |_| false),
             vec![peer(P1)],
             "its own failure releases the claim, so the peer is retried"
         );
@@ -4481,7 +4486,7 @@ mod tests {
         // behind: offered and left over, it is the tick's, and the next
         // wake is P2's at 70 s -- the control that the offer, not the
         // clock, is what moves the wake past a due retry.
-        assert!(m.take_due_retries(40_000, 0).is_empty());
+        assert!(m.take_due_retries(40_000, 0, |_| false).is_empty());
         assert_eq!(m.next_retry_wake(), Some(70_000), "P1 left over: P2 next");
         // THE SAME MILLISECOND (#674 review round 2, F1): a new address
         // for P2 makes its retry due now, at 40 s, the millisecond of the
@@ -4494,7 +4499,7 @@ mod tests {
             "P2, made due after the offer"
         );
         assert_eq!(
-            m.take_due_retries(40_000, 8),
+            m.take_due_retries(40_000, 8, |_| false),
             vec![peer(P1), peer(P2)],
             "both offered again, oldest due first"
         );
@@ -4530,20 +4535,20 @@ mod tests {
         let mut m = two_due();
         let mut control = two_due();
         assert_eq!(
-            control.take_due_retries(40_000, 1),
+            control.take_due_retries(40_000, 1, |_| false),
             std::slice::from_ref(&older),
             "the control: the older retry takes the one slot"
         );
 
         assert_eq!(
-            m.take_due_retries_passing_over(40_000, 1, |p| *p == older),
+            m.take_due_retries(40_000, 1, |p| *p == older),
             std::slice::from_ref(&newer),
             "the busy peer spent nothing"
         );
         assert_eq!(m.next_retry_wake(), None, "and is not the wake's");
         assert!(m.is_retry_due(&older, 40_000), "still due, not claimed");
         assert_eq!(
-            m.take_due_retries_passing_over(41_000, 1, |_| false),
+            m.take_due_retries(41_000, 1, |_| false),
             std::slice::from_ref(&older),
             "taken once it is not busy"
         );
@@ -4564,7 +4569,10 @@ mod tests {
             .admit(&request(P1, &circuit), 0)
             .expect("admitted");
         m.record_failure(ticket, 0);
-        assert_eq!(m.take_due_retries(30_000, 8), std::slice::from_ref(&p));
+        assert_eq!(
+            m.take_due_retries(30_000, 8, |_| false),
+            std::slice::from_ref(&p)
+        );
         assert_eq!(m.next_retry_wake(), None, "claimed: an attempt in flight");
         // Its dial is refused RouteHeld: the route is held to 90 s and the
         // claim given back with the due time moved there.
@@ -4591,7 +4599,7 @@ mod tests {
             .admit(&request(P1, "/a"), 0)
             .expect("admitted");
         m.record_failure(t, 0);
-        let claimed = m.take_due_retries(30_000, 8);
+        let claimed = m.take_due_retries(30_000, 8, |_| false);
         assert_eq!(claimed, vec![peer(P1)]);
 
         let t2 = m
@@ -4669,7 +4677,7 @@ mod tests {
             .admit(&request_at(P1, good, DialOrigin::Manual), 0)
             .expect("admitted");
         m.record_failure(t, 0);
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(30_000, 8, |_| false), vec![peer(P1)]);
 
         let claimed = m
             .handle()
@@ -4681,7 +4689,7 @@ mod tests {
         m.record_permanent_failure(claimed, 30_000);
 
         assert_eq!(
-            m.take_due_retries(30_000, 8),
+            m.take_due_retries(30_000, 8, |_| false),
             vec![peer(P1)],
             "the claim came back, so the good address gets its turn"
         );
@@ -4699,7 +4707,7 @@ mod tests {
             .admit(&request_at(P1, "/a", DialOrigin::Manual), 0)
             .expect("admitted");
         m.record_failure(t, 0);
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(30_000, 8, |_| false), vec![peer(P1)]);
 
         let claimed = m
             .handle()
@@ -4708,7 +4716,7 @@ mod tests {
         let _ = m.record_identity_mismatch(claimed, 30_000);
 
         assert_eq!(
-            m.take_due_retries(30_000, 8),
+            m.take_due_retries(30_000, 8, |_| false),
             vec![peer(P1)],
             "an address-scoped quarantine releases the claim rather than stranding it"
         );
@@ -4726,7 +4734,7 @@ mod tests {
             .admit(&request_at(P1, "/a", DialOrigin::Manual), 0)
             .expect("admitted");
         m.record_failure(t, 0);
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(30_000, 8, |_| false), vec![peer(P1)]);
 
         let claimed = m
             .handle()
@@ -4758,7 +4766,7 @@ mod tests {
             .admit(&request_at(P1, good, DialOrigin::Manual), 0)
             .expect("admitted");
         m.record_failure(t, 0);
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(30_000, 8, |_| false), vec![peer(P1)]);
 
         // The tick's first candidate fails synchronously and releases.
         let first = m
@@ -4770,7 +4778,7 @@ mod tests {
             .expect("admitted");
         m.record_permanent_failure(first, 30_000);
         assert_eq!(
-            m.take_due_retries(30_000, 8),
+            m.take_due_retries(30_000, 8, |_| false),
             vec![peer(P1)],
             "released, as the mid-loop settle requires"
         );
@@ -4783,7 +4791,7 @@ mod tests {
         m.reclaim_retry(&peer(P1));
 
         assert!(
-            m.take_due_retries(30_000, 8).is_empty(),
+            m.take_due_retries(30_000, 8, |_| false).is_empty(),
             "a dial is in flight, so the next tick must not start another"
         );
     }
@@ -4836,11 +4844,11 @@ mod tests {
             .admit(&request(P1, "/a"), 0)
             .expect("admitted");
         m.record_failure(t, 0);
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(30_000, 8, |_| false), vec![peer(P1)]);
 
         m.clear_retry_claim(&peer(P1));
         assert_eq!(m.scheduled_retries(), 0);
-        assert!(m.take_due_retries(60_000, 8).is_empty());
+        assert!(m.take_due_retries(60_000, 8, |_| false).is_empty());
     }
 
     #[test]
@@ -4855,11 +4863,11 @@ mod tests {
             .admit(&request(P1, "/a"), 0)
             .expect("admitted");
         m.record_failure(t, 0);
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(30_000, 8, |_| false), vec![peer(P1)]);
 
         m.release_retry_claim(&peer(P1));
         assert_eq!(
-            m.take_due_retries(30_000, 8),
+            m.take_due_retries(30_000, 8, |_| false),
             vec![peer(P1)],
             "released at the same due time, reclaimable immediately"
         );
@@ -5003,7 +5011,7 @@ mod tests {
             m.handle().load().admit(&request(P1, "/a"), 1_000).err(),
             Some(DialDenial::PeerBackoff)
         );
-        assert!(m.take_due_retries(1_000, 8).is_empty());
+        assert!(m.take_due_retries(1_000, 8, |_| false).is_empty());
 
         assert_eq!(m.network_added(1_000), 2, "both held-off peers");
         assert!(
@@ -5011,7 +5019,7 @@ mod tests {
             "dialable at once"
         );
         assert_eq!(
-            m.take_due_retries(1_000, 8),
+            m.take_due_retries(1_000, 8, |_| false),
             vec![peer(P1)],
             "and due -- the allowlisted peer only: the infrastructure peer's \
              redial is its adapter's"
@@ -5058,7 +5066,7 @@ mod tests {
         fail(&mut m, 0);
         assert_eq!(m.network_added(1_000), 1, "the first lift");
         // The redial fails at once and the backoff is set again.
-        let claimed = m.take_due_retries(1_000, 8);
+        let claimed = m.take_due_retries(1_000, 8, |_| false);
         assert_eq!(claimed, vec![peer(P1)]);
         // Two redials in flight; the second settles at 10 s, so the
         // backoff runs to 40 s, past the floor's end at 31 s -- with the
@@ -5169,13 +5177,17 @@ mod tests {
             .admit(&request(P1, "/q"), 0)
             .expect("admitted");
         assert!(m.record_identity_mismatch(q, 0));
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)], "claimed");
+        assert_eq!(
+            m.take_due_retries(30_000, 8, |_| false),
+            vec![peer(P1)],
+            "claimed"
+        );
 
         // The backoff expired at 30 s and the retry is claimed: nothing
         // is held off, so nothing is lifted and no floor is spent.
         assert_eq!(m.network_added(31_000), 0, "an expired backoff is no lift");
         assert!(
-            m.take_due_retries(31_000, 8).is_empty(),
+            m.take_due_retries(31_000, 8, |_| false).is_empty(),
             "the dial in flight settles first"
         );
         assert_eq!(
@@ -5206,7 +5218,11 @@ mod tests {
             .admit(&request(P1, "/a"), 0)
             .expect("admitted");
         let _ = m.record_failure(t, 0);
-        assert_eq!(m.take_due_retries(30_000, 8), vec![peer(P1)], "claimed");
+        assert_eq!(
+            m.take_due_retries(30_000, 8, |_| false),
+            vec![peer(P1)],
+            "claimed"
+        );
         // A manual dial to another address fails while the claim is held.
         let manual = m
             .handle()
@@ -6497,7 +6513,11 @@ mod tests {
         // that route and not the address this host never reached.
         let mut m = proven_route_failed_offline();
         assert_eq!(m.network_added(5_000), 1, "the peer is lifted");
-        assert_eq!(m.take_due_retries(5_000, 8), vec![peer(P1)], "due now");
+        assert_eq!(
+            m.take_due_retries(5_000, 8, |_| false),
+            vec![peer(P1)],
+            "due now"
+        );
         assert_eq!(
             m.dial_candidates(&peer(P1), 5_000)
                 .first()
@@ -6527,7 +6547,7 @@ mod tests {
         // which fails, and the untried address is next.
         let mut m = proven_route_failed_offline();
         assert_eq!(m.network_added(5_000), 1);
-        assert_eq!(m.take_due_retries(5_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(5_000, 8, |_| false), vec![peer(P1)]);
         assert_eq!(
             m.dial_candidates(&peer(P1), 5_000)
                 .first()
@@ -6590,7 +6610,7 @@ mod tests {
         let mut m = proven_route_failed_offline();
         assert_eq!(m.network_added(5_000), 1);
         assert_eq!(failures_of(&m, A1), 0, "the control: the lift clears it");
-        assert_eq!(m.take_due_retries(5_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(5_000, 8, |_| false), vec![peer(P1)]);
         let failed = m.handle().admit(&request(P1, A1), 5_000).expect("admitted");
         m.record_failure(failed, 6_000);
         assert_eq!(m.network_added(7_000), 0, "inside the floor");
@@ -6633,7 +6653,7 @@ mod tests {
         // addition clears nothing (the control).
         let mut m = proven_route_failed_offline();
         assert_eq!(m.network_added(5_000), 1);
-        assert_eq!(m.take_due_retries(5_000, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(5_000, 8, |_| false), vec![peer(P1)]);
         let failed = m.handle().admit(&request(P1, A1), 5_000).expect("admitted");
         let _ = m.record_failure(failed, 15_000);
         let floor_end = 5_000 + RETRY_BASE_MS;
@@ -6647,7 +6667,7 @@ mod tests {
             Some(A1),
             "the stale proof is dialled again before the untried route"
         );
-        assert_eq!(m.take_due_retries(floor_end, 8), vec![peer(P1)]);
+        assert_eq!(m.take_due_retries(floor_end, 8, |_| false), vec![peer(P1)]);
         let failed = m
             .handle()
             .admit(&request(P1, A1), floor_end)

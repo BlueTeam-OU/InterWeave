@@ -2223,11 +2223,11 @@ impl SwarmRuntime {
                         // time the oldest, spending the budget a retry
                         // due behind it needed (ADR-0011 A 2026-11-14's
                         // 30 s). The dial's own settlement decides the
-                        // retry; `take_due_retries_passing_over` says why
+                        // retry; `take_due_retries` says why
                         // neither clearing nor holding the claim would.
                         // Pinned by `one_circuit_per_peer.rs`'s
                         // `a_retry_behind_a_circuit_dial_in_flight_spends_no_budget`.
-                        let due = manager.take_due_retries_passing_over(now, retry_budget, |p| {
+                        let due = manager.take_due_retries(now, retry_budget, |p| {
                             in_flight.dials_circuit_to(p)
                         });
                         retry_budget = retry_budget.saturating_sub(due.len());

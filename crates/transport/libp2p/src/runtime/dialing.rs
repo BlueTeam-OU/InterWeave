@@ -3698,7 +3698,7 @@ mod tests {
         // and `a_later_candidate_starting_takes_the_claim_back` -- both
         // in `crates/transport/runtime/src/connection_manager.rs`,
         // which is a different crate from this one -- because both read
-        // the retry back through `take_due_retries(30_000, 8)`, and a
+        // the retry back through `take_due_retries(30_000, 8, |_| false)`, and a
         // later due time makes the peer not due.
         //
         // A move EARLIER, or a change to `attempts`, dies in no CALLER
