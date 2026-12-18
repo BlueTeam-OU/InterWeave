@@ -2774,7 +2774,11 @@ or saved name, plain text, isolated), `{title}` (a conversation's title),
 `{identity}` and `{front}` (an identity's card name, else its route
 label; `{front}` the identity in front), `{route}` (a route label),
 `{peer}` (a short PeerId),
-`{n}` (a number in digits), `{date}` (a date in the app's date format).
+`{n}` (a number in digits), `{date}` (a date as `DateFull` in the
+look note's date table, design/2026-10-16-android-look.md §9: "Saturday,
+17 October 2026", for today and yesterday too, never `Today` or
+`Yesterday`; the short row forms are for the Chats list's time column
+only).
 No string uses "keep" as an ordinary verb (Keep is a message action).
 "Identity" is the person's word for a user identity (§1); a string that
 used it for the device's PeerId and recovery phrase is marked **L1**
