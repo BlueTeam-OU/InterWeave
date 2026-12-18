@@ -1232,9 +1232,10 @@ fn a_separator_wraps_in_a_narrow_window() {
 /// x-ranges: the name takes the rest of the row's text area -- the window
 /// less the list's 5 px each side, the row's 16 px paddings, the 40 px
 /// avatar and its 16 px gap -- less the 16 px between it and the time, on
-/// the side away from the time. A name squeezed below the rest, however
-/// it is squeezed, fails here (`max-width: 0px` on its column leaves it
-/// one ellipsis wide); a hidden name is not found at all.
+/// the side away from the time; each within 0.5 px, the layout's whole
+/// pixels. A name squeezed below the rest, however it is squeezed, fails
+/// here (`max-width: 0px` on its column leaves it one ellipsis wide); a
+/// name given `visible: false` is not found at all.
 fn assert_name_beside_time(view: &View, window: f32, time_id: &str, rtl: bool, label: &str) {
     let one = |id: &str| {
         let found: Vec<_> = ElementQuery::from_root(view.window())
@@ -1248,7 +1249,7 @@ fn assert_name_beside_time(view: &View, window: f32, time_id: &str, rtl: bool, l
     let time = one(time_id);
     let rest = window - 10.0 - 32.0 - 40.0 - 16.0 - 16.0 - (time.1 - time.0);
     assert!(
-        ((name.1 - name.0) - rest).abs() <= 1.5,
+        ((name.1 - name.0) - rest).abs() <= 0.5,
         "{label}: the name takes the rest, {rest}: {name:?} beside {time:?}"
     );
     if rtl {
