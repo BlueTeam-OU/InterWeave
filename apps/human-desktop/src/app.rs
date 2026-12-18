@@ -576,7 +576,8 @@ impl<S: Surface, O: Opener> App<S, O> {
     }
 }
 
-/// Hand `crossing` to the facade unless a send was refused already; one
+/// Hand `crossing` to the facade unless the stop was found already (a
+/// send refused, or `take`'s `Closed`); one
 /// refused, and every one after it, is not lost: a command among them is
 /// kept in `failed` with the identity it names, for the caller to end as
 /// failed (`ModelSide::switch` drains the old front's window reads and

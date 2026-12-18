@@ -624,9 +624,12 @@ fn a_command_for_a_stopped_facade_is_logged_as_that_class_alone() {
 /// of its own making (the thread's channel is disconnected when the pump
 /// runs, `wait_ended`); the refused send's arm is `app.rs`'s own unit
 /// test's (`a_send_the_facade_refused_ends_its_command_failed`).
-/// Mutations: the pump (`app.rs`) not failing
-/// what is in flight once the stop is found -- the state stays `Saving` and
-/// the wait for `NotSaved` runs out; `end_what_waits` calling
+/// Mutations: `end_what_waits` ending neither its `refused` nor what is in
+/// flight -- the state stays `Saving` and the wait for `NotSaved` runs out.
+/// Either alone ends this Save, which is both refused and in flight, so
+/// each survives alone here; the sweep alone is pinned by
+/// `a_save_in_a_facade_that_dies_ends_not_saved_with_no_more_input`, whose
+/// Save the facade held and nothing refused. `end_what_waits` calling
 /// `ModelSide::stopped` in place of `fail_in_flight` -- the notice reads
 /// `NoDaemon`.
 #[test]
