@@ -1317,7 +1317,9 @@ pub(super) fn reconcile(
                 DialOrigin::AutonatProbe,
                 now_ms,
             ) {
-                Ok(()) => {
+                // Never `Joined`: only a circuit dial joins, and a probe
+                // is never one.
+                Ok(_) => {
                     ticketed = true;
                     last = None;
                     break;

@@ -526,6 +526,10 @@ pub(super) fn handle_command(
             // destination and an infrastructure-only one is refused (D2)
             // before any socket; the gate's pairing of origin and
             // address is what refused it under `Manual` until now.
+            // A CIRCUIT DIAL to the peer already in flight is joined,
+            // `Ok` with nothing dialled (`attempt_dial`). One beside an
+            // open relayed connection is dialled: a second path through
+            // another relay (`CONNECTIVITY.md` §25 item 2).
             let answer = attempt_dial(
                 swarm,
                 manager,
@@ -534,7 +538,8 @@ pub(super) fn handle_command(
                 &address.to_string(),
                 super::dialing::command_origin(&address),
                 now_ms,
-            );
+            )
+            .map(|_| ());
             let _ = reply.send(answer);
         }
         SwarmCommand::AddAddress {
@@ -594,6 +599,8 @@ pub(super) fn handle_command(
             // route in the book waits out the head-start behind them,
             // and is dialled only if no direct connection has landed
             // by then -- or at once when there is no direct candidate
+            // (joined, not dialled, while a circuit dial to the peer is
+            // in flight: `attempt_dial`)
             // to give a head-start to. A circuit address is a relay
             // circuit dial (step 7), as on the `Dial` command.
             //
@@ -1762,7 +1769,10 @@ fn buffer_kademlia_event(
 /// out by `preferred_addresses`, and every remaining one still passes the
 /// gate); a circuit route waits out the head-start behind them and is
 /// dialled only if no direct connection has landed by then -- or at once
-/// when there is no direct candidate to give a head-start to.
+/// when there is no direct candidate to give a head-start to. A circuit
+/// dial to the peer already in flight is joined rather than dialled
+/// again, here and when the head-start runs out (`attempt_dial`), and
+/// answers `Ok`.
 ///
 /// The one dial `DialPeer` and a held send share, so the two cannot
 /// disagree on what "dial a known path" means.
@@ -1793,7 +1803,7 @@ pub(super) fn dial_peer(
     let plan = super::path_race::plan(candidates);
     let mut answer = Err(DialRefusal::NoKnownAddress);
     for address in &plan.direct {
-        answer = attempt_dial(swarm, manager, in_flight, peer, address, origin, now_ms);
+        answer = attempt_dial(swarm, manager, in_flight, peer, address, origin, now_ms).map(|_| ());
         if answer.is_ok() {
             break;
         }
@@ -1815,7 +1825,8 @@ pub(super) fn dial_peer(
                     address,
                     DialOrigin::RelayCircuit,
                     now_ms,
-                );
+                )
+                .map(|_| ());
                 if answer.is_ok() {
                     break;
                 }

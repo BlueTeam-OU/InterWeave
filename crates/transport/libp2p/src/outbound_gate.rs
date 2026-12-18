@@ -250,6 +250,17 @@ impl InFlightTickets {
         self.lock().values().any(|t| t.peer() == Some(peer))
     }
 
+    /// Whether an admitted circuit dial to `peer` has not settled yet:
+    /// a ticket for it under `RelayCircuit`, the one origin the gate pairs
+    /// with a `/p2p-circuit` address: what a new circuit dial to the peer
+    /// joins rather than dialling a second (`dialing::attempt_dial`).
+    #[must_use]
+    pub fn dials_circuit_to(&self, peer: &TransportIdentity) -> bool {
+        self.lock()
+            .values()
+            .any(|t| t.peer() == Some(peer) && t.origin() == DialOrigin::RelayCircuit)
+    }
+
     /// Take the ticket a settlement owns, if this dial was ours.
     #[must_use]
     pub fn settle(&self, id: ConnectionId) -> Option<DialTicket> {

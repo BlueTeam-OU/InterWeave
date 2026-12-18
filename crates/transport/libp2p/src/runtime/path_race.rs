@@ -9,7 +9,9 @@
 //! put a circuit ahead of a direct address whenever the circuit had
 //! worked more recently. §12 orders them by PATH instead: the direct
 //! candidates are dialled at once, and a relayed one only after the
-//! head-start has passed with no direct connection completed. A
+//! head-start has passed with no direct connection completed -- and
+//! then joined rather than dialled while another circuit dial to the
+//! peer is in flight (`dialing::attempt_dial`). A
 //! losing attempt is not cancelled -- the pinned Swarm has no way to
 //! abandon a dial in flight -- so a direct connection that lands after
 //! the circuit is a second path, announced as step 7 announces one,

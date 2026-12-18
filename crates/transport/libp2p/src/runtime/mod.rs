@@ -2042,7 +2042,9 @@ impl SwarmRuntime {
                     // route deferred behind a direct dial is dialled now
                     // unless a direct connection to the peer landed
                     // meanwhile -- in which case the race is over and
-                    // the relay stays a route in the book for later.
+                    // the relay stays a route in the book for later --
+                    // and joined, not dialled, while another circuit
+                    // dial to the peer is in flight (`attempt_dial`).
                     () = tokio::time::sleep_until(race_due.unwrap_or_else(tokio::time::Instant::now)), if race_due.is_some() => {
                         let now = now_ms(started);
                         for (peer, relayed) in races.take_due(now) {
@@ -2060,7 +2062,7 @@ impl SwarmRuntime {
                                     DialOrigin::RelayCircuit,
                                     now,
                                 ) {
-                                    Ok(()) => {
+                                    Ok(_) => {
                                         last = None;
                                         break;
                                     }
@@ -2345,7 +2347,22 @@ impl SwarmRuntime {
                                     origin,
                                     now,
                                 ) {
-                                    Ok(()) => {
+                                    // A CIRCUIT DIAL TO THE PEER IS IN
+                                    // FLIGHT, another origin's: this
+                                    // retry dials no second one
+                                    // (`attempt_dial`), and walks on to
+                                    // the peer's other routes. Nothing
+                                    // here owns a ticket, so with none
+                                    // started the claim is released
+                                    // (`retry_claim`): the circuit's own
+                                    // settlement clears the retry or
+                                    // schedules the next, and a tick
+                                    // finds it again meanwhile. Holding
+                                    // the claim instead would strand it,
+                                    // since only the scheduler's own
+                                    // ticket settles a claim.
+                                    Ok(dialing::Dialled::Joined) => {}
+                                    Ok(dialing::Dialled::Started) => {
                                         // A ticket now owns the claim:
                                         // record_success/record_failure/
                                         // record_permanent_failure will

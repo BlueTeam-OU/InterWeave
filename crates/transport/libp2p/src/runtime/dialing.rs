@@ -34,12 +34,43 @@ use super::messages::{
 };
 use super::to_transport_identity;
 
+/// What [`attempt_dial`] came to when it refused nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub(super) enum Dialled {
+    /// Admitted and handed to the Swarm: its ticket waits in the
+    /// in-flight table for the outcome that settles it.
+    Started,
+    /// A circuit dial to a peer another circuit dial is in flight to:
+    /// nothing admitted, nothing dialled, no ticket -- that dial's outcome
+    /// is this one's.
+    Joined,
+}
+
 /// Admit one dial, bind it to its ticket, and hand it to the Swarm.
 ///
 /// The single place a dial happens, whoever asked: the command path,
 /// the address-book path, and the retry scheduler all arrive here. A
 /// second copy of this sequence is how one of them would end up
 /// skipping the ticket, the binding, or the settlement.
+///
+/// ONE CIRCUIT DIAL TO A PEER IN FLIGHT AT A TIME, and here for the same
+/// reason: every origin that dials a circuit -- the reconnect scheduler,
+/// `Dial`, `DialPeer` and the discovery round, a held send, the
+/// head-start race -- dials on its own cadence, and each one's guard saw
+/// only its own kind. A circuit dial to a peer another circuit dial is
+/// already in flight to (`InFlightTickets::dials_circuit_to`) JOINS it:
+/// nothing is admitted or dialled, and the answer is [`Dialled::Joined`]
+/// (`transport/libp2p/CONNECTIVITY.md` §12, "One circuit dial to a peer in
+/// flight"). Asked before admission, so a joined dial holds no pending
+/// slot and settles nothing. Found by the desktop case
+/// `hole_punch_nats.rs`, whose relay accepted two circuits from one daemon
+/// to one peer: a command's circuit dial and the scheduler's retry, made
+/// due by the relay's first connection, in one turn of the loop. A
+/// circuit dial beside an OPEN relayed connection is not joined: a second
+/// path through another relay is `CONNECTIVITY.md` §25 item 2's, pinned
+/// by `relay_failover.rs`. Pinned by
+/// `tests/connectivity/tests/one_circuit_per_peer.rs`.
 pub(super) fn attempt_dial(
     swarm: &mut GatedSwarm,
     manager: &mut ConnectionManager,
@@ -48,7 +79,10 @@ pub(super) fn attempt_dial(
     address: &str,
     origin: DialOrigin,
     now_ms: u64,
-) -> Result<(), DialRefusal> {
+) -> Result<Dialled, DialRefusal> {
+    if origin == DialOrigin::RelayCircuit && in_flight.dials_circuit_to(peer) {
+        return Ok(Dialled::Joined);
+    }
     let request = DialRequest {
         peer: Some(peer.clone()),
         // CANONICAL BEFORE ADMISSION, so one physical route cannot hold
@@ -96,7 +130,7 @@ pub(super) fn attempt_dial(
             // began, and the ceiling would bound nothing but the rate
             // of the loop.
             in_flight.deposit(id, ticket);
-            Ok(())
+            Ok(Dialled::Started)
         }
         Err(boxed) => {
             let (e, ticket) = *boxed;
