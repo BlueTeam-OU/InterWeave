@@ -1426,6 +1426,23 @@ ui_texts! {
     /// Announced once in the editor when a chosen photo has been
     /// prepared: never that it is saved or sent (design 5.2, #443).
     PhotoAdded => "Photo ready",
+    /// The own card's Save while it runs, its accessible name: the save is
+    /// under way, never that it is done (contact-cards design 5.2, "While
+    /// Save runs").
+    CardSaving => "Saving your changes",
+    /// The line above the own card's Save after a Save that wrote nothing,
+    /// whatever the store's cause, or whose write did not start within
+    /// 5 s; and in place of the two photo lines once the photo changes
+    /// (design 5.2, "The line above Save"). Names no cause.
+    CardNotSaved => "Your changes were not saved. They are still on this page. Choose Save to try again.",
+    /// The line above Save after a Save whose new photo could not be
+    /// prepared: nothing saved, the photo the cause, and both ways on
+    /// (design 5.2).
+    CardNotSavedPhoto => "Your changes were not saved, because the new photo cannot be used. Choose another photo, or choose Save to save your card without the new photo.",
+    /// The line above Save after a Save whose photo was not ready within
+    /// 30 seconds: still being prepared, never that it cannot be used
+    /// (design 5.2).
+    CardNotSavedPhotoSlow => "Your changes were not saved, because the new photo is still being prepared. When the photo is ready, choose Save.",
     /// A contact's page and the own card: save the edit.
     // PLACEHOLDER (en)
     Save => "Save",

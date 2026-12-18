@@ -1404,8 +1404,7 @@ impl UiModel {
 
     /// Whether `conversation` shows no item and the store holds none it
     /// would show: no message and no card row -- a proposal, or the row an
-    /// Accept left, counted from the Accept on, before the contacts are
-    /// listed again and its contact is held (`Cards::answer_unlisted`) --
+    /// Accept left, drawn from the Accept on (`UiModel::card_answers`) --
     /// drawn, and, where the model pages (the windowed
     /// mode), its window open with its top edge past the store's oldest
     /// row and no mark drawn in its list. A card a page set aside as
@@ -1414,14 +1413,6 @@ impl UiModel {
     /// to be empty (`the_offer_waits_for_the_first_page_and_shows_over_a_set_aside_card`).
     pub(super) fn shows_no_item(&self, conversation: &ConversationKey) -> bool {
         if !self.drawn(conversation).is_empty() || !self.card_answers(conversation).is_empty() {
-            return false;
-        }
-        if let ConversationKey::Direct {
-            peer,
-            endpoint: Some(endpoint),
-        } = conversation
-            && self.cards.answer_unlisted(peer, endpoint)
-        {
             return false;
         }
         if self.windowed.is_none() {

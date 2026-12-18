@@ -112,6 +112,14 @@ android = [
 # tools/checks/check_shipped_test_hooks.sh fails a shipped build whose
 # graph turns it on.
 ui-trace = []
+# TEST BUILDS ONLY: the own card's photo read from the file
+# INTERWEAVE_TEST_PHOTO_PICK_FILE names in place of the file dialog
+# (src/scan_images.rs), for the desktop end-to-end runs of contact-cards
+# acceptance 28 on a display with no file chooser service. Turned on by
+# the desktop's own `test-hooks`, off by default;
+# tools/checks/check_shipped_test_hooks.sh fails a shipped build whose
+# graph turns any `test-hooks` on.
+test-hooks = []
 
 [build-dependencies]
 slint-build = { workspace = true }

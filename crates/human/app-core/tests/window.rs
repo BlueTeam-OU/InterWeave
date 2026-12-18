@@ -1402,11 +1402,12 @@ async fn a_sound_card_moves_nothing() {
 /// (`facade_thread.rs`' `routed`) and draws whatever a turn has taken, so
 /// a turn can draw the model between any two of them. The offer is asked
 /// after each, as the view asks it as it draws (ui-slint's
-/// `render_share`). Mutation: the answer row an Accept leaves not counted
-/// as an item until its contact is held (the offer shows after
-/// `CardResolved`).
+/// `render_share`). The answer row that replaced the proposal is drawn
+/// after every update from `CardResolved` on, the contact held or not
+/// yet. Mutations: the answer row not drawn until its contact is held
+/// (the row is missing after `CardResolved`, and the offer shows).
 #[tokio::test]
-async fn an_accepted_card_never_lets_the_offer_show_between_its_updates() {
+async fn an_accepted_card_never_lets_the_offer_nor_the_answer_row_go_between_its_updates() {
     let from = peer();
     let key = human_key();
     let mut store = HumanStore::open_in_memory(
@@ -1445,14 +1446,24 @@ async fn an_accepted_card_never_lets_the_offer_show_between_its_updates() {
         )
         .await;
     let mut order = Vec::new();
+    let mut resolved_applied = false;
     for update in updates {
         let name = format!("{update:?}");
         order.push(name.split(['(', ' ', '{']).next().unwrap_or("").to_owned());
+        resolved_applied |= order.last().is_some_and(|u| u == "CardResolved");
         root.model.apply(update);
         assert!(
             !root.model().share_card_offered(&conversation),
             "the offer after {order:?}"
         );
+        if resolved_applied {
+            let answers = root.model().card_answers(&conversation);
+            assert_eq!(answers.len(), 1, "the answer row after {order:?}");
+            assert_eq!(
+                answers[0].name, "Ada",
+                "named for the card, after {order:?}"
+            );
+        }
     }
     let resolved = order.iter().position(|u| u == "CardResolved");
     let listed = order.iter().position(|u| u == "ContactDirectory");

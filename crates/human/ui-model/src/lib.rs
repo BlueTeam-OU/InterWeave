@@ -83,9 +83,10 @@ pub use migrated::{MigratedCounts, MigratedLine, MigratedNotice};
 pub use model::cards::{
     AcceptLine, CardAnswer, CardFit, CardOutcome, CardSwipe, ContactRef, ContactRowTitle,
     ContactTrustLine, ContactView, IdentityView, KeyProblem, KeyStep, KeyView, MoveRefusal,
-    NameProblem, OwnKey, OwnPhotoStep, Photo, PhotoBasis, PhotoChange, PhotoEdit, Proposal,
-    ProposalContext, ProposalItem, ProposalNote, READ_PROPOSAL_CAP, RouteActions, RouteView,
-    SentCard, ShareForm, ValueChanges, name_problem,
+    NameProblem, NotSavedLine, NotSavedText, OwnKey, OwnPhotoStep, OwnSaid, OwnSaveEnd,
+    OwnSaveState, Photo, PhotoBasis, PhotoChange, PhotoEdit, Proposal, ProposalContext,
+    ProposalItem, ProposalNote, READ_PROPOSAL_CAP, RouteActions, RouteView, SentCard, ShareForm,
+    ValueChanges, name_problem,
 };
 pub use model::directory::{ContactsState, DirectoryContact, PHOTO_CAP, PhotoAsk, PhotoState};
 pub use model::replies::ReplyAsk;

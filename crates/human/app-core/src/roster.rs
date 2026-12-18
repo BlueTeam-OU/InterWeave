@@ -158,6 +158,15 @@ pub use replace::ReplacePoint;
 /// `a_deletion_that_waited_past_its_bound_is_dropped`).
 pub const CHANGE_QUEUE_WAIT_MS: u64 = 5_000;
 
+/// How long a Save of the own card may wait for its new photo, from the
+/// press, in the caller's milliseconds: one whose photo is not ready by
+/// then ends [`crate::Failure::PhotoNotReady`] having written nothing
+/// (contact-cards design 5.2, "While Save runs"). A hypothesis, as the
+/// design states it: well past the preparations measured, which no record
+/// times; revisited if a camera photograph's preparation on the Pixel 9a
+/// reaches it (`a_save_whose_photo_is_not_ready_in_30_s_ends_and_is_never_written`).
+pub const OWN_PHOTO_WAIT_MS: u64 = 30_000;
+
 /// What a roster is built from: what `ClientConfig` carries on `main`,
 /// with the identities besides the first and the profile's default.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2104,6 +2113,19 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         command: Command,
         now: u64,
     ) -> Option<Routed> {
+        self.execute_asked(identity, command, now, now).await
+    }
+
+    /// [`Self::execute`] for a command pressed at `asked_at` and taken up
+    /// at `now`, on the caller's clock; the identity's facade bounds the
+    /// own card's Save from the press (`FacadeSide::execute_asked`).
+    pub async fn execute_asked(
+        &mut self,
+        identity: &EndpointId,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> Option<Routed> {
         let i = self.index(identity)?;
         if matches!(command, Command::ForgetMigrated) {
             // Before the delete, which the store may refuse, and before
@@ -2141,7 +2163,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             return Some(vec![(identity.clone(), vec![answer])]);
         }
         let reopen = matches!(command, Command::Reopen);
-        let updates = self.held[i].side.execute(command, now).await;
+        let updates = self.held[i]
+            .side
+            .execute_asked(command, asked_at, now)
+            .await;
         if reopen
             && matches!(
                 self.held[i].side.client().session_state(),
