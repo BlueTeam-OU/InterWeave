@@ -566,8 +566,11 @@ jobs:
     #
     # The desktop cases that need the client built with its `test-hooks`
     # feature alone: moving_races.rs' six, identities_remove_live.rs'
-    # one (Stage 22's exit gate, plan §30) and damaged.rs' two (the
-    # SIGUSR2 relist hook, apps/human-desktop/src/relist.rs), each
+    # one (Stage 22's exit gate, plan §30), damaged.rs' two (the
+    # SIGUSR2 relist hook, apps/human-desktop/src/relist.rs) and
+    # card_save.rs' five (contact-cards acceptance 28 (a)-(d3); the photo
+    # pick read from INTERWEAVE_TEST_PHOTO_PICK_FILE, ui-slint's
+    # test-hooks, which human-desktop's turns on), each
     # #[ignore]d in the Tests run,
     # which starts the shipped client, and panicking without
     # INTERWEAVE_HOOKED_DESKTOP (moving_races.rs, hooked_binary).
@@ -576,7 +579,7 @@ jobs:
     # are not run here. A job
     # of its own, not steps of `rust`: that job ran 27 to 32 minutes on
     # main on 2026-12-11 against its then 35-minute cap, and a second build of
-    # the client plus nine windowed cases does not fit beside it.
+    # the client plus fourteen windowed cases does not fit beside it.
     #
     # The hooked client is not a shipped one: tree-checks'
     # check_shipped_test_hooks.sh holds the release command lines to no
@@ -589,7 +592,10 @@ jobs:
     # hooked build 4m04s (cold, every run) and the seven cases it then
     # ran 7m55s (the workspace test build, then 3 to 16 s a case). The
     # cap is for a hang, with room for a cold cargo cache (the rust job's
-    # note).
+    # note). With nine cases, five runs on main on 2026-12-17/18 took
+    # 10m56s to 14m06s, the cases 6m56s to 8m40s of it; card_save.rs'
+    # five add about 2 min (its (d2) case waits past 30 s), so 25 still
+    # leaves room.
     timeout-minutes: 25
     env:
       CARGO_INCREMENTAL: "0"
@@ -664,7 +670,7 @@ jobs:
         run: cargo build -p interweave-human-desktop --features test-hooks --target-dir target/hooked --locked
 
       # One run per case, each named whole: a filter matching nothing
-      # fails (--no-tests=fail), and in one filter ORing the nine a
+      # fails (--no-tests=fail), and in one filter ORing the fourteen a
       # renamed case would leave the others matching and the step green
       # (the rust job's rollback row says the same). The selection is
       # Tests' own (--workspace --all-targets), so the first run builds
@@ -672,7 +678,7 @@ jobs:
       # A failing case does not stop the loop: every case runs and the
       # step names each one that failed, as .config/nextest.toml's
       # fail-fast = false does for Tests.
-      - name: The nine hooked desktop cases
+      - name: The fourteen hooked desktop cases
         env:
           INTERWEAVE_HOOKED_DESKTOP: ${{ github.workspace }}/target/hooked/debug/human-desktop
         run: |
@@ -687,7 +693,12 @@ jobs:
             moving_races::the_last_route_stops_being_last_under_the_confirmation \
             identities_remove_live::a_pending_message_of_a_removed_identity_never_reaches_a_live_peer_within_the_wait \
             damaged::a_relist_keeps_a_set_aside_card_out_of_the_badge \
-            damaged::a_card_delivered_on_a_damaged_route_counts_from_the_next_listing
+            damaged::a_card_delivered_on_a_damaged_route_counts_from_the_next_listing \
+            card_save::a_save_the_store_refuses_leaves_the_editor_open_with_its_line \
+            card_save::a_save_waits_for_its_photo_and_holds_back_until_it_ends \
+            card_save::a_save_whose_photo_cannot_be_used_writes_nothing_and_says_so_once \
+            card_save::a_save_whose_photo_is_slow_ends_at_30_seconds_and_not_before \
+            card_save::a_save_held_from_its_write_ends_at_5_seconds_and_is_never_written
           do
             bash tools/ci/with_display.sh cargo nextest run --workspace --all-targets --locked --profile ci \
               --run-ignored only --no-tests=fail \
