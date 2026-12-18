@@ -2779,8 +2779,9 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     the save; after Remove photo, the avatar shows no photo and
     `ContactPhotoRemoved` shows with that day; a contact whose card
     carried no photo and that was never given one shows no photo line.
-    No step on a device produces two of the states, a photo with no
-    recorded source and a value with no recorded time; each is checked
+    Two of the states, a photo with no recorded source and a value
+    with no recorded time, cannot be reached by any step on a device
+    in the build of 2026-12-18; each is checked
     in a test through the model's state (ui-model or ui-slint): no
     photo line for the first, and no line at all, never a line ending
     in ", ", for the second.

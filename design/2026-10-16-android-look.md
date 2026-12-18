@@ -732,22 +732,28 @@ The weekday, month, date and time values are final (language-culture,
   Today or Yesterday: in `DetailsCardShared`, "on Today" would not be
   correct English, and one form keeps a date reading the same way in
   every line.
-- A time of day ("1:05 PM"), `Today` and `Yesterday` never break
-  across lines, wherever a line that holds one wraps, for example in
+- A time of day ("1:05 PM"), `Today` and `Yesterday` are each laid
+  out as one unit and never broken across lines, wherever a line that
+  holds one wraps, for example in
   the list's time column (§5), a bubble's status line (§8), the
   long-message reader's `ReaderSent`, and a card proposal's `CardReceivedAt` line
   (design/2026-10-21-contact-cards.md §5.4). A date may break between
   its words, in `DateFull` and in the row dates. The templates in the
-  table show a plain space, and so does `labels.rs`. This note's proposal: a
-  translation writes ordinary spaces, and the code makes each space
-  inside a filled time of day, `Today` or `Yesterday` a no-break space
-  (U+00A0) where it lays the text out. Then no translator has to know
-  the rule or type a character they cannot see. Whether the template
-  should carry the no-break space instead is language-culture-en's to
-  answer (asked 2026-12-18); until they do, this bullet says what a
-  person sees and not where the character is. (rust-ui-dev-01's #933, open at
-  da6291149, makes the spaces in the list's time column no-break in the
-  code in this way; it does not do so for the status line or `ReaderSent`.)
+  table, and `labels.rs`, keep ordinary spaces: the code holds the
+  unit together, not the translation (language-culture-en's answer,
+  2026-12-18), so no translator has to know the rule or type a
+  character they cannot see. For a script that puts spaces between
+  words, the code turns each U+0020 inside the filled time of day,
+  `Today` or `Yesterday` into a no-break space (U+00A0) before that
+  value goes into the template that holds it, never across the whole
+  string, whose date may break. Any other space a translation gives
+  (U+202F, or a U+00A0 it typed) stays as it is. In a script that can
+  break between characters with no space (Chinese, Japanese, Thai), a
+  no-break space does not hold the unit; the code then needs another
+  way, which is not chosen or measured yet (no such locale is shipped
+  today). (rust-ui-dev-01's #933, open at da6291149, makes the spaces
+  in the list's time column no-break in the code in this way; it does
+  not do so for the status line, `ReaderSent` or `CardReceivedAt`.)
 - Each date and time is one whole template, never assembled: a
   translation may reorder the parts ("Sep 30"), and may put its AM or
   PM word before the time. That is why AM and PM are two templates,
