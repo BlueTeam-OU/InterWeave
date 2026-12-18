@@ -2802,13 +2802,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     local alias of the identity holding the contact. And after the
     desktop client starts, that identity is brought in front with the
     switcher (§5.7.1) before the contact's page is opened, so that the
-    Contacts on screen are that identity's and hold the contact. The
-    step does not rely on the identity that the start itself puts in
-    front, which is the identity the store records as last in front
-    when that is still held, else the default, else the first
-    (STATE.md). The store records it at a switch, not at the close, so
-    it need not be the identity that was in front when the client was
-    closed. On Android
+    Contacts on screen are that identity's and hold the contact,
+    whichever identity the start put in front (§5.7.3). On Android
     the third state is checked in a test through the model's state,
     with the same line.
     Not met on main at f2eb7ac1e: the `{date}` in `CardReceivedAt` and
