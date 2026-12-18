@@ -3158,11 +3158,13 @@ mod tests {
             !side.take_identity_acts(0, |c| hub.cross(c)),
             "a facade took them"
         );
+        let stamp = std::time::Instant::now();
         assert_eq!(
-            rx.try_recv().ok(),
+            rx.try_recv().ok().map(|m| m.stamped_as(stamp)),
             Some(crate::ToFacade::Command {
                 identity: Some(me()),
-                command: Command::Reopen
+                command: Command::Reopen,
+                asked: stamp,
             }),
             "the old front's command first, naming it"
         );

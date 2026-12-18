@@ -5,7 +5,9 @@
 //! takes what the person did -- draining the view's queue, which its bound
 //! depends on -- and hands the commands over.
 
-use interweave_human_app_core::{AddAct, ModelSide, Opener, Problem, Surface, Update};
+use interweave_human_app_core::{
+    AddAct, Command, Crossing, Failure, ModelSide, Opener, Problem, Surface, Update,
+};
 use interweave_human_transport_client::{ClientEvent, SessionState};
 use interweave_human_ui_model::{AddIntent, IdentityIntent, UiModel, ViewEvent, WindowEvent};
 use interweave_human_ui_slint::View;
@@ -149,6 +151,9 @@ pub struct App<S: Surface, O: Opener> {
     side: ModelSide<S, O>,
     facade: Option<FacadeThread>,
     listing_failed: bool,
+    /// The pump has said the facade thread is gone: said once, though
+    /// every later pump that hands it something finds it gone again.
+    stop_logged: bool,
     /// When the root was made, and whether it has turned yet: the session
     /// log says how long after start each state came.
     started: std::time::Instant,
@@ -188,6 +193,7 @@ impl<S: Surface, O: Opener> App<S, O> {
             side,
             facade: Some(facade),
             listing_failed: false,
+            stop_logged: false,
             started: std::time::Instant::now(),
             turned: false,
             log: |line| eprintln!("human-desktop: {line}"),
@@ -234,6 +240,11 @@ impl<S: Surface, O: Opener> App<S, O> {
             log(&format!("first turn at {} ms", self.elapsed_ms()));
         }
         let messages = facade.take();
+        // Set once the facade thread is found gone: by a send it refused,
+        // or by the `Closed` `take` hands over (sent by the thread, or
+        // made of a disconnected channel). What waits on it is ended below
+        // by `end_what_waits`.
+        let mut stopped = false;
         // Named before the updates are applied: the facade sets what it
         // holds before it sends anything.
         if self.side.front().is_none()
@@ -290,7 +301,10 @@ impl<S: Surface, O: Opener> App<S, O> {
                 FromFacade::FacadeFailed(FacadeFault::OverBound) => {
                     log("more identities are held than a client holds");
                 }
-                FromFacade::Closed => {}
+                // The thread's last step. `FacadeThread::close` takes it
+                // itself and no pump runs after that, so one a pump takes
+                // came from a thread that ended on its own.
+                FromFacade::Closed => stopped = true,
             }
         }
         // The person's acts on the identities before the turn: a switch
@@ -298,20 +312,16 @@ impl<S: Surface, O: Opener> App<S, O> {
         // crossing, and the turn below then draws the new front's model
         // and asks as it, with no second wake needed to show the switch.
         // Try again names its identity, whichever is in front.
-        let mut stopped = false;
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let mut crossed = Vec::new();
         self.side.take_identity_acts(now, |crossing| {
-            if !stopped && !facade.cross(crossing) {
-                log("the transport side has stopped");
-                stopped = true;
-            }
+            hand_over(facade, &mut stopped, &mut crossed, crossing);
         });
         // The list's and the form's acts, in the person's order -- the
         // list's Add just taken among them -- before the turn, whose
         // render then shows what they did to the form.
         for act in self.side.take_add_acts() {
             if !stopped && !facade.add(act) {
-                log("the transport side has stopped");
                 stopped = true;
             }
         }
@@ -326,20 +336,21 @@ impl<S: Surface, O: Opener> App<S, O> {
         let asked = std::time::Instant::now();
         for act in self.side.take_identity_change_acts() {
             if !stopped && !facade.change(act, asked) {
-                log("the transport side has stopped");
                 stopped = true;
             }
         }
         // The front's, by name once the facade said what it holds: before
         // that the one model is the front's, whichever it is.
         let front = self.side.front().cloned();
+        // A command the facade did not take, and every one the turn made
+        // after it, is ended below as refused: not one will be answered.
+        let mut refused = Vec::new();
         for command in self.side.turn() {
             if stopped {
-                break;
-            }
-            if !facade.command(front.clone(), command) {
-                log("the transport side has stopped");
+                refused.push(command);
+            } else if let Err(command) = facade.command_back(front.clone(), command) {
                 stopped = true;
+                refused.push(command);
             }
         }
         // TEST BUILDS ONLY: where the front's Move dialog stands now, told
@@ -352,7 +363,6 @@ impl<S: Surface, O: Opener> App<S, O> {
                 crate::move_race::moment_to_send(self.side.model(), &mut self.move_seen)
             && !facade.race_move(front, moment)
         {
-            log("the transport side has stopped");
             stopped = true;
         }
         // What the turn just made of the person's presses, stamped as it
@@ -360,19 +370,57 @@ impl<S: Surface, O: Opener> App<S, O> {
         let asked = std::time::Instant::now();
         for act in self.side.take_identity_change_acts() {
             if !stopped && !facade.change(act, asked) {
-                log("the transport side has stopped");
                 stopped = true;
             }
         }
         // The page of an identity behind the front, drawn from its own
         // model; what the person did there is carried out as it.
         self.side.page_turn(|crossing| {
-            if !stopped && !facade.cross(crossing) {
-                log("the transport side has stopped");
-                stopped = true;
-            }
+            hand_over(facade, &mut stopped, &mut crossed, crossing);
         });
+        if stopped {
+            if !self.stop_logged {
+                self.stop_logged = true;
+                log("the transport side has stopped");
+            }
+            self.end_what_waits(refused, crossed);
+        }
         self.log_problems();
+    }
+
+    /// The facade thread is gone and answers nothing more: `refused` (the
+    /// commands of the front's turn this pump could not hand over, window
+    /// reads and Forgets among them, which no model holds in flight),
+    /// `crossed` (the commands of the crossings it could not hand over, as
+    /// the identity each names: a switch's drain of the old front, a Try
+    /// again, a page behind the front's own), every command in flight in a
+    /// model, and the ones one more turn asks end failed as
+    /// [`Failure::ServiceStopped`], as Android's `ViewSide::refused` ends
+    /// one, and the window is drawn once for it. A crossing that is the
+    /// switch itself owes no ending: the model side has swapped its models
+    /// already, and nothing waits on the facade's answer to it. The
+    /// session notice and the daemon flag stay as they were: a thread that
+    /// ended says nothing of the daemon (`ModelSide::fail_in_flight`).
+    fn end_what_waits(&mut self, refused: Vec<Command>, crossed: Vec<(EndpointId, Command)>) {
+        let stop = |command| Update::Failed {
+            command,
+            why: Failure::ServiceStopped,
+        };
+        self.fail_crossed(crossed);
+        // Before the sweep of what is in flight: a refused Save is in
+        // flight as well, and its failure applied first takes it out of
+        // the sweep.
+        for command in refused {
+            self.side.apply(stop(command));
+        }
+        self.side.fail_in_flight();
+        // The turn renders what the failures above changed, and takes what
+        // the person did meanwhile; what it asks is refused as well, and
+        // is drawn by the one render that follows.
+        for command in self.side.turn() {
+            self.side.apply(stop(command));
+        }
+        self.side.redraw();
     }
 
     /// Hand what the person did with the add form or the list of
@@ -399,14 +447,33 @@ impl<S: Surface, O: Opener> App<S, O> {
         };
         let log = self.log;
         let mut stopped = false;
+        let mut crossed = Vec::new();
         let switched = self.side.switch(to, |crossing| {
-            if !stopped && !facade.cross(crossing) {
-                stopped = true;
+            let was = stopped;
+            hand_over(facade, &mut stopped, &mut crossed, crossing);
+            if stopped && !was {
                 log("the transport side has stopped");
             }
         });
+        // The old front's drained commands are in no model's in-flight
+        // set, so only this ends them.
+        self.fail_crossed(crossed);
         self.log_problems();
         switched
+    }
+
+    /// End the commands of crossings the facade did not take as failed to
+    /// the model of the identity each names.
+    fn fail_crossed(&mut self, crossed: Vec<(EndpointId, Command)>) {
+        for (identity, command) in crossed {
+            let _ = self.side.apply_as(
+                &identity,
+                Update::Failed {
+                    command,
+                    why: Failure::ServiceStopped,
+                },
+            );
+        }
     }
 
     fn log_problems(&mut self) {
@@ -509,6 +576,33 @@ impl<S: Surface, O: Opener> App<S, O> {
     }
 }
 
+/// Hand `crossing` to the facade unless the stop was found already (a
+/// send refused, or `take`'s `Closed`); one
+/// refused, and every one after it, is not lost: a command among them is
+/// kept in `failed` with the identity it names, for the caller to end as
+/// failed (`ModelSide::switch` drains the old front's window reads and
+/// Forgets this way, and no model holds them in flight). A
+/// [`Crossing::Front`] is dropped: the model side swapped its models
+/// before it was sent.
+fn hand_over(
+    facade: &FacadeThread,
+    stopped: &mut bool,
+    failed: &mut Vec<(EndpointId, Command)>,
+    crossing: Crossing,
+) {
+    let back = if *stopped {
+        Err(crossing)
+    } else {
+        facade.cross_back(crossing)
+    };
+    if let Err(crossing) = back {
+        *stopped = true;
+        if let Crossing::Command { identity, command } = crossing {
+            failed.push((identity, command));
+        }
+    }
+}
+
 /// A session state as the log names it: its class and attempt, never an
 /// endpoint or anything a message carried.
 fn session_class(state: &SessionState) -> String {
@@ -523,10 +617,12 @@ fn session_class(state: &SessionState) -> String {
 
 #[cfg(test)]
 mod tests {
+    use interweave_human_app_core::{Opener, Surface, Update};
     use interweave_human_transport_client::{SessionProblem, SessionState};
+    use interweave_human_ui_model::{IdentityIntent, IdentityKey, UiModel, ViewEvent, WindowEvent};
     use interweave_test_support::endpoint_keys::endpoint_id;
 
-    use super::session_class;
+    use super::{App, FacadeThread, FromFacade, session_class};
 
     /// The log names a state's class and attempt, and no endpoint.
     #[test]
@@ -560,5 +656,127 @@ mod tests {
         // (`tests/removing.rs::a_remove_writes_no_closed_line`). Its text
         // is held here alone.
         assert_eq!(session_class(&SessionState::Closed), "closed");
+    }
+
+    thread_local! {
+        static LINES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn record(line: &str) {
+        LINES.with(|lines| lines.borrow_mut().push(line.to_owned()));
+    }
+
+    fn said(line: &str) -> bool {
+        LINES.with(|lines| lines.borrow().iter().any(|l| l == line))
+    }
+
+    /// A surface that does what the test queued, once: no window.
+    #[derive(Default)]
+    struct Scripted {
+        window: Vec<WindowEvent>,
+        identity: Vec<IdentityIntent>,
+    }
+
+    impl Surface for Scripted {
+        fn render(&mut self, _model: &UiModel) {}
+
+        fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
+            Vec::new()
+        }
+
+        fn take_window(&mut self) -> Vec<WindowEvent> {
+            std::mem::take(&mut self.window)
+        }
+
+        fn take_identity_intents(&mut self) -> Vec<IdentityIntent> {
+            std::mem::take(&mut self.identity)
+        }
+    }
+
+    struct NoLinks;
+
+    impl Opener for NoLinks {
+        fn open(&mut self, _destination: &str) {}
+        fn ask_network_access(&mut self) {}
+        fn authenticate(&mut self) {}
+    }
+
+    /// The app over a thread whose command receiver is gone while the
+    /// sender of what the window takes lives (the returned sender): the
+    /// first send is the refused one, and `take` finds no disconnect and
+    /// no `Closed`, so the stop is found by that send alone.
+    fn app_over_a_gone_receiver(
+        surface: Scripted,
+    ) -> (
+        App<Scripted, NoLinks>,
+        std::sync::mpsc::SyncSender<FromFacade>,
+    ) {
+        let (thread, alive) = FacadeThread::without_thread();
+        (App::new(surface, NoLinks, thread).with_log(record), alive)
+    }
+
+    /// The contacts read failed once, so the Contacts list's Try again
+    /// asks a read (`UiModel::contacts_try_again` asks only from there).
+    fn unread_contacts(app: &mut App<Scripted, NoLinks>) {
+        app.side_mut().apply(Update::ContactDirectory(Err(
+            interweave_human_app_core::Failure::StorageUnavailable,
+        )));
+    }
+
+    /// A command the turn made and the facade refused to take, which no
+    /// model holds in flight -- a window read -- ends failed: the send's
+    /// `Err` arm in `pump` is the only way it reaches the failure.
+    /// Mutation: `refused.push(command)` deleted from that arm -- the
+    /// `read contacts failed` line is missing.
+    #[test]
+    fn a_send_the_facade_refused_ends_its_command_failed() {
+        let surface = Scripted {
+            window: vec![WindowEvent::ContactsTryAgain],
+            ..Scripted::default()
+        };
+        let (mut app, _alive) = app_over_a_gone_receiver(surface);
+        unread_contacts(&mut app);
+        app.pump();
+        assert!(said("the transport side has stopped"), "control: refused");
+        assert!(said("read contacts failed: ServiceStopped"));
+    }
+
+    /// A crossing the pump could not hand over, a Try again's `Reopen`
+    /// (which no model marks in flight), ends failed to the identity it
+    /// names. Mutation: `hand_over` dropping the command of a
+    /// refused crossing -- the `reopen failed` line is missing.
+    #[test]
+    fn a_crossing_the_pump_could_not_hand_over_ends_failed() {
+        let first = endpoint_id("first");
+        let (mut app, _alive) = app_over_a_gone_receiver(Scripted {
+            identity: vec![IdentityIntent::TryAgain(IdentityKey::new(first.as_str()))],
+            ..Scripted::default()
+        });
+        assert!(app.side_mut().hold(std::slice::from_ref(&first), &first));
+        app.pump();
+        assert!(said("the transport side has stopped"), "control: refused");
+        assert!(said("reopen failed: ServiceStopped"));
+    }
+
+    /// A switch drains the old front's window reads as crossings of its
+    /// own; the facade refuses them, and they end failed to the old
+    /// front's model. Mutation: `switch` not failing what `hand_over`
+    /// kept -- the `read contacts failed` line is missing.
+    #[test]
+    fn a_switch_the_facade_refused_ends_what_it_drained_failed() {
+        let first = endpoint_id("first");
+        let second = endpoint_id("second");
+        let (mut app, _alive) = app_over_a_gone_receiver(Scripted {
+            window: vec![WindowEvent::ContactsTryAgain],
+            ..Scripted::default()
+        });
+        assert!(
+            app.side_mut()
+                .hold(&[first.clone(), second.clone()], &first)
+        );
+        unread_contacts(&mut app);
+        assert!(app.switch(&second));
+        assert!(said("the transport side has stopped"), "control: refused");
+        assert!(said("read contacts failed: ServiceStopped"));
     }
 }

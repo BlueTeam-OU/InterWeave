@@ -2793,12 +2793,20 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     control is Remove photo, and its Undo restores the photo's earlier
     source). On the desktop the command line reaches it: with the
     desktop client closed, run `interweave-human --profile <name>
-    contacts photo <contact-id> <image-file>` (with `--endpoint
-    <endpoint>` when the profile holds two or more identities), then
-    start the desktop client and open
-    that contact's page, which shows `ContactPhotoChosen` with the day
-    of the command. On Android it is checked in a test through the
-    model's state, with the same line.
+    contacts photo <contact-id> <image-file>`, then start the desktop
+    client and open that contact's page, which shows
+    `ContactPhotoChosen` with the day of the command. With two or more
+    identities held, each contact belongs to one identity (STATE.md,
+    schema v14), and the command-line step above changes in two ways.
+    The command also takes `--endpoint <identity>`, the EndpointId or
+    local alias of the identity holding the contact. And after the
+    desktop client starts, whichever identity the start put in front
+    (§5.7.3), the identity holding the contact is brought in front
+    with the switcher (§5.7.1) before the contact's page is opened, so
+    that the Contacts list on screen is that identity's and shows the
+    contact. On Android
+    the third state is checked in a test through the model's state,
+    with the same line.
     Not met on main at f2eb7ac1e: the `{date}` in `CardReceivedAt` and
     in each provenance line is the short date, not `DateFull`; a value
     with no recorded time is drawn with an empty `{date}`; and a photo

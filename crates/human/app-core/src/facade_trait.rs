@@ -37,6 +37,20 @@ pub trait Facade {
         command: Command,
         now: u64,
     ) -> impl Future<Output = Option<Routed>>;
+    /// [`Self::execute`] for a command pressed at `asked_at` and taken up
+    /// at `now`, on the caller's clock: the own card's Save is bound to
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] from the press. A facade that
+    /// bounds no command by its press takes `asked_at` as `now`.
+    fn execute_asked(
+        &mut self,
+        identity: &EndpointId,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> impl Future<Output = Option<Routed>> {
+        let _ = asked_at;
+        self.execute(identity, command, now)
+    }
     /// Bring `to` in front.
     fn set_front(&mut self, to: &EndpointId) -> SwitchOutcome;
     /// Close every session.
@@ -158,6 +172,15 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
     ) -> Option<Routed> {
         Roster::execute(self, identity, command, now).await
     }
+    async fn execute_asked(
+        &mut self,
+        identity: &EndpointId,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> Option<Routed> {
+        Roster::execute_asked(self, identity, command, asked_at, now).await
+    }
     fn set_front(&mut self, to: &EndpointId) -> SwitchOutcome {
         Roster::set_front(self, to)
     }
@@ -243,6 +266,19 @@ impl<B: SessionBinding, A: AdminBinding> Facade for FacadeSide<B, A> {
             return None;
         }
         let updates = FacadeSide::execute(self, command, now).await;
+        Some(vec![(identity.clone(), updates)])
+    }
+    async fn execute_asked(
+        &mut self,
+        identity: &EndpointId,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> Option<Routed> {
+        if identity != self.speaks_as() {
+            return None;
+        }
+        let updates = FacadeSide::execute_asked(self, command, asked_at, now).await;
         Some(vec![(identity.clone(), updates)])
     }
     fn set_front(&mut self, _to: &EndpointId) -> SwitchOutcome {

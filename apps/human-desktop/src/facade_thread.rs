@@ -54,6 +54,10 @@ pub enum ToFacade {
         identity: Option<EndpointId>,
         /// What to carry out.
         command: Command,
+        /// When the window sent it: the press's moment, on the window's
+        /// side like [`Self::Identity`]'s, for the own card's Save, which
+        /// the facade bounds from the press (`CHANGE_QUEUE_WAIT_MS`).
+        asked: Instant,
     },
     /// Bring this identity in front: sent after every command of the
     /// identity it replaces, which therefore runs first
@@ -181,6 +185,10 @@ pub struct FacadeThread {
     // waiting at each iteration, which is latency, not the bound.
     to_facade: UnboundedSender<ToFacade>,
     from_facade: mpsc::Receiver<FromFacade>,
+    /// The thread's end has been handed to a take, as `Closed` sent or as
+    /// a disconnected channel (a thread that panicked unwinds past its
+    /// `Closed`): told once, however many takes follow.
+    gone: AtomicBool,
     /// A wake is asked of the window and not yet answered by a take: one
     /// at a time, however many messages wait.
     woken: Arc<AtomicBool>,
@@ -225,6 +233,10 @@ impl FacadeThread {
     ///
     /// # Errors
     /// When the thread or its runtime cannot be started.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one thread body: the loop's one match over every ToFacade message, in the order sent"
+    )]
     pub fn spawn_bounded<F: Facade + 'static>(
         make: impl FnOnce() -> Result<F, FacadeFault> + Send + 'static,
         daemon_present: impl Fn() -> Result<bool, String> + Send + 'static,
@@ -376,10 +388,15 @@ impl FacadeThread {
                             // In the order sent: a switch's commands of
                             // the old front run before the switch itself.
                             match message {
-                                Some(ToFacade::Command { identity, command }) => {
+                                Some(ToFacade::Command {
+                                    identity,
+                                    command,
+                                    asked,
+                                }) => {
                                     let identity = identity.unwrap_or_else(|| side.front());
-                                    if let Some(answer) =
-                                        side.execute(&identity, command, now()).await
+                                    if let Some(answer) = side
+                                        .execute_asked(&identity, command, at(asked), now())
+                                        .await
                                     {
                                         routed(answer);
                                     }
@@ -489,6 +506,7 @@ impl FacadeThread {
         Ok(Self {
             to_facade,
             from_facade,
+            gone: AtomicBool::new(false),
             woken,
             held,
             thread: Some(thread),
@@ -500,9 +518,29 @@ impl FacadeThread {
     /// facade thread has ended.
     #[must_use]
     pub fn command(&self, identity: Option<EndpointId>, command: Command) -> bool {
+        self.command_back(identity, command).is_ok()
+    }
+
+    /// [`Self::command`], giving the command back when the thread has
+    /// ended, so the caller can end it as failed.
+    ///
+    /// # Errors
+    /// The command itself, once the facade thread has ended.
+    pub fn command_back(
+        &self,
+        identity: Option<EndpointId>,
+        command: Command,
+    ) -> Result<(), Command> {
         self.to_facade
-            .send(ToFacade::Command { identity, command })
-            .is_ok()
+            .send(ToFacade::Command {
+                identity,
+                command,
+                asked: Instant::now(),
+            })
+            .map_err(|refused| match refused.0 {
+                ToFacade::Command { command, .. } => command,
+                _ => unreachable!("the message sent was a command"),
+            })
     }
 
     /// Hand over what the model side sends across: a command as the
@@ -510,14 +548,55 @@ impl FacadeThread {
     /// ended.
     #[must_use]
     pub fn cross(&self, crossing: Crossing) -> bool {
+        self.cross_back(crossing).is_ok()
+    }
+
+    /// [`Self::cross`], giving the crossing back when the thread has
+    /// ended, so the caller can end its command as failed.
+    ///
+    /// # Errors
+    /// The crossing itself, once the facade thread has ended.
+    pub fn cross_back(&self, crossing: Crossing) -> Result<(), Crossing> {
         let message = match crossing {
             Crossing::Command { identity, command } => ToFacade::Command {
                 identity: Some(identity),
                 command,
+                asked: Instant::now(),
             },
             Crossing::Front(to) => ToFacade::Front(to),
         };
-        self.to_facade.send(message).is_ok()
+        self.to_facade
+            .send(message)
+            .map_err(|refused| match refused.0 {
+                ToFacade::Command {
+                    identity: Some(identity),
+                    command,
+                    ..
+                } => Crossing::Command { identity, command },
+                ToFacade::Front(to) => Crossing::Front(to),
+                _ => unreachable!("the message sent was a crossing"),
+            })
+    }
+
+    /// TEST BUILDS ONLY (unit tests): a handle on a thread that is not
+    /// there. The command receiver is dropped while the sender of what
+    /// the window takes is returned and alive, which is the state a
+    /// thread is in between its future ending and its `Closed`: a send is
+    /// refused, and `take` finds no disconnect.
+    #[cfg(test)]
+    pub(crate) fn without_thread() -> (Self, mpsc::SyncSender<FromFacade>) {
+        let (to_facade, commands) = unbounded_channel();
+        drop(commands);
+        let (send, from_facade) = mpsc::sync_channel(1);
+        let this = Self {
+            to_facade,
+            from_facade,
+            gone: AtomicBool::new(false),
+            woken: Arc::new(AtomicBool::new(false)),
+            held: Arc::new(Mutex::new(None)),
+            thread: None,
+        };
+        (this, send)
     }
 
     /// Hand over what the person did with the add form or the list of
@@ -584,11 +663,32 @@ impl FacadeThread {
     }
 
     /// What the facade side sent since the last call, in order. Answers
-    /// the outstanding wake, so the next message asks for another.
+    /// the outstanding wake, so the next message asks for another. A
+    /// thread that ended without its `Closed` (it panicked) shows as a
+    /// disconnected channel: the first take to find it ends with a
+    /// `Closed` of its own making, and none after it does.
     #[must_use]
     pub fn take(&self) -> Vec<FromFacade> {
         self.woken.store(false, Ordering::SeqCst);
-        self.from_facade.try_iter().collect()
+        let mut taken = Vec::new();
+        loop {
+            match self.from_facade.try_recv() {
+                Ok(message) => {
+                    if matches!(message, FromFacade::Closed) {
+                        self.gone.store(true, Ordering::SeqCst);
+                    }
+                    taken.push(message);
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    if !self.gone.swap(true, Ordering::SeqCst) {
+                        taken.push(FromFacade::Closed);
+                    }
+                    break;
+                }
+            }
+        }
+        taken
     }
 
     /// Close the session and wait for the thread, at most `wait`. The

@@ -2842,6 +2842,9 @@ impl View {
     pub fn take_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
         // A contact page a render opened asks for its trust read first.
         let mut out: Vec<ViewEvent> = self.take_trust_read().into_iter().collect();
+        // A card Save written that closed the editor, what it owes the
+        // front's model.
+        out.extend(self.take_own_save_owed(false));
         // A conversation a Join opened is queued before anything is
         // judged against what is on screen.
         self.channel_open(model);
