@@ -68,7 +68,7 @@ impl Clock {
         let local = self.local(at_ms);
         match local.day {
             Day::Today => unbroken(&clock_text(local.hour, local.minute, self.hour24)),
-            day => near_day(day).unwrap_or_else(|| self.row_date(at_ms)),
+            day => near_day(day).map_or_else(|| self.row_date(at_ms), |word| unbroken(&word)),
         }
     }
 
@@ -113,7 +113,8 @@ impl Clock {
     /// else the whole date, `DateFull`, never a weekday alone
     /// (`a_separator_before_yesterday_is_the_whole_date`).
     pub(crate) fn separator(&self, at_ms: u64) -> String {
-        near_day(self.local(at_ms).day).unwrap_or_else(|| self.full_date(at_ms))
+        near_day(self.local(at_ms).day)
+            .map_or_else(|| self.full_date(at_ms), |word| unbroken(&word))
     }
 
     /// The calendar date of `ms` in the local zone.
@@ -288,13 +289,15 @@ pub(crate) fn clock_text(hour: u8, minute: u8, hour24: bool) -> String {
 }
 
 /// The words for a day that has them, `Today` or `Yesterday`, as a
-/// separator, the list and the reader say them, `unbroken`; `None` for an
-/// earlier day, which is a date (`Clock::row_date`, `Clock::full_date`)
-/// and never a weekday's name alone.
+/// separator, the list and the reader say them, with plain spaces: where
+/// one is drawn its caller makes it `unbroken`, and what is read aloud
+/// keeps them; `None` for an earlier day, which is a date
+/// (`Clock::row_date`, `Clock::full_date`) and never a weekday's name
+/// alone.
 pub(crate) fn near_day(day: Day) -> Option<String> {
     match day {
-        Day::Today => Some(unbroken(placeholder_en::text(UiText::Today))),
-        Day::Yesterday => Some(unbroken(placeholder_en::text(UiText::Yesterday))),
+        Day::Today => Some(placeholder_en::text(UiText::Today).to_owned()),
+        Day::Yesterday => Some(placeholder_en::text(UiText::Yesterday).to_owned()),
         Day::Weekday(_) | Day::Date { .. } => None,
     }
 }
@@ -373,7 +376,7 @@ mod tests {
 
     // A row's time of day is one unbreakable run, so the capped column
     // never puts "PM" under "1:05"; a date keeps its plain spaces to wrap
-    // at. Mutation: `list_time` without `whole`.
+    // at. Mutation: `list_time`'s Today arm without `unbroken`.
     #[test]
     fn a_row_time_of_day_never_breaks_and_a_date_may() {
         const DAY: u64 = 86_400_000;

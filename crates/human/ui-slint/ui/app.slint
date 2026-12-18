@@ -9102,8 +9102,9 @@ export component AppWindow inherits Window {
                                 focused(k) => { root.focus-id = k; }
                             }
                             // None when the store holds no time for the name
-                                // (cards section 6.3): no line, and no room.
-                                if root.contact-name-source != "": Text {
+                            // (cards section 6.3): no line, and no room (tests/cards.rs
+                            // `a_provenance_line_with_no_time_or_source_is_not_drawn`).
+                            if root.contact-name-source != "": Text {
                                 text: root.contact-name-source;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;

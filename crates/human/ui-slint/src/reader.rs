@@ -102,7 +102,9 @@ pub(crate) fn sent(clock: &Clock, local_at: u64) -> (String, String) {
     // alone, so it reads the same tomorrow
     // (tests::the_sent_line_is_the_rows_short_date).
     let near = clock::near_day(local.day);
-    let day = near.clone().unwrap_or_else(|| clock.row_date(local_at));
+    let day = near
+        .as_deref()
+        .map_or_else(|| clock.row_date(local_at), clock::unbroken);
     let time = clock::clock_text(local.hour, local.minute, clock.hour24);
     // Drawn with the time of day unbroken where the line wraps; spoken
     // plain (look note section 9; tests::the_sent_lines_time_is_drawn_unbroken).

@@ -513,8 +513,10 @@ fn spoken(drawn: &str) -> String {
 /// the store does not hold draws no provenance line, never one ending in
 /// ", ", and a photo whose source the store did not record draws no photo
 /// line. The control first: the same contact with its times and a recorded
-/// source draws both. Mutations: the missing time filled with nothing; the
-/// unrecorded source read as the person's choice.
+/// source draws both. With no name line, Save moves up by at least the
+/// page's 12 px spacing: the line takes no room. Mutations: the missing
+/// time filled with nothing; the unrecorded source read as the person's
+/// choice; the name line drawn empty rather than not at all.
 #[test]
 fn a_provenance_line_with_no_time_or_source_is_not_drawn() {
     let mut view = view();
@@ -533,6 +535,8 @@ fn a_provenance_line_with_no_time_or_source_is_not_drawn() {
     assert_eq!(view.window().get_contact_name_source(), typed, "control");
     assert_eq!(view.window().get_contact_photo_source(), chosen, "control");
     assert!(shows(&view, &typed), "control: the name's line drawn");
+    let save_at = |view: &View| labelled(view, text(UiText::Save))[0].absolute_position().y;
+    let with_line = save_at(&view);
 
     // No time held for either value.
     model.contacts_listed(vec![ContactView {
@@ -543,6 +547,12 @@ fn a_provenance_line_with_no_time_or_source_is_not_drawn() {
     let _ = intents(&mut view, &mut model);
     assert_eq!(view.window().get_contact_name_source(), "");
     assert_eq!(view.window().get_contact_photo_source(), "");
+    settle();
+    assert!(
+        save_at(&view) <= with_line - 12.0,
+        "no room kept: Save at {} against {with_line} with the line",
+        save_at(&view)
+    );
     let empty = [("date", "")];
     for line in [
         fill(text(UiText::ContactNameTyped), &empty),
@@ -1337,9 +1347,12 @@ fn a_card_before_yesterday_and_the_message_after_it_read_whole_dates() {
 }
 
 /// Look note section 9 and contact-cards acceptance 30: a card's
-/// `CardReceivedAt` line holds its time of day as one unit where it wraps
-/// (its space no-break) and its date whole, `DateFull`, for a card received
-/// today too. Mutation: the `{time}` without `unbroken`.
+/// `CardReceivedAt` time of day is filled with a no-break space, so its
+/// line holds it as one unit, and its date is whole, `DateFull`, for a
+/// card received today too: received at NOW, 12:00 UTC, set to 12 hours
+/// before the 900 px conversation is drawn, it reads "Card received
+/// Saturday, 24 October 2026 at 12:00\u{a0}PM". It holds the filled value,
+/// not a drawn wrap. Mutation: the `{time}` without `unbroken`.
 #[test]
 fn a_cards_received_time_is_drawn_unbroken() {
     use interweave_human_ui_slint::TouchSettings;
