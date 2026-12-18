@@ -134,7 +134,7 @@
 //! `an_assertion_that_blocks_takes_no_lease_until_it_answers`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use interweave_human_client_api::{ClientEvent, SessionProblem, SessionState};
 use interweave_human_store::identity_key::{self, KeyCipher};
@@ -176,6 +176,63 @@ pub const CHANGE_QUEUE_WAIT_MS: u64 = 5_000;
 /// times; revisited if a camera photograph's preparation on the Pixel 9a
 /// reaches it (`a_save_whose_photo_is_not_ready_in_30_s_ends_and_is_never_written`).
 pub const OWN_PHOTO_WAIT_MS: u64 = 30_000;
+
+/// The identities whose rows a Remove deleted while its administrative
+/// remove did not finish -- partly removed -- in this process run: each
+/// one's session stays closed and is never leased again until its Remove
+/// completes, a list that answered does not hold its id, or the client's
+/// process ends (ADR-0061 decision 7, A 2026-11-28). Held in memory: no
+/// file and no store row holds it, so it ends with the operating system's
+/// process.
+///
+/// A clone shares the one set, so a client that builds more than one
+/// roster in one process hands each the same one
+/// ([`Roster::new_carrying`]): Android builds a roster at each start of
+/// its service, and a stop and a start within one process opens no
+/// partly removed identity again (android-platform's
+/// `tests/partly_removed_restart.rs`). Its writes are this module's: a
+/// roster adds an identity where its Remove's rows delete, and takes it
+/// out where the identity leaves the roster (`Roster::unhold`: a Remove
+/// done, the clean-up rule's taking), so a set that outlives a roster
+/// names no identity that roster let go of
+/// (`a_carried_set_names_a_partly_removed_identity_until_its_remove_completes`,
+/// `the_clean_up_rules_taking_leaves_no_partly_removed_identity_in_the_carried_set`).
+#[derive(Debug, Clone, Default)]
+pub struct ClosedIdentities(Arc<Mutex<BTreeSet<EndpointId>>>);
+
+impl ClosedIdentities {
+    /// An empty set, as a process starts with.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether `identity` is partly removed in this process run.
+    #[must_use]
+    pub fn contains(&self, identity: &EndpointId) -> bool {
+        self.lock().contains(identity)
+    }
+
+    /// The partly removed identities, in id order.
+    #[must_use]
+    pub fn names(&self) -> Vec<EndpointId> {
+        self.lock().iter().cloned().collect()
+    }
+
+    fn insert(&self, identity: EndpointId) -> bool {
+        self.lock().insert(identity)
+    }
+
+    fn remove(&self, identity: &EndpointId) {
+        self.lock().remove(identity);
+    }
+
+    // A poisoned lock still holds a whole set: each write is one insert
+    // or one remove.
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeSet<EndpointId>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 /// What a roster is built from: what `ClientConfig` carries on `main`,
 /// with the identities besides the first and the profile's default.
@@ -333,8 +390,11 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// handed no command (the migration notice's OK is carried out by
     /// [`Self::execute`] itself) and never leased again, until it leaves
     /// or the process
-    /// ends (ADR-0061 decision 7, A 2026-11-28). Nothing stores it.
-    closed: BTreeSet<EndpointId>,
+    /// ends (ADR-0061 decision 7, A 2026-11-28). Nothing stores it: it is
+    /// shared with every roster the process builds with the same
+    /// [`ClosedIdentities`] ([`Self::new_carrying`]), which is what
+    /// carries it past this roster's end.
+    closed: ClosedIdentities,
     /// The one Remove whose administrative remove is waited for, by its
     /// identity.
     removal: Option<(EndpointId, Removal<A>)>,
@@ -803,9 +863,34 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     pub fn new<W>(
         config: RosterConfig,
         store: HumanStore,
+        bindings: impl FnMut(&EndpointId) -> (B, A),
+        wall: W,
+        now: u64,
+    ) -> Result<Self, RosterError>
+    where
+        A: AssertingBinding,
+        W: Fn() -> u64 + Clone + Send + Sync + 'static,
+    {
+        Self::new_carrying(config, store, bindings, wall, now, ClosedIdentities::new())
+    }
+
+    /// [`Self::new`] for a process that builds more than one roster:
+    /// `closed` is the process's set of partly removed identities, which
+    /// this roster starts from and fills and empties as its own
+    /// ([`ClosedIdentities`]). An identity in it is held as partly
+    /// removed from the start: never turned, so its session is never
+    /// opened or leased, and no last-front row the start writes names it
+    /// (`a_start_carrying_a_partly_removed_default_writes_no_row_naming_it`).
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn new_carrying<W>(
+        config: RosterConfig,
+        store: HumanStore,
         mut bindings: impl FnMut(&EndpointId) -> (B, A),
         wall: W,
         now: u64,
+        closed: ClosedIdentities,
     ) -> Result<Self, RosterError>
     where
         A: AssertingBinding,
@@ -907,7 +992,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             factory: None,
             held_more: Vec::new(),
             adding: Adding::new(),
-            closed: BTreeSet::new(),
+            closed,
             removal: None,
             change_told: Vec::new(),
             cleaning: false,
@@ -2772,7 +2857,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// is partly removed (in `closed`): its rows were deleted by its
     /// Remove, and a row naming it would be one that Remove's end or the
     /// clean-up rule has to delete again, as [`Self::set_front`] says
-    /// (`a_partly_removed_default_brought_in_front_by_a_remove_has_no_row_naming_it`).
+    /// (`a_partly_removed_default_brought_in_front_by_a_remove_has_no_row_naming_it`);
+    /// the start's write is this one too, and the set is the roster's
+    /// before it runs, so a start over a carried set writes no row naming
+    /// a partly removed identity either
+    /// (`a_start_carrying_a_partly_removed_default_writes_no_row_naming_it`).
     /// A write that fails refuses nothing: the identity stays in front,
     /// and the next start resolves as any start does (STATE.md, A
     /// 2026-12-18).
