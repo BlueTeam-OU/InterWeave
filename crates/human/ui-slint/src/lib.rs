@@ -6878,15 +6878,24 @@ mod tests {
 
     use super::{Rows, update_by_key};
 
-    // Every no-break space is read as a plain one, whoever put it there,
-    // and the replaced character still in words; identities.rs speaks
-    // through the same function. Mutation: `spoken` without the no-break
-    // replacement.
+    // Every no-break space is read as a plain one, whoever put it there --
+    // "12:00\u{a0}PM" as "12:00 PM", "Ada\u{a0}Lovelace" as "Ada Lovelace"
+    // -- and a replaced character in "a\u{fffd}b" still in
+    // `ReplacedCharacter`'s words. That identities.rs speaks through this
+    // function is held by tests/identities.rs
+    // `a_no_break_space_in_a_name_is_read_plain`. Mutation: `spoken`
+    // without the no-break replacement.
     #[test]
     fn spoken_reads_a_no_break_space_plain() {
+        use interweave_human_ui_model::{UiText, placeholder_en};
         assert_eq!(super::spoken("12:00\u{a0}PM"), "12:00 PM");
         assert_eq!(super::spoken("Ada\u{a0}Lovelace"), "Ada Lovelace");
-        assert!(!super::spoken("a\u{fffd}b").contains('\u{fffd}'));
+        let replaced = super::spoken("a\u{fffd}b");
+        assert!(!replaced.contains('\u{fffd}'), "{replaced:?}");
+        assert!(
+            replaced.contains(placeholder_en::text(UiText::ReplacedCharacter).trim()),
+            "in words: {replaced:?}"
+        );
     }
 
     /// A handle is given once in a `Handles`' life: a key `retain` dropped
