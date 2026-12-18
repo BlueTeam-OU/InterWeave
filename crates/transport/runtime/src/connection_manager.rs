@@ -4501,10 +4501,6 @@ mod tests {
         assert_eq!(m.next_retry_wake(), None, "both claimed");
     }
 
-    /// A retry offered, claimed and refused `RouteHeld` moves to the
-    /// hold's end (`defer_retry_to_route_hold`): a new due time, so it is
-    /// not offered there yet and the wake names it -- the offer mark is
-    /// cleared with the due time it was made at (`Retry::set_due`).
     /// A BUSY PEER IS PASSED OVER WITHOUT SPENDING THE BUDGET, and is
     /// neither claimed nor the wake's: the peer due behind it is taken on
     /// a budget of one, and the busy one is taken once it is not busy.
@@ -4553,6 +4549,10 @@ mod tests {
         );
     }
 
+    /// A retry offered, claimed and refused `RouteHeld` moves to the
+    /// hold's end (`defer_retry_to_route_hold`): a new due time, so it is
+    /// not offered there yet and the wake names it -- the offer mark is
+    /// cleared with the due time it was made at (`Retry::set_due`).
     #[test]
     fn a_retry_moved_to_a_holds_end_is_the_wakes_again() {
         let circuit = format!("/ip4/10.0.0.9/tcp/4001/p2p/{P2}/p2p-circuit");
