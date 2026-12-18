@@ -624,24 +624,25 @@ From the top:
   a third of the text area, the column widens to fit that part (§5,
   the time column).
   An earlier revision said that only the last message was cut in the
-  list item. That was never true of the name, which was already cut
-  beside "11:59" (rust-ui-dev-01's screenshots, 2026-12-18). A menu
-  item's label wraps rather than being cut. An app bar's title takes
-  one line, cut with an ellipsis, with one exception: Chats' title,
-  "Conversations", is never cut. It wraps at a word boundary, and a
-  word wider than its line breaks inside the word. That holds with one
-  identity held as with two or more. The identities note states the
-  rule and its reasons for the bar with the switch
+  list item. That was never true: the name was also cut, beside "11:59"
+  (rust-ui-dev-01's screenshots, 2026-12-18). A menu item's label wraps
+  rather than being cut. An app bar's title takes one line, cut with an
+  ellipsis, with one exception: Chats' title, "Conversations", is never
+  cut. It wraps at a word boundary, and a word wider than its line
+  breaks inside the word. Chats' title is never cut with one identity
+  held, and with two or more. For the bar that shows the switch, the
+  identities note states the rule and its reasons
   (design/2026-11-04-identities.md §12, "The Chats bar when the switch
-  does not fit beside the title"). With one identity there is no
-  switch: the bar keeps one row, and the title wraps there, beside the
-  ⋮. The reason is the same with one identity: an ellipsis hides part of
-  the heading from the person who enlarged the text to read it (WCAG
-  1.4.4). Until 2026-12-18 this item said that every app bar's title,
-  Chats' included, is cut. That was not true for two or more identities
-  after 2026-11-23, and the build of that date still cuts the title
-  with one identity. Chats' connectivity subtitle takes
-  one line and its short texts fit without one (Android review F7). Every control keeps its 48 dp target.
+  does not fit beside the title"). With one identity there is no switch:
+  the bar has one row of controls, and the title wraps beside the ⋮. The
+  reason is the same with one identity: an ellipsis hides part of the
+  heading from the person who enlarged the text to read it (WCAG 1.4.4).
+  Until 2026-12-18, this item said that every app bar's title was cut,
+  Chats' included. From 2026-11-23, that was not true with two or more
+  identities. With one identity, the build of 2026-12-18 still cuts the
+  title. Chats' connectivity subtitle takes one line, and its short
+  texts fit on that line without an ellipsis (Android review F7). Every
+  control keeps its 48 dp target.
 - **A very long message.** The bubble wraps. It never widens the list.
 - **A message with no text** (only a part this client cannot show). The
   bubble shows the existing placeholder text, in `on-surface-variant`.
@@ -697,9 +698,9 @@ that exist.
 | short weekdays (seven keys, `MondayShort` to `SundayShort`) | Mon, Tue, Wed, Thu, Fri, Sat, Sun | inside the row templates only; the owner's "Sat 17 Oct", 2026-10-21; key names are rust-ui-dev's: one pattern for weekdays and months (today weekdays are full with a `Short` suffix for the short form, `Saturday`/`SaturdayShort`, and months short with a `Full` suffix for the full one, `October`/`OctoberFull`; one suffix for both) is a suggestion |
 | full months (twelve keys, `JanuaryFull` to `DecemberFull`) | January, February, March, April, May, June, July, August, September, October, November, December | inside `DateFull` only |
 | months (twelve keys, `January` to `December`) | Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec | inside the row templates only (`DateRowThisYear`, `DateRowOtherYear`); `DateFull` takes the full months |
-| `DateRowThisYear` | {weekday} {day} {month} | a list time before yesterday, this year: "Sat 17 Oct"; also the day the long-message reader's `ReaderSent` line shows on screen for such a day (design/2026-11-04-long-message.md §5.1); replaces `DateThisYear` and the weekday alone |
-| `DateRowOtherYear` | {weekday} {day} {month} {year} | the same, another year: "Fri 17 Oct 2025", in the list and on `ReaderSent`'s screen line; replaces `DateOtherYear` |
-| `DateFull` | {weekday}, {day} {month} {year} | a day separator before yesterday, a row's accessible label for its date, the `{day}` of `ReaderSent`'s accessible label before yesterday (design/2026-11-04-long-message.md §5.1, §8), and every `{date}` in the contact-cards note's strings (design/2026-10-21-contact-cards.md §10), including today's date and yesterday's. Example: "Saturday, 17 October 2026", the owner's words |
+| `DateRowThisYear` | {weekday} {day} {month} | a list time before yesterday, this year: "Sat 17 Oct"; also the date that the long-message reader's `ReaderSent` line shows on screen for such a day (design/2026-11-04-long-message.md §5.1); replaces `DateThisYear` and the weekday alone |
+| `DateRowOtherYear` | {weekday} {day} {month} {year} | the same, another year: "Fri 17 Oct 2025", in the list and in the `ReaderSent` line on screen; replaces `DateOtherYear` |
+| `DateFull` | {weekday}, {day} {month} {year} | a day separator before yesterday, a row's accessible label for its date, the day that `ReaderSent`'s accessible label reads for a day before yesterday (its `{day}`, design/2026-11-04-long-message.md §5.1, §8), and every `{date}` in the contact-cards note's strings (design/2026-10-21-contact-cards.md §10), including today's date and yesterday's. Example: "Saturday, 17 October 2026", the owner's words |
 | `Time24` | {hour}:{minute} | the time of day, phone set to 24-hour: "01:18", "13:05" |
 | `TimeAm` | {hour}:{minute} AM | the time of day, phone set to 12-hour, before noon: "1:18 AM", "12:05 AM" just after midnight |
 | `TimePm` | {hour}:{minute} PM | the same, from noon: "1:05 PM", "12:30 PM" |
@@ -725,17 +726,19 @@ The weekday, month, date and time values are final (language-culture,
   Every `{date}` of the contact-cards note's strings is `DateFull`
   too; that note's §10 lists those strings, and this note does not
   repeat the list. Each of them is a line with room, and TalkBack reads
-  it as it is shown (ruled 2026-12-17 for a card, and 2026-12-18 for the
-  contact page's other provenance lines). That `{date}` never says
+  it as it is shown (ruled 2026-12-17 for `ContactNameFromCard` and
+  `DetailsCardShared`, and 2026-12-18 for the contact page's other
+  provenance lines). That `{date}` never says
   Today or Yesterday: in `DetailsCardShared`, "on Today" would not be
   correct English, and one form keeps a date reading the same way in
   every line.
 - A time of day ("1:05 PM"), `Today` and `Yesterday` never break
-  across lines, wherever a line that holds one wraps: the list's time
-  column (§5), a bubble's status line (§8) and the long-message
-  reader's `ReaderSent`. A date may break between its words, and
-  `DateFull` and the row dates do. The templates in the table show a
-  plain space, and so does `labels.rs`. This note's proposal: a
+  across lines, wherever a line that holds one wraps, for example in
+  the list's time column (§5), a bubble's status line (§8), the
+  long-message reader's `ReaderSent`, and a card proposal's `CardReceivedAt` line
+  (design/2026-10-21-contact-cards.md §5.4). A date may break between
+  its words, in `DateFull` and in the row dates. The templates in the
+  table show a plain space, and so does `labels.rs`. This note's proposal: a
   translation writes ordinary spaces, and the code makes each space
   inside a filled time of day, `Today` or `Yesterday` a no-break space
   (U+00A0) where it lays the text out. Then no translator has to know
@@ -743,8 +746,8 @@ The weekday, month, date and time values are final (language-culture,
   should carry the no-break space instead is language-culture-en's to
   answer (asked 2026-12-18); until they do, this bullet says what a
   person sees and not where the character is. (rust-ui-dev-01's #933, open at
-  da6291149, makes the list's time column's spaces no-break in the code
-  in this way; it does not do so for the status line or `ReaderSent`.)
+  da6291149, makes the spaces in the list's time column no-break in the
+  code in this way; it does not do so for the status line or `ReaderSent`.)
 - Each date and time is one whole template, never assembled: a
   translation may reorder the parts ("Sep 30"), and may put its AM or
   PM word before the time. That is why AM and PM are two templates,
@@ -981,8 +984,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     With one identity held, at 200 % on a 360 dp phone and on the
     desktop's 280 px list pane, every letter of "Conversations" is
     shown, on one line or wrapped (inside the word when the word is
-    wider than its line), never ellipsised, and the ⋮ keeps its 48 dp
-    target beside it (§8). With two or more identities, the identities
+    wider than its line), never cut with an ellipsis, and the ⋮ keeps
+    its 48 dp target beside it (§8). With two or more identities, the identities
     note's acceptance 26 is the check.
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
