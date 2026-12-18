@@ -2802,12 +2802,14 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     local alias of the identity holding the contact. And after the
     desktop client starts, that identity is brought in front with the
     switcher (§5.7.1) before the contact's page is opened, so that the
-    Contacts on screen are that identity's and hold the contact; which
-    identity the start itself puts in front is not relied on: it is
-    the identity last switched to when that is still held, else the
-    default, else the first (STATE.md), whichever was in front when
-    the client was closed. On Android the third state is
-    checked in a test through the model's state, with the same line.
+    Contacts on screen are that identity's and hold the contact. The
+    step does not rely on the identity that the start itself puts in
+    front, which is the identity last switched to when that is still
+    held, else the default, else the first (STATE.md). Only a switch
+    is recorded, so what the start puts in front does not depend on
+    which identity was in front when the client was closed. On Android
+    the third state is checked in a test through the model's state,
+    with the same line.
     Not met on main at f2eb7ac1e: the `{date}` in `CardReceivedAt` and
     in each provenance line is the short date, not `DateFull`; a value
     with no recorded time is drawn with an empty `{date}`; and a photo
