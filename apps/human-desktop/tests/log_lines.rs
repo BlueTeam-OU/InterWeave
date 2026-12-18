@@ -315,7 +315,7 @@ fn desktop_held(
             Ok(true)
         },
         // Holds the flag too, so a test sees the thread gone by its count
-        // ([`until_ended`]).
+        // ([`wait_ended`]).
         Arc::new(move || {
             let _: &Arc<AtomicBool> = &ended;
         }),
@@ -620,8 +620,12 @@ fn a_command_for_a_stopped_facade_is_logged_as_that_class_alone() {
 /// the person can leave it (`app.slint`'s `hold-while-saving` holds every
 /// way out while a Save runs). The stop claims nothing of the daemon: the
 /// thread died, the daemon may run, and nothing reconnects, so the session
-/// notice is not `NoDaemon`. Mutations: the pump (`app.rs`) not failing
-/// what is in flight once a send is refused -- the state stays `Saving` and
+/// notice is not `NoDaemon`. The stop is found through `take`'s `Closed`
+/// of its own making (the thread's channel is disconnected when the pump
+/// runs, `wait_ended`); the refused send's arm is `app.rs`'s own unit
+/// test's (`a_send_the_facade_refused_ends_its_command_failed`).
+/// Mutations: the pump (`app.rs`) not failing
+/// what is in flight once the stop is found -- the state stays `Saving` and
 /// the wait for `NotSaved` runs out; `end_what_waits` calling
 /// `ModelSide::stopped` in place of `fail_in_flight` -- the notice reads
 /// `NoDaemon`.
@@ -652,7 +656,7 @@ fn a_save_for_a_stopped_facade_ends_not_saved_and_frees_the_editor() {
         lines()
             .iter()
             .any(|l| l == "the transport side has stopped"),
-        "control: the send was the one refused"
+        "control: the disconnect was found"
     );
     assert_ne!(
         app.side().model().session_notice(),
