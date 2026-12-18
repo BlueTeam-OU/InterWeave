@@ -1127,10 +1127,12 @@ async fn a_dial_peer_beside_an_open_relayed_connection_with_no_direct_route_dial
 }
 
 /// BESIDE AN OPEN RELAYED CONNECTION, `DialPeer` WITH A DIRECT CANDIDATE
-/// dials it alone and arms no head-start fallback: the direct listener is
+/// dials it alone and ARMS NO HEAD-START FALLBACK: the direct listener is
 /// reached (the control), held open so the direct dial is still in flight
-/// when the 750 ms head-start would have run out, and the relay is asked
-/// for no second circuit.
+/// when the 750 ms head-start would have run out -- and the relayed
+/// connection is closed inside it (the target revokes the dialer), so an
+/// armed fallback would find no relayed connection to join and dial its
+/// circuit. The relay is asked for no second circuit.
 #[tokio::test]
 async fn a_dial_peer_beside_an_open_relayed_connection_dials_the_direct_route_alone() {
     let mut pair = relayed_pair().await;
@@ -1149,6 +1151,14 @@ async fn a_dial_peer_beside_an_open_relayed_connection_dials_the_direct_route_al
             .expect("answered"),
         Ok(())
     );
+    assert!(
+        pair.target
+            .set_trust(trust(&[], &[&pair.relay.peer]))
+            .await
+            .expect("trust installs")
+            >= 1,
+        "the relayed connection is closed inside the head-start"
+    );
     pair.settle(WINDOW).await;
     assert!(
         reached(&count) > 0,
@@ -1157,7 +1167,7 @@ async fn a_dial_peer_beside_an_open_relayed_connection_dials_the_direct_route_al
     assert_eq!(
         pair.relay.requests(&pair.me, &pair.target_peer),
         1,
-        "the head-start fallback dialled a circuit beside the open relayed connection"
+        "a head-start fallback was armed beside the open relayed connection and dialled a circuit"
     );
     pair.stop().await;
 }
