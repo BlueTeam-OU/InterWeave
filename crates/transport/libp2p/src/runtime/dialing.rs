@@ -1858,27 +1858,44 @@ pub(super) fn book_origin(address: &str, otherwise: DialOrigin) -> DialOrigin {
 
 /// The origin the reconnect scheduler dials a book `address` under:
 /// `RelayCircuit` for a circuit route, its own otherwise. One function for
-/// the scheduler's walk and for its question whether a peer holds only
-/// circuit routes (`circuit_routes_only`), so the two cannot read a route
+/// the scheduler's walk and for its question whether a retry would only
+/// join ([`retry_would_only_join`]), so the two cannot read a route
 /// differently.
 pub(super) fn retry_origin(address: &str) -> DialOrigin {
     book_origin(address, DialOrigin::ConnectionManager)
 }
 
-/// Whether every dial candidate the scheduler's walk would try for `peer`
-/// is a circuit route: read as the walk reads them
-/// (`ConnectionManager::dial_candidates`, [`retry_origin`]). Such a peer's
-/// retry, with a circuit dial to it in flight, would only join that dial;
-/// one with a direct route would dial it (#938 review F2).
-pub(super) fn circuit_routes_only(
+/// Whether the reconnect scheduler's retry for `peer` would only join:
+/// it holds at least one dial candidate, and EVERY candidate the walk
+/// would try, read as the walk reads them
+/// (`ConnectionManager::dial_candidates`, [`retry_origin`]), joins by the
+/// one rule a dial joins by ([`joins_a_circuit`] under [`Route::Retry`]) --
+/// a circuit with a circuit dial in flight to the peer or a relayed
+/// connection to it open. Such a retry, taken, dials nothing and is
+/// released at the front of every later take of the tick (review of
+/// 66a15a51, F1). A peer with NO candidate is not such a peer: the walk
+/// clears its claim, which passing it over would leave due forever.
+/// A direct candidate never joins, so a peer holding one is taken and its
+/// walk dials it (#938 review F2).
+pub(super) fn retry_would_only_join(
     manager: &ConnectionManager,
     peer: &TransportIdentity,
+    in_flight: &InFlightTickets,
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
     now_ms: u64,
 ) -> bool {
-    manager
-        .dial_candidates(peer, now_ms)
-        .iter()
-        .all(|address| retry_origin(address) == DialOrigin::RelayCircuit)
+    let candidates = manager.dial_candidates(peer, now_ms);
+    !candidates.is_empty()
+        && candidates.iter().all(|address| {
+            joins_a_circuit(
+                retry_origin(address),
+                Route::Retry,
+                address,
+                peer,
+                in_flight,
+                open,
+            )
+        })
 }
 
 /// The origin a connection's retention is asked under: `RelayCircuit`
@@ -2751,6 +2768,69 @@ mod tests {
             local_ip: None,
             dialer: false,
         }
+    }
+
+    /// A RETRY WOULD ONLY JOIN exactly when it holds a candidate and every
+    /// one joins (`retry_would_only_join`), read from the open set the
+    /// task holds: beside an open relayed connection a peer with only a
+    /// circuit route would only join, one with a direct route too would
+    /// dial it, and one with NO candidate is not passed over -- the walk
+    /// clears its claim, which passing it over would leave due forever
+    /// (review of 66a15a51). The control: with no relayed connection open
+    /// and no circuit dial in flight, a circuit joins nothing.
+    #[test]
+    fn a_retry_would_only_join_when_it_holds_routes_that_all_join() {
+        let far = ident(FAR);
+        let circuit = format!("/ip4/10.0.0.1/tcp/4001/p2p/{RELAY}/p2p-circuit");
+        let in_flight = crate::outbound_gate::InFlightTickets::default();
+        let mut m = joining_manager();
+        let mut open = HashMap::new();
+        let mut relayed = open_to(&far, &mut m);
+        relayed.path = PeerPath::Relayed;
+
+        assert!(
+            !super::retry_would_only_join(&m, &far, &in_flight, &open, 0),
+            "no candidate: not passed over"
+        );
+        open.insert(ConnectionId::new_unchecked(1), relayed);
+        assert!(
+            !super::retry_would_only_join(&m, &far, &in_flight, &open, 0),
+            "no candidate beside an open relayed connection: not passed over"
+        );
+        assert!(m.learn_address(&far, &circuit, 0));
+        assert!(
+            super::retry_would_only_join(&m, &far, &in_flight, &open, 0),
+            "a circuit alone beside the relayed connection would only join"
+        );
+        assert!(m.learn_address(&far, "/ip4/10.0.0.2/tcp/4001", 0));
+        assert!(
+            !super::retry_would_only_join(&m, &far, &in_flight, &open, 0),
+            "a direct route would be dialled"
+        );
+        let closed = HashMap::new();
+        assert!(
+            !super::retry_would_only_join(
+                &manager_with(&far, &circuit),
+                &far,
+                &in_flight,
+                &closed,
+                0
+            ),
+            "the control: nothing open, nothing in flight, a circuit joins nothing"
+        );
+    }
+
+    /// A manager with room for a connection, trusting `FAR` and the relay.
+    fn joining_manager() -> ConnectionManager {
+        let mut m = ConnectionManager::new(ConnectionPolicy::new(8, 8), 8);
+        m.set_trust(trust(&[FAR], &[RELAY]), &[]);
+        m
+    }
+
+    fn manager_with(peer: &TransportIdentity, address: &str) -> ConnectionManager {
+        let mut m = joining_manager();
+        assert!(m.learn_address(peer, address, 0));
+        m
     }
 
     /// A hole punch's connection is `ConnectedPoint::Dialer` at both

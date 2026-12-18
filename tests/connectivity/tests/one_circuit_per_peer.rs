@@ -985,6 +985,16 @@ struct RelayedPair {
 }
 
 async fn relayed_pair() -> RelayedPair {
+    relayed_pair_with(SubstrateConfig::default(), &[], &[]).await
+}
+
+/// [`relayed_pair`] with the dialer's `config` and `data_plane` and `infra`
+/// peers trusted beside the target and its relay.
+async fn relayed_pair_with(
+    config: SubstrateConfig,
+    data_plane: &[&TransportIdentity],
+    infra: &[&TransportIdentity],
+) -> RelayedPair {
     let relay = Relay::identifying().await;
     let dialer_id = ProfileIdentity::generate();
     let me = dialer_id.transport_identity().expect("peer id");
@@ -1022,13 +1032,17 @@ async fn relayed_pair() -> RelayedPair {
             () = tokio::time::sleep_until(deadline) => panic!("the reservation was never accepted"),
         }
     }
+    let mut trusted: Vec<&TransportIdentity> = vec![&target_peer];
+    trusted.extend_from_slice(data_plane);
+    let mut infrastructure: Vec<&TransportIdentity> = vec![&relay.peer];
+    infrastructure.extend_from_slice(infra);
     let dialer = SwarmRuntime::start(
         &dialer_id,
         SubstrateConfig {
             relay_client: Some(client_without_relays()),
-            ..SubstrateConfig::default()
+            ..config
         },
-        trust(&[&target_peer], &[&relay.peer]),
+        trust(&trusted, &infrastructure),
     )
     .expect("the dialer starts");
     let mut pair = RelayedPair {
@@ -1296,4 +1310,56 @@ async fn a_joined_dial_books_the_route_it_named() {
     drive_for(&mut dialer, WINDOW).await;
     assert_eq!(a.requests(&me, &far), 1, "joined, not dialled");
     dialer.shutdown().await.expect("shutdown");
+}
+
+/// A RETRY BESIDE AN OPEN RELAYED CONNECTION SPENDS NO BUDGET (review of
+/// 66a15a51, F1). The budget is one and the tick an hour long, so every
+/// retry here is a wake's. The target holds an open relayed connection;
+/// a `Dial` naming a circuit through relay two at a closed port fails at
+/// the hop and leaves the target's retry waiting on relay two, its every
+/// route a circuit, so it would only join the open relayed connection.
+/// Relay two's connection makes it due; `other`'s retry, waiting on relay
+/// three, falls due after it. Taken and released, the target's retry
+/// spent the one slot and `other` waited for the tick; passed over,
+/// `other` is dialled at once -- relay three is asked, the control that
+/// the slot was there -- and the target's relay is asked for no second
+/// circuit.
+#[tokio::test]
+async fn a_retry_beside_an_open_relayed_connection_spends_no_budget() {
+    let two = Relay::identifying().await;
+    let three = Relay::identifying().await;
+    let other = new_peer();
+    let mut pair = relayed_pair_with(
+        SubstrateConfig {
+            retry_tick: Duration::from_secs(3_600),
+            max_retries_per_tick: 1,
+            ..SubstrateConfig::default()
+        },
+        &[&other, &two.peer, &three.peer],
+        &[&two.peer, &three.peer],
+    )
+    .await;
+    let target = pair.target_peer.clone();
+    fail_at_the_hop(&mut pair.dialer, &target, &two.peer).await;
+    fail_at_the_hop(&mut pair.dialer, &other, &three.peer).await;
+    connect(&mut pair.dialer, &two).await;
+    connect(&mut pair.dialer, &three).await;
+    assert!(
+        drive_until(&mut pair.dialer, WINDOW, || three
+            .requests(&pair.me, &other)
+            > 0)
+        .await,
+        "the retry due behind the one beside the relayed connection was not dialled: the slot was spent"
+    );
+    assert_eq!(
+        pair.relay.requests(&pair.me, &target),
+        1,
+        "no second circuit beside the open relayed connection"
+    );
+    assert_eq!(
+        two.requests(&pair.me, &target),
+        0,
+        "relay two asked nothing"
+    );
+    pair.stop().await;
 }
