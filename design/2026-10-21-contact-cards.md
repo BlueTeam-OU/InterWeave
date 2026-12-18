@@ -2792,8 +2792,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     has no step in either graphical client (the page's only photo
     control is Remove photo, and its Undo restores the photo's earlier
     source). On the desktop the command line reaches it: with the
-    desktop client closed, run `interweave-human contacts photo
-    <contact-id> <image-file>`, then start the desktop client and open
+    desktop client closed, run `interweave-human --profile <name>
+    contacts photo <contact-id> <image-file>` (with `--endpoint
+    <endpoint>` when the profile holds two or more identities), then
+    start the desktop client and open
     that contact's page, which shows `ContactPhotoChosen` with the day
     of the command. On Android it is checked in a test through the
     model's state, with the same line.
