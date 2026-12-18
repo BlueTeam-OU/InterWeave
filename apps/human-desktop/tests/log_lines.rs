@@ -55,7 +55,7 @@ use interweave_human_store::identity_key::{self, FilesystemCustody, IdentityKey}
 use interweave_human_store::{HumanStore, RowId, StoreOptions};
 use interweave_human_transport_client::{ClientConfig, TransportClient};
 use interweave_human_ui_model::{
-    ConversationKey, Intent, PhotoEdit, RuntimeHost, UiModel, ViewEvent, WindowEvent,
+    ConversationKey, Intent, OwnSaveState, PhotoEdit, RuntimeHost, UiModel, ViewEvent, WindowEvent,
 };
 use interweave_human_ui_slint::View;
 use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork, FakeNode};
@@ -565,6 +565,45 @@ fn a_command_for_a_stopped_facade_is_logged_as_that_class_alone() {
     app.side_mut().surface_mut().0.0.select(key);
     let line = until_line(&mut app, "the transport side has stopped");
     assert_eq!(line, "the transport side has stopped");
+    assert_content_free();
+    assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
+}
+
+/// An own card's Save handed to a facade thread that has ended is not left
+/// in flight: it ends not saved, so the editor stops reading `CardSaving` and
+/// the person can leave it (`app.slint`'s `hold-while-saving` holds every
+/// way out while a Save runs). Mutation: the pump (`app.rs`) not calling
+/// `ModelSide::stopped` once a send returns false -- the state stays
+/// `Saving` and the wait for `NotSaved` runs out.
+#[test]
+fn a_save_for_a_stopped_facade_ends_not_saved_and_frees_the_editor() {
+    let from = peer();
+    let faults = Arc::new(StoreFaults::default());
+    let die = Arc::new(AtomicBool::new(false));
+    let mut app = desktop_with_probe(planted(&from, 3), &faults, &WORKING, Arc::clone(&die));
+    until(&mut app, "the conversation's summary", |app| {
+        !app.side().model().conversations().is_empty()
+    });
+    die.store(true, Ordering::SeqCst);
+    until_ended(&mut app, &die);
+    RAISED.with(|raised| {
+        raised
+            .borrow_mut()
+            .push(ViewEvent::Intent(Intent::SetOwnCard {
+                name: NAME.to_owned(),
+                surname: None,
+                photo: PhotoEdit::Keep,
+            }));
+    });
+    until(&mut app, "the Save to end", |app| {
+        matches!(app.side().model().own_save(), OwnSaveState::NotSaved(_))
+    });
+    assert!(
+        lines()
+            .iter()
+            .any(|l| l == "the transport side has stopped"),
+        "control: the send was the one refused"
+    );
     assert_content_free();
     assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
 }

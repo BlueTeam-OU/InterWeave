@@ -5,7 +5,7 @@
 //! takes what the person did -- draining the view's queue, which its bound
 //! depends on -- and hands the commands over.
 
-use interweave_human_app_core::{AddAct, ModelSide, Opener, Problem, Surface, Update};
+use interweave_human_app_core::{AddAct, Failure, ModelSide, Opener, Problem, Surface, Update};
 use interweave_human_transport_client::{ClientEvent, SessionState};
 use interweave_human_ui_model::{AddIntent, IdentityIntent, UiModel, ViewEvent, WindowEvent};
 use interweave_human_ui_slint::View;
@@ -234,6 +234,10 @@ impl<S: Surface, O: Opener> App<S, O> {
             log(&format!("first turn at {} ms", self.elapsed_ms()));
         }
         let messages = facade.take();
+        // Set once the facade thread is found gone: by a command it could
+        // not take, or by its `Closed` taken here. Ended below, for the
+        // whole pump, by `ModelSide::stopped`.
+        let mut stopped = false;
         // Named before the updates are applied: the facade sets what it
         // holds before it sends anything.
         if self.side.front().is_none()
@@ -290,7 +294,13 @@ impl<S: Surface, O: Opener> App<S, O> {
                 FromFacade::FacadeFailed(FacadeFault::OverBound) => {
                     log("more identities are held than a client holds");
                 }
-                FromFacade::Closed => {}
+                // The thread's last step. `FacadeThread::close` takes it
+                // itself and no pump runs after that, so one a pump takes
+                // came from a thread that ended on its own.
+                FromFacade::Closed => {
+                    log("the transport side has stopped");
+                    stopped = true;
+                }
             }
         }
         // The person's acts on the identities before the turn: a switch
@@ -298,7 +308,6 @@ impl<S: Surface, O: Opener> App<S, O> {
         // crossing, and the turn below then draws the new front's model
         // and asks as it, with no second wake needed to show the switch.
         // Try again names its identity, whichever is in front.
-        let mut stopped = false;
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.side.take_identity_acts(now, |crossing| {
             if !stopped && !facade.cross(crossing) {
@@ -372,6 +381,22 @@ impl<S: Surface, O: Opener> App<S, O> {
                 stopped = true;
             }
         });
+        if stopped {
+            // Every command handed out is already in flight in its model
+            // (`ModelSide::command_for`), sent or not; none will be
+            // answered, and an own card's Save left in flight holds its
+            // editor shut. So they end failed, and the window shows it.
+            self.side.stopped();
+            // The render the stop is drawn by; what this last turn asks
+            // is in flight as well and ends here, as Android's
+            // `ViewSide::refused` ends it.
+            for command in self.side.turn() {
+                self.side.apply(Update::Failed {
+                    command,
+                    why: Failure::ServiceStopped,
+                });
+            }
+        }
         self.log_problems();
     }
 
