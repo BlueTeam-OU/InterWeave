@@ -268,17 +268,21 @@ From the top:
     the time is wider than a third of the text area, it wraps at its
     spaces ("Fri 17 Oct 2025" over two or three lines), and the name and
     the last message have the rest of the text area. A time of day
-    ("11:59 PM") and "Yesterday" never break. Where a time of day or
-    "Yesterday" is wider than the third, as at 200 % on a 320 dp screen,
-    the column takes the width of that time: the time is never cut and
-    breaks only at a space in a date, and the name is cut instead. In a
+    ("11:59 PM") and "Yesterday" never break, and a date breaks only at
+    its spaces. Where a part that never breaks (a time of day,
+    "Yesterday", or one word of a date) is wider than the third, as a
+    time of day or "Yesterday" is at 200 % on a 320 dp screen, the
+    column takes the width of that part: the time is never cut, and
+    the name is cut instead. In a
     right-to-left locale, the column is at the left edge, with the same
     cap. In a row with no time (a joined channel with no post yet,
     §5.2), the column holds only the badge, when there is one. Why: a
     row whose name shows only as "…" cannot be told from its neighbours
     (WCAG 1.4.4, resize text). At 200 % on 320 dp, the row form of a
     date with a year (`DateRowOtherYear`) left the name as only "…". A
-    third keeps the most of the name a date with a year allows. (Ruled
+    cap of a third leaves the name at least two thirds of the text
+    area wherever the time can wrap, while a date with a year still
+    fits in the third over two or three lines, as above. (Ruled
     2026-12-18 on rust-ui-dev-01's question, REPLY 01a28688. The case of
     a part of the time that never breaks and is wider than the third was
     settled in this revision.)
@@ -615,8 +619,9 @@ From the top:
 - **System font size 200 %.** The list item grows in height. In the
   list item, only the name and the last message are cut, each on one
   line with an ellipsis. The time is never cut: it wraps inside its
-  column, or, where a time of day or "Yesterday" is wider than a third
-  of the text area, the column widens to fit it (§5, the time column).
+  column, or, where a part of it that never breaks is wider than a
+  third of the text area, the column widens to fit it (§5, the time
+  column).
   An earlier revision said that only the last message was cut in the
   list item. That was never true of the name, which was already cut
   beside "11:59" (rust-ui-dev-01's screenshots, 2026-12-18). A menu
@@ -703,10 +708,14 @@ The weekday, month, date and time values are final (language-culture,
   to read. For that reason, the row's accessible label reads the full
   date. The day separator has room, so `DateFull` takes the full
   weekday and the full month.
-  A contact card's `{date}` stands in a sentence, which has room too,
-  and TalkBack reads that sentence as it is shown. So the `{date}` is
-  `DateFull` as well (ruled 2026-12-17). A card's date never says
-  Today or Yesterday, because "on Today" is not correct English.
+  The `{date}` in the contact-cards note's strings (the contact
+  page's provenance lines, and Details' line saying when you shared
+  your card) stands in a line that has room too, and TalkBack reads
+  that line as it is shown. So that `{date}` is `DateFull` as well
+  (ruled 2026-12-17, extended to the provenance lines 2026-12-18).
+  It never says Today or Yesterday: "on Today" is not correct
+  English, and every one of these lines takes the same form, so a
+  date reads the same way wherever it stands.
 - Each date and time is one whole template, never assembled: a
   translation may reorder the parts ("Sep 30"), and may put its AM or
   PM word before the time. That is why AM and PM are two templates,
@@ -936,7 +945,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the layout. The run on the phone, with Android's renderer and
     fonts, is owed, and this item is not met until that run is made.
     At e3d4c4e75 (rust-ui-dev-01's #933), the view test of the
-    one-third cap tries only a date with a year.
+    one-third cap tried only a date with a year. At a57e86132, a
+    second view test (c4858137a) also tries "Yesterday" and a 12-hour
+    time wider than the cap, in both directions, on the desktop's
+    fonts; neither is the phone run.
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
 18. Under "Remove animations" no ripple plays.
