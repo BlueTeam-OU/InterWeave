@@ -1232,12 +1232,17 @@ fn a_separator_wraps_in_a_narrow_window() {
 /// most a third of the row's text area and wraps at a space past it, so
 /// the name keeps the rest; under the cap it takes its natural width on
 /// one line. Seen at 200 % on 320 px, the look note's own case, and at
-/// 100 % on 360 px. Mutation: the time column without its `max-width`.
+/// 100 % on 500 px, where the cap is well past the date's natural width.
+/// Mutations: the time column without its `max-width`; with a `width` of
+/// the cap.
 #[test]
 fn a_long_row_time_wraps_and_leaves_the_name_room() {
     let mut model = UiModel::new();
     // A year and a week before NOW: "Fri 10 Oct 2025".
     model.received(received(1, "hi", NOW - 372 * DAY));
+    // The row is the window less the list's 5 px padding each side
+    // (`conversations-column`); its text area that less 88 px (`row-time-cap`).
+    let cap = |window: f32| (window - 10.0 - 88.0) / 3.0;
     let mut view = view();
     view.render(&model);
     let time = |view: &View, rtl: bool| {
@@ -1264,12 +1269,14 @@ fn a_long_row_time_wraps_and_leaves_the_name_room() {
         font(14.0);
         view.window()
             .window()
-            .set_size(slint::LogicalSize::new(360.0, 800.0));
+            .set_size(slint::LogicalSize::new(500.0, 800.0));
         slint::platform::update_timers_and_animations();
         let at_100 = time(&view, rtl);
+        // Its natural width, under the cap by far more than rounding.
         assert!(
-            at_100.width < (360.0 - 88.0) / 3.0,
-            "under the cap: {at_100:?}"
+            at_100.width < cap(500.0) - 20.0,
+            "under the cap {}: {at_100:?}",
+            cap(500.0)
         );
         font(28.0);
         view.window()
@@ -1277,8 +1284,11 @@ fn a_long_row_time_wraps_and_leaves_the_name_room() {
             .set_size(slint::LogicalSize::new(320.0, 800.0));
         slint::platform::update_timers_and_animations();
         let at_200 = time(&view, rtl);
-        let cap = (320.0 - 88.0) / 3.0;
-        assert!(at_200.width <= cap + 0.5, "capped at {cap}: {at_200:?}");
+        assert!(
+            at_200.width <= cap(320.0) + 0.5,
+            "capped at {}: {at_200:?}",
+            cap(320.0)
+        );
         // Twice the text size on one line would be twice the height: more
         // than that is a second line.
         assert!(
