@@ -1084,6 +1084,80 @@ fn with_one_identity_the_chats_bar_is_one_row_without_a_switch() {
     assert_eq!(focus_id(&view), "app-options", "no switch between");
 }
 
+/// Look acceptance 16, one identity held: at 200 % text on a 360 dp
+/// phone and in the desktop's 280 px list pane, every letter of
+/// "Conversations" shows, on one line or wrapped (inside the word when
+/// the word is wider than its line), never ellipsised; the bar stays one
+/// row, the app's options beside the title with their 48 dp target, the
+/// row grown to hold the wrapped title, nothing overlapping. Both widths
+/// are asserted to be ones where the word is wider than its line, so the
+/// break is what is tested. Mutation: the title's `wraps` back to
+/// `chats-bar.two-rows` (one elided line).
+#[test]
+fn with_one_identity_at_twice_the_text_the_title_wraps_never_cut() {
+    let (mut model, _) = model_with(&["a"]);
+    let mut view = view(1000.0);
+    text_size(&view, 28.0);
+    turn(&mut view, &mut model);
+    // One line of the title's type at this size, from a title that fits.
+    view.window().set_conversations_heading("Ab".into());
+    slint::platform::update_timers_and_animations();
+    let line = one(&view, "Ab").size().height;
+    view.window()
+        .set_conversations_heading("Conversations".into());
+    slint::platform::update_timers_and_animations();
+    let options = view.window().get_app_options_label().to_string();
+    for rtl in [false, true] {
+        view.window().set_rtl(rtl);
+        for width in [1000.0, 360.0] {
+            resize(&view, width);
+            turn(&mut view, &mut model);
+            let at = format!("rtl={rtl} {width}");
+            assert!(
+                labels(&view).iter().all(|l| !l.contains("Switch identity")),
+                "{at}: the premise, no switch"
+            );
+            let heading = one(&view, "Conversations");
+            let title = edges(&heading);
+            let row = title.2 - title.0;
+            let word = view.window().get_chats_title_word();
+            assert!(
+                word > row,
+                "{at}: the premise, the word ({word}) wider than its line ({row})"
+            );
+            assert!(
+                title.3 - title.1 >= 2.0 * line - 1.0,
+                "{at}: broken onto two lines, not one elided line: {} against {line}",
+                title.3 - title.1
+            );
+            let button = edges(&one(&view, &options));
+            assert!(
+                button.2 - button.0 >= 48.0 - 0.5 && button.3 - button.1 >= 48.0 - 0.5,
+                "{at}: the ⋮'s 48 dp target: {button:?}"
+            );
+            assert!(
+                button.1 < title.3 && button.3 > title.1,
+                "{at}: one row, the options beside the title: {title:?} {button:?}"
+            );
+            assert!(
+                if rtl {
+                    button.2 <= title.0
+                } else {
+                    title.2 <= button.0
+                },
+                "{at}: the title and the options do not overlap: {title:?} {button:?}"
+            );
+            let bar = view.window().get_chats_bar_height();
+            let state = view.window().get_state_short().to_string();
+            let network = edges(&one(&view, &state));
+            assert!(
+                network.1 >= title.3 - 0.5 && network.3 <= bar + 0.5,
+                "{at}: the network line under the title, inside the bar ({bar}): {network:?}"
+            );
+        }
+    }
+}
+
 /// The switch's name ellipsises, never below the avatar and the name's
 /// first three graphemes (identities.slint `IdentitySwitch`, cards
 /// §5.7.1): a very wide name, in windows too narrow for it, draws a switch
