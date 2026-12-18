@@ -714,8 +714,7 @@ The weekday, month, date and time values are final (language-culture,
   `DetailsCardShared` in Details, the line that says when the person
   shared their card. Each of these lines has room too, and TalkBack
   reads each line as it is shown. So their `{date}` is `DateFull` as
-  well (ruled 2026-12-17, and extended to the provenance line
-  2026-12-18). That `{date}` never says Today or Yesterday. In
+  well (ruled 2026-12-17). That `{date}` never says Today or Yesterday. In
   `DetailsCardShared`, "on Today" would not be correct English. The
   provenance line uses `DateFull` too, so a date reads the same way in
   both lines.
