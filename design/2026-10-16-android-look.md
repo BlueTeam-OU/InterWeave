@@ -250,9 +250,9 @@ From the top:
 - **The list.** Each conversation is a Material list item, at least
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
-  - the **name** in body large (today's "...x6gY6Eri / human"), bold
-    when the conversation has unread messages, on one line, cut with an
-    ellipsis where it meets the time column;
+  - the **name** in body large (today's "...x6gY6Eri / human"), on one
+    line, cut with an ellipsis where it meets the time column, and bold
+    when the conversation has unread messages;
   - the **last message** under it in body medium, one line, cut with an
     ellipsis (§5.2);
   - at the end, the **time** of the last message in body small and,
@@ -261,24 +261,27 @@ From the top:
     badge. When the last message is the person's own and still
     pending and nothing is unread, a clock icon takes the badge's
     place; with unread messages the badge shows, never the clock.
-  - **The time column** (the time, with the badge or the clock under
-    it) takes its text's own width up to a third of the row's text
-    area, the row less its two 16 dp side paddings, the 40 dp avatar
-    and the 16 dp gap after it. Past that third the time wraps at its
-    spaces ("Fri 17 Oct 2025" over two or three lines), and the name
-    and the last message keep the rest of the width. A time of day
-    ("11:59 PM") and "Yesterday" never break. Where one of them is
-    wider than the third, as at 200 % on a 320 dp screen, the column
-    takes that piece's width: the time is never cut and never broken
-    inside a piece, and the name is cut instead. Right to left, the
-    column sits at the left edge, under the same cap. A row with no
-    time (a joined channel with no post yet, §5.2) has the badge alone
-    there, if any. Why: a row whose name shows only as "…" cannot be
-    told from its neighbours (WCAG 1.4.4, resize text). The long
-    date-with-year form did that at 200 % on 320 dp. A third keeps
-    the most of the name a date with a year allows. (Ruled 2026-12-18
-    on rust-ui-dev-01's question, REPLY 01a28688. The case of a whole
-    piece wider than the third was settled in this revision.)
+  - **The time column** (the time, with the badge or the clock under it)
+    takes the width of its own text, up to a third of the row's text
+    area. The text area is the row's width minus its two 16 dp side
+    paddings, the 40 dp avatar and the 16 dp gap after the avatar. When
+    the time is wider than a third of the text area, it wraps at its
+    spaces ("Fri 17 Oct 2025" over two or three lines), and the name and
+    the last message have the rest of the text area. A time of day
+    ("11:59 PM") and "Yesterday" never break. Where a time of day or
+    "Yesterday" is wider than the third, as at 200 % on a 320 dp screen,
+    the column takes the width of that time: the time is never cut and
+    breaks only at a space in a date, and the name is cut instead. In a
+    right-to-left locale, the column is at the left edge, with the same
+    cap. In a row with no time (a joined channel with no post yet,
+    §5.2), the column holds only the badge, when there is one. Why: a
+    row whose name shows only as "…" cannot be told from its neighbours
+    (WCAG 1.4.4, resize text). At 200 % on 320 dp, the row form of a
+    date with a year (`DateRowOtherYear`) left the name as only "…". A
+    third keeps the most of the name a date with a year allows. (Ruled
+    2026-12-18 on rust-ui-dev-01's question, REPLY 01a28688. The case of
+    a part of the time that never breaks and is wider than the third was
+    settled in this revision.)
 - **The selected conversation** (a wide screen shows the list and the
   conversation side by side) takes `primary-container` as its fill and
   a 4 dp bar in `primary` along its start edge, so it is not shown by
@@ -609,11 +612,13 @@ From the top:
 
 ## 8. Edge cases
 
-- **System font size 200 %.** The list item grows in height. On it,
-  only the name and the last message are cut, each on one line with an
-  ellipsis, and the time wraps inside its column (§5, the time column).
-  An earlier revision said nothing on the list item was cut but the
-  last message. That was never true of the name, which was already cut
+- **System font size 200 %.** The list item grows in height. In the
+  list item, only the name and the last message are cut, each on one
+  line with an ellipsis. The time is never cut: it wraps inside its
+  column, or, where a time of day or "Yesterday" is wider than a third
+  of the text area, the column widens to fit it (§5, the time column).
+  An earlier revision said that only the last message was cut in the
+  list item. That was never true of the name, which was already cut
   beside "11:59" (rust-ui-dev-01's screenshots, 2026-12-18). A menu
   item's label wraps rather than being cut. The app bar's title takes
   one line, cut with an ellipsis; Chats' connectivity subtitle takes
@@ -675,7 +680,7 @@ that exist.
 | months (twelve keys, `January` to `December`) | Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec | inside the row templates only (`DateRowThisYear`, `DateRowOtherYear`); `DateFull` takes the full months |
 | `DateRowThisYear` | {weekday} {day} {month} | a list time before yesterday, this year: "Sat 17 Oct"; replaces `DateThisYear` and the weekday alone |
 | `DateRowOtherYear` | {weekday} {day} {month} {year} | the same, another year: "Fri 17 Oct 2025"; replaces `DateOtherYear` |
-| `DateFull` | {weekday}, {day} {month} {year} | a day separator before yesterday, a row's accessible label for its date, and every `{date}` in the contact-cards note's text (design/2026-10-21-contact-cards.md §10), today's and yesterday's included: "Saturday, 17 October 2026", the owner's words |
+| `DateFull` | {weekday}, {day} {month} {year} | a day separator before yesterday, a row's accessible label for its date, and every `{date}` in the contact-cards note's strings (design/2026-10-21-contact-cards.md §10), including today's date and yesterday's. Example: "Saturday, 17 October 2026", the owner's words |
 | `Time24` | {hour}:{minute} | the time of day, phone set to 24-hour: "01:18", "13:05" |
 | `TimeAm` | {hour}:{minute} AM | the time of day, phone set to 12-hour, before noon: "1:18 AM", "12:05 AM" just after midnight |
 | `TimePm` | {hour}:{minute} PM | the same, from noon: "1:05 PM", "12:30 PM" |
@@ -698,10 +703,10 @@ The weekday, month, date and time values are final (language-culture,
   to read. For that reason, the row's accessible label reads the full
   date. The day separator has room, so `DateFull` takes the full
   weekday and the full month.
-  A contact card's `{date}` sits in a sentence that has room too, and
-  that sentence is what TalkBack reads, so it is `DateFull` as well
-  (ruled 2026-12-17); "on Today" does not read, so a card's date never
-  says Today or Yesterday.
+  A contact card's `{date}` stands in a sentence, which has room too,
+  and TalkBack reads that sentence as it is shown. So the `{date}` is
+  `DateFull` as well (ruled 2026-12-17). A card's date never says
+  Today or Yesterday, because "on Today" is not correct English.
 - Each date and time is one whole template, never assembled: a
   translation may reorder the parts ("Sep 30"), and may put its AM or
   PM word before the time. That is why AM and PM are two templates,
@@ -919,19 +924,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     above the bottom of the safe area on the Chats list and in a
     conversation with network access withheld, and in an RTL locale has its text at the
     start and Undo at the end.
-16. At 200 % font size nothing overlaps, and nothing is cut apart
-    from the one-line texts §8 names as cut. On a 320 dp screen at
+16. At 200 % font size nothing overlaps, and nothing is cut except
+    the one-line texts that §8 names as cut. On a 320 dp screen at
     200 %, a Chats row whose time is a date with a year shows that date whole over
     more than one line, in a column no wider than a third of the text
     area (§5), with at least the first letter of the name before its
-    ellipsis. A row whose time is "Yesterday", and a row at "11:59 PM"
-    in the 12-hour setting, each show that piece whole on one line,
-    with the name beside it. The same holds right to left. A desktop
-    window 320 px wide with the font at 200 % checks the layout. The
-    run on the phone, with Android's renderer and fonts, is owed, and
-    this item is not met until it is taken.
-    As of rust-ui-dev-01's #933 at e3d4c4e75, its view test of the cap
-    tries only a date with a year.
+    ellipsis. A row whose time is "Yesterday", and a row whose time is
+    "11:59 PM" in the 12-hour setting, each show that time whole on one
+    line, with the name beside it. The same holds in a right-to-left
+    locale. A desktop window 320 px wide with the font at 200 % checks
+    the layout. The run on the phone, with Android's renderer and
+    fonts, is owed, and this item is not met until that run is made.
+    At e3d4c4e75 (rust-ui-dev-01's #933), the view test of the
+    one-third cap tries only a date with a year.
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
 18. Under "Remove animations" no ripple plays.
