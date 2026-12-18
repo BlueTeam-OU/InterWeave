@@ -2813,7 +2813,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     photo with no recorded source has no provenance line
     (`crates/human/ui-slint/src/cards.rs`; the test is
     `a_provenance_line_with_no_time_or_source_is_not_drawn` in
-    `crates/human/ui-slint/tests/cards.rs`).
+    `crates/human/ui-slint/tests/cards.rs`). That test is not a
+    device run: the screen and TalkBack parts of this item, which are
+    all its checks except those it says are checked in a test through
+    the model's state, are not met until a device run is made.
 
 ### 9.1 `human-client-ui.md` §13 criteria
 
