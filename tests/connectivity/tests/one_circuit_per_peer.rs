@@ -676,43 +676,42 @@ async fn a_circuit_dial_the_gate_refuses_is_refused_not_joined() {
     dialer.shutdown().await.expect("shutdown");
 }
 
-/// A RETRY WITH A DIRECT ROUTE IS NOT PASSED OVER (#938 review F2). `far`'s
-/// retry falls due at relay one's connection while a command's circuit
-/// dial to it is in flight through silent relay two -- as in the first
-/// test, where `far` held circuit routes only and was passed over -- but
-/// `far` holds a DIRECT route too, a listener this test owns: the
-/// scheduler takes the retry and dials it, within the 2 s the circuit
-/// dial is in flight. Relay one is asked nothing: the walk's circuit route
-/// joins.
+/// A RETRY WITH A DIRECT ROUTE IS NOT PASSED OVER, AND ITS WALK JOINS THE
+/// CIRCUIT AND DIALS THE DIRECT ROUTE (#938 review F2; review of 68031f96,
+/// F2). A hop failure through relay three (a closed port) leaves `far`'s
+/// retry standing; a `Dial` through silent relay two is then in flight for
+/// 2 s. Booking a circuit through relay one makes the retry due at once --
+/// an untried route (`ConnectionManager::learn_address`) -- and, every
+/// route a circuit, it is passed over; booking a direct route makes it due
+/// again and it is taken. The walk's FIRST candidate is relay one's
+/// circuit -- untried like the direct route, so the book's tie-break on
+/// the address decides, and the direct listener's port is chosen to sort
+/// after it -- so the walk joins it (relay one asked nothing) and goes on
+/// to the direct route, which is dialled (reached once) and holds the
+/// claim: held open, its dial stays in flight, and no later tick dials it
+/// a second time.
 #[tokio::test]
 async fn a_retry_with_a_direct_route_is_dialled_while_a_circuit_dial_is_in_flight() {
     let one = Relay::identifying().await;
     let two = Relay::silent().await;
+    let three = new_peer();
     let far = new_peer();
-    let direct = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("binds");
-    let direct_addr: Multiaddr = format!(
-        "/ip4/127.0.0.1/tcp/{}",
-        direct.local_addr().expect("bound").port()
-    )
-    .parse()
-    .expect("addr");
-    let reached = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = reached.clone();
-    tokio::spawn(async move {
-        let mut held = Vec::new();
-        while let Ok((socket, _)) = direct.accept().await {
-            counted.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-            held.push(socket);
+    // THE ORDER THE WALK TAKES, set by the book's tie-break (`(recently
+    // good, failures, address)`, both untried): relay one's circuit key
+    // -- the route less `far`'s own suffix -- before the direct route's.
+    let circuit_key = format!("{}/p2p/{}/p2p-circuit", one.addr, one.peer.as_str());
+    let (direct, count) = loop {
+        let (direct, count) = listener(true).await;
+        if circuit_key < direct.to_string() {
+            break (direct, count);
         }
-    });
+    };
     let (mut dialer, me) = dialer_with(
         SubstrateConfig::default(),
-        trust(&[&far, &one.peer], &[&one.peer, &two.peer]),
+        trust(&[&far], &[&one.peer, &two.peer, &three]),
     );
 
-    fail_at_the_hop(&mut dialer, &far, &one.peer).await;
+    fail_at_the_hop(&mut dialer, &far, &three).await;
     assert_eq!(
         dialer
             .dial(far.clone(), two.circuit_to(&far))
@@ -722,20 +721,29 @@ async fn a_retry_with_a_direct_route_is_dialled_while_a_circuit_dial_is_in_fligh
     );
     assert!(
         dialer
-            .add_address(far.clone(), direct_addr)
+            .add_address(far.clone(), one.circuit_to(&far))
+            .await
+            .expect("answered"),
+        "relay one's circuit is booked"
+    );
+    assert!(
+        dialer
+            .add_address(far.clone(), direct)
             .await
             .expect("answered"),
         "the direct route is booked"
     );
-    connect(&mut dialer, &one).await;
     assert!(
-        drive_until(&mut dialer, WINDOW, || {
-            reached.load(std::sync::atomic::Ordering::Acquire) > 0
-        })
-        .await,
+        drive_until(&mut dialer, WINDOW, || reached(&count) > 0).await,
         "the scheduler did not dial the direct route while the circuit dial was in flight"
     );
-    assert_eq!(one.requests(&me, &far), 0, "the circuit route joined");
+    drive_for(&mut dialer, WINDOW).await;
+    assert_eq!(
+        reached(&count),
+        1,
+        "the direct dial holds the claim: no later tick dials it again"
+    );
+    assert_eq!(one.requests(&me, &far), 0, "relay one's circuit joined");
     dialer.shutdown().await.expect("shutdown");
 }
 
