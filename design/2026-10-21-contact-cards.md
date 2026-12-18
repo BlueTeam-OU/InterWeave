@@ -2808,11 +2808,12 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     the third state is checked in a test through the model's state,
     with the same line.
     On main at 72ba0f428 (rust-ui-dev-01's #933), the `{date}` in
-    `CardReceivedAt` and in each provenance line is `DateFull`, a line
-    whose time is not recorded is not drawn, and a photo with no
-    recorded source has no line
-    (`crates/human/ui-slint/src/cards.rs`; tests/cards.rs
-    `a_provenance_line_with_no_time_or_source_is_not_drawn`).
+    `CardReceivedAt` and in each provenance line is `DateFull`, a
+    provenance line whose time is not recorded is not drawn, and a
+    photo with no recorded source has no provenance line
+    (`crates/human/ui-slint/src/cards.rs`; the test is
+    `a_provenance_line_with_no_time_or_source_is_not_drawn` in
+    `crates/human/ui-slint/tests/cards.rs`).
 
 ### 9.1 `human-client-ui.md` §13 criteria
 
