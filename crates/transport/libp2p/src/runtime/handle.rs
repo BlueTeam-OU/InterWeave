@@ -634,7 +634,9 @@ impl SwarmRuntime {
     /// connection landed, or at once when there is no direct
     /// candidate -- and never beside an open relayed connection to the
     /// peer, when the direct candidates are dialled alone and with none
-    /// the answer is `Ok` with nothing dialled (`CONNECTIVITY.md` §12).
+    /// the circuit routes join it: `Ok` with nothing dialled, or the gate's
+    /// refusal when it refuses them, as any dial is answered
+    /// (`CONNECTIVITY.md` §12).
     /// The answer is the first dial admitted; a deferred
     /// circuit's outcome reaches the consumer as events -- `Connected`
     /// or `PeerPathChanged`, or a `DialFailed` naming the race if the

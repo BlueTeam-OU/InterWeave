@@ -62,9 +62,10 @@
 //! (`path_race.rs`) meeting a circuit dial in flight, which needs a direct
 //! candidate that stays unanswered past the head-start and so a black
 //! hole this host does not have; it passes the same admission site as
-//! every origin here (`dialing::attempt_dial`). Nor a circuit dial beside
-//! an OPEN relayed connection, which is not joined: a second path through
-//! another relay is §25 item 2's, pinned by `relay_failover.rs`. Nor the
+//! every origin here (`dialing::attempt_dial`). Nor a `Dial` beside an
+//! OPEN relayed connection, which is made -- a second path through another
+//! relay is §25 item 2's and `Dial`'s alone, pinned by `relay_failover.rs`
+//! -- while every book-route circuit dial there joins it (above). Nor the
 //! in-flight dial ending in a settlement that reschedules nothing (an
 //! undialable route, an identity mismatch), which a relay cannot be made
 //! to produce here: the failure measured is the relay's denial, which

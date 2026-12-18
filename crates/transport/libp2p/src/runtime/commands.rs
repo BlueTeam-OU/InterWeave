@@ -608,8 +608,9 @@ pub(super) fn handle_command(
             // dial joins rather than being made while another circuit
             // dial to the peer is in flight, and beside an open relayed
             // connection no circuit leg is armed at all: the direct
-            // candidates are dialled alone, and with none the answer is
-            // `Ok` with nothing dialled (`dial_peer`, `attempt_dial`).
+            // candidates are dialled alone, and with none the circuit
+            // routes join it -- `Ok` with nothing dialled, or the gate's
+            // refusal when it refuses them (`dial_peer`, `attempt_dial`).
             //
             // A RECONNECT asks for a connection, not a path: the check is
             // any open connection to the peer, not a direct data-plane
@@ -1782,8 +1783,9 @@ fn buffer_kademlia_event(
 /// dial to the peer already in flight is joined rather than dialled
 /// again, here and when the head-start runs out (`attempt_dial`), and
 /// answers `Ok`; beside an open relayed connection no circuit leg is armed:
-/// the direct candidates are dialled alone, and with none the answer is
-/// `Ok` with nothing dialled.
+/// the direct candidates are dialled alone, and with none the circuit
+/// routes join it -- `Ok` with nothing dialled, or the gate's refusal when
+/// it refuses them.
 ///
 /// The one dial `DialPeer` and a held send share, so the two cannot
 /// disagree on what "dial a known path" means.
@@ -1835,7 +1837,8 @@ pub(super) fn dial_peer(
     // relayed connection is the path it exists to get (`CONNECTIVITY.md`
     // §12, ruled 2026-12-18), so the direct candidates are dialled alone,
     // and with none admitted the circuit routes below join the open
-    // connection and answer `Ok` with nothing dialled (`attempt_dial`).
+    // connection and answer `Ok` with nothing dialled -- or, refused by
+    // the gate, the refusal (`attempt_dial`).
     // Pinned by `one_circuit_per_peer.rs`'s
     // `a_dial_peer_beside_an_open_relayed_connection_dials_the_direct_route_alone`.
     if !plan.relayed.is_empty() {
