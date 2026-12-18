@@ -1386,8 +1386,10 @@ fn a_cards_received_time_is_drawn_unbroken() {
 /// `CardReceivedAt` time is the time of day as a bubble shows it, so it
 /// follows the platform's 12- or 24-hour setting at the next render, as
 /// the list's times do -- there and back -- never keeping the form it was
-/// first drawn in. Mutation: the proposal rows rebuilt only when the cards
-/// or their places change.
+/// first drawn in: received at NOW, 12:00 UTC, in the 900 px conversation,
+/// it reads "Card received Saturday, 24 October 2026 at 12:00", then "... at
+/// 12:00\u{a0}PM", then "... at 12:00" again. Mutation: the proposal rows
+/// rebuilt only when the cards or their places change.
 #[test]
 fn a_cards_received_time_follows_the_hour_setting() {
     use interweave_human_ui_slint::TouchSettings;
