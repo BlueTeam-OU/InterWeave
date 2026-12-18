@@ -2807,14 +2807,12 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     contact. On Android
     the third state is checked in a test through the model's state,
     with the same line.
-    Not met on main at f2eb7ac1e: the `{date}` in `CardReceivedAt` and
-    in each provenance line is the short date, not `DateFull`; a value
-    with no recorded time is drawn with an empty `{date}`; and a photo
-    with no recorded source shows `ContactPhotoChosen`
-    (`crates/human/ui-slint/src/cards.rs`, the contact page and the
-    proposal's received line). rust-ui-dev-01's #933, open at
-    da6291149, gives these lines `DateFull`; it does not fix the other
-    two.
+    On main at 72ba0f428 (rust-ui-dev-01's #933), the `{date}` in
+    `CardReceivedAt` and in each provenance line is `DateFull`, a line
+    whose time is not recorded is not drawn, and a photo with no
+    recorded source has no line
+    (`crates/human/ui-slint/src/cards.rs`; tests/cards.rs
+    `a_provenance_line_with_no_time_or_source_is_not_drawn`).
 
 ### 9.1 `human-client-ui.md` §13 criteria
 
