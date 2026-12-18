@@ -2777,8 +2777,8 @@ label; `{front}` the identity in front), `{route}` (a route label),
 `{n}` (a number in digits), `{date}` (a date in the `DateFull` form
 of the look note's date table, design/2026-10-16-android-look.md §9,
 such as "Saturday, 17 October 2026"; today's date and yesterday's take
-that form too and never say `Today` or `Yesterday`; the short row forms
-are for the Chats list's time column only).
+that form too and never say `Today` or `Yesterday`; a `{date}` never
+takes the short row forms, `DateRowThisYear` and `DateRowOtherYear`).
 No string uses "keep" as an ordinary verb (Keep is a message action).
 "Identity" is the person's word for a user identity (§1); a string that
 used it for the device's PeerId and recovery phrase is marked **L1**
