@@ -2806,9 +2806,9 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     step does not rely on the identity that the start itself puts in
     front, which is the identity the store records as last in front
     when that is still held, else the default, else the first
-    (STATE.md). The store records it at a switch, not at the close, so
-    it need not be the identity that was in front when the client was
-    closed. On Android
+    (STATE.md). The store writes this record at a switch, not when the
+    client closes, so the identity the record names need not be the
+    identity that was in front when the client was closed. On Android
     the third state is checked in a test through the model's state,
     with the same line.
     Not met on main at f2eb7ac1e: the `{date}` in `CardReceivedAt` and
