@@ -5,7 +5,9 @@
 //! takes what the person did -- draining the view's queue, which its bound
 //! depends on -- and hands the commands over.
 
-use interweave_human_app_core::{AddAct, Failure, ModelSide, Opener, Problem, Surface, Update};
+use interweave_human_app_core::{
+    AddAct, Command, Failure, ModelSide, Opener, Problem, Surface, Update,
+};
 use interweave_human_transport_client::{ClientEvent, SessionState};
 use interweave_human_ui_model::{AddIntent, IdentityIntent, UiModel, ViewEvent, WindowEvent};
 use interweave_human_ui_slint::View;
@@ -149,6 +151,9 @@ pub struct App<S: Surface, O: Opener> {
     side: ModelSide<S, O>,
     facade: Option<FacadeThread>,
     listing_failed: bool,
+    /// The pump has said the facade thread is gone: said once, though
+    /// every later pump that hands it something finds it gone again.
+    stop_logged: bool,
     /// When the root was made, and whether it has turned yet: the session
     /// log says how long after start each state came.
     started: std::time::Instant,
@@ -188,6 +193,7 @@ impl<S: Surface, O: Opener> App<S, O> {
             side,
             facade: Some(facade),
             listing_failed: false,
+            stop_logged: false,
             started: std::time::Instant::now(),
             turned: false,
             log: |line| eprintln!("human-desktop: {line}"),
@@ -234,9 +240,10 @@ impl<S: Surface, O: Opener> App<S, O> {
             log(&format!("first turn at {} ms", self.elapsed_ms()));
         }
         let messages = facade.take();
-        // Set once the facade thread is found gone: by a command it could
-        // not take, or by its `Closed` taken here. Ended below, for the
-        // whole pump, by `ModelSide::stopped`.
+        // Set once the facade thread is found gone: by a send it refused,
+        // or by the `Closed` `take` hands over (sent by the thread, or
+        // made of a disconnected channel). What waits on it is ended below
+        // by `end_what_waits`.
         let mut stopped = false;
         // Named before the updates are applied: the facade sets what it
         // holds before it sends anything.
@@ -297,10 +304,7 @@ impl<S: Surface, O: Opener> App<S, O> {
                 // The thread's last step. `FacadeThread::close` takes it
                 // itself and no pump runs after that, so one a pump takes
                 // came from a thread that ended on its own.
-                FromFacade::Closed => {
-                    log("the transport side has stopped");
-                    stopped = true;
-                }
+                FromFacade::Closed => stopped = true,
             }
         }
         // The person's acts on the identities before the turn: a switch
@@ -311,7 +315,6 @@ impl<S: Surface, O: Opener> App<S, O> {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.side.take_identity_acts(now, |crossing| {
             if !stopped && !facade.cross(crossing) {
-                log("the transport side has stopped");
                 stopped = true;
             }
         });
@@ -320,7 +323,6 @@ impl<S: Surface, O: Opener> App<S, O> {
         // render then shows what they did to the form.
         for act in self.side.take_add_acts() {
             if !stopped && !facade.add(act) {
-                log("the transport side has stopped");
                 stopped = true;
             }
         }
@@ -335,20 +337,21 @@ impl<S: Surface, O: Opener> App<S, O> {
         let asked = std::time::Instant::now();
         for act in self.side.take_identity_change_acts() {
             if !stopped && !facade.change(act, asked) {
-                log("the transport side has stopped");
                 stopped = true;
             }
         }
         // The front's, by name once the facade said what it holds: before
         // that the one model is the front's, whichever it is.
         let front = self.side.front().cloned();
+        // A command the facade did not take, and every one the turn made
+        // after it, is ended below as refused: not one will be answered.
+        let mut refused = Vec::new();
         for command in self.side.turn() {
             if stopped {
-                break;
-            }
-            if !facade.command(front.clone(), command) {
-                log("the transport side has stopped");
+                refused.push(command);
+            } else if let Err(command) = facade.command_back(front.clone(), command) {
                 stopped = true;
+                refused.push(command);
             }
         }
         // TEST BUILDS ONLY: where the front's Move dialog stands now, told
@@ -361,7 +364,6 @@ impl<S: Surface, O: Opener> App<S, O> {
                 crate::move_race::moment_to_send(self.side.model(), &mut self.move_seen)
             && !facade.race_move(front, moment)
         {
-            log("the transport side has stopped");
             stopped = true;
         }
         // What the turn just made of the person's presses, stamped as it
@@ -369,7 +371,6 @@ impl<S: Surface, O: Opener> App<S, O> {
         let asked = std::time::Instant::now();
         for act in self.side.take_identity_change_acts() {
             if !stopped && !facade.change(act, asked) {
-                log("the transport side has stopped");
                 stopped = true;
             }
         }
@@ -377,27 +378,46 @@ impl<S: Surface, O: Opener> App<S, O> {
         // model; what the person did there is carried out as it.
         self.side.page_turn(|crossing| {
             if !stopped && !facade.cross(crossing) {
-                log("the transport side has stopped");
                 stopped = true;
             }
         });
         if stopped {
-            // Every command handed out is already in flight in its model
-            // (`ModelSide::command_for`), sent or not; none will be
-            // answered, and an own card's Save left in flight holds its
-            // editor shut. So they end failed, and the window shows it.
-            self.side.stopped();
-            // The render the stop is drawn by; what this last turn asks
-            // is in flight as well and ends here, as Android's
-            // `ViewSide::refused` ends it.
-            for command in self.side.turn() {
-                self.side.apply(Update::Failed {
-                    command,
-                    why: Failure::ServiceStopped,
-                });
+            if !self.stop_logged {
+                self.stop_logged = true;
+                log("the transport side has stopped");
             }
+            self.end_what_waits(refused);
         }
         self.log_problems();
+    }
+
+    /// The facade thread is gone and answers nothing more: `refused` (the
+    /// commands this pump could not hand over, window reads and Forgets
+    /// among them, which no model holds in flight), every command in
+    /// flight in a model, and the ones one more turn asks end failed as
+    /// [`Failure::ServiceStopped`], as Android's `ViewSide::refused` ends
+    /// one, and the window is drawn once for it. The session notice and the
+    /// daemon flag stay as they were: a thread that ended says nothing of
+    /// the daemon (`ModelSide::fail_in_flight`).
+    fn end_what_waits(&mut self, refused: Vec<Command>) {
+        let stop = |command| Update::Failed {
+            command,
+            why: Failure::ServiceStopped,
+        };
+        // Before the sweep of what is in flight: a refused Save is in
+        // flight as well, and its failure applied first takes it out of
+        // the sweep.
+        for command in refused {
+            self.side.apply(stop(command));
+        }
+        self.side.fail_in_flight();
+        // The turn renders what the failures above changed, and takes what
+        // the person did meanwhile; what it asks is refused as well, and
+        // is drawn by the one render that follows.
+        for command in self.side.turn() {
+            self.side.apply(stop(command));
+        }
+        self.side.redraw();
     }
 
     /// Hand what the person did with the add form or the list of

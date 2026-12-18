@@ -185,6 +185,10 @@ pub struct FacadeThread {
     // waiting at each iteration, which is latency, not the bound.
     to_facade: UnboundedSender<ToFacade>,
     from_facade: mpsc::Receiver<FromFacade>,
+    /// The thread's end has been handed to a take, as `Closed` sent or as
+    /// a disconnected channel (a thread that panicked unwinds past its
+    /// `Closed`): told once, however many takes follow.
+    gone: AtomicBool,
     /// A wake is asked of the window and not yet answered by a take: one
     /// at a time, however many messages wait.
     woken: Arc<AtomicBool>,
@@ -502,6 +506,7 @@ impl FacadeThread {
         Ok(Self {
             to_facade,
             from_facade,
+            gone: AtomicBool::new(false),
             woken,
             held,
             thread: Some(thread),
@@ -513,13 +518,29 @@ impl FacadeThread {
     /// facade thread has ended.
     #[must_use]
     pub fn command(&self, identity: Option<EndpointId>, command: Command) -> bool {
+        self.command_back(identity, command).is_ok()
+    }
+
+    /// [`Self::command`], giving the command back when the thread has
+    /// ended, so the caller can end it as failed.
+    ///
+    /// # Errors
+    /// The command itself, once the facade thread has ended.
+    pub fn command_back(
+        &self,
+        identity: Option<EndpointId>,
+        command: Command,
+    ) -> Result<(), Command> {
         self.to_facade
             .send(ToFacade::Command {
                 identity,
                 command,
                 asked: Instant::now(),
             })
-            .is_ok()
+            .map_err(|refused| match refused.0 {
+                ToFacade::Command { command, .. } => command,
+                _ => unreachable!("the message sent was a command"),
+            })
     }
 
     /// Hand over what the model side sends across: a command as the
@@ -602,11 +623,32 @@ impl FacadeThread {
     }
 
     /// What the facade side sent since the last call, in order. Answers
-    /// the outstanding wake, so the next message asks for another.
+    /// the outstanding wake, so the next message asks for another. A
+    /// thread that ended without its `Closed` (it panicked) shows as a
+    /// disconnected channel: the first take to find it ends with a
+    /// `Closed` of its own making, and none after it does.
     #[must_use]
     pub fn take(&self) -> Vec<FromFacade> {
         self.woken.store(false, Ordering::SeqCst);
-        self.from_facade.try_iter().collect()
+        let mut taken = Vec::new();
+        loop {
+            match self.from_facade.try_recv() {
+                Ok(message) => {
+                    if matches!(message, FromFacade::Closed) {
+                        self.gone.store(true, Ordering::SeqCst);
+                    }
+                    taken.push(message);
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    if !self.gone.swap(true, Ordering::SeqCst) {
+                        taken.push(FromFacade::Closed);
+                    }
+                    break;
+                }
+            }
+        }
+        taken
     }
 
     /// Close the session and wait for the thread, at most `wait`. The

@@ -1792,6 +1792,19 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// left as they are, as the front's always were
     /// (`a_stop_reaches_the_identity_behind_as_it_does_the_front`).
     pub fn stopped(&mut self) {
+        self.fail_in_flight();
+        self.sessions_not_running();
+        self.daemon_seen(Some(false));
+    }
+
+    /// What [`Self::stopped`] does to commands alone: in every identity
+    /// held, in front or behind, each command in flight fails as
+    /// [`Failure::ServiceStopped`], and each Leave sent and not told ends
+    /// failed. No session notice and no daemon flag changes: a root whose
+    /// facade is gone for a reason that says nothing of the daemon (the
+    /// desktop's thread ended) frees what waits, and claims nothing about
+    /// the daemon (`fail_in_flight_ends_commands_and_leaves_the_session_as_it_was`).
+    pub fn fail_in_flight(&mut self) {
         self.stop_front();
         // Each identity behind is brought in front of its own fields for
         // the stop, as `apply_as` does, so one routine serves both.
@@ -1803,12 +1816,35 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
         self.behind = behind;
         self.leaves_failed();
-        self.daemon_seen(Some(false));
     }
 
-    /// The stop of [`Self::stopped`] for the model held in the front's
-    /// fields: its commands in flight failed and its session reading
-    /// "not running".
+    /// Draw the model now. For a root that changed it after its turn's
+    /// render (a command it failed) and has no further turn to draw it.
+    pub fn redraw(&mut self) {
+        self.surface.render(&self.model);
+    }
+
+    /// Every identity's session read as a fresh model's with no service:
+    /// re-opening, said as "not running" while nothing serves the profile.
+    fn sessions_not_running(&mut self) {
+        self.model
+            .client_event(ClientEvent::Session(SessionState::Reconnecting {
+                attempt: 0,
+                next_at: 0,
+            }));
+        let mut behind = std::mem::take(&mut self.behind);
+        for (_, held) in &mut behind {
+            held.model
+                .client_event(ClientEvent::Session(SessionState::Reconnecting {
+                    attempt: 0,
+                    next_at: 0,
+                }));
+        }
+        self.behind = behind;
+    }
+
+    /// The failing of [`Self::fail_in_flight`] for the model held in the
+    /// front's fields: its commands in flight failed.
     fn stop_front(&mut self) {
         let in_flight: Vec<InFlight> = self.in_flight.drain().collect();
         for waiting in in_flight {
@@ -1828,13 +1864,6 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 }),
             }
         }
-        // The session a model made with no service reads: re-opening, said
-        // as "not running" while nothing serves the profile.
-        self.model
-            .client_event(ClientEvent::Session(SessionState::Reconnecting {
-                attempt: 0,
-                next_at: 0,
-            }));
     }
 
     /// Every draft holding text ([`UiModel::drafts`]) of every identity
@@ -3286,6 +3315,59 @@ mod tests {
         );
         assert!(side.command_for(Intent::MarkRead(row)).is_some(), "freed");
         assert!(side.command_for(sent).is_some(), "its send no longer waits");
+    }
+
+    /// `fail_in_flight` ends the commands in flight of the front and of the
+    /// identity behind as failed, and leaves what the person is told of the
+    /// session -- the notice and the daemon flag -- as it was. Mutations
+    /// run: it calling `stopped` -- the notice reads `NoDaemon`; it
+    /// stopping only the front -- the one behind's command stays in
+    /// flight.
+    #[test]
+    fn fail_in_flight_ends_commands_and_leaves_the_session_as_it_was() {
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.hold(&[first(), second()], &first());
+        let ready = || Update::Client(ClientEvent::Session(SessionState::Ready { endpoint: None }));
+        side.apply_as(&first(), ready());
+        side.apply_as(&second(), ready());
+        side.daemon_seen(Some(true));
+        assert!(side.switch(&second(), |_| {}));
+        let read = side
+            .command_for(Intent::MarkRead(RowId::from_stored(7)))
+            .expect("issued");
+        assert!(side.switch(&first(), |_| {}));
+        let first_read = side
+            .command_for(Intent::MarkRead(RowId::from_stored(8)))
+            .expect("issued");
+        let notice = side.model().session_notice();
+        assert_eq!(notice, None, "control: Ready");
+        side.take_problems();
+
+        side.fail_in_flight();
+
+        let problems = side.take_problems();
+        let failed = |command| Problem::Command {
+            command,
+            why: Failure::ServiceStopped,
+        };
+        assert!(
+            problems.contains(&failed(first_read.clone())),
+            "the front's"
+        );
+        assert!(problems.contains(&failed(read.clone())), "the one behind's");
+        assert!(
+            side.command_for(Intent::MarkRead(RowId::from_stored(8)))
+                .is_some(),
+            "the front's is freed"
+        );
+        assert_eq!(side.model().session_notice(), notice, "the front's notice");
+        assert!(side.switch(&second(), |_| {}));
+        assert_eq!(side.model().session_notice(), None, "the one behind's");
+        assert!(
+            side.command_for(Intent::MarkRead(RowId::from_stored(7)))
+                .is_some(),
+            "the one behind's is freed"
+        );
     }
 
     /// The drafts of every held identity, the front's and the one behind
