@@ -3649,10 +3649,6 @@ fn route_title(
     )
 }
 
-/// The photo the own card's editor shows: the chosen one once prepared,
-/// none once removed; while a choice is prepared or after it proved
-/// unusable, what it showed before that choice (design 5.2: the buttons
-/// stay as they were; #449 F2); else the card's as saved.
 /// Whether the model holds something of an editor that its closing or a
 /// new editor's opening lets go ([`Intent::ForgetOwnPhoto`]): a photo
 /// chosen or removed and not saved, or what the last Save left -- its
@@ -3667,6 +3663,10 @@ fn editor_held(model: &UiModel) -> bool {
         )
 }
 
+/// The photo the own card's editor shows: the chosen one once prepared,
+/// none once removed; while a choice is prepared or after it proved
+/// unusable, what it showed before that choice (design 5.2: the buttons
+/// stay as they were; #449 F2); else the card's as saved.
 fn edit_photo(model: &UiModel) -> Option<&Photo> {
     let saved = model.identity().and_then(|i| i.photo.as_ref());
     match model.own_photo() {

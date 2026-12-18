@@ -725,7 +725,6 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self
     }
 
-    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): lay
     /// TEST/DEBUG BUILDS ONLY: hold every own photo preparation made from
     /// now on while `file` exists, as
     /// [`crate::test_hooks::OWN_PHOTO_HOLD_FILE_VARIABLE`] names one; `None`
@@ -744,6 +743,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.own_save_hold = file;
     }
 
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): lay
     /// `faults` on this side's windowed reads.
     #[cfg(feature = "test-hooks")]
     #[must_use]
@@ -1535,7 +1535,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// change in its counters; first, the own view a Remove stopped after
     /// its key step, or a Try again or a Save whose view could not be
     /// read, owes
-    /// (`key_view_due`).
+    /// (`key_view_due`); and the own card's queued Saves, each ending
+    /// once, written or dropped (`own_saves_due`).
     /// `now` is the caller's monotonic clock in milliseconds.
     pub async fn turn(&mut self, now: u64) -> Vec<Update> {
         let mut updates = Vec::new();
@@ -1946,6 +1947,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// so a daemon that stops answering holds no command and no turn
     /// (`a_settings_command_never_answered_holds_nothing_and_ends_at_its_bound`).
     /// A close drops what is held, and tells nothing of it.
+    /// [`Command::SetOwnCard`] is queued in the same way: its `Done` or
+    /// `Failed` is told here when its turn comes at once, else by the
+    /// later [`Self::turn`] that writes it or drops it
+    /// (`own_saves_due`; app-core `tests/cards.rs`
+    /// `a_save_that_waited_past_its_bound_is_dropped_and_writes_nothing`).
     pub async fn execute(&mut self, command: Command, now: u64) -> Vec<Update> {
         self.execute_asked(command, now, now).await
     }
@@ -2168,8 +2174,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 self.move_route(source, peer, endpoint, target, *said_last, &mut updates)
             }
         };
-        // A Save measured with what it wrote, so the sheet it returns to
-        // shows the new card's fit with the card.
+        // A fit still owed is told with this command's ending, at the
+        // first command that can measure it; the own card's Save measures
+        // its own after its write, in `own_saves_due`.
         self.card_fit_due(&mut updates);
         updates.push(match outcome {
             Ok(()) => Update::Done(command),
