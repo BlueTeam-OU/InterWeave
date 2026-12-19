@@ -2613,6 +2613,106 @@ fn the_sheet_closes_when_another_conversation_is_shown() {
     );
 }
 
+/// Section 5.3, "The network service stopping or starting under the
+/// sheet", and section 9 item 31 (i): a Share running at a stop of the
+/// service closes the sheet as Cancel closes it, focus on its opener, and
+/// tells nothing -- no `ShareCardNotSent` -- whether the window then
+/// shows the model a stop makes, which holds no Share, or, at the lock's
+/// stop, the stopped model set aside, whose Share lost its answer
+/// (android-platform's `ViewSide`, which renders the first and may render
+/// the second after it). Mutation (as run): the arm closing the sheet for
+/// a model that holds no Share dropped from `render_share_run` -- fails
+/// on "the model a stop makes: closed".
+#[test]
+fn a_share_running_at_a_stop_closes_the_sheet_and_tells_nothing() {
+    for kept_after in [false, true] {
+        let mut view = view();
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        sheet_from_the_overflow(&mut view, &mut model);
+        press(&view, text(UiText::ShareCardAction));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(view.window().get_share_running(), "control: running");
+        // The model the stop makes: the identity told again, nothing else.
+        let mut stopped = UiModel::new();
+        stopped.identity_shown(sharer());
+        let _ = intents(&mut view, &mut stopped);
+        settle();
+        let _ = intents(&mut view, &mut stopped);
+        assert!(
+            !view.window().get_share_open(),
+            "the model a stop makes: closed"
+        );
+        assert!(!view.window().get_share_running());
+        assert_eq!(view.window().get_share_not_sent(), "", "no line");
+        assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
+        if kept_after {
+            // The lock's stop: the model set aside shown again, its Share
+            // lost at the stop.
+            model.share_lost();
+            let _ = intents(&mut view, &mut model);
+            settle();
+            assert!(!view.window().get_share_open(), "stays closed");
+            assert_eq!(view.window().get_share_not_sent(), "");
+            assert!(!view.window().get_own_discard_open(), "nothing asked");
+            assert_eq!(
+                model.share_state(),
+                &interweave_human_ui_model::ShareState::Idle,
+                "let go"
+            );
+        }
+    }
+}
+
+/// Section 5.3: the sheet is never shown over another identity's screen
+/// -- a switch, a notification of another identity, or the identity in
+/// front leaving the held list -- and it closes with its line, which the
+/// new front's model knows nothing of and no later sheet shows. The
+/// identity in front's own notification, which shows its Chats in the
+/// conversation's place on a phone, closes it too. Two closes in
+/// `render_share` each hold it alone -- the sheet closed when no
+/// conversation offering it is shown, and the key check -- so dropping
+/// one passes (as run); mutation (as run): both dropped -- fails on
+/// "another identity: closed".
+#[test]
+fn the_sheet_closes_with_its_line_when_another_identity_or_chats_shows() {
+    for front_chats in [false, true] {
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        sheet_from_the_overflow(&mut view, &mut model);
+        press(&view, text(UiText::ShareCardAction));
+        let _ = intents(&mut view, &mut model);
+        share_ends(&mut view, &mut model, false);
+        assert!(
+            shows(&view, text(UiText::ShareCardNotSent)),
+            "control: the line"
+        );
+        if front_chats {
+            view.show_front_chats();
+            let _ = intents(&mut view, &mut model);
+            settle();
+            assert!(!view.window().get_share_open(), "its Chats: closed");
+            assert_eq!(view.window().get_share_not_sent(), "");
+            continue;
+        }
+        let _ = view.front_changed(&model);
+        let mut other = UiModel::new();
+        other.identity_shown(sharer());
+        let _ = intents(&mut view, &mut other);
+        settle();
+        assert!(!view.window().get_share_open(), "another identity: closed");
+        assert_eq!(view.window().get_share_not_sent(), "", "no line");
+        // A sheet the new front opens shows none.
+        sheet_from_the_overflow(&mut view, &mut other);
+        assert!(!shows(&view, text(UiText::ShareCardNotSent)));
+    }
+}
+
 /// A key that opened.
 fn ready_key() -> interweave_human_ui_model::OwnKey {
     interweave_human_ui_model::OwnKey::Ready {

@@ -3367,9 +3367,12 @@ impl View {
     /// the sheet is closed with no way back to it held and the model still
     /// holds what its last Share left, so the line goes with the sheet
     /// (design 5.3, "The line above the actions"). A Share under way is
-    /// let go of once it ended, with no sheet up (the interim rule for a
-    /// sheet closed by anything but the person). Asked at each take, so a
-    /// close by Cancel in the window is seen at the take after it.
+    /// let go of once it ended, with no sheet up: a sheet closed by
+    /// anything but the person -- another conversation or identity shown,
+    /// a stop of the service -- tells nothing of its Share once it is gone
+    /// (design 5.3, "When something other than the person's action on the
+    /// sheet closes the sheet"). Asked at each take, so a close by Cancel
+    /// in the window is seen at the take after it.
     pub(crate) fn take_share_left_owed(&self, model: &UiModel) -> Vec<ViewEvent> {
         // A card page the sheet's own control opened is a way back, held
         // once its input is taken: one still queued counts as held.
@@ -3398,9 +3401,15 @@ impl View {
     /// the sheet closes to its opener; its answer lost at a stop, it
     /// closes as Cancel closes it, the store deciding what the
     /// conversation shows; nothing sent, focus moves to the line above
-    /// the actions. Not judged in a render the take makes before the
-    /// model has the Share ([`CardScreens::rendering_in_take`]). Returns
-    /// whether the sheet is held for it.
+    /// the actions. A model that no longer holds the Share at all -- the
+    /// one a stop of the service makes in place of the stopped one --
+    /// closes the sheet as Cancel closes it too, telling nothing: the
+    /// Share's outcome at a stop is not told (section 5.3, "The network
+    /// service stopping or starting under the sheet";
+    /// `a_share_running_at_a_stop_closes_the_sheet_and_tells_nothing`).
+    /// Not judged in a render the take makes before the model has the
+    /// Share ([`CardScreens::rendering_in_take`]). Returns whether the
+    /// sheet is held for it.
     fn render_share_run(&mut self, model: &UiModel, window: &AppWindow) -> bool {
         let state = model.share_state();
         let sheet = self.cards.share_key.clone();
@@ -3427,7 +3436,13 @@ impl View {
                 ShareState::NotSent { key, .. } if sheet.as_ref() == Some(key) => {
                     self.focus_new_control(SHARE_NOT_SENT_FOCUS.to_owned(), true);
                 }
-                // Refused before it ran, or for a sheet since closed.
+                // A model made again at a stop, holding no Share: closed as
+                // Cancel closes it, with no line.
+                _ if window.get_share_open() => {
+                    window.invoke_close_share_unasked();
+                    self.wake_after(std::time::Duration::ZERO);
+                }
+                // For a sheet since closed.
                 _ => {}
             }
         }
