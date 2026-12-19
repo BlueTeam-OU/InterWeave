@@ -7,9 +7,12 @@
 //! §4). Everything here exists to make a test say what it means; none of it is
 //! safe to have inside a shipped daemon.
 //!
-//! Stage 0 needs exactly one thing from it: the frozen vectors under
-//! `fixtures/` must be loadable from Rust, without a network, a swarm, or a
-//! product crate. `tools/checks/verify_fixture_vectors.py` already recomputes
+//! Stage 0 needed exactly one thing from it: the frozen vectors under
+//! `fixtures/` must be loadable from Rust, without a network or a swarm.
+//! The one product crate the default build links is the neutral
+//! `interweave-transport-api` contract (types and validation, no I/O),
+//! whose EndpointId derivation the endpoint vectors are read against.
+//! `tools/checks/verify_fixture_vectors.py` already recomputes
 //! those vectors and is the authority on whether they are *correct*; this
 //! module answers the different question of whether an implementation can
 //! *read* them, which is the half a Python checker cannot cover.

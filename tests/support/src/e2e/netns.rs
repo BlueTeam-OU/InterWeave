@@ -944,7 +944,8 @@ pub fn tcp_reaches(net: Net, to: SocketAddrV4, patience: Duration) -> bool {
 }
 
 /// The test relay ([`Relay`]) serving from the relay's namespace, on
-/// [`RELAY`]: a thread of its own in that namespace drives it, so its
+/// its core's relay address ([`PublicSide::relay`]; [`RELAY`] on the
+/// documentation core): a thread of its own in that namespace drives it, so its
 /// listener and every connection it accepts are the namespace's.
 pub struct NetRelay {
     relay: Option<Relay>,

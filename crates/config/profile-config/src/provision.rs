@@ -224,7 +224,9 @@ pub enum ProvisionIdentityError {
     /// [`MAX_PROFILE_BYTES`], or a read failure.
     Read(PrivateReadError),
     /// Form 2 could not be written; a failure before the rename leaves
-    /// form 1 in place.
+    /// form 1 in place, beside the overlay already carried to the
+    /// endpoint (the carry runs first; a rerun carries nothing and
+    /// writes form 2).
     Write(PersistError),
     /// The endpoint overlay's members for [`FIRST_IDENTITY_ALIAS`] could
     /// not be moved to the id; a second call finishes the move.
