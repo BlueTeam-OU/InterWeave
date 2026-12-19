@@ -3159,3 +3159,205 @@ fn a_fresh_models_request_asked_at_its_first_render_is_carried_out() {
     assert!(list_drawn(&view), "the premise: the list opened");
     assert_eq!(focus_id(&view), "cards-title");
 }
+
+/// The centre of `element` in the window, in logical px.
+fn centre(element: &ElementHandle) -> (f32, f32) {
+    let (at, size) = (element.absolute_position(), element.size());
+    (at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
+
+fn pointer(view: &View, event: WindowEvent) {
+    view.window().window().dispatch_event(event);
+}
+
+fn pass(ms: u64) {
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+    slint::platform::update_timers_and_animations();
+}
+
+/// A finger down at `at`, held 120 ms (past a list's forwarding delay, so
+/// the control under it sees every move), moved `dx` right in 4 px steps,
+/// and lifted where it stopped. `dx` is past the slop, 8, and the lift is
+/// where the control still is.
+fn drag_right(view: &View, at: (f32, f32), dx: f32) {
+    use slint::platform::PointerEventButton;
+    let position = |dx: f32| slint::LogicalPosition::new(at.0 + dx, at.1);
+    pointer(
+        view,
+        WindowEvent::PointerPressed {
+            position: position(0.0),
+            button: PointerEventButton::Left,
+        },
+    );
+    pass(120);
+    let mut moved = 0.0;
+    while moved < dx {
+        moved = (moved + 4.0_f32).min(dx);
+        pass(16);
+        pointer(
+            view,
+            WindowEvent::PointerMoved {
+                position: position(moved),
+            },
+        );
+    }
+    pass(16);
+    pointer(
+        view,
+        WindowEvent::PointerReleased {
+            position: position(dx),
+            button: PointerEventButton::Left,
+        },
+    );
+    pass(16);
+}
+
+/// A finger down and up at `at`.
+fn tap_at(view: &View, at: (f32, f32)) {
+    use slint::platform::PointerEventButton;
+    let position = slint::LogicalPosition::new(at.0, at.1);
+    pointer(
+        view,
+        WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        },
+    );
+    pass(50);
+    pointer(
+        view,
+        WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        },
+    );
+    pass(16);
+}
+
+/// A drag from inside `element` that passes the slop and is released
+/// still inside it.
+fn drag_within(view: &View, element: &ElementHandle) {
+    let (at, size) = (element.absolute_position(), element.size());
+    let from = centre(element);
+    assert!(
+        from.0 + 12.0 < at.x + size.width,
+        "12 px right of the centre is inside {size:?}"
+    );
+    drag_right(view, from, 12.0);
+}
+
+/// Identities j411: a press acts only as a tap released within the slop of
+/// where it went down. A drag past the slop, released over the control,
+/// acts on nothing; a tap acts. The switch on Chats' bar opens the
+/// switcher. Mutation: a plain `clicked =>` on `IdentitySwitch`'s
+/// `PressArea`.
+#[test]
+fn a_drag_from_the_identity_switch_opens_nothing_and_a_tap_does() {
+    let (mut model, _) = model_with(&["a", "b"]);
+    let mut view = view(1000.0);
+    turn(&mut view, &mut model);
+    let switch = one(&view, &switch_label("a"));
+    drag_within(&view, &switch);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    assert!(!view.window().get_id_switcher().open, "opened nothing");
+    tap_at(&view, centre(&switch));
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::OpenSwitcher]);
+    assert!(view.window().get_id_switcher().open);
+}
+
+/// A switcher row chooses its identity on a tap and nothing on a drag.
+/// Mutation: a plain `clicked =>` on `IdSwitcherRow`'s `PressArea`.
+#[test]
+fn a_drag_from_a_switcher_row_chooses_nothing_and_a_tap_does() {
+    let (mut model, _) = model_with(&["a", "b"]);
+    let mut view = view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    let row = one(&view, "Name b");
+    drag_within(&view, &row);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    assert!(view.window().get_id_switcher().open, "still open");
+    assert_eq!(model.identities().front(), Some(&key("a")));
+    tap_at(&view, centre(&row));
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::Choose(key("b"))]
+    );
+}
+
+/// The switcher's scrim closes it on a tap and not on a drag. Mutation: a
+/// plain `clicked =>` on the scrim's `PressArea` in `IdentitySwitcher`.
+#[test]
+fn a_drag_across_the_switchers_scrim_leaves_it_open_and_a_tap_closes_it() {
+    let (mut model, _) = model_with(&["a", "b"]);
+    let mut view = view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    // Far from the bar and the panel hanging under it.
+    let scrim = (900.0, 700.0);
+    drag_right(&view, scrim, 12.0);
+    let _ = turn(&mut view, &mut model);
+    assert!(view.window().get_id_switcher().open, "a drag closed it");
+    tap_at(&view, scrim);
+    let _ = turn(&mut view, &mut model);
+    assert!(!view.window().get_id_switcher().open, "a tap closes it");
+}
+
+/// A text button (here the conversation's Try again line) starts its act
+/// on a tap and not on a drag. Mutation: a plain `clicked =>` on
+/// `IdTextButton`'s enabled `PressArea`.
+#[test]
+fn a_drag_from_an_identity_text_button_acts_on_nothing_and_a_tap_does() {
+    let (mut model, conversation) = model_with(&["a", "b"]);
+    let mut identities = held(&["a", "b"]);
+    identities[0].state = IdentityState::NotHidden;
+    hold(&mut model, identities);
+    let mut view = view(1000.0);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    let button = one(&view, "Try again");
+    drag_within(&view, &button);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    tap_at(&view, centre(&button));
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::TryAgain(key("a"))]
+    );
+}
+
+/// A row of Your identities opens its identity on a tap and nothing on a
+/// drag. Mutation: a plain `clicked =>` on `IdListItem`'s `PressArea`.
+#[test]
+fn a_drag_from_a_row_of_your_identities_opens_nothing_and_a_tap_does() {
+    let (mut view, mut model) = listed(&["a", "b"], 1000.0);
+    let row = labelled(&view, "Name b")
+        .into_iter()
+        .find(|e| e.accessible_description().is_some_and(|d| !d.is_empty()))
+        .expect("the row");
+    drag_within(&view, &row);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    tap_at(&view, centre(&row));
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::OpenRow(key("b"))]
+    );
+}
+
+/// The remove dialog's scrim cancels it on a tap and not on a drag.
+/// Mutation: a plain `clicked =>` on the scrim's `PressArea` in app.slint
+/// (the `id-remove.open` one).
+#[test]
+fn a_drag_across_a_dialogs_scrim_cancels_nothing_and_a_tap_cancels() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    open_remove(&mut view, &mut model, "b");
+    // Far from the dialog, which stands in the middle of the window.
+    let scrim = (20.0, 1500.0);
+    drag_right(&view, scrim, 12.0);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    assert!(view.window().get_id_remove().open, "still open");
+    tap_at(&view, scrim);
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::RemoveCancel]);
+    assert!(!view.window().get_id_remove().open, "closed");
+}
