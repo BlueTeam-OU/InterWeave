@@ -2230,7 +2230,7 @@ impl SwarmRuntime {
                         // 2026-11-14's 30 s). What settles it is the dial
                         // in flight, or the relayed connection's close;
                         // `take_due_retries` says why neither clearing nor
-                        // holding the claim would. A peer with a DIRECT
+                        // holding the claim would, in either case. A peer with a DIRECT
                         // route is taken, and the walk below dials it, the
                         // circuit joining (#938 review F2). Asked only of a
                         // peer that has a circuit dial in flight or a

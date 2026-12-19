@@ -2479,9 +2479,19 @@ impl ConnectionManager {
     /// claim leaves a held one claimed for good. Passed over, the entry is
     /// untouched for whatever the dial's settlement decides: rewritten by
     /// a failure that reschedules, removed by a success, or still due at
-    /// the next tick otherwise. Pinned by
+    /// the next tick otherwise.
+    ///
+    /// And for a peer whose retry would only join a relayed connection
+    /// already OPEN to it, where no dial's settlement decides anything:
+    /// the entry is kept because nothing else would reschedule one when
+    /// that connection closes -- a retry is scheduled only by a dial's
+    /// failure, never by a connection's close -- so a cleared peer would
+    /// lose its reconnect with the connection; kept, it is taken at the
+    /// first tick after the close. Pinned by
     /// `a_busy_peer_is_passed_over_without_spending_the_budget` and, over
-    /// real sockets, by `tests/connectivity/tests/one_circuit_per_peer.rs`.
+    /// real sockets, by `tests/connectivity/tests/one_circuit_per_peer.rs`
+    /// (`a_retry_beside_an_open_relayed_connection_spends_no_budget` for
+    /// the open connection).
     #[must_use]
     pub fn take_due_retries(
         &mut self,
