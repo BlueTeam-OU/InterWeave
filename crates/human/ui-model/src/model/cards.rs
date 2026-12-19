@@ -882,6 +882,21 @@ pub(super) struct Cards {
     fit: Option<CardFit>,
     /// Where the share sheet's Share stands.
     share: ShareState,
+    /// A notification's opening that came while a Share ran, held until
+    /// the Share ends (design 5.3, "A notification opened while Share
+    /// runs").
+    share_opening: Option<HeldOpening>,
+}
+
+/// A notification's opening held behind a running Share
+/// ([`UiModel::hold_opening_while_sharing`]).
+#[derive(Debug, Clone)]
+enum HeldOpening {
+    /// The Share has not ended.
+    Waiting(crate::NotificationOpened),
+    /// The Share made its row: the opening is carried out now
+    /// ([`UiModel::take_opening_after_share`]).
+    Due(crate::NotificationOpened),
 }
 
 /// The confirmation row an Accept leaves in its proposal's place: "You
@@ -1853,6 +1868,14 @@ impl UiModel {
             let changed = self.share_shown() != *chosen;
             ShareState::NotSent { key, changed }
         };
+        // An opening held behind it goes on once the row is made, and is
+        // dropped when nothing was sent: the line is the only place the
+        // person learns that, and an opening would close the sheet with it
+        // (design 5.3, "A notification opened while Share runs").
+        self.cards.share_opening = match self.cards.share_opening.take() {
+            Some(HeldOpening::Waiting(opened)) if made => Some(HeldOpening::Due(opened)),
+            _ => None,
+        };
     }
 
     /// The Share under way lost its answer: the service that had taken it
@@ -1862,6 +1885,43 @@ impl UiModel {
     pub fn share_lost(&mut self) {
         if let ShareState::Running { key, .. } = &self.cards.share {
             self.cards.share = ShareState::Lost { key: key.clone() };
+            // An opening held behind it waited for an answer that will not
+            // come: it is dropped, as at an answer that is not "made".
+            self.cards.share_opening = None;
+        }
+    }
+
+    /// A notification's opening (identities §9) that came while a Share
+    /// runs: held, with nothing asked and nothing changed, until the Share
+    /// ends -- carried out once its row is made
+    /// ([`Self::take_opening_after_share`]), dropped once it sent nothing
+    /// or its answer was lost (design 5.3, "A notification opened while
+    /// Share runs"; a later opening replaces an earlier one held). With no
+    /// Share under way it is handed back, to be carried out at once.
+    ///
+    /// # Errors
+    /// The opening itself, when no Share runs.
+    pub fn hold_opening_while_sharing(
+        &mut self,
+        opened: crate::NotificationOpened,
+    ) -> Result<(), crate::NotificationOpened> {
+        if !matches!(self.cards.share, ShareState::Running { .. }) {
+            return Err(opened);
+        }
+        self.cards.share_opening = Some(HeldOpening::Waiting(opened));
+        Ok(())
+    }
+
+    /// The opening held behind a Share that has since made its row, once:
+    /// to be carried out now, as if the notification had been opened at
+    /// this moment (design 5.3).
+    pub fn take_opening_after_share(&mut self) -> Option<crate::NotificationOpened> {
+        match self.cards.share_opening.take() {
+            Some(HeldOpening::Due(opened)) => Some(opened),
+            waiting => {
+                self.cards.share_opening = waiting;
+                None
+            }
         }
     }
 
@@ -2747,6 +2807,60 @@ mod tests {
         model.share_ended(true);
         model.share_sheet_left();
         assert_eq!(model.share_state(), &ShareState::Idle, "made, left");
+    }
+
+    /// Design 5.3, "A notification opened while Share runs": an opening is
+    /// held only while a Share runs, a later one replacing it; it is due
+    /// once the Share made its row, taken once, and dropped when the Share
+    /// sent nothing or lost its answer, so no later Share carries it.
+    /// Mutations (as run): `hold_opening_while_sharing` holding with no
+    /// Share under way -- fails on "no Share: handed back"; `share_ended`
+    /// making it due whatever the ending -- fails on "not sent: dropped";
+    /// `share_lost` keeping it -- fails on "lost: no later Share carries
+    /// it".
+    #[test]
+    fn an_opening_held_behind_a_share_goes_on_only_once_its_row_is_made() {
+        use crate::{IdentityKey, NotificationOpened};
+        let key = direct(P, "human");
+        let opened = |k: &str| NotificationOpened::Identity(IdentityKey::new(k));
+        let mut model = UiModel::new();
+        model.identity_shown(sharing(false));
+        assert_eq!(
+            model.hold_opening_while_sharing(opened("a")),
+            Err(opened("a")),
+            "no Share: handed back"
+        );
+
+        assert!(model.share_started(&key, false));
+        assert_eq!(model.hold_opening_while_sharing(opened("a")), Ok(()));
+        assert_eq!(model.hold_opening_while_sharing(opened("b")), Ok(()));
+        assert_eq!(model.take_opening_after_share(), None, "still waiting");
+        model.share_ended(true);
+        assert_eq!(
+            model.take_opening_after_share(),
+            Some(opened("b")),
+            "the latest"
+        );
+        assert_eq!(model.take_opening_after_share(), None, "once");
+
+        model.share_sheet_left();
+        assert!(model.share_started(&key, false));
+        assert_eq!(model.hold_opening_while_sharing(opened("a")), Ok(()));
+        model.share_ended(false);
+        assert_eq!(model.take_opening_after_share(), None, "not sent: dropped");
+
+        assert!(model.share_started(&key, false));
+        assert_eq!(model.hold_opening_while_sharing(opened("a")), Ok(()));
+        model.share_lost();
+        assert_eq!(model.take_opening_after_share(), None, "lost: not carried");
+        model.share_sheet_left();
+        assert!(model.share_started(&key, false));
+        model.share_ended(true);
+        assert_eq!(
+            model.take_opening_after_share(),
+            None,
+            "lost: no later Share carries it"
+        );
     }
 
     /// Design 5.3, "A kill while Share runs", for a stop: a Share whose
