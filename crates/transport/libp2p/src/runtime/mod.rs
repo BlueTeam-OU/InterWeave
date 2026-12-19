@@ -2042,7 +2042,10 @@ impl SwarmRuntime {
                     // route deferred behind a direct dial is dialled now
                     // unless a direct connection to the peer landed
                     // meanwhile -- in which case the race is over and
-                    // the relay stays a route in the book for later.
+                    // the relay stays a route in the book for later --
+                    // and joined, not dialled, while another circuit
+                    // dial to the peer is in flight or a relayed
+                    // connection to it has opened since (`attempt_dial`).
                     () = tokio::time::sleep_until(race_due.unwrap_or_else(tokio::time::Instant::now)), if race_due.is_some() => {
                         let now = now_ms(started);
                         for (peer, relayed) in races.take_due(now) {
@@ -2055,12 +2058,14 @@ impl SwarmRuntime {
                                     &mut swarm,
                                     &mut manager,
                                     &in_flight,
+                                    &open,
                                     &peer,
                                     address,
                                     DialOrigin::RelayCircuit,
+                                    dialing::Route::Book,
                                     now,
                                 ) {
-                                    Ok(()) => {
+                                    Ok(_) => {
                                         last = None;
                                         break;
                                     }
@@ -2214,7 +2219,43 @@ impl SwarmRuntime {
                         for send in held_sends.take_expired(now) {
                             let _ = send.reply.send(Err(DirectError::PeerUnreachable));
                         }
-                        let due = manager.take_due_retries(now, retry_budget);
+                        // A PEER WHOSE RETRY WOULD ONLY JOIN IS PASSED
+                        // OVER, not taken (`dialing::retry_would_only_join`:
+                        // every candidate a circuit that joins a circuit
+                        // dial in flight or an open relayed connection, by
+                        // the rule `attempt_dial` joins by). Taken and
+                        // released it led every later take of the tick,
+                        // its due time the oldest, spending the budget a
+                        // retry due behind it needed (ADR-0011 A
+                        // 2026-11-14's 30 s). What settles it is the dial
+                        // in flight, or the relayed connection's close;
+                        // `take_due_retries` says why neither clearing nor
+                        // holding the claim would, in either case. A peer with a DIRECT
+                        // route is taken, and the walk below dials it, the
+                        // circuit joining (#938 review F2). Asked only of a
+                        // peer that has a circuit dial in flight or a
+                        // relayed connection open: for any other a circuit
+                        // joins nothing. Pinned by `one_circuit_per_peer.rs`'s
+                        // `a_retry_behind_a_circuit_dial_in_flight_spends_no_budget`,
+                        // `a_retry_beside_an_open_relayed_connection_spends_no_budget`
+                        // and `a_retry_with_a_direct_route_is_dialled_while_a_circuit_dial_is_in_flight`.
+                        let mut joining: Vec<TransportIdentity> = in_flight.circuit_dial_peers();
+                        joining.extend(
+                            open.values()
+                                .filter(|c| c.path == PeerPath::Relayed)
+                                .map(|c| c.peer.clone()),
+                        );
+                        joining.sort();
+                        joining.dedup();
+                        let circuit_bound: Vec<TransportIdentity> = joining
+                            .into_iter()
+                            .filter(|p| {
+                                dialing::retry_would_only_join(&manager, p, &in_flight, &open, now)
+                            })
+                            .collect();
+                        let due = manager.take_due_retries(now, retry_budget, |p| {
+                            circuit_bound.contains(p)
+                        });
                         retry_budget = retry_budget.saturating_sub(due.len());
                         for peer in due {
                             // NOT THIS SCHEDULER'S TO REACH. A failed
@@ -2332,20 +2373,28 @@ impl SwarmRuntime {
                             let mut last: Option<DialRefusal> = None;
                             let mut ticketed = false;
                             for address in candidates {
-                                let origin = dialing::book_origin(
-                                    &address,
-                                    DialOrigin::ConnectionManager,
-                                );
+                                let origin = dialing::retry_origin(&address);
                                 match attempt_dial(
                                     &mut swarm,
                                     &mut manager,
                                     &in_flight,
+                                    &open,
                                     &peer,
                                     &address,
                                     origin,
+                                    dialing::Route::Retry,
                                     now,
                                 ) {
-                                    Ok(()) => {
+                                    // A CIRCUIT ROUTE THAT JOINS -- a
+                                    // circuit dial in flight or a relayed
+                                    // connection open -- of a peer with a
+                                    // direct route too (the take above
+                                    // passes over one whose every route
+                                    // joins): the walk goes on to the direct
+                                    // route; with none started, the claim is
+                                    // released (`retry_claim`).
+                                    Ok(dialing::Dialled::Joined) => {}
+                                    Ok(dialing::Dialled::Started) => {
                                         // A ticket now owns the claim:
                                         // record_success/record_failure/
                                         // record_permanent_failure will
