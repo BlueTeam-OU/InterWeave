@@ -1037,9 +1037,7 @@ impl View {
     /// model opened needs, started once: the desktop's image dialog or its
     /// clipboard. The camera's viewfinder is the Android app's.
     fn render_scan(&mut self, peers: &Peers) {
-        // Held through a clone: the focus request below needs `&mut self`.
-        let shared_cell = Rc::clone(&self.shared);
-        let mut shared = shared_cell.borrow_mut();
+        let mut shared = self.shared.borrow_mut();
         let camera = peers.scan_open() && shared.scan_control == Some(ScanControl::Camera);
         let opening = camera && !self.window.get_viewfinder_open();
         self.window.set_viewfinder_open(camera);

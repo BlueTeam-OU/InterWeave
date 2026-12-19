@@ -2344,7 +2344,7 @@ impl View {
     /// before the control existed (desktop-e2e `adding.rs`, F7: the
     /// refusal's line shown, focus left on Name). Without `appears`, the
     /// two bumps alone.
-    pub(crate) fn focus_new_control(&mut self, target: String, appears: bool) {
+    pub(crate) fn focus_new_control(&self, target: String, appears: bool) {
         self.focus_key_after_draw(target.clone());
         if !appears {
             return;
@@ -5099,14 +5099,17 @@ impl View {
                 // keeps the ask for the render after it goes, which shows
                 // the card.
                 // Asked of the card shown: both report focus as "notice".
-                // The card the render that shows it may make.
-                self.focus_key_after_draw(
+                // The card the render that shows it may make, and both
+                // bumps can pass before it is laid out: asked until focus
+                // moves ([`Self::focus_new_control`]).
+                self.focus_new_control(
                     if on_chats {
                         "chats-notice"
                     } else {
                         "pane-notice"
                     }
                     .to_owned(),
+                    true,
                 );
             }
         } else if was == LOCKED || (busy(was) && !busy(now)) {
@@ -5203,13 +5206,16 @@ impl View {
         } else if shown && !self.window.get_identity_active() && self.reader.is_none() {
             self.once_focus_wanted.set(false);
             let on_chats = self.window.get_narrow() && self.window.get_list_shown();
-            self.focus_key_after_draw(
+            // The card the render that shows it may make: asked until
+            // focus moves ([`Self::focus_new_control`]).
+            self.focus_new_control(
                 if on_chats {
                     "chats-notice"
                 } else {
                     "pane-notice"
                 }
                 .to_owned(),
+                true,
             );
         }
     }
