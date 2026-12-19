@@ -720,7 +720,9 @@ impl View {
                 let key = self.focus_target(&back.focus, peers.field());
                 self.peer_lists.focus_sent.clone_from(&key);
                 self.peer_lists.gone_move = Some(back.row.clone());
-                self.focus_key_after_draw(key);
+                // A row or control this render may make
+                // ([`View::focus_new_control`]).
+                self.focus_new_control(key, true);
             }
             back.row
         });
@@ -749,7 +751,7 @@ impl View {
             let key = self.focus_target(&target, peers.field());
             self.peer_lists.focus_sent.clone_from(&key);
             self.peer_lists.gone_move = Some(address);
-            self.focus_key_after_draw(key);
+            self.focus_new_control(key, true);
         } else if free
             && held_row.is_none()
             && let Some(row) = self.peer_lists.gone_move.clone()
@@ -761,7 +763,7 @@ impl View {
             let key = self.focus_target(&target, peers.field());
             if key != self.peer_lists.focus_sent {
                 self.peer_lists.focus_sent.clone_from(&key);
-                self.focus_key_after_draw(key);
+                self.focus_new_control(key, true);
             }
         }
         said
@@ -1035,13 +1037,17 @@ impl View {
     /// model opened needs, started once: the desktop's image dialog or its
     /// clipboard. The camera's viewfinder is the Android app's.
     fn render_scan(&mut self, peers: &Peers) {
-        let mut shared = self.shared.borrow_mut();
+        // Held through a clone: the focus request below needs `&mut self`.
+        let shared_cell = Rc::clone(&self.shared);
+        let mut shared = shared_cell.borrow_mut();
         let camera = peers.scan_open() && shared.scan_control == Some(ScanControl::Camera);
         let opening = camera && !self.window.get_viewfinder_open();
         self.window.set_viewfinder_open(camera);
         // Focus to the viewfinder's Close as it opens: its one stop.
         if opening {
-            self.focus_key_after_draw("close-scanner".to_owned());
+            // The viewfinder is made by this render
+            // ([`View::focus_new_control`]).
+            self.focus_new_control("close-scanner".to_owned(), true);
         }
         if !camera {
             self.peer_lists.viewfinder_not_address = false;

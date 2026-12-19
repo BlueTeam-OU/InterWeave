@@ -4983,7 +4983,8 @@ impl View {
                 | FocusTarget::ContactRemovePhoto(_)
                 | FocusTarget::CardsTitle
         ) {
-            self.focus_key_after_draw(target);
+            // The same, asked until focus moves.
+            self.focus_new_control(target, true);
         } else {
             self.focus_key(target);
         }
@@ -5170,8 +5171,10 @@ impl View {
             self.window
                 .set_unlock_lines(ModelRc::new(VecModel::from(rows)));
         }
+        // The lines are made by the render that sets them
+        // ([`Self::focus_new_control`]).
         if let Some(focus) = drawn.focus.filter(|_| on_trust) {
-            self.focus_key_after_draw(focus);
+            self.focus_new_control(focus, true);
         }
         if on_trust && self.unlock_details == unlock::Details::Wanted {
             self.unlock_details = unlock::Details::Asked;
@@ -5180,7 +5183,7 @@ impl View {
                 .iter()
                 .any(|line| line.kind() == UnlockLineKind::Pending)
             {
-                self.focus_key_after_draw(unlock::key(UnlockLineKind::Pending).to_owned());
+                self.focus_new_control(unlock::key(UnlockLineKind::Pending).to_owned(), true);
             }
         }
         drawn.said

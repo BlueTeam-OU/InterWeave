@@ -152,8 +152,10 @@ impl View {
         }
         self.peer_lists.connect.focus_seen = focuses;
         if let Some(focus) = focus {
-            // Most land on a control this same render draws again.
-            self.focus_key_after_draw(focus_key(focus).to_owned());
+            // Most land on a control this same render draws again, or the
+            // page it opens: asked until focus moves
+            // ([`View::focus_new_control`]).
+            self.focus_new_control(focus_key(focus).to_owned(), true);
         }
     }
 }
