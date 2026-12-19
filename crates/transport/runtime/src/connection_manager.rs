@@ -2487,7 +2487,8 @@ impl ConnectionManager {
     /// that connection closes -- a retry is scheduled only by a dial's
     /// failure, never by a connection's close -- so a cleared peer would
     /// lose its reconnect with the connection; kept, it is taken at the
-    /// first tick after the close. Pinned by
+    /// first tick after the close (`a_connections_close_schedules_no_retry`
+    /// pins that a close schedules none). Pinned by
     /// `a_busy_peer_is_passed_over_without_spending_the_budget` and, over
     /// real sockets, by `tests/connectivity/tests/one_circuit_per_peer.rs`
     /// (`a_retry_beside_an_open_relayed_connection_spends_no_budget` for
@@ -4596,6 +4597,49 @@ mod tests {
             m.take_due_retries(41_000, 1, |_| false),
             std::slice::from_ref(&older),
             "taken once it is not busy"
+        );
+    }
+
+    /// A CONNECTION'S CLOSE SCHEDULES NO RETRY (the `take_due_retries`
+    /// doc: a retry is scheduled only by a dial's failure): a lost
+    /// connection leaves no retry where none stood, and leaves one that
+    /// stood -- scheduled by a dial that failed while the connection was
+    /// open -- at the due time it had. The control: the failed dial did
+    /// schedule it, so the reading is live.
+    #[test]
+    fn a_connections_close_schedules_no_retry() {
+        let mut m = manager(8);
+        let _ = connect_and_lose(&mut m, 0, 5_000);
+        assert_eq!(
+            m.peer_gate_state(&peer(P1), 5_000).retry_due_at_ms,
+            None,
+            "no retry stood, and the close made none"
+        );
+
+        let mut m = manager(8);
+        let t = m
+            .handle()
+            .load()
+            .admit(&request(P1, "/a"), 0)
+            .expect("admitted");
+        let slot = m.record_success(t, 0);
+        let t = m
+            .handle()
+            .load()
+            .admit(&request(P1, "/b"), 1_000)
+            .expect("a second route is admitted beside the connection");
+        assert!(
+            m.record_failure(t, 1_000).is_some(),
+            "the control: a dial's failure schedules one"
+        );
+        let due = m.peer_gate_state(&peer(P1), 1_000).retry_due_at_ms;
+        assert!(due.is_some(), "the control: a retry stands");
+        m.record_connection_closed(slot);
+        m.record_peer_lost(&peer(P1), 2_000);
+        assert_eq!(
+            m.peer_gate_state(&peer(P1), 2_000).retry_due_at_ms,
+            due,
+            "the close left the retry as it stood"
         );
     }
 
