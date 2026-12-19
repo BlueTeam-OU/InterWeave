@@ -1449,13 +1449,29 @@ fn init_rerun_after_an_interruption_mints_nothing() {
 
 /// `init --alias` says the id on stderr before it gives the key file its
 /// id's name, so a run cut short after the rename still told the operator
-/// which id the overlay was carried to. The control: without `--alias`
+/// which id the overlay was carried to; it is also said by a run whose
+/// publish is refused. The control: without `--alias`
 /// there is no pending file and nothing is said.
 #[test]
 fn init_reports_the_id_before_it_publishes() {
     let home = Home::new();
     let out = home.run(&["endpoint", "init", "--alias", "claude"]);
     let (id, _) = printed(&out);
+    assert!(
+        text(&out.stderr).contains(&format!("the key for 'claude' is {}", id.as_str())),
+        "{}",
+        text(&out.stderr)
+    );
+    // The order itself: a run whose publish is REFUSED (another key is
+    // under the id's name) has said the id all the same, which a say-after
+    // would not have reached.
+    let refused = Home::new();
+    let id = refused.plant_pending();
+    let named = refused.keys_dir().join(format!("{}.key", id.as_str()));
+    std::fs::write(&named, "not the pending key\n").expect("planted");
+    std::fs::set_permissions(&named, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    let out = refused.run(&["endpoint", "init", "--alias", "claude"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stdout));
     assert!(
         text(&out.stderr).contains(&format!("the key for 'claude' is {}", id.as_str())),
         "{}",
