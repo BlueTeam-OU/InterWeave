@@ -3361,3 +3361,50 @@ fn a_drag_across_a_dialogs_scrim_cancels_nothing_and_a_tap_cancels() {
     assert_eq!(turn(&mut view, &mut model), [IdentityIntent::RemoveCancel]);
     assert!(!view.window().get_id_remove().open, "closed");
 }
+
+/// The two announcement slots as they stand. Each announcement swaps
+/// them, so a render that said nothing leaves them as they were.
+fn slots(view: &View) -> (String, String) {
+    (
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    )
+}
+
+/// A kept model shown again after a newer one -- its switch snackbar
+/// still held, announced under it already -- is not announced again: its
+/// mark is below the newer model's.
+/// Mutation: the view's comparison back to `!=` (`snack_announced` in
+/// `identities.rs`).
+#[test]
+fn a_kept_models_older_switch_snackbar_is_not_announced_again() {
+    let switched = |model: &mut UiModel| {
+        model
+            .identities_mut()
+            .act(IdentityIntent::OpenSwitcher, false);
+        model
+            .identities_mut()
+            .act(IdentityIntent::Choose(key("b")), false);
+    };
+    let mut view = view(1000.0);
+    let (mut kept, _) = model_with(&["a", "b"]);
+    turn(&mut view, &mut kept);
+    switched(&mut kept);
+    turn(&mut view, &mut kept);
+    assert!(view.window().get_id_snack_shown(), "control: the kept one");
+    let kept_snack = kept.identities().switch_snackbar().map(|s| s.id);
+
+    let (mut newer, _) = model_with(&["a", "b"]);
+    view.render(&newer);
+    switched(&mut newer);
+    turn(&mut view, &mut newer);
+    assert!(view.window().get_id_snack_shown(), "control: the newer one");
+    assert!(
+        kept_snack < newer.identities().switch_snackbar().map(|s| s.id),
+        "control: the kept model's snackbar is older"
+    );
+    let heard = slots(&view);
+
+    view.render(&kept);
+    assert_eq!(slots(&view), heard, "the kept snackbar is not said again");
+}

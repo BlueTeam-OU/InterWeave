@@ -10528,3 +10528,96 @@ fn the_contacts_list_stays_inside_a_narrow_window() {
         }
     }
 }
+
+/// The picker's Move confirmed and answered as the facade answers it, the
+/// contacts read again: Ada's route P is now Bea's, Bea's page open.
+fn confirm_move(view: &mut View, model: &mut UiModel) {
+    key(view, slint::platform::Key::Return);
+    let _ = intents(view, model);
+    settle();
+    labelled(view, text(UiText::Move))
+        .last()
+        .expect("Move")
+        .invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    let moved = intents(view, model);
+    assert!(
+        matches!(moved.as_slice(), [Intent::MoveRoute { .. }]),
+        "control: the Move is asked"
+    );
+    model.route_moved("c1".to_owned(), "c2", peer(P), human(), 1);
+    let bea = ContactView {
+        routes: [P, R, S]
+            .iter()
+            .map(|p| RouteView {
+                peer: peer(p),
+                endpoint: human(),
+                fingerprint: None,
+            })
+            .collect(),
+        ..contact("c2", "Bea", R)
+    };
+    model.contacts_listed(vec![ada_on(&[Q]), bea, contact("c3", "Cee", P)]);
+    let _ = intents(view, model);
+    settle();
+}
+
+/// A kept model shown again after a newer one -- its Move's outcome
+/// followed under it already -- does not follow it again, opening Bea's
+/// page over where the person has gone: its outcome's mark is below the
+/// newer model's.
+/// Mutation: the view's comparison back to `==` (`move_followed` in
+/// `cards.rs`).
+#[test]
+fn a_kept_models_older_move_is_not_followed_again() {
+    use slint::platform::Key;
+    let (mut view, mut kept) = picker(false);
+    confirm_move(&mut view, &mut kept);
+    assert_eq!(view.window().get_contact_title().as_str(), isolated("Bea"));
+    key(&view, Key::Escape);
+    let _ = intents(&mut view, &mut kept);
+    settle();
+
+    let mut newer = {
+        let mut model = UiModel::new();
+        let bea = ContactView {
+            routes: [R, S]
+                .iter()
+                .map(|p| RouteView {
+                    peer: peer(p),
+                    endpoint: human(),
+                    fingerprint: None,
+                })
+                .collect(),
+            ..contact("c2", "Bea", R)
+        };
+        model.contacts_listed(vec![ada_on(&[P, Q]), bea, contact("c3", "Cee", P)]);
+        model
+    };
+    view.render(&newer);
+    open_contact(&mut view, &mut newer, "Ada");
+    open_picker(&mut view, &mut newer, false);
+    confirm_move(&mut view, &mut newer);
+    assert_eq!(view.window().get_contact_title().as_str(), isolated("Bea"));
+    assert!(
+        kept.outcome().map(|o| o.id) < newer.outcome().map(|o| o.id),
+        "control: the kept model's outcome is older"
+    );
+    key(&view, Key::Escape);
+    let _ = intents(&mut view, &mut newer);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "control: the person is back on the Contacts list"
+    );
+
+    view.render(&kept);
+    let _ = intents(&mut view, &mut kept);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "the kept model's carried-out Move is not followed again"
+    );
+}

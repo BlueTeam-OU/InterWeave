@@ -134,7 +134,10 @@ pub(crate) struct IdentityViews {
     /// Polls the clock of an identity snackbar with an action
     /// (`snack_wait`).
     pub(crate) wait_timer: slint::Timer,
-    /// The switch's snackbar last announced, by id.
+    /// The highest switch snackbar announced, by its mark: one is
+    /// announced when it is above this, so a kept model's older snackbar,
+    /// shown again after a newer model's, is not said again (test
+    /// `a_kept_models_older_switch_snackbar_is_not_announced_again`).
     snack_announced: Option<u64>,
     /// The model's own snackbar as last seen, by id.
     model_snack_seen: Option<u64>,
@@ -1016,7 +1019,7 @@ impl IdentityViews {
         );
         let snack_new = snack
             .as_ref()
-            .is_some_and(|s| self.snack_announced != Some(s.0));
+            .is_some_and(|s| self.snack_announced.is_none_or(|seen| s.0 > seen));
         if let Some(s) = &snack
             && model_snack_new
             && !snack_new
@@ -1029,7 +1032,7 @@ impl IdentityViews {
             let id = *id;
             if snack_new {
                 // Announced once, as it opens (identities §6.2 step 4).
-                self.snack_announced = Some(id);
+                self.snack_announced = self.snack_announced.max(Some(id));
                 said = Some(text.clone());
                 if let Some(id) = model_snack {
                     enqueue(shared, Input::SnackClosed(id));

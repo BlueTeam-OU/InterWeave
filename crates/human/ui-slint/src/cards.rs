@@ -870,7 +870,10 @@ pub(crate) struct CardScreens {
     /// goes to the Contacts list, since the page it came from may be gone
     /// (contact-cards design section 6.3).
     landed: Option<Landed>,
-    /// The last outcome a Move's landing or its Undo was followed for.
+    /// The highest outcome a Move's landing or its Undo was followed for,
+    /// by its mark: an outcome is followed when it is above this, so a kept
+    /// model's older one, shown again after a newer model's, is not
+    /// followed again (test `a_kept_models_older_move_is_not_followed_again`).
     move_followed: Option<u64>,
     /// Move's dialog as last drawn: its id and whether it was the
     /// confirmation, so its first focus is asked once per stage.
@@ -3530,7 +3533,12 @@ impl View {
         let Some(outcome) = model.outcome() else {
             return;
         };
-        if self.cards.move_followed == Some(outcome.id) || self.page != crate::Page::Cards {
+        if self
+            .cards
+            .move_followed
+            .is_some_and(|seen| outcome.id <= seen)
+            || self.page != crate::Page::Cards
+        {
             return;
         }
         self.cards.move_followed = Some(outcome.id);

@@ -1279,3 +1279,46 @@ fn join_under_a_fresh_model_takes_focus_on_its_field() {
         "the fresh model's request is newer"
     );
 }
+
+/// The two announcement slots as they stand. Each announcement swaps
+/// them, so a render that said nothing leaves them as they were.
+fn slots(view: &View) -> (String, String) {
+    (
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    )
+}
+
+/// `name` joined from the Join page, its `Joined` snackbar up.
+fn joined(view: &mut View, model: &mut UiModel, name: &str) {
+    open_join(view, model);
+    type_and_enter(view, model, name);
+    model.join_ended(&ch(name), JoinOutcome::Joined { at: 5 });
+    turn(view, model);
+    turn(view, model);
+    assert!(view.window().get_chan_snack_shown(), "control: {name}");
+}
+
+/// A kept model shown again after a newer one -- its channel snackbar
+/// still held, announced under it already -- is not announced again: its
+/// mark is below the newer model's.
+/// Mutation: the view's comparison back to `==` (`snack_announced` in
+/// `channels.rs`).
+#[test]
+fn a_kept_models_older_channel_snackbar_is_not_announced_again() {
+    let mut view = view();
+    let mut kept = one();
+    joined(&mut view, &mut kept, "aaa");
+    let mut newer = one();
+    view.render(&newer);
+    joined(&mut view, &mut newer, "bbb");
+    let (older, newest) = (kept.channel_snackbar(), newer.channel_snackbar());
+    assert!(
+        older.as_ref().map(|s| s.id) < newest.as_ref().map(|s| s.id),
+        "control: the kept model's snackbar is older"
+    );
+    let heard = slots(&view);
+
+    view.render(&kept);
+    assert_eq!(slots(&view), heard, "the kept snackbar is not said again");
+}
