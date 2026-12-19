@@ -36,14 +36,14 @@ fn text(key: UiText) -> &'static str {
 }
 
 /// `s` without the first-strong isolates a name is drawn in.
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, '\u{2068}' | '\u{2069}'))
         .collect()
 }
 
 /// Tab until the control `found` accepts holds the keyboard focus.
-async fn tab_until_focused(
+pub(crate) async fn tab_until_focused(
     window: &Window<'_>,
     what: &str,
     found: impl Fn(&Element) -> bool,
@@ -67,7 +67,7 @@ async fn tab_until_focused(
 }
 
 /// Wait until the control `found` accepts holds the keyboard focus.
-async fn until_focused(
+pub(crate) async fn until_focused(
     window: &Window<'_>,
     what: &str,
     found: impl Fn(&Element) -> bool,
@@ -172,7 +172,7 @@ async fn focus_on_the_offer_lands_on_the_title_when_the_peer_writes() {
 /// The share sheet, opened by keys alone from the conversation's
 /// overflow: Tab to More options, Enter on it, Enter on its first item,
 /// Share a card (the conversation has no item, so no Hide comes first).
-async fn sheet_by_keys(window: &Window<'_>, log: &dyn Fn() -> String) {
+pub(crate) async fn sheet_by_keys(window: &Window<'_>, log: &dyn Fn() -> String) {
     let more = |e: &Element| e.role == "button" && e.name == text(UiText::MoreOptions);
     tab_until_focused(window, "More options", more, log).await;
     display::Hand::new().key(display::RETURN);
@@ -203,7 +203,7 @@ async fn sheet_by_keys(window: &Window<'_>, log: &dyn Fn() -> String) {
 /// key source opens it, as `transportctl endpoint init` lays one out: a
 /// card is signed by its endpoint's own key (ADR-0067), and without it the
 /// sheet shows the key-unusable form (identity-key §4.3) instead.
-fn install_human_key(home: &crate::common::Home) {
+pub(crate) fn install_human_key(home: &crate::common::Home) {
     use interweave_profile_config::endpoint_key;
     let (signing, id) = interweave_test_support::endpoint_keys::endpoint_keys("human");
     let public = signing.verifying_key().to_bytes();
@@ -223,7 +223,7 @@ fn install_human_key(home: &crate::common::Home) {
 }
 
 /// A button of the sheet named `label`.
-fn sheet_button(label: UiText) -> impl Fn(&Element) -> bool {
+pub(crate) fn sheet_button(label: UiText) -> impl Fn(&Element) -> bool {
     move |e: &Element| e.role == "button" && e.name == text(label)
 }
 
@@ -366,7 +366,7 @@ async fn the_share_sheet_opens_on_cancel_and_tabs_to_edit_then_share() {
 
 /// The conversation of the contact named `name`, from App options,
 /// Contacts, its row and its route's Open conversation (§6.3).
-async fn open_from_contact(window: &Window<'_>, name: &str, log: &dyn Fn() -> String) {
+pub(crate) async fn open_from_contact(window: &Window<'_>, name: &str, log: &dyn Fn() -> String) {
     let press = |what: &'static str, found: Box<dyn Fn(&Element) -> bool>| async move {
         let control = window.until(what, found, log).await;
         window.activate(&control, "click").await;
