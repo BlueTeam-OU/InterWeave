@@ -7356,16 +7356,20 @@ export component AppWindow inherits Window {
                             font-size: Type.title-large;
                             font-weight: 400;
                             rtl: root.rtl;
-                            // On the first of two rows the title wraps at a
-                            // word boundary, and a word wider than the row
-                            // breaks inside the word (parley
-                            // OverflowWrap::Anywhere): never an ellipsis,
-                            // which would hide part of an enlarged heading
-                            // (identities section 12, 2026-11-23). With the
-                            // switch shown, one row is chosen only when the
-                            // title fits whole; with no switch the bar is one
-                            // row as before and the title elides.
-                            wraps: chats-bar.two-rows;
+                            // The title wraps at a word boundary, and a word
+                            // wider than its line breaks inside the word
+                            // (parley OverflowWrap::Anywhere): never an
+                            // ellipsis, which would hide part of an enlarged
+                            // heading (identities section 12, 2026-11-23;
+                            // look section 8, 2026-12-18). With the switch
+                            // shown, one row is chosen only when the title
+                            // fits whole, so it wraps on the first of two
+                            // rows; with one identity there is no switch, the
+                            // bar keeps one row and the title wraps beside
+                            // the app's options, the row growing to hold it
+                            // (tests/identities.rs
+                            // with_one_identity_at_twice_the_text_the_title_*).
+                            wraps: true;
                             focus-key: "conversations-heading";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "heading";

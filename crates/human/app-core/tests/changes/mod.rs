@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
 
-use interweave_human_app_core::{AddFactory, Roster, RosterConfig};
+use interweave_human_app_core::{AddFactory, ClosedIdentities, Roster, RosterConfig};
 use interweave_human_store::identity_key::{
     self, CipherFailure, Custody, FilesystemCustody, KeyCipher,
 };
@@ -690,7 +690,24 @@ impl Device {
         default: Option<EndpointId>,
         cipher: Arc<dyn KeyCipher + Send + Sync>,
     ) -> Roster<Data, Admins> {
-        self.roster_over(store, default, cipher, Vec::new())
+        self.roster_over(store, default, cipher, Vec::new(), ClosedIdentities::new())
+    }
+
+    /// [`Self::roster`] over `closed`, the partly removed identities a
+    /// roster built before it in the same process left
+    /// ([`Roster::new_carrying`]).
+    pub(crate) fn roster_carrying(
+        &self,
+        default: Option<EndpointId>,
+        closed: ClosedIdentities,
+    ) -> Roster<Data, Admins> {
+        self.roster_over(
+            self.open(StoreOptions::default()),
+            default,
+            Arc::new(FilesystemCustody),
+            Vec::new(),
+            closed,
+        )
     }
 
     /// [`Self::roster`] with the profile's `channels.desired` as
@@ -705,6 +722,7 @@ impl Device {
             default,
             Arc::new(FilesystemCustody),
             channels,
+            ClosedIdentities::new(),
         )
     }
 
@@ -714,6 +732,7 @@ impl Device {
         default: Option<EndpointId>,
         cipher: Arc<dyn KeyCipher + Send + Sync>,
         channels: Vec<ChannelId>,
+        closed: ClosedIdentities,
     ) -> Roster<Data, Admins> {
         self.log
             .with(|s| s.probe = Some(store.handle_speaking_as(human())));
@@ -734,7 +753,7 @@ impl Device {
             .map(|(n, e)| (e.clone(), format!("added-{n}")))
             .collect();
         let (d, a) = (data.clone(), admins.clone());
-        Roster::new(
+        Roster::new_carrying(
             RosterConfig {
                 client_kind: "human-client".to_owned(),
                 endpoints,
@@ -748,6 +767,7 @@ impl Device {
             move |_| (d.clone(), a.clone()),
             wall,
             0,
+            closed,
         )
         .expect("a roster")
         .adding(AddFactory {

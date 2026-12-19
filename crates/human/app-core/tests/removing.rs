@@ -22,8 +22,8 @@ use std::time::Duration;
 
 use changes::{Device, Reply, RetireRefused, Step, human, started, view};
 use interweave_human_app_core::{
-    CHANGE_QUEUE_WAIT_MS, Command, Failure, IdentityAct, IdentityTold, KeyProblem, KeySource,
-    Roster, Update,
+    AddAct, CHANGE_QUEUE_WAIT_MS, ClosedIdentities, Command, Failure, IdentityAct, IdentityTold,
+    KeyProblem, KeySource, Roster, Update,
 };
 use interweave_human_store::StoreOptions;
 use interweave_human_store::identity_key::FilesystemCustody;
@@ -276,9 +276,10 @@ async fn partly_removed() -> (Device, Roster<changes::Data, changes::Admins>, En
 
 /// A partly removed identity is brought in front when the switcher
 /// asks, and no last-front row names it: its rows are deleted, and the
-/// store admits no write for it before its Remove ends. Mutation:
-/// `set_front` writing the row without the `closed` check -- the row
-/// names the partly removed identity.
+/// store admits no write for it before its Remove ends; the row the start
+/// wrote for the default stands. Mutation: `set_front` writing the row
+/// without the `closed` check -- the row names the partly removed
+/// identity.
 #[tokio::test]
 async fn a_partly_removed_identity_is_brought_in_front_and_no_row_names_it() {
     let device = Device::new(2);
@@ -303,8 +304,8 @@ async fn a_partly_removed_identity_is_brought_in_front_and_no_row_names_it() {
             .open(StoreOptions::default())
             .last_front()
             .expect("the row reads"),
-        None,
-        "no row names it"
+        Some(b),
+        "no row names it: the start's stands"
     );
     assert!(!device.rows_of(&a), "still no row under its id");
 }
@@ -913,10 +914,11 @@ async fn while_a_remove_runs_its_row_is_told_as_before_and_partly_removed_only_a
 
 /// A Remove done un-holds the identity: it leaves the held list, the
 /// open order and what the view is told, its alias with it; the one in
-/// front, it brings the default in front, and no last-front row is
-/// written (Q-N6), the delete having taken the one that named it.
-/// Mutation: the front left as it was -- the front names no held
-/// identity.
+/// front, it brings the default in front, and the last-front row is
+/// written naming it, the delete having taken the one that named the
+/// identity removed (STATE.md, A 2026-12-18, which reversed Q-N6's "no
+/// row"). Mutations: the front left as it was -- the front names no held
+/// identity; `unhold` without its write -- the row reads none.
 #[tokio::test]
 async fn a_remove_done_unholds_it_and_brings_the_default_in_front_when_it_was_in_front() {
     let device = Device::new(2);
@@ -941,13 +943,116 @@ async fn a_remove_done_unholds_it_and_brings_the_default_in_front_when_it_was_in
             .open(StoreOptions::default())
             .last_front()
             .expect("the row reads"),
-        None,
-        "no last-front row written"
+        Some(b.clone()),
+        "the row names the default that came in front"
     );
     // Its turns are over: nothing of it is routed.
     for now in 11..15 {
         assert!(roster.turn(now).await.iter().all(|(e, _)| e != &a));
     }
+}
+
+/// Three held, the identity in front removed: the default that came in
+/// front at the Remove's end is in front at the next start, though Make
+/// default moved the default to the third between (STATE.md, A
+/// 2026-12-18: a change of the default between two starts moves
+/// nothing). Mutation: `unhold` without its write -- the delete took the
+/// row, and the next start resolves the new default.
+#[tokio::test]
+async fn a_remove_of_the_front_writes_what_came_in_front_and_make_default_moves_nothing_at_the_next_start()
+ {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    let mut roster = device.roster(Some(b.clone()));
+    started(&mut roster).await;
+    let _ = roster.set_front(&a);
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(roster.take_change_told(), [ended(&a, RemoveEnding::Done)]);
+    assert_eq!(roster.front(), &b, "the premise: the default came in front");
+    roster
+        .change(IdentityAct::MakeDefault(human()), 11, 11)
+        .await;
+    for now in 12..15 {
+        roster.turn(now).await;
+    }
+    assert!(
+        roster.take_change_told().iter().any(|t| matches!(
+            t,
+            IdentityTold::DefaultEnded {
+                ending: interweave_human_ui_model::DefaultEnding::Done,
+                ..
+            }
+        )),
+        "the premise: the default moved"
+    );
+    drop(roster);
+
+    let after = Device::reopen(device.root.clone(), vec![b.clone()]);
+    let restarted = after.roster(Some(human()));
+    assert_eq!(restarted.front(), &b, "in front as when the client closed");
+}
+
+/// A Remove that takes the identity in front away brings in front a
+/// default that is partly removed -- a list named it the default after
+/// its Remove ended not finished -- and no row names it: its rows were
+/// deleted, as `set_front`'s own check says
+/// (`a_partly_removed_identity_is_brought_in_front_and_no_row_names_it`).
+/// Mutation: `remember_front` without its `closed` check -- the row names
+/// the partly removed identity.
+#[tokio::test]
+async fn a_partly_removed_default_brought_in_front_by_a_remove_has_no_row_naming_it() {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    let as_default = |e: &EndpointId| {
+        let mut v = view(e);
+        v.default = true;
+        v
+    };
+    device.script(|s| {
+        s.removes.push_back(refused_default());
+        s.listed = vec![view(&human()), view(&a), as_default(&b)];
+    });
+    let mut roster = device.roster(Some(b.clone())).cleaning();
+    started(&mut roster).await;
+    assert_eq!(roster.front(), &b);
+    remove(&mut roster, &a, 10).await;
+    for now in 11..14 {
+        roster.turn(now).await;
+    }
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&ended(&a, RemoveEnding::UnfinishedRows)),
+        "the premise: partly removed"
+    );
+
+    // Another client made it the default; the list says so.
+    device.script(|s| s.listed = vec![view(&human()), as_default(&a), view(&b)]);
+    roster.add(AddAct::ListOpened, 20);
+    for now in 21..24 {
+        roster.turn(now).await;
+    }
+    let _ = roster.take_change_told();
+    device.script(|s| s.listed = vec![view(&human()), as_default(&a)]);
+    remove(&mut roster, &b, 30).await;
+    for now in 31..34 {
+        roster.turn(now).await;
+    }
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&ended(&b, RemoveEnding::Done)),
+        "the premise: the front removed"
+    );
+    assert_eq!(roster.front(), &a, "the partly removed default in front");
+    assert_eq!(
+        device
+            .open(StoreOptions::default())
+            .last_front()
+            .expect("the row reads"),
+        None,
+        "no row names it"
+    );
 }
 
 /// A Remove again of a partly removed identity completes: its key path
@@ -971,6 +1076,128 @@ async fn a_remove_again_on_a_partly_removed_identity_completes() {
             .log
             .count(|s| matches!(s, Step::Removed { endpoint, .. } if endpoint == &a)),
         2
+    );
+}
+
+/// The set a roster leaves for the next one built in the same process
+/// (Android builds one at each start of its service; ADR-0061 decision
+/// 7, A 2026-11-28): a Remove not finished puts the identity in it, a
+/// roster built after over it holds the identity partly removed and
+/// never leases it, and that roster's Remove again, ending done, takes it
+/// out, so the set never names an identity no roster holds. Mutations:
+/// the second roster not started from the set -- the identity is leased
+/// again; `unhold` leaving the set as it was -- the set still names the
+/// identity removed.
+#[tokio::test]
+async fn a_carried_set_names_a_partly_removed_identity_until_its_remove_completes() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.removes.push_back(refused_default()));
+    let closed = ClosedIdentities::new();
+    let mut roster = device.roster_carrying(None, closed.clone());
+    started(&mut roster).await;
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::UnfinishedRows)]
+    );
+    assert_eq!(closed.names(), std::slice::from_ref(&a), "the set names it");
+    drop(roster);
+
+    let mut again = device.roster_carrying(None, closed.clone());
+    assert!(!again.open_order().contains(&a), "never turned");
+    started(&mut again).await;
+    for now in 3..6 {
+        again.turn(now).await;
+        assert!(!device.leased(&a).await, "never leased at {now}");
+    }
+    assert_eq!(state_of(&mut again, &a), Some(IdentityState::PartlyRemoved));
+
+    remove(&mut again, &a, 20).await;
+    assert_eq!(again.take_change_told(), [ended(&a, RemoveEnding::Done)]);
+    assert!(!again.held().any(|e| e == &a), "the premise: it left");
+    assert!(closed.names().is_empty(), "the set names it no more");
+}
+
+/// The clean-up rule's taking of a partly removed identity -- a list that
+/// answered lacks its id, and its key path holds nothing since its Remove
+/// took the key -- takes it out of the set a later roster would start
+/// from. Mutation: `unhold` leaving the set as it was -- the set still
+/// names it.
+#[tokio::test]
+async fn the_clean_up_rules_taking_leaves_no_partly_removed_identity_in_the_carried_set() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| {
+        s.removes.push_back(refused_default());
+        s.listed = vec![view(&human()), view(&a)];
+    });
+    let closed = ClosedIdentities::new();
+    let mut roster = device.roster_carrying(None, closed.clone()).cleaning();
+    started(&mut roster).await;
+    remove(&mut roster, &a, 10).await;
+    for now in 11..14 {
+        roster.turn(now).await;
+    }
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&ended(&a, RemoveEnding::UnfinishedRows)),
+        "the premise: partly removed"
+    );
+    assert_eq!(closed.names(), std::slice::from_ref(&a), "the set names it");
+
+    device.script(|s| s.listed = vec![view(&human())]);
+    roster.add(AddAct::ListOpened, 20);
+    for now in 21..24 {
+        roster.turn(now).await;
+    }
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&IdentityTold::Left(a.clone())),
+        "the premise: the rule took it"
+    );
+    assert!(closed.names().is_empty(), "the set names it no more");
+}
+
+/// A start over a set naming a partly removed identity that the profile's
+/// default names -- another client made it the default after its Remove
+/// ended not finished -- and a last-front row naming no identity held:
+/// the default is put in front, and the start writes no row naming it,
+/// as `remember_front` says of a partly removed identity. Mutation: the
+/// roster given the set only after the start's write -- the row names
+/// the partly removed identity.
+#[tokio::test]
+async fn a_start_carrying_a_partly_removed_default_writes_no_row_naming_it() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.removes.push_back(refused_default()));
+    let closed = ClosedIdentities::new();
+    let mut roster = device.roster_carrying(None, closed.clone());
+    started(&mut roster).await;
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::UnfinishedRows)],
+        "the premise: partly removed"
+    );
+    drop(roster);
+    let stranger = interweave_test_support::endpoint_keys::endpoint_id("stranger");
+    device
+        .open(StoreOptions::default())
+        .set_last_front(&stranger)
+        .expect("a row naming no identity held");
+
+    let restarted = device.roster_carrying(Some(a.clone()), closed.clone());
+    assert_eq!(restarted.front(), &a, "the default in front");
+    assert_eq!(
+        device
+            .open(StoreOptions::default())
+            .last_front()
+            .expect("the row reads"),
+        Some(stranger),
+        "no row names it: the start wrote none"
     );
 }
 

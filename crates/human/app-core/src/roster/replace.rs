@@ -1319,13 +1319,13 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     fn replaced(&mut self, old: &EndpointId, new: &EndpointId) {
         self.replacing.forget(old);
         // The new identity may be in front already -- the default comes
-        // in front when Remove takes the old one from there -- and the row
-        // is written either way. A row that cannot be written leaves the
-        // switch done; the next start resolves the front as any start
-        // does.
+        // in front when Remove takes the old one from there, which wrote
+        // the row naming it ([`Roster::unhold`]) -- and the row is written
+        // either way. A row that cannot be written leaves the switch
+        // done; the next start resolves the front as any start does.
         if self.holds(new) {
             self.front = new.clone();
-            let _ = self.store.set_last_front(new);
+            self.remember_front();
         }
         self.stale = true;
         self.change_told.push(IdentityTold::Replaced {
