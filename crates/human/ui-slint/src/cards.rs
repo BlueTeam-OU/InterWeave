@@ -1520,16 +1520,22 @@ impl View {
         let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
         let state = model.own_save();
         // Where the last ending put focus, asked one render after the one
-        // that drew it: the line is made by that render, and a Save
-        // refused at once ends while Save's own focus request is still
-        // pending, which the ending's would only replace -- one bump,
-        // which a control made in the same render does not see
-        // (`View::focus_key_after_draw`; desktop-e2e's card_save.rs,
+        // that set the line: a Save refused at once ends while Save's own
+        // focus request is still pending, which the ending's would only
+        // replace -- one bump, which a control made in the same render
+        // does not see (desktop-e2e's card_save.rs,
         // `a_save_the_store_refuses_leaves_the_editor_open_with_its_line`).
+        // The line exists only once the window has drawn it, and an ending
+        // the facade's clock decides (5 s held, 30 s for a photo) comes to
+        // an idle window, where both of `focus_key_after_draw`'s bumps
+        // passed before that frame in about half of CI's runs: asked again
+        // until focus moves (`View::focus_new_control`; card_save.rs'
+        // `a_save_held_from_its_write_ends_at_5_seconds_and_is_never_written`
+        // and `a_save_whose_photo_is_slow_ends_at_30_seconds_and_not_before`).
         if let EditorSave::FocusOwed(to) = self.cards.own_save_view {
             self.cards.own_save_view = EditorSave::Idle;
             if shown {
-                self.focus_key_after_draw(to.to_owned());
+                self.focus_new_control(to.to_owned(), true);
             }
         }
         let following = self.cards.own_save_view == EditorSave::Following;
