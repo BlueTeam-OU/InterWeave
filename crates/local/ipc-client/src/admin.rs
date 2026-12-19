@@ -742,23 +742,33 @@ impl IpcAdmin {
 mod tests {
     use interweave_ipc_protocol::{IPC_MAJOR, RequestedCapability, Since};
 
+    /// The variant after `capability`, `None` after the last. The match has
+    /// no wildcard, so a new `RequestedCapability` variant does not compile
+    /// until it is placed in the chain, and the test below walks the chain.
+    fn next(capability: RequestedCapability) -> Option<RequestedCapability> {
+        match capability {
+            RequestedCapability::Events => Some(RequestedCapability::Commands),
+            RequestedCapability::Commands => Some(RequestedCapability::EndpointsQuery),
+            RequestedCapability::EndpointsQuery => Some(RequestedCapability::AdminStatus),
+            RequestedCapability::AdminStatus => Some(RequestedCapability::AdminEndpoints),
+            RequestedCapability::AdminEndpoints => Some(RequestedCapability::AdminShutdown),
+            RequestedCapability::AdminShutdown => Some(RequestedCapability::AdminTrust),
+            RequestedCapability::AdminTrust => Some(RequestedCapability::AdminPeers),
+            RequestedCapability::AdminPeers => None,
+        }
+    }
+
     /// The binding names every capability in its first hello, with no
     /// probe connection (`IpcBinding::admin`). That is right only while
     /// every capability is a minor-0 capability of the major spoken; one a
     /// later minor brings fails here, and the capability rule's probe
-    /// (`LOCAL-IPC.md` §Version negotiation) must come back with it.
+    /// (`LOCAL-IPC.md` §Version negotiation) must come back with it. The
+    /// capabilities are walked through [`next`], whose exhaustive match
+    /// makes a new variant a compile error until it is in the chain.
     #[test]
     fn every_capability_is_named_in_a_first_hello() {
-        for capability in [
-            RequestedCapability::Events,
-            RequestedCapability::Commands,
-            RequestedCapability::EndpointsQuery,
-            RequestedCapability::AdminStatus,
-            RequestedCapability::AdminEndpoints,
-            RequestedCapability::AdminShutdown,
-            RequestedCapability::AdminTrust,
-            RequestedCapability::AdminPeers,
-        ] {
+        let mut at = Some(RequestedCapability::Events);
+        while let Some(capability) = at {
             assert_eq!(
                 capability.since(),
                 Since {
@@ -767,6 +777,7 @@ mod tests {
                 },
                 "{capability:?}"
             );
+            at = next(capability);
         }
     }
 }
