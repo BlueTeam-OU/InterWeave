@@ -2492,8 +2492,12 @@ impl Driver {
     /// `admin.trust.set {endpoint, peer, allowed}`: the peer into or out of
     /// BOTH members of the endpoint's own set, the first write creating it
     /// from what the endpoint admitted. Refused as the operator form is --
-    /// the local peer, the admission set's bound -- and past the sets' row
-    /// bound; superseded per (endpoint, peer); written before published.
+    /// an allow of the local peer, the admission set's bound -- and past
+    /// the sets' row bound; superseded per (endpoint, peer); written before
+    /// published. A REVOKE of the local peer is answered as any revoke, as
+    /// the operator form's is: a row for it that reached an own set (a
+    /// hand edit, an identity replaced) is removable through the API
+    /// (`a_revoke_of_the_local_peer_removes_its_row`).
     async fn set_endpoint_trust(
         &mut self,
         by: &Admission,
@@ -2502,7 +2506,7 @@ impl Driver {
         allowed: bool,
     ) -> Result<TrustChange, TransportError> {
         let entry = self.configured_endpoint(&endpoint)?;
-        if self.trust.local_peer() == Some(&peer) {
+        if allowed && self.trust.local_peer() == Some(&peer) {
             Self::audit_endpoint_set(&endpoint, &peer, allowed, "refused");
             return Err(TransportError::InvalidArgument);
         }

@@ -948,3 +948,51 @@ async fn without_a_state_directory_the_order_is_the_same() {
     drop(port);
     runtime.stop().await.expect("stops");
 }
+
+/// A REVOKE of the local peer from an own set holding it -- a hand edit
+/// put it there, which the load does not refuse -- is answered `Set` and
+/// removes the row, as the operator form answers its revoke `ok`
+/// (`LOCAL-IPC.md` §The endpoint dimension: the refusals are the operator
+/// form's). The control: an ALLOW of the local peer is still refused
+/// `InvalidArgument`, nothing written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_revoke_of_the_local_peer_removes_its_row() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let p = paths();
+    let (identity, local) = id();
+    let agent = ep("agent");
+    let set = serde_json::json!({ agent.as_str(): [local.as_str()] });
+    std::fs::write(
+        &p.overlay,
+        serde_json::json!({"enabled": {}, "inbound": set, "outbound": set}).to_string(),
+    )
+    .expect("written");
+    std::fs::set_permissions(&p.overlay, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    let runtime = ComposedRuntime::start(&identity, &profile(), options(&p))
+        .await
+        .expect("composes");
+    let port = admin(&runtime).await;
+    let holds_local = |p: &Profile| {
+        String::from_utf8(bytes(p).expect("the overlay"))
+            .expect("text")
+            .contains(local.as_str())
+    };
+    assert!(holds_local(&p), "the hand edit loaded with its row");
+    let before = bytes(&p);
+    assert_eq!(
+        port.set_endpoint_trust(agent.clone(), local.clone(), true)
+            .await,
+        Err(TransportError::InvalidArgument),
+        "the control: an allow of the local peer"
+    );
+    assert_eq!(bytes(&p), before, "nothing written");
+    assert_eq!(
+        port.set_endpoint_trust(agent.clone(), local.clone(), false)
+            .await,
+        Ok(TrustChange::Set),
+        "the revoke"
+    );
+    assert!(!holds_local(&p), "the row is removed");
+    drop(port);
+    runtime.stop().await.expect("stops");
+}
