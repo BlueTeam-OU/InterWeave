@@ -526,15 +526,24 @@ pub(super) fn handle_command(
             // destination and an infrastructure-only one is refused (D2)
             // before any socket; the gate's pairing of origin and
             // address is what refused it under `Manual` until now.
+            // THE CALLER NAMED THIS ROUTE (`Route::Named`): a circuit
+            // dial to the peer already in flight through the SAME relay
+            // is joined, `Ok` with nothing dialled; one through another
+            // relay is dialled, and so is one beside an open relayed
+            // connection -- a second path through another relay is
+            // `Dial`'s alone (`CONNECTIVITY.md` §12 and §25 item 2).
             let answer = attempt_dial(
                 swarm,
                 manager,
                 in_flight,
+                open,
                 &peer,
                 &address.to_string(),
                 super::dialing::command_origin(&address),
+                super::dialing::Route::Named,
                 now_ms,
-            );
+            )
+            .map(|_| ());
             let _ = reply.send(answer);
         }
         SwarmCommand::AddAddress {
@@ -595,7 +604,13 @@ pub(super) fn handle_command(
             // and is dialled only if no direct connection has landed
             // by then -- or at once when there is no direct candidate
             // to give a head-start to. A circuit address is a relay
-            // circuit dial (step 7), as on the `Dial` command.
+            // circuit dial (step 7), as on the `Dial` command. A circuit
+            // dial joins rather than being made while another circuit
+            // dial to the peer is in flight, and beside an open relayed
+            // connection no circuit leg is armed at all: the direct
+            // candidates are dialled alone, and with none the circuit
+            // routes join it -- `Ok` with nothing dialled, or the gate's
+            // refusal when it refuses them (`dial_peer`, `attempt_dial`).
             //
             // A RECONNECT asks for a connection, not a path: the check is
             // any open connection to the peer, not a direct data-plane
@@ -652,6 +667,7 @@ pub(super) fn handle_command(
                 swarm,
                 manager,
                 in_flight,
+                open,
                 races,
                 head_start_ms,
                 &peer,
@@ -953,6 +969,7 @@ pub(super) fn handle_command(
                         swarm,
                         manager,
                         in_flight,
+                        open,
                         races,
                         head_start_ms,
                         &peer,
@@ -1762,7 +1779,13 @@ fn buffer_kademlia_event(
 /// out by `preferred_addresses`, and every remaining one still passes the
 /// gate); a circuit route waits out the head-start behind them and is
 /// dialled only if no direct connection has landed by then -- or at once
-/// when there is no direct candidate to give a head-start to.
+/// when there is no direct candidate to give a head-start to. A circuit
+/// dial to the peer already in flight is joined rather than dialled
+/// again, here and when the head-start runs out (`attempt_dial`), and
+/// answers `Ok`; beside an open relayed connection no circuit leg is armed:
+/// the direct candidates are dialled alone, and with none the circuit
+/// routes join it -- `Ok` with nothing dialled, or the gate's refusal when
+/// it refuses them.
 ///
 /// The one dial `DialPeer` and a held send share, so the two cannot
 /// disagree on what "dial a known path" means.
@@ -1771,6 +1794,7 @@ pub(super) fn dial_peer(
     swarm: &mut GatedSwarm,
     manager: &mut ConnectionManager,
     in_flight: &InFlightTickets,
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
     races: &mut super::path_race::Races,
     head_start_ms: u64,
     peer: &TransportIdentity,
@@ -1793,29 +1817,53 @@ pub(super) fn dial_peer(
     let plan = super::path_race::plan(candidates);
     let mut answer = Err(DialRefusal::NoKnownAddress);
     for address in &plan.direct {
-        answer = attempt_dial(swarm, manager, in_flight, peer, address, origin, now_ms);
+        answer = attempt_dial(
+            swarm,
+            manager,
+            in_flight,
+            open,
+            peer,
+            address,
+            origin,
+            super::dialing::Route::Book,
+            now_ms,
+        )
+        .map(|_| ());
         if answer.is_ok() {
             break;
         }
     }
+    // BESIDE AN OPEN RELAYED CONNECTION the circuit leg is not armed: the
+    // relayed connection is the path it exists to get (`CONNECTIVITY.md`
+    // §12, ruled 2026-12-18), so the direct candidates are dialled alone,
+    // and with none admitted the circuit routes below join the open
+    // connection and answer `Ok` with nothing dialled -- or, refused by
+    // the gate, the refusal (`attempt_dial`).
+    // Pinned by `one_circuit_per_peer.rs`'s
+    // `a_dial_peer_beside_an_open_relayed_connection_dials_the_direct_route_alone`.
     if !plan.relayed.is_empty() {
         if answer.is_ok() {
-            races.defer(
-                peer.clone(),
-                now_ms.saturating_add(head_start_ms),
-                plan.relayed,
-            );
+            if !super::dialing::relayed_path_open(open, peer) {
+                races.defer(
+                    peer.clone(),
+                    now_ms.saturating_add(head_start_ms),
+                    plan.relayed,
+                );
+            }
         } else {
             for address in &plan.relayed {
                 answer = attempt_dial(
                     swarm,
                     manager,
                     in_flight,
+                    open,
                     peer,
                     address,
                     DialOrigin::RelayCircuit,
+                    super::dialing::Route::Book,
                     now_ms,
-                );
+                )
+                .map(|_| ());
                 if answer.is_ok() {
                     break;
                 }
