@@ -17,6 +17,67 @@
 // control reports its focus key through `focused`, which app.slint writes
 // to `focus-id`, and the keyboard mode a press sets through
 // `keyboard-mode`, which app.slint writes to `FocusMode.keyboard`.
+//
+// Two things here are not the identities' alone, because app.slint's
+// press areas need them and this file is the one they can both import:
+// the `Touch` global (the platform's slop, which Rust sets, and the
+// long-press time) and `PressArea`, the one touch area that acts on a
+// press. app.slint re-exports `Touch`, so Rust's `generated::Touch` is
+// unchanged.
+
+export global Touch {
+    in property <length> slop: 8px;
+    // The platform's long-press time (Android's
+    // ViewConfiguration.getLongPressTimeout): a press held this long within
+    // the slop opens a message's menu (swipe spec section 4).
+    in property <duration> long-press: 500ms;
+    // The system's animations are off: a press shows no ripple.
+    in property <bool> reduced-motion;
+}
+
+// The one touch area every press-to-act area in the client is: a press
+// acts only as a tap released within the slop of where it went down,
+// without having moved past it (swipe spec section 4). A drag that passes
+// the slop is a swipe or a scroll, whether or not the row offers one, and
+// does not press the control under it -- a drag along a Chats row once
+// opened and read the conversation it crossed (tests/pointer.rs,
+// `a_drag_from_a_rows_button_never_presses_it_and_a_tap_does` and
+// `a_drag_on_a_conversation_row_offering_no_swipe_opens_and_reads_nothing`;
+// tests/identities.rs, `a_drag_from_the_identity_switch_opens_nothing_and_a_tap_does` and its four siblings).
+// Slint turns a touch the system cancels (Android's Back gesture) into a
+// release at the cancel's position, which a plain `clicked` acts on; the
+// release is checked against the slop here, and a cancel that lands
+// within the slop of the press still taps. Inside a scrolling list the
+// press reaches it about 100 ms late, and a wander out and back before
+// then is not seen: the release is checked too, so only that is still a
+// tap.
+//
+// `clicked` is bound here and in no other element of ui/ (tests/compile.rs,
+// `clicked_is_bound_in_one_element_only`), so an area that acts on a
+// press is this one, `TapArea` (which draws the press) or a user of it.
+// It draws nothing. `down` is the press's start, where a press ends
+// keyboard mode; `tapped` is the tap.
+export component PressArea inherits TouchArea {
+    callback tapped();
+    callback down();
+    out property <bool> drifted;
+    function past-slop() -> bool {
+        abs(self.mouse-x - self.pressed-x) > Touch.slop
+            || abs(self.mouse-y - self.pressed-y) > Touch.slop
+    }
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down) {
+            self.drifted = false;
+            root.down();
+        }
+    }
+    moved => {
+        if (self.past-slop()) { self.drifted = true; }
+    }
+    clicked => {
+        if (!self.drifted && !self.past-slop()) { root.tapped(); }
+    }
+}
 
 // app.slint's colour roles, type scale and focus mode, handed in.
 export struct IdLook {
@@ -335,19 +396,18 @@ component IdTextButton inherits FocusScope {
     // while the button is not, and a press on it starts nothing and ends
     // keyboard mode at the down, as app.slint's ActionButton's twin does
     // (trace.rs `a_press_on_held_no_moves_no_focus_and_acts_on_nothing`
-    // presses that one). No test presses this one.
+    // presses that one). No test presses this one; tests/identities.rs
+    // presses the enabled PressArea below.
     TouchArea {
         enabled: !root.enabled-action;
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
         }
     }
-    TouchArea {
+    PressArea {
         enabled: root.enabled-action;
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
-        }
-        clicked => { root.pressed(); }
+        down => { root.keyboard-mode(false); }
+        tapped => { root.pressed(); }
     }
     FocusRing {
         x: -5px;
@@ -545,11 +605,9 @@ export component IdentitySwitch inherits FocusScope {
         visible: false;
         accessible-role: none;
     }
-    TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
-        }
-        clicked => { root.pressed(); }
+    PressArea {
+        down => { root.keyboard-mode(false); }
+        tapped => { root.pressed(); }
     }
     FocusRing {
         x: -5px;
@@ -731,11 +789,9 @@ component IdSwitcherRow inherits FocusScope {
             }
         }
     }
-    TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
-        }
-        clicked => { root.chosen(root.index); }
+    PressArea {
+        down => { root.keyboard-mode(false); }
+        tapped => { root.chosen(root.index); }
     }
     FocusRing {
         x: -5px;
@@ -781,8 +837,8 @@ export component IdentitySwitcher inherits Rectangle {
     in property <int> asked-seq;
     changed asked-seq => { root.go(root.asked); }
     // The scrim: a press on it closes the switcher.
-    TouchArea {
-        clicked => {
+    PressArea {
+        tapped => {
             root.keyboard-mode(false);
             root.closed();
         }
@@ -1051,8 +1107,8 @@ export component IdNote inherits FocusScope {
         }
     }
     // A press here is this stop's: the stop takes no focus on a press
-    // (focus-on-click) and the press ends keyboard mode, as a control's
-    // TapArea does. Placed, so it sizes nothing.
+    // (focus-on-click) and the press ends keyboard mode, as
+    // a control's PressArea does at its down. Placed, so it sizes nothing.
     // FocusHeading's is pressed by tests/press_focus.rs; this one is
     // not pressed by a test.
     TouchArea {
@@ -1216,11 +1272,9 @@ component IdListItem inherits FocusScope {
             IdAvatar { look: root.look; size: 40px; }
         }
     }
-    TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
-        }
-        clicked => { root.chosen(root.index); }
+    PressArea {
+        down => { root.keyboard-mode(false); }
+        tapped => { root.chosen(root.index); }
     }
     FocusRing {
         x: -5px;
