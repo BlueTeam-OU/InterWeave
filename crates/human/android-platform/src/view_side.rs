@@ -4406,4 +4406,117 @@ mod tests {
         assert!(ends > 1);
         assert_eq!(side.opening_turn(ends), None, "left once held its time");
     }
+
+    /// A direct conversation of the one identity held, for the share sheet.
+    fn shared_in() -> interweave_human_ui_model::ConversationKey {
+        interweave_human_ui_model::ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(
+                "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+            )
+            .expect("a PeerId"),
+            endpoint: Some(me()),
+        }
+    }
+
+    /// A view side running, the share sheet's Share pressed and handed to
+    /// the facade, as the root's turn hands it.
+    fn sharing() -> (ViewSide<Pushed, Blank>, OkButton) {
+        let (mut side, pushed) = pressable();
+        side.apply(ToView::Held(held())).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        pushed.borrow_mut().push(ViewEvent::Intent(
+            interweave_human_ui_model::Intent::ShareCard(shared_in()),
+        ));
+        assert_eq!(
+            side.side_mut().turn(),
+            vec![Command::ShareCard(shared_in())],
+            "control: handed over"
+        );
+        (side, pushed)
+    }
+
+    /// Contact-cards design 5.3, "The network service stopping or starting
+    /// under the sheet", and item 31 (i), as far as the models go: a Share
+    /// running at a stop is never told as one that sent nothing -- the
+    /// model the stop makes holds no Share (ui-slint's
+    /// `a_share_running_at_a_stop_closes_the_sheet_and_tells_nothing`
+    /// closes the sheet on it), and the stopped model the lock's stop
+    /// shows again holds it lost (the sheet closes as Cancel closes it).
+    /// Mutation (as run): `ModelSide::stop_front` failing a Share
+    /// `ServiceStopped` like any other command -- fails on "lost, not
+    /// sent".
+    #[test]
+    fn a_share_running_at_a_stop_is_never_told_as_sent_nothing() {
+        use interweave_human_ui_model::ShareState;
+        let (mut side, _) = sharing();
+        side.apply(ToView::Running(false)).expect("applied");
+        assert_eq!(
+            side.side().model().share_state(),
+            &ShareState::Idle,
+            "the model a stop makes holds no Share"
+        );
+        side.apply(ToView::AuthenticationNeeded(true))
+            .expect("applied");
+        assert_eq!(
+            side.side().model().share_state(),
+            &ShareState::Lost { key: shared_in() },
+            "the lock's stop: the stopped model, its Share lost, not sent"
+        );
+        assert_eq!(
+            side.side()
+                .model()
+                .share_state()
+                .not_sent_line(&shared_in()),
+            None
+        );
+    }
+
+    /// Design 5.3, the lock's stop: the stopped model shown again keeps
+    /// what the sheet showed -- the line of a Share that sent nothing
+    /// before the stop among it -- and a Share chosen on the kept sheet
+    /// while the service does not run ends at once as one that sent
+    /// nothing: the root's turn finds no facade to take it and fails it
+    /// to the model (`ViewSide::refused`). Mutation (as run): `refused`
+    /// failing the command `AnswerLost` -- fails on "sent nothing, at
+    /// once".
+    #[test]
+    fn a_share_chosen_while_stopped_under_the_lock_sends_nothing_at_once() {
+        use interweave_human_ui_model::ShareState;
+        let (mut side, pushed) = sharing();
+        side.apply(ToView::Update(
+            me(),
+            Box::new(Update::Failed {
+                command: Command::ShareCard(shared_in()),
+                why: Failure::CardNotSent,
+            }),
+        ))
+        .expect("applied");
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::AuthenticationNeeded(true))
+            .expect("applied");
+        assert!(
+            side.side()
+                .model()
+                .share_state()
+                .not_sent_line(&shared_in())
+                .is_some(),
+            "the lock's stop keeps the line"
+        );
+
+        pushed.borrow_mut().push(ViewEvent::Intent(
+            interweave_human_ui_model::Intent::ShareCard(shared_in()),
+        ));
+        for command in side.side_mut().turn() {
+            // As the root's turn does with a command no facade took.
+            side.refused(command);
+        }
+        assert!(
+            matches!(
+                side.side().model().share_state(),
+                ShareState::NotSent { key, .. } if key == &shared_in()
+            ),
+            "sent nothing, at once: {:?}",
+            side.side().model().share_state()
+        );
+    }
 }
