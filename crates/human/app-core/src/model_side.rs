@@ -722,11 +722,20 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// `now` (ms) is the moment the acts are taken: a notification's
     /// opening held behind `CardDiscardChanges` goes on at it when the
     /// person answers Close without saving
-    /// (`close_without_saving_carries_on_a_held_notification_opening`).
+    /// (`close_without_saving_carries_on_a_held_notification_opening`), and
+    /// one held behind a Share whose row has been made since goes on at it
+    /// first ([`Self::open_notification`]).
     pub fn take_identity_acts(&mut self, now: u64, mut send: impl FnMut(Crossing)) {
         // A replacement told done since the last take switches first: what
         // the person does next is the new identity's.
         self.replaced_now(&mut send);
+        // A notification's opening held behind a Share whose row is made
+        // since: carried out now, as if it had been opened at this moment
+        // (contact-cards design 5.3, "A notification opened while Share
+        // runs").
+        if let Some(opened) = self.model.take_opening_after_share() {
+            let _ = self.open_notification(opened, now, &mut send);
+        }
         for intent in self.surface.take_identity_intents() {
             if let IdentityIntent::TryAgain(key) = intent {
                 if let Some(identity) = self.held_endpoint(&key) {
@@ -1660,6 +1669,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// notification is held and asked first, so none of what follows is
     /// carried out until Close without saving answers it
     /// (`a_notification_that_switches_nothing_is_held_over_an_unsaved_edit`).
+    /// While the share sheet's Share runs every notification is held too,
+    /// with nothing asked, until the Share ends: carried out then if its
+    /// row was made, dropped if not (contact-cards design 5.3).
     /// The notification of another
     /// identity brings that identity in front through [`Self::switch`]
     /// with the transition under way, so the old front's drain, the
@@ -1681,6 +1693,16 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     ) -> bool {
         let Some(old) = self.identity.clone() else {
             return false;
+        };
+        // While the share sheet's Share runs the opening waits for its
+        // ending, with nothing asked and nothing changed: carried out by
+        // `take_identity_acts` once the row is made, dropped once nothing
+        // was sent (contact-cards design 5.3, "A notification opened while
+        // Share runs";
+        // `a_notification_opened_while_a_share_runs_waits_for_its_ending`).
+        let opened = match self.model.hold_opening_while_sharing(opened) {
+            Ok(()) => return true,
+            Err(opened) => opened,
         };
         let mut decided = self.model.identities().clone();
         let outcome = decided.open_notification(opened, self.surface.unsaved_edit(), now);
@@ -4968,6 +4990,103 @@ mod tests {
             assert_eq!(*log.borrow(), [shown]);
             log.borrow_mut().clear();
         }
+    }
+
+    /// Contact-cards design 5.3, "A notification opened while Share runs",
+    /// and section 9 item 31 (g): a notification of another identity, or
+    /// of the identity in front, opened while the share sheet's Share runs
+    /// waits with nothing asked, nothing shown and nothing crossed; once
+    /// the row is made it is carried out at the next take, as if opened
+    /// at that moment (the transition timed from then); once nothing was
+    /// sent it is dropped, the identity in front staying. Opened while the
+    /// line shows, it goes at once. Mutations (as run): the hold dropped
+    /// from `open_notification` -- fails on "held: nothing crossed";
+    /// `share_ended` keeping the opening whatever the ending -- fails on
+    /// "not sent: dropped"; the take not carrying it -- fails on "made:
+    /// carried".
+    #[test]
+    fn a_notification_opened_while_a_share_runs_waits_for_its_ending() {
+        let shared = || ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(
+                "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+            )
+            .expect("a PeerId"),
+            endpoint: Some(first()),
+        };
+        for (notice, carried) in [(second(), "front second"), (first(), "show front chats")] {
+            for made in [true, false] {
+                let log: Log = std::rc::Rc::default();
+                let mut side = person_side(&log);
+                let share = side
+                    .command_for(Intent::ShareCard(shared()))
+                    .expect("issued");
+                assert!(open(
+                    &mut side,
+                    NotificationOpened::Identity(key_of(&notice)),
+                    5
+                ));
+                act_at(&mut side, 9, Vec::new());
+                assert!(log.borrow().is_empty(), "held: nothing crossed");
+                assert!(!side.model().identities().discard_asked(), "nothing asked");
+                assert!(!side.model().identities().is_opening(), "no transition");
+                side.apply(if made {
+                    Update::Done(share)
+                } else {
+                    Update::Failed {
+                        command: share,
+                        why: Failure::CardNotSent,
+                    }
+                });
+                act_at(&mut side, 1_000, Vec::new());
+                if made {
+                    assert!(
+                        log.borrow().iter().any(|l| l == carried),
+                        "made: carried: {:?}",
+                        log.borrow()
+                    );
+                    if notice == second() {
+                        assert_eq!(side.front(), Some(&second()));
+                        assert_eq!(
+                            side.opening_turn(1_000),
+                            Some(1_000 + interweave_human_ui_model::SWITCHING_HOLD_MS),
+                            "timed from the moment it was carried"
+                        );
+                    }
+                } else {
+                    assert!(
+                        log.borrow().is_empty(),
+                        "not sent: dropped: {:?}",
+                        log.borrow()
+                    );
+                    assert_eq!(side.front(), Some(&first()), "the front stays");
+                    assert!(!side.model().identities().is_opening());
+                }
+                act_at(&mut side, 2_000, Vec::new());
+                let crossed = log.borrow().iter().filter(|l| *l == carried).count();
+                assert_eq!(crossed, usize::from(made), "once");
+            }
+        }
+
+        // The line shows: an opening goes at once.
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        let share = side
+            .command_for(Intent::ShareCard(shared()))
+            .expect("issued");
+        side.apply(Update::Failed {
+            command: share,
+            why: Failure::CardNotSent,
+        });
+        assert!(open(
+            &mut side,
+            NotificationOpened::Identity(key_of(&second())),
+            5
+        ));
+        assert!(
+            log.borrow().iter().any(|l| l == "front second"),
+            "at once: {:?}",
+            log.borrow()
+        );
     }
 
     /// The acts that switch nothing change what the front's model shows
