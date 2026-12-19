@@ -1214,9 +1214,14 @@ visibility of system status; heuristic 9, recovery).
     but without the sheet; focus is then where the window puts it when
     it shows that conversation again. The app learns that a stop is of
     this kind only once the restart is refused, after the stopped window
-    has already been drawn, so a rule that kept the sheet at this stop
-    alone would show the sheet over a window that cannot send, then
-    take it away or show it again. Closing the sheet at every stop costs
+    has already been drawn. A rule that kept the sheet only at this
+    kind of stop would therefore have to keep showing the sheet at every
+    stop until the kind is known, and for that time the sheet would
+    offer Share over a stopped window that cannot send. Once the kind
+    is known, the sheet would be taken away at a stop of any other
+    kind, and at a stop of this kind it would go on showing over the
+    conversation once that conversation is shown again. Closing the
+    sheet at every stop costs
     the person one step: they open the sheet again, and nothing they
     typed is lost, since the sheet holds no typed input (heuristic:
     error prevention, Nielsen 5; a Share is never offered where it
