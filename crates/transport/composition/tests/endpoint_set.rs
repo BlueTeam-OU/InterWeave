@@ -996,3 +996,92 @@ async fn a_revoke_of_the_local_peer_removes_its_row() {
     drop(port);
     runtime.stop().await.expect("stops");
 }
+
+/// THE ADMISSION SET IS CACHED, and every write that moves one of its
+/// sources is in it by the next reader: `admin.peers.list` lists the
+/// admission set (`CONNECTIVITY.md` section 19), as the swarm events'
+/// outcomes and the reconnect refusals read it. An endpoint allow, an
+/// operator allow, an endpoint revoke and a remove dropping an added
+/// endpoint's set each show at the next list; the empty list at the start
+/// is the control that nothing else puts a peer there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_trust_write_is_in_the_next_peer_list() {
+    use interweave_local_client_api::{AdminBinding as _, AdminCapability};
+    let p = paths();
+    let runtime = start(&p).await;
+    let port = runtime
+        .sessions()
+        .admin(
+            [
+                AdminCapability::Endpoints,
+                AdminCapability::Trust,
+                AdminCapability::Status,
+            ]
+            .into(),
+        )
+        .await
+        .expect("a port");
+    let listed = || async {
+        let mut peers: Vec<TransportIdentity> = port
+            .peers()
+            .await
+            .expect("the list")
+            .into_iter()
+            .map(|row| row.peer)
+            .collect();
+        peers.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        peers
+    };
+    let sorted = |mut peers: Vec<TransportIdentity>| {
+        peers.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        peers
+    };
+    let (_, x) = id();
+    let (_, y) = id();
+    let (_, z) = id();
+    assert_eq!(listed().await, Vec::<TransportIdentity>::new(), "the start");
+    assert_eq!(
+        port.set_endpoint_trust(ep("agent"), x.clone(), true).await,
+        Ok(TrustChange::Set)
+    );
+    assert_eq!(
+        listed().await,
+        std::slice::from_ref(&x),
+        "an endpoint allow"
+    );
+    assert_eq!(port.set_trust(y.clone(), true).await, Ok(TrustChange::Set));
+    assert_eq!(
+        listed().await,
+        sorted(vec![x.clone(), y.clone()]),
+        "an operator allow"
+    );
+    assert_eq!(
+        port.set_endpoint_trust(ep("agent"), x.clone(), false).await,
+        Ok(TrustChange::Set)
+    );
+    assert_eq!(
+        listed().await,
+        std::slice::from_ref(&y),
+        "an endpoint revoke"
+    );
+    let work = add_minted(&p, &port, "work").await;
+    assert_eq!(
+        port.set_endpoint_trust(work.clone(), z.clone(), true).await,
+        Ok(TrustChange::Set)
+    );
+    assert_eq!(
+        listed().await,
+        sorted(vec![y.clone(), z.clone()]),
+        "an added endpoint's allow"
+    );
+    assert!(
+        matches!(
+            port.remove_endpoint(work).await,
+            Ok(EndpointRemoveChange::Removed { .. })
+        ),
+        "the remove"
+    );
+    assert_eq!(listed().await, [y], "a remove drops its set");
+    drop(port);
+    runtime.stop().await.expect("stops");
+}

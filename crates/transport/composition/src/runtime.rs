@@ -616,22 +616,7 @@ impl ComposedRuntime {
             .with_added(endpoint_overlay.added().map(|e| &e.id));
         // Discovery offers the admission set: who may connect (ADR-0067 d.6).
         let admitted = composition.peer_trust.allowed_peers().cloned().collect();
-        // The operator inputs besides the bootstrap entries: a removed
-        // bootstrap address keeps its place in the operator set while one
-        // of these names the same route (ADR-0052 rule 9).
-        let operator_inputs: Vec<String> = composition
-            .substrate
-            .relay_client
-            .iter()
-            .flat_map(|c| c.static_relays.iter().map(|r| r.address.clone()))
-            .chain(
-                composition
-                    .substrate
-                    .autonat_client
-                    .iter()
-                    .flat_map(|c| c.static_servers.iter().map(|s| s.address.clone())),
-            )
-            .collect();
+        let operator_inputs = operator_inputs(&composition.substrate);
         // A WALL-CLOCK ANCHOR ADVANCED BY THE MONOTONIC CLOCK. The peer
         // cache persists these timestamps and compares them against its
         // TTL after a restart, so the origin must survive the process:
@@ -736,6 +721,8 @@ impl ComposedRuntime {
             paths: BTreeMap::new(),
             last_summary: None,
             clock: Box::new(clock),
+            // Refreshed from the sources below before the driver runs.
+            admitted: trust.clone(),
             trust,
             infrastructure,
             configured: configured_peers,
@@ -766,6 +753,7 @@ impl ComposedRuntime {
             refusals: ReconnectRefusals::default(),
             writes: LastWrites::new(order),
         };
+        driver.refresh_admitted();
         // THE FIRST ROUND RUNS HERE, BEFORE START RETURNS, not in the
         // driver: a session's send reads the substrate's book directly
         // (`swarm.commander()` above), not through the driver, so a
@@ -1148,7 +1136,8 @@ struct Driver {
     /// the operator form of `admin.trust.set` is made to (ADR-0032). Who
     /// may connect is the admission set, this list united with every
     /// endpoint's own sets (ADR-0067 decision 6): read it through
-    /// [`Driver::admitted`], never from this field.
+    /// [`Driver::admitted`], never from this field, and replace it only
+    /// through [`Driver::put_trust`], which refreshes that cache.
     trust: PeerTrustPolicy,
     /// The infrastructure set the profile configured, republished
     /// unchanged with every trust change: `admin.trust` does not reach it.
@@ -1166,8 +1155,21 @@ struct Driver {
     /// profile is what a moved overlay is composed over and validated.
     authored: ProfileConfig,
     /// The endpoint overlay as last written, normalised: the substrate's
-    /// endpoints are `authored`'s with it composed over them.
+    /// endpoints are `authored`'s with it composed over them. Replaced
+    /// only through [`Driver::put_endpoint_overlay`], which refreshes
+    /// [`Driver::admitted`].
     endpoint_overlay: EndpointOverlay,
+    /// The admission set as a policy, the ONE reader of who the gate has
+    /// state for (`CONNECTIVITY.md` section 19): the peer rows, the
+    /// recorded outcomes, the refusals' de-duplication and the class a
+    /// connectivity line names a peer by all read it. CACHED, since it is
+    /// read on every swarm event and every refused reconnect target and
+    /// derived from `trust`, `endpoint_overlay` and `authored`; set at
+    /// the start and by [`Driver::refresh_admitted`] wherever `trust` or
+    /// `endpoint_overlay` is replaced (`authored` never is), so it is
+    /// never older than its sources
+    /// (`tests/endpoint_set.rs`, `every_trust_write_is_in_the_next_peer_list`).
+    admitted: PeerTrustPolicy,
     /// Where the endpoint overlay is kept; `None` in a test construction.
     endpoint_overlay_file: Option<PathBuf>,
     /// The profile's paths, where an add reads its key file's header;
@@ -1337,13 +1339,10 @@ impl Driver {
         let observed_at = wall_ms();
         match event {
             SwarmEvent::Connected { peer, path } => {
-                crate::gate::connected(
-                    Who::of(&peer, &self.admitted(), &self.infrastructure),
-                    path,
-                );
+                crate::gate::connected(Who::of(&peer, &self.admitted, &self.infrastructure), path);
                 self.refusals.forget(&peer);
                 self.outcomes
-                    .record(&self.admitted(), &peer, LastOutcome::Connected);
+                    .record(&self.admitted, &peer, LastOutcome::Connected);
                 self.paths.insert(peer.clone(), path);
                 self.notices.connected(&peer, path, observed_at);
                 self.emit(TransportEvent::PeerConnected {
@@ -1365,7 +1364,7 @@ impl Driver {
             } => self.post_path_change(peer, previous, current, reason).await,
             SwarmEvent::Disconnected { peer, reason } => {
                 crate::gate::disconnected(
-                    Who::of(&peer, &self.admitted(), &self.infrastructure),
+                    Who::of(&peer, &self.admitted, &self.infrastructure),
                     reason,
                 );
                 self.paths.remove(&peer);
@@ -1389,11 +1388,11 @@ impl Driver {
                 ..
             } => {
                 crate::gate::dial_failed(
-                    Who::of(&peer, &self.admitted(), &self.infrastructure),
+                    Who::of(&peer, &self.admitted, &self.infrastructure),
                     class,
                 );
                 self.outcomes
-                    .record(&self.admitted(), &peer, LastOutcome::of_class(class));
+                    .record(&self.admitted, &peer, LastOutcome::of_class(class));
             }
             SwarmEvent::DialFailed {
                 peer: None, class, ..
@@ -1405,7 +1404,7 @@ impl Driver {
                 delay_ms,
                 peer_backoff,
             } => crate::gate::retry_scheduled(
-                Who::of(&peer, &self.admitted(), &self.infrastructure),
+                Who::of(&peer, &self.admitted, &self.infrastructure),
                 origin,
                 attempt,
                 delay_ms,
@@ -1413,11 +1412,11 @@ impl Driver {
             ),
             SwarmEvent::AddressQuarantined { peer, for_ms } => {
                 crate::gate::quarantined(
-                    Who::of(&peer, &self.admitted(), &self.infrastructure),
+                    Who::of(&peer, &self.admitted, &self.infrastructure),
                     for_ms,
                 );
                 self.outcomes
-                    .record(&self.admitted(), &peer, LastOutcome::IdentityMismatch);
+                    .record(&self.admitted, &peer, LastOutcome::IdentityMismatch);
             }
             SwarmEvent::ConnectivityChanged { .. }
             | SwarmEvent::RelayReservationChanged { .. }
@@ -1952,7 +1951,7 @@ impl Driver {
                     "admin.endpoints.{what}: the endpoint overlay is ahead of the runtime; \
                      the set takes effect at the next start"
                 );
-                self.endpoint_overlay = new.clone();
+                self.put_endpoint_overlay(new.clone());
                 return (Err(TransportError::Internal), false);
             }
         }
@@ -1961,7 +1960,7 @@ impl Driver {
             Err(e) => return (Err(e), unwritten),
         };
         if let Some(overlay) = overlay {
-            self.endpoint_overlay = overlay;
+            self.put_endpoint_overlay(overlay);
         }
         (Ok(answer), false)
     }
@@ -2335,14 +2334,24 @@ impl Driver {
             .map(|sources| sources.peers)
     }
 
-    /// The admission set as a policy, the ONE reader of who the gate has
-    /// state for (`CONNECTIVITY.md` section 19): the peer rows, the
-    /// recorded outcomes, the refusals' de-duplication and the class a
-    /// connectivity line names a peer by all ask it. The operator's list
-    /// alone past the set's bound, which every write refuses before it
-    /// publishes, so only a start can be there and it refuses first.
-    fn admitted(&self) -> PeerTrustPolicy {
-        self.admission().unwrap_or_else(|| self.trust.clone())
+    /// Recompute [`Self::admitted`] from its sources: the admission set,
+    /// or the operator's list alone past the set's bound, which every
+    /// write refuses before it publishes, so only a start can be there and
+    /// it refuses first.
+    fn refresh_admitted(&mut self) {
+        self.admitted = self.admission().unwrap_or_else(|| self.trust.clone());
+    }
+
+    /// Replace the endpoint overlay, and the admission set cached from it.
+    fn put_endpoint_overlay(&mut self, overlay: EndpointOverlay) {
+        self.endpoint_overlay = overlay;
+        self.refresh_admitted();
+    }
+
+    /// Replace the operator's list, and the admission set cached from it.
+    fn put_trust(&mut self, trust: PeerTrustPolicy) {
+        self.trust = trust;
+        self.refresh_admitted();
     }
 
     /// After a change from `before`: discovery offers the admission set,
@@ -2785,7 +2794,7 @@ impl Driver {
         }
         if changed {
             let before = self.admission();
-            self.trust = next;
+            self.put_trust(next);
             // What a revoke takes away is decided by the admission set:
             // a peer an endpoint's own set still holds stays connected
             // and is forgotten by nothing (ADR-0067 decision 6).
@@ -2799,7 +2808,7 @@ impl Driver {
     /// unknown, never shown as an empty set or a row of unknowns, which
     /// would read as "no peer" or "nothing holds this peer".
     async fn peer_rows(&mut self) -> Option<Vec<PeerGateRow>> {
-        let peers: Vec<TransportIdentity> = self.admitted().allowed_peers().cloned().collect();
+        let peers: Vec<TransportIdentity> = self.admitted.allowed_peers().cloned().collect();
         let gates = self.swarm.peer_gates(peers).await.ok()?;
         let rows = gates
             .into_iter()
@@ -2865,8 +2874,8 @@ impl Driver {
             };
             if let Some(refusal) = refusal {
                 let class = interweave_transport_libp2p::DialFailureClass::of_refusal(&refusal);
-                if self.refusals.changed(&self.admitted(), &peer, class) {
-                    let who = Who::of(&peer, &self.admitted(), &self.infrastructure);
+                if self.refusals.changed(&self.admitted, &peer, class) {
+                    let who = Who::of(&peer, &self.admitted, &self.infrastructure);
                     // A HELD ROUTE IS NAMED WITH ITS END, read from the
                     // gate that holds it; asked only when the refusal
                     // changes, as the line itself is.
@@ -2889,12 +2898,29 @@ impl Driver {
                     }
                 }
                 if let Some(outcome) = LastOutcome::of_refusal(&refusal) {
-                    self.outcomes.record(&self.admitted(), &peer, outcome);
+                    self.outcomes.record(&self.admitted, &peer, outcome);
                 }
             }
         }
         self.discovery.flush(now);
     }
+}
+
+/// The operator inputs besides the bootstrap entries: a removed
+/// bootstrap address keeps its place in the operator set while one of
+/// these names the same route (ADR-0052 rule 9).
+fn operator_inputs(substrate: &interweave_transport_libp2p::SubstrateConfig) -> Vec<String> {
+    substrate
+        .relay_client
+        .iter()
+        .flat_map(|c| c.static_relays.iter().map(|r| r.address.clone()))
+        .chain(
+            substrate
+                .autonat_client
+                .iter()
+                .flat_map(|c| c.static_servers.iter().map(|s| s.address.clone())),
+        )
+        .collect()
 }
 
 /// The endpoint overlay over `configured`, normalised, what normalising
