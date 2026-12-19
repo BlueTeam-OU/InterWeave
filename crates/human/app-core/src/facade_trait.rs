@@ -38,7 +38,7 @@ pub trait Facade {
         now: u64,
     ) -> impl Future<Output = Option<Routed>>;
     /// [`Self::execute`] for a command pressed at `asked_at` and taken up
-    /// at `now`, on the caller's clock: the own card's Save is bound to
+    /// at `now`, on the caller's clock: the own card's Save and a Share are bound to
     /// [`crate::CHANGE_QUEUE_WAIT_MS`] from the press. A facade that
     /// bounds no command by its press takes `asked_at` as `now`.
     fn execute_asked(

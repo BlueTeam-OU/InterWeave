@@ -358,6 +358,14 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// ([`crate::test_hooks::OWN_SAVE_HOLD_FILE_VARIABLE`]).
     #[cfg(feature = "test-hooks")]
     own_save_hold: Option<std::path::PathBuf>,
+    /// The share sheet's Shares not yet ended, in the order chosen: the
+    /// front is taken up at once when it can be, else by the turns, and
+    /// each ends once (`share_asks_due`).
+    share_asks: VecDeque<ShareAsk>,
+    /// TEST/DEBUG BUILDS ONLY: the share sheet's hook files. Boxed: the
+    /// side is held inside futures that clippy's `large_futures` bounds.
+    #[cfg(feature = "test-hooks")]
+    share_hooks: Box<ShareHooks>,
     /// How many stored rows have been read and decoded ([`Self::rows_read`]).
     rows_read: u64,
     /// The card rows a page set aside that were already told as
@@ -542,6 +550,52 @@ enum OwnPhoto {
     Preparing(Preparing),
 }
 
+/// A Share of the own card (contact-cards design 5.3, "While Share
+/// runs"), not yet ended.
+///
+/// Its queue bound is decided at take-up, as a Save's is: one not
+/// started [`crate::CHANGE_QUEUE_WAIT_MS`] after its press is dropped
+/// before anything is written and ends [`Failure::NotStarted`]
+/// (`a_share_not_started_within_its_bound_is_dropped_and_writes_nothing`).
+/// Once started, it ends when its work does: its row made and told
+/// `Done`, or nothing sent and told `Failed`.
+struct ShareAsk {
+    /// [`Command::ShareCard`] or [`Command::ShareCardWithoutPhoto`].
+    command: Command,
+    /// When the person chose it, on the caller's clock.
+    asked_at: u64,
+    /// When its work started, once it has: its bound no longer applies.
+    started_at: Option<u64>,
+}
+
+/// TEST/DEBUG BUILDS ONLY: the files the share sheet's hooks read.
+#[cfg(feature = "test-hooks")]
+struct ShareHooks {
+    /// Holds the Shares from starting while it exists
+    /// ([`crate::test_hooks::SHARE_START_HOLD_FILE_VARIABLE`]).
+    start_hold: Option<std::path::PathBuf>,
+    /// Holds a started Share's work and says how it ends
+    /// ([`crate::test_hooks::SHARE_HOLD_FILE_VARIABLE`]).
+    work_hold: Option<std::path::PathBuf>,
+    /// Names a lower payload limit, read at each turn
+    /// ([`crate::test_hooks::PAYLOAD_LIMIT_FILE_VARIABLE`]).
+    payload_limit: Option<std::path::PathBuf>,
+}
+
+/// What a started Share's work does now, under a test's hold: always
+/// [`Self::Run`] in a build without the hooks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShareWork {
+    /// It runs: its row is made, or it sends nothing as the client says.
+    Run,
+    /// It waits, nothing written.
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+    Held,
+    /// It ends having sent nothing, nothing written.
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+    Nothing,
+}
+
 /// A Save of the own card, not yet written.
 ///
 /// Its queue bound (contact-cards design 5.2) is decided once, at the
@@ -696,6 +750,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             own_photo_hold: crate::test_hooks::env_own_photo_hold_file(),
             #[cfg(feature = "test-hooks")]
             own_save_hold: crate::test_hooks::env_own_save_hold_file(),
+            share_asks: VecDeque::new(),
+            #[cfg(feature = "test-hooks")]
+            share_hooks: Box::new(ShareHooks {
+                start_hold: crate::test_hooks::env_share_start_hold_file(),
+                work_hold: crate::test_hooks::env_share_hold_file(),
+                payload_limit: crate::test_hooks::env_payload_limit_file(),
+            }),
             rows_read: 0,
             told_set_aside: ToldRows::default(),
             settings_acts: VecDeque::new(),
@@ -741,6 +802,31 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     #[cfg(feature = "test-hooks")]
     pub fn hold_own_saves_while(&mut self, file: Option<std::path::PathBuf>) {
         self.own_save_hold = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: hold the Shares from starting while `file`
+    /// exists, as [`crate::test_hooks::SHARE_START_HOLD_FILE_VARIABLE`]
+    /// names one; `None` lifts it.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_share_starts_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.share_hooks.start_hold = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: hold a started Share's work while `file`
+    /// exists, ended as it says, as
+    /// [`crate::test_hooks::SHARE_HOLD_FILE_VARIABLE`] names one; `None`
+    /// lifts it.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_shares_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.share_hooks.work_hold = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: read the payload limit from `file` at each
+    /// turn, as [`crate::test_hooks::PAYLOAD_LIMIT_FILE_VARIABLE`] names
+    /// one; `None` lifts it at the next turn.
+    #[cfg(feature = "test-hooks")]
+    pub fn limit_payload_from(&mut self, file: Option<std::path::PathBuf>) {
+        self.share_hooks.payload_limit = file;
     }
 
     /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): lay
@@ -1544,6 +1630,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         {
             self.race_held_due(now);
             updates.append(&mut self.raced);
+            // Read at every turn, the fit left as it was told: the sheet
+            // keeps the form it showed, as under a limit lowered while it
+            // is open (acceptance 31 (d)).
+            let limit = crate::test_hooks::payload_limit(self.share_hooks.payload_limit.as_deref());
+            self.client.limit_payload_for_test(limit);
         }
         self.key_view_due(&mut updates);
         self.card_rows_due(&mut updates);
@@ -1578,6 +1669,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             updates.push(Update::Diagnostics(diagnostics));
         }
         self.own_photo_turn(now, &mut updates);
+        Box::pin(self.share_asks_due(now, &mut updates)).await;
         // After the events, so a session that became ready in this turn
         // measures on its PeerId now.
         self.card_fit_due(&mut updates);
@@ -1789,6 +1881,125 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         false
     }
 
+    /// A Share chosen at `asked_at`, queued behind any not yet ended and
+    /// decided now as far as it can be (`share_asks_due`); a fit still
+    /// owed is told with it.
+    async fn share_command(
+        &mut self,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+        updates: &mut Vec<Update>,
+    ) {
+        self.share_asks.push_back(ShareAsk {
+            command,
+            asked_at,
+            started_at: None,
+        });
+        Box::pin(self.share_asks_due(now, updates)).await;
+        self.card_fit_due(updates);
+    }
+
+    /// Decide the Shares at the queue's front, in their order, each ending
+    /// once (contact-cards design 5.3, "While Share runs"). One not
+    /// started [`crate::CHANGE_QUEUE_WAIT_MS`] or more after its press is
+    /// dropped, nothing written, and ends [`Failure::NotStarted`] -- the
+    /// bound judged before any hold, so a held one is dropped at it too;
+    /// one held from starting waits, and the ones behind it; one started
+    /// runs its work, `Done` once its row is made. A Share that sent
+    /// nothing has the card measured again before its `Failed`, so the
+    /// form the sheet shows next and the line its ending gives come from
+    /// one answer
+    /// (`a_share_that_sends_nothing_is_told_its_fit_before_its_failure`).
+    async fn share_asks_due(&mut self, now: u64, updates: &mut Vec<Update>) {
+        loop {
+            let start_held = self.share_start_held();
+            let Some(front) = self.share_asks.front_mut() else {
+                break;
+            };
+            let mut why = None;
+            if front.started_at.is_none() {
+                if now.saturating_sub(front.asked_at) >= crate::CHANGE_QUEUE_WAIT_MS {
+                    why = Some(Failure::NotStarted);
+                } else if start_held {
+                    break;
+                } else {
+                    front.started_at = Some(now);
+                }
+            }
+            if why.is_none() {
+                let started_at = self
+                    .share_asks
+                    .front()
+                    .and_then(|ask| ask.started_at)
+                    .unwrap_or(now);
+                match self.share_work_held(started_at, now) {
+                    ShareWork::Held => break,
+                    ShareWork::Nothing => why = Some(Failure::CardNotSent),
+                    ShareWork::Run => {}
+                }
+            }
+            let Some(ShareAsk { command, .. }) = self.share_asks.pop_front() else {
+                break;
+            };
+            let ended = match (why, &command) {
+                (Some(why), _) => Err(why),
+                (None, Command::ShareCard(key)) => {
+                    Box::pin(self.share_card(key, true, now, updates)).await
+                }
+                (None, Command::ShareCardWithoutPhoto(key)) => {
+                    Box::pin(self.share_card(key, false, now, updates)).await
+                }
+                (None, _) => Err(Failure::Refused),
+            };
+            match ended {
+                Ok(()) => {
+                    self.card_fit_due(updates);
+                    updates.push(Update::Done(command));
+                }
+                Err(why) => {
+                    self.card_fit = FitDue::Owed;
+                    self.card_fit_due(updates);
+                    updates.push(Update::Failed { command, why });
+                }
+            }
+        }
+    }
+
+    /// Whether a test holds the Shares from starting
+    /// ([`crate::test_hooks::SHARE_START_HOLD_FILE_VARIABLE`]): never in a
+    /// build without the hooks.
+    #[cfg(feature = "test-hooks")]
+    fn share_start_held(&self) -> bool {
+        self.share_hooks
+            .start_hold
+            .as_ref()
+            .is_some_and(|file| file.exists())
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    #[allow(clippy::unused_self, reason = "the hooked build reads its own")]
+    const fn share_start_held(&self) -> bool {
+        false
+    }
+
+    /// What a test's hold says of a Share started at `started_at`
+    /// ([`crate::test_hooks::SHARE_HOLD_FILE_VARIABLE`]): always run in a
+    /// build without the hooks.
+    #[cfg(feature = "test-hooks")]
+    fn share_work_held(&self, started_at: u64, now: u64) -> ShareWork {
+        crate::test_hooks::share_released(
+            self.share_hooks.work_hold.as_deref(),
+            now.saturating_sub(started_at),
+        )
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    #[allow(clippy::unused_self, reason = "the hooked build reads its own")]
+    const fn share_work_held(&self, _started_at: u64, _now: u64) -> ShareWork {
+        ShareWork::Run
+    }
+
     /// The own card's photo and its Save (contact-cards design 5.2).
     fn own_card_command(
         &mut self,
@@ -1951,7 +2162,10 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// `Failed` is told here when its turn comes at once, else by the
     /// later [`Self::turn`] that writes it or drops it
     /// (`own_saves_due`; app-core `tests/cards.rs`
-    /// `a_save_that_waited_past_its_bound_is_dropped_and_writes_nothing`).
+    /// `a_save_that_waited_past_its_bound_is_dropped_and_writes_nothing`),
+    /// and so are [`Command::ShareCard`] and
+    /// [`Command::ShareCardWithoutPhoto`] (`share_asks_due`;
+    /// `a_share_not_started_within_its_bound_is_dropped_and_writes_nothing`).
     pub async fn execute(&mut self, command: Command, now: u64) -> Vec<Update> {
         self.execute_asked(command, now, now).await
     }
@@ -1959,7 +2173,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// [`Self::execute`] for a command pressed at `asked_at` and taken up
     /// at `now`, on the caller's clock: the own card's Save is bound to
     /// [`crate::CHANGE_QUEUE_WAIT_MS`] from the press, as an identity act is
-    /// (`OwnSave`). Every other command ignores `asked_at`.
+    /// (`OwnSave`), and so is a Share (`ShareAsk`). Every other command
+    /// ignores `asked_at`.
     pub async fn execute_asked(
         &mut self,
         command: Command,
@@ -2124,11 +2339,12 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 }
                 Ok(())
             }
-            Command::ShareCard(key) => {
-                Box::pin(self.share_card(key, true, now, &mut updates)).await
-            }
-            Command::ShareCardWithoutPhoto(key) => {
-                Box::pin(self.share_card(key, false, now, &mut updates)).await
+            // A Share is told `Done` or `Failed` where it ends, once
+            // (`share_asks_due`): here when it can start and end now, else
+            // by the turn that ends it.
+            Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_) => {
+                Box::pin(self.share_command(command.clone(), asked_at, now, &mut updates)).await;
+                return updates;
             }
             // A Save is told `Done` or `Failed` where it ends, once
             // (`own_saves_due`): never here, at the press, before its write.

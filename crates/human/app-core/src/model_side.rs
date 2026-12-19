@@ -1844,11 +1844,23 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     }
 
     /// The failing of [`Self::fail_in_flight`] for the model held in the
-    /// front's fields: its commands in flight failed.
+    /// front's fields: its commands in flight failed. A command in flight
+    /// was handed to the root, which fails one no facade took before this
+    /// runs (desktop's `end_what_waits`, Android's `ViewSide::refused`), so
+    /// what is left was taken and its answer lost: a Share among them may
+    /// have made its row, which is written in one transaction, and is told
+    /// [`Failure::AnswerLost`], never as a Share that sent nothing
+    /// (`a_share_in_flight_at_a_stop_closes_the_sheet_and_says_nothing`).
     fn stop_front(&mut self) {
         let in_flight: Vec<InFlight> = self.in_flight.drain().collect();
         for waiting in in_flight {
             match waiting {
+                InFlight::Other(
+                    command @ (Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_)),
+                ) => self.apply(Update::Failed {
+                    command,
+                    why: Failure::AnswerLost,
+                }),
                 InFlight::Other(command) => self.apply(Update::Failed {
                     command,
                     why: Failure::ServiceStopped,
@@ -2187,6 +2199,28 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         });
     }
 
+    /// A Share ended: `Done` (`why` `None`) only once its row is made
+    /// (`FacadeSide`'s `share_asks_due`), what the sheet closes on;
+    /// [`Failure::AnswerLost`], a stop took its answer and the store says
+    /// whether its row was made, so the sheet says neither; any other
+    /// `Failed`, nothing was sent -- [`Failure::ServiceStopped`] included,
+    /// which a root tells of a Share no facade ever took -- and the sheet
+    /// says so (contact-cards design 5.3). Any other command changes
+    /// nothing here.
+    fn share_told(&mut self, command: &Command, why: Option<Failure>) {
+        if !matches!(
+            command,
+            Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_)
+        ) {
+            return;
+        }
+        match why {
+            None => self.model.share_ended(true),
+            Some(Failure::AnswerLost) => self.model.share_lost(),
+            Some(_) => self.model.share_ended(false),
+        }
+    }
+
     fn apply_update(&mut self, update: Update) {
         match update {
             Update::Started(start) => self.started(*start),
@@ -2334,10 +2368,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             Update::Done(command) => {
                 self.in_flight.remove(&InFlight::of(&command));
                 self.own_save_told(&command, None);
+                self.share_told(&command, None);
             }
             Update::Failed { command, why } => {
                 self.in_flight.remove(&InFlight::of(&command));
                 self.own_save_told(&command, Some(why));
+                self.share_told(&command, Some(why));
                 // A Join that ends failed -- the store unread, or no
                 // service to carry it -- ends on the Join page too; one
                 // already ended is not running, and this changes nothing.
@@ -2909,8 +2945,21 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 self.model.key_step_closed();
                 return None;
             }
-            Intent::ShareCard(key) => Command::ShareCard(key),
-            Intent::ShareCardWithoutPhoto(key) => Command::ShareCardWithoutPhoto(key),
+            // The sheet is held until the Share's ending says how it went
+            // (`share_told`); a second Share while one runs asks nothing
+            // (contact-cards design 5.3, "While Share runs").
+            Intent::ShareCard(key) => {
+                if !self.model.share_started(&key, false) {
+                    return None;
+                }
+                Command::ShareCard(key)
+            }
+            Intent::ShareCardWithoutPhoto(key) => {
+                if !self.model.share_started(&key, true) {
+                    return None;
+                }
+                Command::ShareCardWithoutPhoto(key)
+            }
             Intent::ShareSheetLeft => {
                 self.model.share_sheet_left();
                 return None;
@@ -3029,6 +3078,102 @@ mod tests {
         fn open(&mut self, _destination: &str) {}
         fn ask_network_access(&mut self) {}
         fn authenticate(&mut self) {}
+    }
+
+    /// A direct conversation with a fixed peer on the `human` route.
+    fn shared_with() -> ConversationKey {
+        ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(
+                "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+            )
+            .expect("a PeerId"),
+            endpoint: Some(endpoint_id("human")),
+        }
+    }
+
+    /// Contact-cards design 5.3: a Share's command starts it in the model,
+    /// a second asks nothing while it runs, and its `Done` or `Failed` ends
+    /// it. Mutations (as run): `command_for` not asking `share_started`
+    /// -- fails on "a second Share asks nothing"; `share_told` dropped from
+    /// `Failed` -- fails on "not sent".
+    #[test]
+    fn a_shares_command_starts_it_and_its_ending_ends_it() {
+        let mut side = ModelSide::new(Nothing, Nothing);
+        let key = shared_with();
+        let share = side
+            .command_for(Intent::ShareCard(key.clone()))
+            .expect("issued");
+        assert!(side.model().share_state().running_in(&key));
+        assert!(
+            side.command_for(Intent::ShareCardWithoutPhoto(key.clone()))
+                .is_none(),
+            "a second Share asks nothing"
+        );
+        side.apply(Update::Failed {
+            command: share,
+            why: Failure::CardNotSent,
+        });
+        assert!(
+            matches!(
+                side.model().share_state(),
+                interweave_human_ui_model::ShareState::NotSent { .. }
+            ),
+            "not sent"
+        );
+        let share = side
+            .command_for(Intent::ShareCard(key.clone()))
+            .expect("again");
+        side.apply(Update::Done(share));
+        assert_eq!(
+            side.model().share_state(),
+            &interweave_human_ui_model::ShareState::Made { key }
+        );
+    }
+
+    /// The coordinator's correction to j343: a Share a facade took and
+    /// whose answer a stop took away may have made its row, so it is told
+    /// `AnswerLost` and the sheet says neither (`Lost`); a Share no facade
+    /// ever took, which a root fails as `ServiceStopped` before the sweep
+    /// (desktop's `end_what_waits`, Android's `ViewSide::refused`), sent
+    /// nothing and leaves `ShareCardNotSent`. Mutations (as run): the share
+    /// arm dropped from `stop_front` -- fails on "lost at the stop: no
+    /// line"; `share_told` taking `ServiceStopped` as lost -- fails on
+    /// "never taken: not sent".
+    #[test]
+    fn a_share_in_flight_at_a_stop_closes_the_sheet_and_says_nothing() {
+        let key = shared_with();
+        let mut side = ModelSide::new(Nothing, Nothing);
+        let _ = side
+            .command_for(Intent::ShareCard(key.clone()))
+            .expect("issued");
+        side.stopped();
+        assert_eq!(
+            side.model().share_state(),
+            &interweave_human_ui_model::ShareState::Lost { key: key.clone() },
+            "lost at the stop: no line"
+        );
+        assert!(side.take_problems().contains(&Problem::Command {
+            command: Command::ShareCard(key.clone()),
+            why: Failure::AnswerLost,
+        }));
+
+        let mut side = ModelSide::new(Nothing, Nothing);
+        let share = side
+            .command_for(Intent::ShareCard(key.clone()))
+            .expect("issued");
+        // As a root fails one it could not hand over, then the sweep.
+        side.apply(Update::Failed {
+            command: share,
+            why: Failure::ServiceStopped,
+        });
+        side.fail_in_flight();
+        assert!(
+            matches!(
+                side.model().share_state(),
+                interweave_human_ui_model::ShareState::NotSent { .. }
+            ),
+            "never taken: not sent"
+        );
     }
 
     /// Each model side made tells its surface, once, that a fresh model
