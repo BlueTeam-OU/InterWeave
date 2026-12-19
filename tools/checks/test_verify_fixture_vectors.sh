@@ -680,6 +680,65 @@ PY
 )"
 [[ "$bound_out" == *"S plus the group order reaches 2^253"* ]] && ok "S plus the group order at 2^253 is refused" || bad "the 2^253 bound: $bound_out"
 
+# ── a real file copied, with its ADR anchors, to mutate one rule at a time ─
+FIX="$SCRIPT_DIR/../../fixtures"
+copy_fixture() {
+    local r="$1" rel="$2"
+    mkdir -p "$r/fixtures/$(dirname "$rel")" "$r/architecture/adr"
+    cp "$FIX/$rel" "$r/fixtures/$rel"
+    python3 -c "
+import json,sys
+for n in json.load(open(sys.argv[1])).get('adr', []):
+    open(sys.argv[2] + '/' + n + '-anchor.md', 'w').close()" "$FIX/$rel" "$r/architecture/adr"
+}
+# Edit vector NAME of the copied file with a python statement over `v`.
+mutate() {
+    python3 -c "
+import json,sys,hashlib
+p=sys.argv[1]; d=json.load(open(p)); v={x['name']:x for x in d['vectors']}[sys.argv[2]]
+exec(sys.argv[3])
+json.dump(d, open(p,'w'))" "$@"
+}
+
+# ── an EndpointId vector's stated seed is its key's ──────────────────────
+EID="endpoints/endpoint-id-derivation-v2.json"
+R="$TMP/eid-ok"; copy_fixture "$R" "$EID"
+[ "$(run_code "$R")" = "0" ] && ok "the EndpointId vectors recompute, seeds included" || bad "the copy should pass: $(run "$R")"
+R="$TMP/eid-seed"; copy_fixture "$R" "$EID"
+mutate "$R/fixtures/$EID" derive-seed-0x01-repeated "v['seed_hex']='02'*32"
+out="$(run "$R")"
+[ "$(run_code "$R")" = "1" ] && [[ "$out" == *"not the stated TEST-ONLY seed's"* ]] && ok "a seed that does not give the stated key is refused" || bad "a drifted seed should fail: $out"
+R="$TMP/eid-preimage"; copy_fixture "$R" "$EID"
+# Seed, key and id all agree with each other; only the preimage differs.
+mutate "$R/fixtures/$EID" derive-seed-sha256-of-interweave-endpoint-id-vector-1 "
+import importlib.util
+s=importlib.util.spec_from_file_location('c','$CHECK'); c=importlib.util.module_from_spec(s); s.loader.exec_module(c)
+seed=hashlib.sha256(b'another preimage').digest(); key=c._ed25519_public_key(seed)
+v['seed_hex']=seed.hex(); v['public_key_hex']=key.hex(); v['expected_endpoint_id']=c._base58btc(c.ENDPOINT_ID_DERIVED_PREFIX+key)"
+out="$(run "$R")"
+[ "$(run_code "$R")" = "1" ] && [[ "$out" == *"seed is not SHA-256 of"* ]] && ok "a hashed seed whose preimage is not the stated one is refused" || bad "a wrong preimage should fail: $out"
+
+# ── config cross-field: each entry rule refuses on its own ───────────────
+# The real file's `minimal-valid`, broken one rule at a time: each must
+# drift from its stored `valid: true`, so deleting a rule fails its case.
+CFG="config/config-v2-cross-field.json"
+R="$TMP/cfg-ok"; copy_fixture "$R" "$CFG"
+[ "$(run_code "$R")" = "0" ] && ok "the config vectors recompute" || bad "the copy should pass: $(run "$R")"
+cfg_refuses() {
+    local label="$1" edit="$2"
+    R="$TMP/cfg-$label"; copy_fixture "$R" "$CFG"
+    mutate "$R/fixtures/$CFG" minimal-valid "e=v['config']['endpoints']['entries']; $edit"
+    out="$(run "$R")"
+    [ "$(run_code "$R")" = "1" ] && [[ "$out" == *"minimal-valid"* ]] && ok "an entry with $label is refused" || bad "an entry with $label should be refused: $out"
+}
+cfg_refuses "the retired id member" "e[0]['id']='human'"
+# A derived id with another suffix: its stem would pass, only the name's
+# shape refuses it.
+cfg_refuses "a key that is no EndpointId file name" "e[0]['key']=e[0]['key'][:-4]+'.pem'"
+cfg_refuses "a key whose stem is no derived id" "e[0]['key']='12D3KooW'+'z'*44+'.key'"
+cfg_refuses "an alias outside the grammar" "e[0]['alias']='Human'"
+cfg_refuses "an alias taken" "e[1]['alias']='human'"
+
 # ── usage ────────────────────────────────────────────────────────────────
 [ "$(run_code "$TMP/nothing-here")" = "2" ] && ok "a missing fixtures/ exits 2" || bad "missing tree should exit 2"
 help_out="$(python3 "$CHECK" --help 2>/dev/null)"
