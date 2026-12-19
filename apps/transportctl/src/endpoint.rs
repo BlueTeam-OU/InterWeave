@@ -171,6 +171,13 @@ fn init(name: &str, alias: Option<&EndpointAlias>, json: bool) -> Result<String,
     match ProfileConfig::load_document(&paths) {
         Ok(config) => {
             if let Some(taken) = entry_with_alias(&paths, &config, alias) {
+                // A key a cut-short or failed publish left, whose entry the
+                // operator has since written from the id said on stderr: the
+                // rerun that run promised finishes the publish. Only when the
+                // pending key IS the entry's; another key is the refusal.
+                if pending_key_is(&paths, alias, &taken.id) {
+                    return init_with_alias(&paths, alias, json);
+                }
                 let refusal = Failure::Refused(format!(
                     "the alias '{alias}' is taken: the entry with key {} carries it",
                     taken.key_file_name()
@@ -185,6 +192,17 @@ fn init(name: &str, alias: Option<&EndpointAlias>, json: bool) -> Result<String,
         ),
     }
     init_with_alias(&paths, alias, json)
+}
+
+/// Whether the pending key `init --alias` left for `alias` is there and
+/// derives `id`. One that is absent, unreadable or not a key this command
+/// minted is not: the caller's refusal stands.
+fn pending_key_is(paths: &ProfilePaths, alias: &EndpointAlias, id: &EndpointId) -> bool {
+    let pending = endpoint_key::pending_key_path(paths, alias);
+    let Ok(Some(line)) = read_private_within(&pending, paths.boundary(), MAX_RECORD_BYTES) else {
+        return false;
+    };
+    pending_id(&Zeroizing::new(line), &pending.display().to_string()).is_ok_and(|p| &p == id)
 }
 
 /// `init --alias`: the key, then the carry, then the key's name.

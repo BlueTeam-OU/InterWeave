@@ -1504,6 +1504,41 @@ fn init_finishes_when_the_key_is_under_both_names() {
     assert_eq!(other.minted().len(), 2, "both kept");
 }
 
+/// A publish that failed or was cut short leaves the pending key; the
+/// operator writes the entry from the id said on stderr, and the rerun
+/// finishes the publish rather than refusing the alias as taken, naming a
+/// key file that does not exist. The control: an entry for the alias with
+/// another key's id is still refused, and the pending key is untouched.
+#[test]
+fn init_rerun_beside_the_written_entry_finishes_a_stranded_pending_key() {
+    let home = Home::new();
+    let id = home.plant_pending();
+    home.claude_entry(&id);
+    home.plant_overlay(FROZEN_OVERLAY);
+    let (printed_id, lines) = printed(&home.run(&["endpoint", "init", "--alias", "claude"]));
+    assert_eq!(printed_id, id);
+    assert_eq!(lines.last().map(String::as_str), Some("alias: claude"));
+    assert_eq!(home.minted(), [format!("{}.key", id.as_str())]);
+    assert!(!home.claude_enabled_as_loaded(&id), "the carry ran");
+    assert!(matches!(
+        loaded_state(&home, &id),
+        EndpointKeyState::Present { .. }
+    ));
+
+    let other = Home::new();
+    other.plant_pending();
+    let elsewhere = EndpointId::from_ed25519_public(&test_key(34).1);
+    other.claude_entry(&elsewhere);
+    let out = other.run(&["endpoint", "init", "--alias", "claude"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stdout));
+    assert!(
+        text(&out.stderr).contains("is taken"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(other.minted(), [".pending-claude.key".to_owned()]);
+}
+
 /// A carry that fails in `init` leaves the pending file, so the rerun
 /// finds the same key; the control is the rerun finishing once the
 /// overlay is settled.
