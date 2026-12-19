@@ -4623,7 +4623,8 @@ impl View {
         window.set_has_pending(pending.is_some());
         window.set_pending_text(pending.unwrap_or_default().into());
         let (outcome, count) = settings.outcome();
-        if count != self.trust_announced {
+        let new_outcome = count > self.trust_announced;
+        if new_outcome {
             self.trust_outcome_on = self.page;
         }
         // A trust step's outcome is its block's to say, wherever it lands;
@@ -4642,11 +4643,12 @@ impl View {
         let entry = matches!(outcome, Some(TrustOutcome::Entry(_)));
         window.set_entry_error(if entry { said.as_str() } else { "" }.into());
         window.set_trust_outcome(if entry { "" } else { said.as_str() }.into());
-        if count == self.trust_announced || said.is_empty() {
-            self.trust_announced = count;
+        // The mark only rises: an older model's outcome shown again is
+        // not announced, and does not lower it.
+        self.trust_announced = self.trust_announced.max(count);
+        if !new_outcome || said.is_empty() {
             return None;
         }
-        self.trust_announced = count;
         Some(said)
     }
 
@@ -4798,7 +4800,10 @@ impl View {
             window.set_swipe_offset(0.0);
         }
 
-        let outcome = outcome.filter(|o| self.outcome_seen != Some(o.id));
+        // Carried out when above the last carried out, whichever model
+        // made it: a kept model's older outcome is not applied again, and
+        // a fresh model's first is (`ui-model`'s `mark`).
+        let outcome = outcome.filter(|o| self.outcome_seen.is_none_or(|seen| o.id > seen));
         let mut focus_moved = false;
         let said = outcome.map(|outcome| {
             self.outcome_seen = Some(outcome.id);
@@ -4841,7 +4846,7 @@ impl View {
         // has left the conversation, to its row on the list (§7).
         let closed = model
             .undo_closed()
-            .filter(|c| self.undo_closed_seen != Some(c.id))
+            .filter(|c| self.undo_closed_seen.is_none_or(|seen| c.id > seen))
             .cloned();
         if let Some(closed) = closed {
             self.undo_closed_seen = Some(closed.id);

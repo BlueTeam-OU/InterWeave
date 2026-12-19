@@ -3276,7 +3276,12 @@ impl View {
         let owner = model.identity()?.endpoint.as_str().to_owned();
         let seq = model.own_said().map_or(0, |said| said.seq);
         let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
-        let taken = self.cards.own_said_taken.insert(owner, seq);
+        // The mark only rises: said under a model made after the one
+        // that last spoke, not under one older than it shown again.
+        let taken = self.cards.own_said_taken.get(&owner).copied();
+        self.cards
+            .own_said_taken
+            .insert(owner, taken.map_or(seq, |t| t.max(seq)));
         let said = model
             .own_said()
             .filter(|_| shown && taken.is_some_and(|t| seq > t))?;

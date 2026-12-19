@@ -4213,3 +4213,79 @@ fn bar_tab_order_peers_is_the_same_right_to_left() {
         &["close-peers", "peers-title"],
     );
 }
+
+/// Time for a focus the page asked to land.
+fn settle_peers_focus() {
+    for _ in 0..12 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(35));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+/// Peers from the app options under a fresh model -- Android makes one at
+/// each change of the service's running state -- takes focus on its title
+/// as it does under the first model: the fresh model's focus mark is
+/// above the one the model before asked by, as every model's marks come
+/// from one process-wide sequence (identities'
+/// `a_fresh_models_first_focus_request_is_carried_out`, j378).
+/// Mutation: Peers' `ask_focus` counting per model from one.
+#[test]
+fn peers_under_a_fresh_model_takes_focus_on_its_title() {
+    let mut view = view();
+    let mut before = UiModel::new();
+    let me = peer();
+    open_peers(&mut view, &mut before, &me, &[], &[]);
+    settle_peers_focus();
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "peers-title",
+        "control: the first model"
+    );
+    let asked = before.peers().focus().1;
+    view.window().invoke_close_peers();
+    let _ = intents(&mut view, &mut before);
+    settle_peers_focus();
+    assert!(!view.window().get_peers_page(), "control: Peers closed");
+
+    let mut model = UiModel::new();
+    view.render(&model);
+    view.forget_window_reports();
+    view.render(&model);
+    open_peers(&mut view, &mut model, &me, &[], &[]);
+    settle_peers_focus();
+    assert_eq!(view.window().get_focus_id().as_str(), "peers-title");
+    assert!(
+        model.peers().focus().1 > asked,
+        "the fresh model's is newer"
+    );
+}
+
+/// A fresh model that never asked Peers' focus (its mark is zero) moves
+/// no focus, whatever the model before asked by: nobody asked.
+/// Mutation: the view's comparison back to `!=`.
+#[test]
+fn a_fresh_peers_model_that_never_asked_moves_no_focus() {
+    let mut view = view();
+    let mut before = UiModel::new();
+    let me = peer();
+    open_peers(&mut view, &mut before, &me, &[], &[]);
+    settle_peers_focus();
+    assert!(
+        before.peers().focus().1 > 0,
+        "control: the first model asked"
+    );
+
+    // Peers is open under the fresh model, which never asked: the page
+    // stays up from the view's side and its focus is the person's.
+    let model = UiModel::new();
+    assert_eq!(model.peers().focus().1, 0, "the premise: never asked");
+    view.window().set_focus_id("peers-title".into());
+    view.render(&model);
+    view.forget_window_reports();
+    view.render(&model);
+    settle_peers_focus();
+    assert!(
+        !view.window().get_focus_id().is_empty(),
+        "focus is not taken from where it was"
+    );
+}

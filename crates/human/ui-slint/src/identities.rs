@@ -943,7 +943,7 @@ impl IdentityViews {
         // as it opens on its own (F1), so it is not asked here.
         let mut appears = page_focus.is_some();
         if let Some((seq, to)) = ids.focus_request()
-            && self.focus_seen != Some(seq)
+            && self.focus_seen.is_none_or(|seen| seq > seen)
         {
             self.focus_seen = Some(seq);
             if to == IdentityFocus::Switch && switch.is_some() {

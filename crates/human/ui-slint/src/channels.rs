@@ -330,7 +330,7 @@ impl View {
         let Some((id, key)) = model.channel_open_request() else {
             return false;
         };
-        if self.channels.open_seen == Some(id) {
+        if self.channels.open_seen.is_some_and(|seen| id <= seen) {
             return false;
         }
         self.channels.open_seen = Some(id);
@@ -431,7 +431,7 @@ impl View {
             target,
             announce,
         } = model.channel_focus()?.clone();
-        if self.channels.focus_seen == Some(id) {
+        if self.channels.focus_seen.is_some_and(|seen| id <= seen) {
             return None;
         }
         self.channels.focus_seen = Some(id);
