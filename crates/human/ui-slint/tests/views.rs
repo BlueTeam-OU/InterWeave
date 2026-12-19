@@ -6267,3 +6267,83 @@ fn bar_tab_order_conversation_header_is_the_same_right_to_left() {
         &["back-to-list", "header-title", "more-options"],
     );
 }
+
+/// `bob` removed from the trust settings under `model`: the outcome it
+/// ends in is the model's latest.
+fn untrusted_under(model: &mut UiModel, me: &TransportIdentity, bob: &TransportIdentity) {
+    let removal = TrustChange {
+        peer: bob.clone(),
+        allowed: false,
+    };
+    let _ = model
+        .trust_settings_mut()
+        .input(interweave_human_ui_model::TrustInput::ProposeRevoke(
+            bob.clone(),
+        ));
+    let _ = model
+        .trust_settings_mut()
+        .input(interweave_human_ui_model::TrustInput::Confirm(
+            removal.clone(),
+        ));
+    model.trust_settings_mut().set(
+        removal,
+        Ok(TrustList {
+            local_peer: Some(me.clone()),
+            allowed: Vec::new(),
+        }),
+    );
+}
+
+/// The window's two announcement slots as they stand: each announcement
+/// swaps them, so a render that said nothing leaves them as they were.
+fn announcement_slots(view: &View) -> [String; 2] {
+    [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ]
+}
+
+/// A kept model shown again after a newer one -- its trust outcome said
+/// under it already -- says nothing, and the newer model shown once more
+/// says nothing twice: the view's mark is the highest outcome announced.
+/// Mutation: `trust_announced` assigned the model's count instead of
+/// raised to it (`lib.rs`) -- the newer model's outcome is said again.
+#[test]
+fn a_kept_models_older_trust_outcome_does_not_lower_what_the_view_has_said() {
+    let mut view = view();
+    let (me, bob, carol) = (peer(), peer(), peer());
+    let mut kept = UiModel::new();
+    trust_settings(&mut view, &mut kept, &me, std::slice::from_ref(&bob));
+    untrusted_under(&mut kept, &me, &bob);
+    view.render(&kept);
+
+    let mut newer = UiModel::new();
+    let _ = newer.trust_settings_mut().opened();
+    newer.trust_settings_mut().read(Ok(TrustList {
+        local_peer: Some(me.clone()),
+        allowed: vec![TrustRow::configured(carol.clone())],
+    }));
+    view.render(&newer);
+    untrusted_under(&mut newer, &me, &carol);
+    view.render(&newer);
+    assert!(
+        kept.trust_settings().outcome().1 < newer.trust_settings().outcome().1,
+        "control: the kept model's outcome is older"
+    );
+    let heard = announcement_slots(&view);
+    assert!(
+        heard
+            .iter()
+            .any(|s| s.contains(&fill(UiText::PeerUntrusted, &[("peer", carol.as_str())]))),
+        "control: the newer outcome is said: {heard:?}"
+    );
+
+    view.render(&kept);
+    assert_eq!(
+        announcement_slots(&view),
+        heard,
+        "the kept outcome is not said"
+    );
+    view.render(&newer);
+    assert_eq!(announcement_slots(&view), heard, "nor the newer one twice");
+}

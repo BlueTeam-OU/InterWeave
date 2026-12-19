@@ -131,7 +131,8 @@ impl View {
         }
         self.connect_focus(connect);
         // The mark only rises: a model whose line was said before the
-        // newest one is not said again.
+        // newest one is not said again
+        // (`a_kept_models_older_line_does_not_lower_what_the_view_has_said`).
         let said_new = connect.said() > self.peer_lists.connect.said_seen;
         self.peer_lists.connect.said_seen = self.peer_lists.connect.said_seen.max(connect.said());
         // A return finds focus inside the page it closes, never here

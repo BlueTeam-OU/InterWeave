@@ -3313,7 +3313,8 @@ impl View {
         let seq = model.own_said().map_or(0, |said| said.seq);
         let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
         // The mark only rises: said under a model made after the one
-        // that last spoke, not under one older than it shown again.
+        // that last spoke, not under one older than it shown again
+        // (`a_kept_models_older_own_card_line_does_not_lower_what_the_view_has_said`).
         let taken = self.cards.own_said_taken.get(&owner).copied();
         self.cards
             .own_said_taken

@@ -10621,3 +10621,77 @@ fn a_kept_models_older_move_is_not_followed_again() {
         "the kept model's carried-out Move is not followed again"
     );
 }
+
+/// The own card's identity as `model` is told it: the same under every
+/// model of one identity.
+fn own_identity_shown(model: &mut UiModel) {
+    model.identity_shown(IdentityView {
+        endpoint: human(),
+        name: "Ada".to_owned(),
+        given: "Ada".to_owned(),
+        surname: None,
+        has_photo: false,
+        photo: None,
+        key: interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+        peer: Some(peer(Q)),
+        person_saved: true,
+    });
+}
+
+/// A kept model shown again after a newer one -- the own card's `PhotoAdded`
+/// said under it already -- says nothing, and the newer model shown once
+/// more says nothing twice: what is taken per identity is the highest said,
+/// not the last.
+/// Mutation: `own_said_taken` assigned the model's mark instead of raised
+/// to it (`cards.rs`) -- the newer model's line is said again.
+#[test]
+fn a_kept_models_older_own_card_line_does_not_lower_what_the_view_has_said() {
+    let mut view = view();
+    let mut kept = UiModel::new();
+    own_identity_shown(&mut kept);
+    view.render(&kept);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::OwnCardTitle));
+    let _ = intents(&mut view, &mut kept);
+    settle();
+    let first = kept.own_photo_chosen();
+    kept.own_photo_prepared(first, Some(photo()));
+    view.render(&kept);
+    settle();
+    assert_eq!(
+        announced(&view),
+        vec![text(UiText::PhotoAdded).to_owned()],
+        "control: the kept model's line is said"
+    );
+
+    let mut newer = UiModel::new();
+    own_identity_shown(&mut newer);
+    view.render(&newer);
+    let first = newer.own_photo_chosen();
+    newer.own_photo_prepared(first, Some(photo()));
+    view.render(&newer);
+    settle();
+    assert!(
+        kept.own_said().map(|s| s.seq) < newer.own_said().map(|s| s.seq),
+        "control: the kept model's line is older"
+    );
+    // The slots themselves: each announcement swaps them, so a line said
+    // again changes them though `announced` lists the same words.
+    let slots = |view: &View| {
+        (
+            view.window().get_announcement_a().to_string(),
+            view.window().get_announcement_b().to_string(),
+        )
+    };
+    let heard = slots(&view);
+    assert_eq!(announced(&view), vec![text(UiText::PhotoAdded).to_owned()]);
+
+    view.render(&kept);
+    settle();
+    assert_eq!(slots(&view), heard, "the kept model's line is not said");
+    view.render(&newer);
+    settle();
+    assert_eq!(slots(&view), heard, "nor the newer model's twice");
+}

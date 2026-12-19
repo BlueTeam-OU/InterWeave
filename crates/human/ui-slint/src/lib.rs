@@ -4644,7 +4644,8 @@ impl View {
         window.set_entry_error(if entry { said.as_str() } else { "" }.into());
         window.set_trust_outcome(if entry { "" } else { said.as_str() }.into());
         // The mark only rises: an older model's outcome shown again is
-        // not announced, and does not lower it.
+        // not announced, and does not lower it
+        // (`a_kept_models_older_trust_outcome_does_not_lower_what_the_view_has_said`).
         self.trust_announced = self.trust_announced.max(count);
         if !new_outcome || said.is_empty() {
             return None;

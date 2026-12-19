@@ -12,8 +12,10 @@
 //! (j378: Your identities opened after a service restart kept focus on the
 //! menu item). The model-level test is `ui-model`'s `tests/peers.rs`
 //! `a_fresh_models_marks_are_above_the_model_before_its`, the view's
-//! `a_fresh_models_first_focus_request_is_carried_out`: each fails when a
-//! counter goes back to per model.
+//! `a_fresh_models_first_focus_request_is_carried_out`: each fails when
+//! Peers' or Identities' `ask_focus` counter goes back to per model, and
+//! only that counter. The view's rule of keeping the highest mark seen is
+//! held by the kept-model tests its comments name, in `ui-slint`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 

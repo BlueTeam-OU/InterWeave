@@ -603,12 +603,17 @@ impl View {
         let again = notes > self.peer_lists.note_seen
             && !text.is_empty()
             && (in_field || scan_line || text == self.peer_lists.note_text);
+        // Raised, never lowered, so a kept model's older note is not said
+        // again after a newer one's
+        // (`a_kept_peers_models_older_note_does_not_lower_what_the_view_has_said`).
         self.peer_lists.note_seen = self.peer_lists.note_seen.max(notes);
         self.peer_lists.note_text.clone_from(&text);
         let mut said = said.or_else(|| (on_page && again).then_some(text));
         // The trust line's Try again failed: the line is said again, its
         // words perhaps unchanged, focus kept on Try again (design
         // section 8).
+        // Raised, never lowered
+        // (`a_kept_peers_models_older_trust_line_does_not_lower_what_the_view_has_said`).
         let line_again = peers.trust_line_said() > self.peer_lists.trust_line_seen;
         self.peer_lists.trust_line_seen =
             self.peer_lists.trust_line_seen.max(peers.trust_line_said());
@@ -713,6 +718,8 @@ impl View {
         let back = (backs > self.peer_lists.read_back_seen)
             .then_some(back)
             .flatten();
+        // Raised, never lowered
+        // (`a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_out`).
         self.peer_lists.read_back_seen = self.peer_lists.read_back_seen.max(backs);
         let back_row = back.map(|back| {
             if free && held_row.as_deref() == Some(back.row.as_str()) {
@@ -1365,6 +1372,8 @@ impl View {
         }
 
         let new_snack = snacks > self.peer_lists.snack_seen;
+        // Raised, never lowered
+        // (`a_kept_peers_models_older_snackbar_does_not_lower_what_the_view_has_said`).
         self.peer_lists.snack_seen = self.peer_lists.snack_seen.max(snacks);
         if on_page && new_snack {
             return said_snack;
