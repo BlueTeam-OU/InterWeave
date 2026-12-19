@@ -3056,9 +3056,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     desktop runs of (a) to (f) are in
     `tests/desktop-e2e/tests/human_app/card_share.rs`.
     No record yet says how these hooks are set in the app on the phone;
-    until one does, (g) and (h) are blocked, not passed. (a) uses item
-    28 (a)'s way of making the store refuse writes. Each run starts in
-    a direct conversation with the sheet open on a card "Anna Rossi" with a
+    until one does, (g), (h) and the runs of (i) with (b)'s Share held
+    are blocked, not passed (the whole of (i) is also blocked for its
+    own reason, given there). (a) uses item 28 (a)'s way of making the
+    store refuse writes. Each run starts in a direct conversation with
+    the sheet open on a card "Anna Rossi" with a
     photo that fits, with focus moved to Share and Enter pressed,
     except where a run says that no Share is chosen.
     (a) With the store refusing writes: the sheet stays open in the
@@ -3070,8 +3072,16 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     this second Share is run after the next start of the client, on the
     sheet opened again. That run shows that a Share after a refused
     Share makes its row. It does not show that a Share on the same sheet
-    as the refused Share makes its row: that case stays unchecked until
-    a way to lift the refusal inside one process is named.
+    as the refused Share makes its row: on the built client, that case
+    stays unchecked until a way to lift the refusal inside one process
+    is named. Below the client it is checked in one process, without a
+    refusing store: ui-model's test
+    `a_share_runs_until_its_ending_and_a_second_asks_nothing` checks
+    that a Share chosen on the same sheet after one that sent nothing
+    runs and ends as made, and app-core's test
+    `a_held_share_ends_as_its_file_says_and_writes_nothing_while_held`
+    checks that the facade writes the row for a Share after one that
+    sent nothing.
     (b) With the Share held: for the first 400 ms after Share is chosen,
     Share keeps its label, and from 400 ms on it shows the indicator,
     read as `ShareCardSending`. The 400 ms threshold is checked by
