@@ -1112,11 +1112,12 @@ visibility of system status; heuristic 9, recovery).
   The sheet belongs to the conversation it was opened over and is
   never shown over another conversation: when another conversation, or
   another identity's screen, takes that conversation's place, the
-  sheet closes, as Cancel closes it. Four such events were found in
-  the Android code (by rust-ui-dev-02, who read the code and did not
-  run it), and none in the desktop's. They are examples of the rule,
-  not a closed list, and an event found later, on either platform, is
-  held to the same rule.
+  sheet closes, as Cancel closes it. Four events that close the sheet
+  or make its window again were found in the Android code (by
+  rust-ui-dev-02, who read the code and did not run it), and none was
+  found in the desktop's code. They are examples of these rules, not a
+  closed list, and the same rules apply to an event found later, on
+  either platform.
   - *A notification opened while Share runs*: a notification of any
     identity, including one of the identity in front for another of its
     conversations. The opening waits until Share answers, as an
@@ -1181,19 +1182,21 @@ visibility of system status; heuristic 9, recovery).
     running, the window shows no conversation (the stopped window holds
     no rows and offers nothing that sends; `crates/human/android-platform`'s
     `ViewSide`, from a review's finding F3). So the sheet closes at the
-    stop with its conversation, by this item's rule, as Cancel closes
-    it, and the line, if it showed, is removed with the sheet. Focus goes
-    where the stopped window puts it for the conversation that closed.
-    A Share running at the stop is not told: the sheet does not show
-    `ShareCardNotSent` for it, since its row may have been written. The
-    conversation shows what the store holds once the service runs
-    again, as after a kill.
-    The one exception is a stop that the person's lock follows (the
-    unlock note, §11): the stopped window keeps the conversation then,
-    so the sheet stays as it was. A Share running at that stop is
-    still not told, and the sheet closes as above. A Share chosen on
-    the kept sheet while the service is not running sends nothing, and
-    ends at once as "A Share that sent nothing" says.
+    stop together with its conversation, since the sheet belongs to
+    that conversation, as Cancel closes it. The line, if it showed, is
+    removed with the sheet. Focus goes where the stopped window puts it
+    for the conversation that closed. The outcome of a Share running at
+    the stop is not told: the sheet does not show `ShareCardNotSent`
+    for that Share, since its row may have been written. Once the service runs
+    again, the conversation shows what the store holds, as after a
+    kill.
+    The sheet does not close at one kind of stop: a stop that the
+    person's lock follows (the unlock note, §11). The stopped window
+    keeps the conversation then, so the sheet stays as it was, unless
+    a Share is running at that stop. The outcome of that Share is not
+    told either, and the sheet closes as at any other stop. A Share
+    chosen on the kept sheet while the service is not running sends
+    nothing, and ends at once as "A Share that sent nothing" says.
     **Alternative named:** keep the conversation, and the sheet over
     it, in every stopped window, as the add form is kept
     (`design/2026-11-04-identities.md` §6.2). Rejected: it would reverse
@@ -1204,7 +1207,8 @@ visibility of system status; heuristic 9, recovery).
     known, as the add form shows `IdentityAddUnknown`. Rejected: it
     would add a state and a string for a case that lasts no longer than
     one Share's work, and the row is written in one transaction, so the
-    conversation's rows settle the question at the service's next start.
+    conversation's rows show whether the card was sent when the service
+    next starts.
     (Revised for rust-ui-dev-02's REPLY 01a28d8c: this bullet first
     kept the sheet across every stop, which a stopped window cannot
     show.)
@@ -2545,7 +2549,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | a Share that sent nothing (§5.3) | the line above the actions, `ShareCardNotSent` or `ShareCardNotSentChanged`, never the primary | keyboard, with item 31's runs: after the line has focus, Enter does nothing and no own card row appears; desktop screen reader: the line read when focus moves to it, with no other announcement; TalkBack blocked (§8) |
    | a notification opened while a Share runs (§5.3, "When something other than the person's action on the sheet closes the sheet") | while it runs, stays where it was, as the row for a Share while it runs says; after a Share that made the row, as the opening's own row says (the transition's text, then the header title, for another identity's notification); after a Share that sent nothing, the line, as the row for a Share that sent nothing says | keyboard, with item 31 (g); TalkBack blocked (§8) |
    | the share sheet's window made again while the same start runs (§5.3, the same bullet as the row above) | the line when it shows; Share while a Share runs; otherwise as when the sheet opens; after a Share that answered while no window was shown, as the row for that answer says | keyboard, with item 31 (h) |
-   | the sheet closed by the network service stopping (§5.3, the same bullet as the two rows above), except at a stop the person's lock follows, where the sheet stays and focus with it | where the stopped window puts it for the conversation that closed; never the composer | keyboard, with item 31 (i) |
+   | the sheet closed by the network service stopping (§5.3, the same bullet as the two rows above); at a stop that the person's lock follows, the sheet stays when no Share is running, and focus stays where it was | where the stopped window puts it for the conversation that closed; never the composer | keyboard, with item 31 (i) |
    | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape), also after a Share that sent nothing | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
    | the offer's Share a card has focus and the offer disappears (the conversation starts to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
    | Accept (button, menu item, custom action or swipe) | the confirmation row (focusable), read once with `CardUndoHint`: no live announcement of `ConfirmContactSaved` or `ConfirmContactUpdated` follows (§8 Announcements); the snackbar's timeout waits while focus is between the row and the snackbar, for at most 2 minutes (§5.4.2) | keyboard: with three or more rows after the confirmation row, wait past 6 s on the row, then move one stop at a time, more than 6 s apart, to Undo, and Undo is still reached; move focus to something before the row, then back to the row within 6 s, wait past 6 s, and Undo is still reached; with start-window's test ceiling (its §10 item 14) page up in a conversation until a gap forms below a card proposal, and accept the proposal; then make the gap's read fail (the hook of its §10 item 7) and move focus down from the confirmation row until the gap's failure row shows; wait past 6 s on its Try again, then move on to Undo, and Undo is still reached; pointer Accept with no further input: the snackbar closes by 2 minutes; desktop screen reader: in a case N and a case U accept, the row is read with `CardUndoHint` and neither "Contact saved" nor "Contact updated" follows; TalkBack blocked (§8); swipe with TalkBack cannot occur |
@@ -3108,16 +3112,17 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     kept up that identities acceptance 11f needs; until one is named,
     run (i) is blocked, not passed. With no Share chosen: at the stop
     the sheet closes with its conversation, and no `ShareCardNotSent`
-    shows; the same with `ShareCardNotSent` showing after (a). With
-    (b)'s Share held at the stop: the sheet closes, no
-    `ShareCardNotSent` shows, and after the start the conversation
-    shows a row exactly when the store holds one. Then the lock's
-    stop, which needs a way to make the person's lock follow a stop
-    with the sheet up, named by rust-ui-dev-02; until one is named,
-    this part is blocked too. With no Share chosen: the sheet stays as
-    it was through the stop; Share chosen then: `ShareCardNotSent`
+    shows. The same with `ShareCardNotSent` showing after (a): the
+    sheet closes, and the line with it. With (b)'s Share held at the
+    stop: the sheet closes, no `ShareCardNotSent` shows, and after the
+    start the conversation shows a row exactly when the store holds
+    one. Then a stop that the person's lock follows. This part needs a
+    way to make the person's lock follow a stop while the sheet is up;
+    until rust-ui-dev-02 names one, this part is blocked too. With no
+    Share chosen: the sheet stays as it was through the stop. Share
+    chosen while the service is not running: `ShareCardNotSent`
     focused at once, and no row. With (b)'s Share held at that stop:
-    the sheet closes as above.
+    the sheet closes, as at any other stop.
     (j) The identity in front leaving the held list with the sheet up,
     in the run of identities acceptance 13 in which something other
     than this client takes the endpoint out of the configuration
@@ -3367,9 +3372,9 @@ Existing keys reused unchanged: `AppOptions` (look spec §9; the Chats
   snackbar, notification or line elsewhere says what a Share did once
   its sheet is gone. Where the sheet closes while a Share runs (a kill,
   a service stop), the conversation's rows are the record, as for any
-  pending message. Where the identity in front leaves, nothing tells
-  the person what its Share did, since no screen of that identity is
-  left. (Revised for j359: this item first left out the sheet
+  pending message. Where the identity in front leaves the held list,
+  nothing tells the person what its Share did, since no screen of that
+  identity is left. (Revised for j359: this item first left out the sheet
   closed by anything but the person, since no record said such a
   closing was reachable; rust-ui-dev-02 found such closings on
   Android, QUESTION 01a28d7e, and §5.3 now designs them.) Added if a test shows
