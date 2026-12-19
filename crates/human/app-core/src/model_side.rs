@@ -2911,6 +2911,10 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
             Intent::ShareCard(key) => Command::ShareCard(key),
             Intent::ShareCardWithoutPhoto(key) => Command::ShareCardWithoutPhoto(key),
+            Intent::ShareSheetLeft => {
+                self.model.share_sheet_left();
+                return None;
+            }
             // While a Save runs the photo's buttons are not operable, so
             // what is written is what the person saw when they chose Save
             // (contact-cards design 5.2, "While Save runs").

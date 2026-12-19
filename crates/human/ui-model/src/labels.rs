@@ -1517,6 +1517,19 @@ ui_texts! {
     /// no primary is offered.
     // PLACEHOLDER (en)
     ShareCardTooLarge => "This card is too large to send in this conversation.",
+    /// Share's accessible name, or Share without the photo's, while its
+    /// progress indicator shows: the share is under way, never that it is
+    /// done (contact-cards design 5.3, "While Share runs").
+    ShareCardSending => "Sharing your card",
+    /// The line above the share sheet's actions after a Share that made
+    /// no row, whatever the cause, while the sheet shows the form Share
+    /// was chosen in (design 5.3). Names no cause.
+    ShareCardNotSent => "Your card was not sent.",
+    /// In `ShareCardNotSent`'s place when the sheet's form changed after
+    /// the Share that sent nothing: the primary changed or is gone, the
+    /// preview lost its photo, or another state replaced the preview
+    /// (design 5.3).
+    ShareCardNotSentChanged => "Your card was not sent. What you can share in this conversation has changed.",
     /// The share sheet, under the name, when the card's photo goes too:
     /// never beside `ShareCardNoPhoto`, whose preview shows the initials
     /// (ui-slint's `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).

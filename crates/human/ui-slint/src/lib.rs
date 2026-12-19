@@ -6657,6 +6657,8 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         Intent::MarkRead(_)
         // The share sheet's own primary raises it (`CardsInput::Share`).
         | Intent::ShareCardWithoutPhoto(_)
+        // The sheet's closing raises it, never a control.
+        | Intent::ShareSheetLeft
         | Intent::Send { .. }
         | Intent::OpenLink(_)
         | Intent::Restore(_)

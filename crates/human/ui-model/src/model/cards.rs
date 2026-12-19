@@ -185,6 +185,85 @@ pub enum OwnSaveState {
     NotSaved(NotSavedLine),
 }
 
+/// Where the share sheet's Share stands (contact-cards design 5.3, "While
+/// Share runs, and a Share that sends nothing"): the sheet closes only
+/// once the card's row is made, and a Share that sent nothing is said on
+/// the sheet.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ShareState {
+    /// No Share since the sheet was last left, or none ever.
+    #[default]
+    Idle,
+    /// A Share of `key`'s conversation is under way, chosen while the
+    /// sheet showed `chosen`: the sheet is held, and a second Share asks
+    /// nothing, until the facade side ends it.
+    Running {
+        /// The conversation it shares in.
+        key: ConversationKey,
+        /// What the sheet showed when it was chosen.
+        chosen: ShareShown,
+    },
+    /// The last Share made its row: what the sheet closes on.
+    Made {
+        /// The conversation it shared in.
+        key: ConversationKey,
+    },
+    /// The answer to the last Share was lost at a stop of the service
+    /// that had taken it: its row may have been written or not, as after
+    /// a kill (design 5.3, "A kill while Share runs"), so the sheet says
+    /// neither, and closes as Cancel closes it; the store decides what the
+    /// conversation shows.
+    Lost {
+        /// The conversation it was chosen in.
+        key: ConversationKey,
+    },
+    /// The last Share sent nothing: the line above the sheet's actions,
+    /// `ShareCardNotSentChanged` when `changed`, else `ShareCardNotSent`.
+    NotSent {
+        /// The conversation it was chosen in.
+        key: ConversationKey,
+        /// Whether the sheet's form, measured again as the Share ended,
+        /// differs from the one it was chosen in. Decided once, then.
+        changed: bool,
+    },
+}
+
+impl ShareState {
+    /// The line above the sheet's actions for `key`'s sheet, if a Share
+    /// there sent nothing.
+    #[must_use]
+    pub fn not_sent_line(&self, key: &ConversationKey) -> Option<UiText> {
+        match self {
+            Self::NotSent { key: k, changed } if k == key => Some(if *changed {
+                UiText::ShareCardNotSentChanged
+            } else {
+                UiText::ShareCardNotSent
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether a Share of `key`'s conversation is under way.
+    #[must_use]
+    pub fn running_in(&self, key: &ConversationKey) -> bool {
+        matches!(self, Self::Running { key: k, .. } if k == key)
+    }
+}
+
+/// What the share sheet shows, as far as a Share's ending compares it
+/// (design 5.3: "the primary changed or is gone, the preview lost its
+/// photo, or another state replaced the preview"): the key's form, the
+/// form by the card's name and fit, and whether the photo goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShareShown {
+    /// The key cannot be used: identity-key §4.3's form, over every other.
+    pub keyed: bool,
+    /// The form by the card's name and its fit.
+    pub form: ShareForm,
+    /// Whether the preview shows the card's photo, which then goes.
+    pub photo_goes: bool,
+}
+
 /// The line above Save after a Save that wrote nothing (design 5.2, "The
 /// line above Save").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -801,6 +880,8 @@ pub(super) struct Cards {
     /// The own card's fit as the facade side last measured it; `None`
     /// until it has (its key or this node's `PeerId` not yet held).
     fit: Option<CardFit>,
+    /// Where the share sheet's Share stands.
+    share: ShareState,
 }
 
 /// The confirmation row an Accept leaves in its proposal's place: "You
@@ -1708,6 +1789,97 @@ impl UiModel {
         }
     }
 
+    /// What the share sheet shows now: whether the key's form stands, the
+    /// form by the card's name and fit, and whether the photo goes -- the
+    /// card's, in "no name yet" and Share; never over the limit. The one
+    /// reading ui-slint's `render_share` draws and a Share's ending
+    /// compares (`a_shares_line_says_changed_only_when_the_form_differs`).
+    #[must_use]
+    pub fn share_shown(&self) -> ShareShown {
+        let form = self.share_form();
+        let has_photo = self.identity().is_some_and(|own| own.has_photo);
+        ShareShown {
+            keyed: self.key_problem().is_some(),
+            form,
+            photo_goes: has_photo && matches!(form, ShareForm::NoName | ShareForm::Share),
+        }
+    }
+
+    /// The share sheet's Share (or, `without_photo`, Share without the
+    /// photo) chosen in `key`'s conversation: it runs, what the sheet
+    /// shows is kept as the form it was chosen in, and any line a Share
+    /// before it left goes. False, and nothing changed, while a Share is
+    /// already under way: a second activation does nothing (design 5.3,
+    /// "While Share runs"). The primary pressed names the form: the sheet
+    /// draws Share without the photo only in its own form, and a fit told
+    /// between the drawing and the press does not change what was seen.
+    pub fn share_started(&mut self, key: &ConversationKey, without_photo: bool) -> bool {
+        if matches!(self.cards.share, ShareState::Running { .. }) {
+            return false;
+        }
+        let mut chosen = self.share_shown();
+        chosen.keyed = false;
+        let pressed = if without_photo {
+            ShareForm::WithoutPhoto
+        } else {
+            ShareForm::Share
+        };
+        if chosen.form != pressed {
+            chosen.form = pressed;
+            chosen.photo_goes = !without_photo && self.identity().is_some_and(|own| own.has_photo);
+        }
+        self.cards.share = ShareState::Running {
+            key: key.clone(),
+            chosen,
+        };
+        true
+    }
+
+    /// The Share under way ended: `made`, its row exists, and the sheet
+    /// closes on it; not, nothing was sent, and the line above the actions
+    /// says so -- `ShareCardNotSentChanged` when what the sheet shows now,
+    /// the card measured again, differs from the form the Share was chosen
+    /// in. The line is chosen here, once, and no later change of the form
+    /// chooses it again (design 5.3, "The line above the actions"). With
+    /// no Share under way it changes nothing.
+    pub fn share_ended(&mut self, made: bool) {
+        let ShareState::Running { key, chosen } = &self.cards.share else {
+            return;
+        };
+        let key = key.clone();
+        self.cards.share = if made {
+            ShareState::Made { key }
+        } else {
+            let changed = self.share_shown() != *chosen;
+            ShareState::NotSent { key, changed }
+        };
+    }
+
+    /// The Share under way lost its answer: the service that had taken it
+    /// stopped before it answered, so whether its row was made is the
+    /// store's to say ([`ShareState::Lost`]). With no Share under way it
+    /// changes nothing.
+    pub fn share_lost(&mut self) {
+        if let ShareState::Running { key, .. } = &self.cards.share {
+            self.cards.share = ShareState::Lost { key: key.clone() };
+        }
+    }
+
+    /// The share sheet was left -- closed, and not on its way back from a
+    /// card page it opened: what its last Share left goes. A Share under
+    /// way is not let go: it ends as the facade side tells it.
+    pub fn share_sheet_left(&mut self) {
+        if !matches!(self.cards.share, ShareState::Running { .. }) {
+            self.cards.share = ShareState::Idle;
+        }
+    }
+
+    /// Where the share sheet's Share stands.
+    #[must_use]
+    pub const fn share_state(&self) -> &ShareState {
+        &self.cards.share
+    }
+
     /// Whether `key` shows the empty conversation's offer of a card
     /// (design section 5.3): a conversation
     /// [`share_card`](Self::share_card) offers Share in, while it shows
@@ -2388,6 +2560,221 @@ mod tests {
     /// Mutations (as run): the fit's `WithoutPhoto` arm answering
     /// `Share` -- fails on "over the limit with the photo"; `None`
     /// answering `TooLarge` -- fails on "not measured yet".
+    /// A named identity, its key ready, with a photo when `photo`.
+    fn sharing(photo: bool) -> IdentityView {
+        IdentityView {
+            has_photo: photo,
+            ..own(OwnKey::Ready {
+                fingerprint: "0".repeat(16),
+            })
+        }
+    }
+
+    /// Contact-cards §5.3, "While Share runs": a Share runs until the
+    /// facade side ends it, a second one asks nothing while it does, an
+    /// ending with none under way changes nothing, and only an ending
+    /// that made the row says made. A Share's start lets go of the line
+    /// the one before it left. Mutations (as run): `share_started`
+    /// admitting a second Share -- fails on "a second activation does
+    /// nothing"; `share_ended` changing the state with no Share under way
+    /// (its `else` setting `Idle`) -- fails on "one ending each".
+    #[test]
+    fn a_share_runs_until_its_ending_and_a_second_asks_nothing() {
+        let key = direct(P, "human");
+        let mut model = UiModel::new();
+        model.identity_shown(sharing(false));
+        model.share_ended(true);
+        assert_eq!(model.share_state(), &ShareState::Idle, "no Share under way");
+        model.share_ended(false);
+        assert_eq!(model.share_state(), &ShareState::Idle, "nor not sent");
+
+        assert!(model.share_started(&key, false));
+        assert!(model.share_state().running_in(&key));
+        assert!(
+            !model.share_started(&key, false),
+            "a second activation does nothing"
+        );
+        assert!(
+            !model.share_started(&key, true),
+            "nor Share without the photo"
+        );
+        model.share_ended(false);
+        assert_eq!(
+            model.share_state(),
+            &ShareState::NotSent {
+                key: key.clone(),
+                changed: false
+            }
+        );
+        assert_eq!(
+            model.share_state().not_sent_line(&key),
+            Some(UiText::ShareCardNotSent)
+        );
+        assert_eq!(
+            model.share_state().not_sent_line(&direct(Q, "human")),
+            None,
+            "another conversation's sheet shows no line"
+        );
+        model.share_ended(true);
+        assert!(
+            matches!(model.share_state(), ShareState::NotSent { .. }),
+            "one ending each"
+        );
+
+        assert!(model.share_started(&key, false), "Share is the way on");
+        assert!(model.share_state().running_in(&key), "the line goes");
+        model.share_ended(true);
+        assert_eq!(model.share_state(), &ShareState::Made { key: key.clone() });
+    }
+
+    /// Design 5.3, "A Share that sent nothing": the line is
+    /// `ShareCardNotSentChanged` only when the form the sheet shows as the
+    /// Share ends differs from the one it was chosen in -- the photo no
+    /// longer fits, nothing fits, the key became unusable -- and
+    /// `ShareCardNotSent` when it is the same; the form is the one the
+    /// primary pressed names. Mutations (as run): `changed` always false
+    /// -- fails on "now without the photo"; `changed` compared by `form`
+    /// alone (keyed dropped from the comparison) -- fails on "the key
+    /// went"; `chosen` taken from `share_shown` with the press ignored
+    /// -- fails on "Share pressed as drawn, a fit told before the press".
+    #[test]
+    fn a_shares_line_says_changed_only_when_the_form_differs() {
+        let key = direct(P, "human");
+        let ended = |identity: IdentityView,
+                     fit: Option<CardFit>,
+                     without: bool,
+                     then: &dyn Fn(&mut UiModel)| {
+            let mut model = UiModel::new();
+            model.identity_shown(identity);
+            if let Some(fit) = fit {
+                model.card_fit_told(fit);
+            }
+            assert!(model.share_started(&key, without));
+            then(&mut model);
+            model.share_ended(false);
+            model.share_state().not_sent_line(&key)
+        };
+        let same = Some(UiText::ShareCardNotSent);
+        let changed = Some(UiText::ShareCardNotSentChanged);
+        assert_eq!(
+            ended(sharing(true), Some(CardFit::Fits), false, &|_| {}),
+            same,
+            "the same form"
+        );
+        assert_eq!(
+            ended(sharing(true), None, false, &|m| m
+                .card_fit_told(CardFit::Fits)),
+            same,
+            "measured as it was assumed"
+        );
+        assert_eq!(
+            ended(sharing(true), Some(CardFit::Fits), false, &|m| m
+                .card_fit_told(CardFit::WithoutPhoto)),
+            changed,
+            "now without the photo"
+        );
+        assert_eq!(
+            ended(sharing(false), Some(CardFit::Fits), false, &|m| m
+                .card_fit_told(CardFit::TooLarge)),
+            changed,
+            "now nothing fits"
+        );
+        assert_eq!(
+            ended(sharing(true), Some(CardFit::WithoutPhoto), true, &|m| m
+                .card_fit_told(CardFit::TooLarge)),
+            changed,
+            "without the photo, now nothing fits"
+        );
+        assert_eq!(
+            ended(sharing(true), Some(CardFit::WithoutPhoto), true, &|_| {}),
+            same,
+            "Share without the photo, pressed as drawn"
+        );
+        assert_eq!(
+            ended(sharing(true), Some(CardFit::WithoutPhoto), false, &|_| {}),
+            changed,
+            "Share pressed as drawn, a fit told before the press"
+        );
+        assert_eq!(
+            ended(sharing(false), Some(CardFit::Fits), false, &|m| m
+                .identity_shown(own(OwnKey::Unusable(KeyProblem::Damaged)))),
+            changed,
+            "the key went"
+        );
+    }
+
+    /// Design 5.3, "The line above the actions": its text is chosen once,
+    /// when the Share ends, and stays through later changes of the form
+    /// -- a fit told, the card edited -- until the next Share starts or
+    /// the sheet is left; leaving the sheet does not let go of a Share
+    /// under way. Mutations (as run): `card_fit_told` marking a `NotSent`
+    /// changed -- fails on "not chosen again";
+    /// `share_sheet_left` letting go of `Running` -- fails on "a Share
+    /// under way stays"; `share_sheet_left` leaving `Made` -- fails on
+    /// "made, left".
+    #[test]
+    fn a_shares_line_is_chosen_once_and_goes_with_the_sheet_or_the_next_share() {
+        let key = direct(P, "human");
+        let mut model = UiModel::new();
+        model.identity_shown(sharing(true));
+        model.card_fit_told(CardFit::Fits);
+        assert!(model.share_started(&key, false));
+        model.share_ended(false);
+        model.card_fit_told(CardFit::WithoutPhoto);
+        assert_eq!(
+            model.share_state().not_sent_line(&key),
+            Some(UiText::ShareCardNotSent),
+            "not chosen again"
+        );
+        model.share_sheet_left();
+        assert_eq!(model.share_state(), &ShareState::Idle, "left: it goes");
+
+        assert!(model.share_started(&key, true));
+        model.card_fit_told(CardFit::TooLarge);
+        model.share_ended(false);
+        model.card_fit_told(CardFit::WithoutPhoto);
+        assert_eq!(
+            model.share_state().not_sent_line(&key),
+            Some(UiText::ShareCardNotSentChanged),
+            "changed, and kept once the form is back"
+        );
+        assert!(model.share_started(&key, true), "the next Share");
+        model.share_sheet_left();
+        assert!(
+            model.share_state().running_in(&key),
+            "a Share under way stays"
+        );
+        model.share_ended(true);
+        model.share_sheet_left();
+        assert_eq!(model.share_state(), &ShareState::Idle, "made, left");
+    }
+
+    /// Design 5.3, "A kill while Share runs", for a stop: a Share whose
+    /// answer a stop took away says neither made nor not sent -- no line
+    /// -- and goes with the sheet; one with no Share under way changes
+    /// nothing. Mutation (as run): `share_lost` setting `NotSent` -- fails
+    /// on the `Lost` it asserts.
+    #[test]
+    fn a_share_whose_answer_was_lost_says_neither_and_goes_with_the_sheet() {
+        let key = direct(P, "human");
+        let mut model = UiModel::new();
+        model.identity_shown(sharing(false));
+        model.share_lost();
+        assert_eq!(model.share_state(), &ShareState::Idle, "nothing under way");
+        assert!(model.share_started(&key, false));
+        model.share_lost();
+        assert_eq!(model.share_state(), &ShareState::Lost { key: key.clone() });
+        assert_eq!(model.share_state().not_sent_line(&key), None, "no line");
+        model.share_ended(false);
+        assert_eq!(
+            model.share_state(),
+            &ShareState::Lost { key: key.clone() },
+            "ended once"
+        );
+        model.share_sheet_left();
+        assert_eq!(model.share_state(), &ShareState::Idle);
+    }
+
     #[test]
     fn the_sheets_form_follows_the_name_and_the_fit() {
         let mut model = UiModel::new();
