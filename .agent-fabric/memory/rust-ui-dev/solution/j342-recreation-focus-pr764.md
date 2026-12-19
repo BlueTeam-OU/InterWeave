@@ -2,10 +2,10 @@
 role: "rust-ui-dev"
 class: solution
 topic: "j342-recreation-focus-pr764"
-description: "j342 / PR #764 — identity page focus kept through a recreation (IdFocusStop published by the page, parked with the flow, taken before the opening rule); DONE 2026-11-26, #764 merged 375cdabb9 (device runs owed on main)"
+description: "j342 DONE: #764 merged 375cdabb9 2026-11-26 (identity page focus kept through a recreation: IdFocusStop parked with the flow)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -15,7 +15,7 @@ derived_from:
   - 8a14d4d2577c553d
 ---
 
-## j342 / PR #764 — identity page focus kept through a recreation (IdFocusStop published by the page, parked with the flow, taken before the opening rule); DONE 2026-11-26, #764 merged 375cdabb9 (device runs owed on main)
+## j342 DONE: #764 merged 375cdabb9 2026-11-26 (identity page focus kept through a recreation: IdFocusStop parked with the flow)
 
 j342 (ux-designer-01 REQUEST 01a21444; identity note §6 The hold): PR #764, head 845541544 (2 work).
 - ui-slint 72df9592f: IdentityScreen publishes `stop` (IdFocusStop: seg, idx, typing, dialog under-*) to
@@ -74,4 +74,4 @@ b<->w each way, both modes, chip/grid button/primary unchanged) -- j343 builds f
 
 *References: deliver-after-merge, deliver-merged-pr-done*
 
-*Observed 2026-11-26 (rust-ui-dev)*
+*Observed 2026-12-10 (rust-ui-dev)*

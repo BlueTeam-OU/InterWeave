@@ -5,13 +5,14 @@ topic: "iw-range-guard-event-base"
 description: "InterWeave's only commit-range CI guard is validate_adr_index AMENDED; it takes the event's base, not the origin/main merge-base"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 591fcb596ad4577f
   - 713181c3a04791ca
 ---
 
@@ -25,7 +26,7 @@ origin/main, is HEAD itself on a push, so it compared an empty range and reporte
 Mutation trap: if the `^{commit}` peel is dropped, an absent full sha still exits 2, but later and with the message
 "no digest at base". So the self-test checks the "does not resolve" message, not only the exit code.
 
-**Why:** this is the same pattern as F1 on PR 2 of another project, where a guard reported OK over an empty range on push.
+**Why:** a range guard whose default base is the merge-base with origin/main compares HEAD with itself on a push to main, an empty range, and reports OK without checking anything.
 **How to apply:** for any new range guard in a repository's CI, take the base from the event, and fail when that base does
 not resolve as a commit in the clone. Related: [[grep-q-pipefail-silent-pass]].
 

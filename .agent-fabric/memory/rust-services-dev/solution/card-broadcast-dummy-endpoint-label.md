@@ -2,20 +2,21 @@
 role: "rust-services-dev"
 class: solution
 topic: "card-broadcast-dummy-endpoint-label"
-description: "channel-core card::broadcast built EndpointId \"broadcast\" as a dummy, so under ADR-0067's derived grammar every broadcast text would drop as a card; fixed 2026-11-19 at cc4cc17eb, broadcast() now asks chat-protocol is_card"
+description: "fixed: channel-core card::broadcast classifies with the route-free is_card, so a broadcast no longer parses a dummy EndpointId that ADR-0067's derived grammar would refuse"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-services-dev-02"
     host: "develop-qzapp"
     project: interweave
     working_copy: InterWeave
 derived_from:
+  - 8d563a4ba9d55be9
   - b4c876d4beeadf93
 ---
 
-## channel-core card::broadcast built EndpointId "broadcast" as a dummy, so under ADR-0067's derived grammar every broadcast text would drop as a card; fixed 2026-11-19 at cc4cc17eb, broadcast() now asks chat-protocol is_card
+## fixed: channel-core card::broadcast classifies with the route-free is_card, so a broadcast no longer parses a dummy EndpointId that ADR-0067's derived grammar would refuse
 
 `crates/claude/channel-core/src/card.rs:178` (main 3f9af2fd7): `broadcast()` parses
 `EndpointId::parse("broadcast")` as a dummy route with `map_err(|_| CardDrop::Broadcast)?`.
@@ -30,7 +31,9 @@ event.rs:158, handshake.rs:236); if IPC major 3 restarts minors, the bridge's
 session.losses (2.11) and route notices (minor 4) go silent. Check it when the batch lands.
 Related: [[loss-counter-is-a-session-read]].
 
-Fixed 2026-11-19 on the j83 branch, commit cc4cc17eb: broadcast() asks chat-protocol is_card (supplied in 8650170ca). Mutation-checked.
+Fixed 2026-11-19 on the j83 branch, commit cc4cc17eb: broadcast() asks chat-protocol is_card (supplied in 8650170ca). Mutation-checked. On origin/main 2026-12-10: card.rs `pub fn broadcast` calls `is_card(text)`; the dummy parse is gone.
+
+The lesson that stays: an error mapped to the variant a test expects hides a parse that now fails for every input; test that a valid broadcast *passes*, not only that a card drops.
 
 *References: loss-counter-is-a-session-read*
 

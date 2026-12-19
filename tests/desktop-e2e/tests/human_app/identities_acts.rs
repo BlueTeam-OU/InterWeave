@@ -331,6 +331,28 @@ async fn accept_in_front_of_b_writes_bs_contact_and_in_front_of_a_as() {
         0,
         "nothing under A from B's Accept"
     );
+    // The rendered half of j302: the conversation shows the Accept's
+    // answer in the proposal's place, not an empty list. A poll cannot
+    // see a single frame, so the per-update absence is the ui-slint and
+    // app-core window tests'; this is what a person reads once it settles.
+    // Mutation: ui-model card_answers keeping no answer -- the wait runs
+    // out on "never in the tree: the Accept's answer row".
+    let answered = text(UiText::CardAccepted).replace("{name}", "Pia");
+    window
+        .until(
+            "the Accept's answer row",
+            |e: &Element| plain(&e.name) == answered,
+            &log,
+        )
+        .await;
+    assert!(
+        !window
+            .read()
+            .await
+            .iter()
+            .any(button(text(UiText::CardAccept))),
+        "the proposal still offers Accept after it was answered"
+    );
 
     switch(&window, B_NAME, A_NAME, &log).await;
     press(&window, "A's conversation", chat_row(short), &log).await;

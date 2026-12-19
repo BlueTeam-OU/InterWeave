@@ -21,9 +21,9 @@ use std::rc::Rc;
 use interweave_human_ui_model::{
     AcceptLine, AddFrom, AddIntent, AddValues, Avatar, AvatarHue, CardAnswer, ContactView,
     ContactsState, ConversationKey, FocusTarget, IdentityIntent, IdentityKey, Intent, KeyProblem,
-    KeyStep, MoveInput, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem,
-    ProposalNote, RowId, ShareForm, UiModel, UiText, ViewEvent, fill, isolated, name_problem,
-    placeholder_en, short_peer,
+    KeyStep, MoveInput, NotSavedText, OwnPhotoStep, OwnSaveState, Photo, PhotoChange, PhotoEdit,
+    PhotoState, ProposalItem, ProposalNote, RowId, ShareForm, UiModel, UiText, ViewEvent, fill,
+    isolated, name_problem, placeholder_en, short_peer,
 };
 
 use interweave_transport_api::EndpointId;
@@ -714,6 +714,10 @@ pub(crate) struct CardScreens {
     /// Where each drawn card row sits among the messages: the message it
     /// follows and its day separator, as last drawn.
     proposal_places: Vec<(i32, String)>,
+    /// The platform's 12- or 24-hour setting the rows were drawn in: each
+    /// row's `CardReceivedAt` time is in it, so a change draws them again
+    /// (`a_cards_received_time_follows_the_hour_setting`).
+    proposals_hour24: Option<bool>,
     proposals: Option<Rc<VecModel<ProposalRow>>>,
     /// Each drawn row's card and whether it is a confirmation row, in the
     /// order drawn: the rows are updated in place by it, so a touch on a
@@ -793,8 +797,18 @@ pub(crate) struct CardScreens {
     /// The platform's photo picker, when the root gives one (Android's
     /// Photo Picker); the desktop build has its file dialog.
     pub(crate) photo_picker: Option<Rc<dyn Fn(PhotoPick)>>,
-    /// The editor's photo step as last drawn: what a change of it says.
-    own_step_drawn: Option<OwnPhotoStep>,
+    /// The last announcement the editor's photo or Save owed (the model's
+    /// `own_said`) that this view has taken, by the identity whose model
+    /// numbered it: a number above it is announced once, while the editor
+    /// is shown (design 5.2, "Focus and speech in the photo step").
+    own_said_taken: HashMap<String, u64>,
+    /// Where the shown editor stands with a Save of its card
+    /// (`View::render_own_save`).
+    own_save_view: EditorSave,
+    /// A written Save closed the editor and owes its model the editor's
+    /// letting go: `true` for the model of a page behind the front
+    /// (`View::take_own_save_owed`).
+    own_save_owed: Option<bool>,
     /// The photo the editor's circle was last given, once it was given
     /// one: redrawn whenever what it should show changes, a saved card's
     /// photo included, not only when the step does (#449 F1).
@@ -861,6 +875,22 @@ pub(crate) struct CardScreens {
     /// Move's dialog as last drawn: its id and whether it was the
     /// confirmation, so its first focus is asked once per stage.
     move_shown: Option<(u64, bool)>,
+}
+
+/// Where the shown own card editor stands with a Save of its card
+/// (`View::render_own_save`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum EditorSave {
+    /// No Save followed.
+    #[default]
+    Idle,
+    /// It follows a Save: from its press, or from a render that finds one
+    /// under way, until a render after the model applied it finds it
+    /// ended.
+    Following,
+    /// The Save it followed wrote nothing: the next render asks focus on
+    /// this control, which the render that drew the ending made.
+    FocusOwed(&'static str),
 }
 
 /// Which page a Move or its Undo opened.
@@ -1162,8 +1192,9 @@ impl View {
                 self.cards.own_errors = (String::new(), String::new());
                 window.set_cards_page(page);
                 self.focus_key_after_draw(CARDS_TITLE_FOCUS.to_owned());
-                // The editor opens on the card as saved.
-                if page == CardsPage::OwnCard && model.own_photo().is_some() {
+                // The editor opens on the card as saved, with no line a
+                // Save of an earlier editor left.
+                if page == CardsPage::OwnCard && editor_held(model) {
                     return vec![Intent::ForgetOwnPhoto];
                 }
             }
@@ -1191,8 +1222,8 @@ impl View {
                 self.return_from_cards(&window, false);
                 if own {
                     // A photo chosen or removed and not saved goes with
-                    // the editor.
-                    let forget = model.own_photo().map(|_| Intent::ForgetOwnPhoto);
+                    // the editor, and the line its last Save left.
+                    let forget = editor_held(model).then_some(Intent::ForgetOwnPhoto);
                     return std::iter::once(Intent::CloseKeyStep)
                         .chain(forget)
                         .collect();
@@ -1256,9 +1287,8 @@ impl View {
             | CardsInput::ChoosePhoto
             | CardsInput::PhotoPicked(..)) => return self.take_own_photo(model, photo),
             CardsInput::Share(key, without_photo) => {
-                // Shared only for the conversation still shown, by the
-                // model's own offer: never a channel, never on its own;
-                // in the form the sheet showed.
+                // Shared for the conversation still shown, by the
+                // model's own offer, in the form the sheet showed.
                 if self.shown.as_ref() == Some(&key) {
                     let intent = if without_photo {
                         model.share_card_without_photo(&key)
@@ -1316,6 +1346,14 @@ impl View {
             return Vec::new();
         }
         if self.cards.page != Some(CardsPage::OwnCard) {
+            return Vec::new();
+        }
+        // While a Save runs the photo's buttons are not operable, and a
+        // picker's answer that comes meanwhile is dropped, focus staying on
+        // Save: what is written is what the person saw when they chose it
+        // (design 5.2, "While Save runs";
+        // `a_save_keeps_the_editor_open_until_it_is_written`).
+        if self.cards.own_save_view == EditorSave::Following {
             return Vec::new();
         }
         match input {
@@ -1379,7 +1417,7 @@ impl View {
             page => {
                 if page == Some(CardsPage::OwnCard) {
                     leaving.push(ViewEvent::Intent(Intent::CloseKeyStep));
-                    if left.own_photo().is_some() {
+                    if editor_held(left) {
                         leaving.push(ViewEvent::Intent(Intent::ForgetOwnPhoto));
                     }
                 }
@@ -1400,11 +1438,13 @@ impl View {
     }
 
     /// The editor's Save: the card's input rules first, whose problems
-    /// show under their fields when the editor is `shown`; then the
-    /// editor, if `shown`, closes back to where it was opened from, as
-    /// Back closes it (design 5.2). Not shown -- a Save held for a page
-    /// the person has since left -- the save goes on and nothing the
-    /// person sees now is closed.
+    /// show under their fields when the editor is `shown`; then, if
+    /// `shown`, the editor stays open showing the Save under way, focus on
+    /// Save, until the model says how it ended ([`Self::render_own_save`];
+    /// design 5.2, "While Save runs"). A Save while one runs asks nothing.
+    /// Not shown -- a Save held for a page the person has since left --
+    /// the save goes on, its key step closed with the page, and nothing
+    /// the person sees now changes.
     fn save_own(
         &mut self,
         model: &UiModel,
@@ -1412,7 +1452,15 @@ impl View {
         surname: &str,
         shown: bool,
     ) -> Vec<Intent> {
-        let window = self.window.clone_strong();
+        // A second activation does nothing: not even the input rules,
+        // whose lines would change what the person saw when they chose it
+        // (`a_save_keeps_the_editor_open_until_it_is_written`).
+        if shown
+            && (self.cards.own_save_view == EditorSave::Following
+                || model.own_save() == OwnSaveState::Saving)
+        {
+            return Vec::new();
+        }
         let given = given.trim().to_owned();
         let surname = surname.trim().to_owned();
         let given_problem = name_problem(&given);
@@ -1440,24 +1488,117 @@ impl View {
         if model.identity().is_none() {
             return Vec::new();
         }
+        let save = Intent::SetOwnCard {
+            name: given,
+            surname: (!surname.is_empty()).then_some(surname),
+            photo: model.own_photo_edit(),
+        };
         if shown {
-            // A back way: an identity's page returns to Your identities on
-            // its row, as its Back does
-            // (`a_valid_save_on_a_page_behind_returns_to_its_row`).
-            self.leave_model_page(false);
-            window.invoke_cards_left();
-            self.close_cards(&window);
-            self.return_from_cards(&window, true);
+            // Followed until it ends; focus on Save, which keeps it while
+            // the controls around it go inert -- a Save chosen by Enter in
+            // a field would otherwise lose it with the field.
+            self.cards.own_save_view = EditorSave::Following;
+            self.focus_key("own-save".to_owned());
+            return vec![save];
         }
-        // Its key step closes with the page, as on Back; the photo chosen
-        // goes with the save itself.
+        vec![save, Intent::CloseKeyStep]
+    }
+
+    /// The editor's Save as the model holds it (design 5.2, "While Save
+    /// runs, and a Save that writes nothing"), drawn from `model`, the
+    /// editor's own -- the front's, or that of the identity whose page is
+    /// behind it ([`View::render_page`]). A Save this editor follows ends
+    /// once: written, the editor closes as a valid Save closed it before
+    /// its write was waited for -- or the way of leaving chosen meanwhile
+    /// acts in its place -- and the model is owed its letting go
+    /// ([`Self::take_own_save_owed`]); not written, focus goes to the line
+    /// above Save, or the photo's button after a photo that cannot be
+    /// used, unless a way of leaving was held, which asks first. Not
+    /// followed in a render the take makes before the model has the Save
+    /// ([`CardScreens::rendering_in_take`]).
+    fn render_own_save(&mut self, model: &UiModel, window: &AppWindow) {
+        let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
+        let state = model.own_save();
+        // Where the last ending put focus, asked one render after the one
+        // that drew it: the line is made by that render, and a Save
+        // refused at once ends while Save's own focus request is still
+        // pending, which the ending's would only replace -- one bump,
+        // which a control made in the same render does not see
+        // (`View::focus_key_after_draw`; desktop-e2e's card_save.rs,
+        // `a_save_the_store_refuses_leaves_the_editor_open_with_its_line`).
+        if let EditorSave::FocusOwed(to) = self.cards.own_save_view {
+            self.cards.own_save_view = EditorSave::Idle;
+            if shown {
+                self.focus_key_after_draw(to.to_owned());
+            }
+        }
+        let following = self.cards.own_save_view == EditorSave::Following;
+        if !shown {
+            self.cards.own_save_view = EditorSave::Idle;
+        } else if state == OwnSaveState::Saving {
+            // One the editor did not start -- a Save held for a page left,
+            // the editor opened again -- is followed as its own.
+            self.cards.own_save_view = EditorSave::Following;
+        } else if following && !self.cards.rendering_in_take {
+            self.cards.own_save_view = EditorSave::Idle;
+            match state {
+                OwnSaveState::Saved => self.own_save_written(window),
+                OwnSaveState::NotSaved(line) => {
+                    let to = if line.text == NotSavedText::Photo && self.photo_choosable() {
+                        "own-choose-photo"
+                    } else {
+                        "own-not-saved"
+                    };
+                    if !window.invoke_own_save_ended(false, to.into()) {
+                        self.cards.own_save_view = EditorSave::FocusOwed(to);
+                        self.wake_after(std::time::Duration::ZERO);
+                    }
+                }
+                // Refused before it ran: nothing to end.
+                OwnSaveState::Idle | OwnSaveState::Saving => {}
+            }
+        }
+        let saving = shown && self.cards.own_save_view == EditorSave::Following;
+        window.set_own_saving(saving);
+        window.set_own_saving_label(text(UiText::CardSaving).into());
+        let line = match state {
+            OwnSaveState::NotSaved(line) if shown && !saving => text(line.text.text()),
+            _ => "",
+        };
+        window.set_own_not_saved(line.into());
+    }
+
+    /// A Save the editor followed was written: the model is owed the
+    /// editor's letting go, and the way of leaving held while it ran acts,
+    /// else the editor closes back to where it was opened from, as Back
+    /// closes it, focus as "On a valid Save" says (design 5.2).
+    fn own_save_written(&mut self, window: &AppWindow) {
+        self.cards.own_save_owed = Some(self.cards.behind);
+        if window.invoke_own_save_ended(true, SharedString::new()) {
+            return;
+        }
+        // A back way: an identity's page returns to Your identities on its
+        // row, as its Back does
+        // (`a_valid_save_on_a_page_behind_returns_to_its_row`).
+        self.leave_model_page(false);
+        window.invoke_cards_left();
+        self.close_cards(window);
+        self.return_from_cards(window, true);
+    }
+
+    /// What a written Save owes the editor's model once it closed --
+    /// its key step closed with the page, as on Back, and its Save state
+    /// let go, so no editor opened later starts from it -- taken by the
+    /// take of the model it was drawn from: the front's
+    /// (`behind` false, [`View::take_events`]) or the page's behind it.
+    pub(crate) fn take_own_save_owed(&mut self, behind: bool) -> Vec<ViewEvent> {
+        if self.cards.own_save_owed != Some(behind) {
+            return Vec::new();
+        }
+        self.cards.own_save_owed = None;
         vec![
-            Intent::SetOwnCard {
-                name: given,
-                surname: (!surname.is_empty()).then_some(surname),
-                photo: model.own_photo_edit(),
-            },
-            Intent::CloseKeyStep,
+            ViewEvent::Intent(Intent::CloseKeyStep),
+            ViewEvent::Intent(Intent::ForgetOwnPhoto),
         ]
     }
 
@@ -1601,6 +1742,8 @@ impl View {
         window.set_contact_menu_open(false);
         window.set_route_menu(-1);
         window.set_own_discard_open(false);
+        // A way of leaving held while a Save ran goes with the editor.
+        window.set_own_held_then(-1);
     }
 
     /// The focus key a contact's focus target names on the card page
@@ -2064,6 +2207,7 @@ impl View {
             return;
         }
         let window = self.window.clone_strong();
+        self.render_own_save(model, &window);
         self.render_own(model, &window);
         let said = self.render_own_photo(model, &window);
         self.render_key(model, &window);
@@ -2083,7 +2227,7 @@ impl View {
     /// and nothing closes the page the person went to
     /// (`a_save_held_then_contacts_saves_and_keeps_contacts`).
     pub fn take_page_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
-        let mut out = Vec::new();
+        let mut out = self.take_own_save_owed(true);
         let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
         while let Some(input) = self.cards.page_inputs.queue.pop_front() {
             if !shown {
@@ -2124,6 +2268,14 @@ impl View {
             window.set_cards_page(CardsPage::None);
             window.set_contact_menu_open(false);
             window.set_own_discard_open(false);
+            window.set_own_held_then(-1);
+        }
+        // Before the page is drawn: a Save written closes it. The page of
+        // an identity behind the front follows its own model's Save
+        // (`render_page`).
+        let editor = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
+        if !(editor && self.cards.behind) {
+            self.render_own_save(model, &window);
         }
         self.tell_own_card(model);
         // A pick is waited on only while its editor is shown: whichever way
@@ -2473,8 +2625,12 @@ impl View {
         fill(
             text(UiText::CardReceivedAt),
             &[
-                ("date", &self.clock.date_text(at_ms)),
-                ("time", &self.clock.time_text(at_ms)),
+                ("date", &self.clock.full_date(at_ms)),
+                // One unit where the line wraps (look note section 9).
+                (
+                    "time",
+                    &crate::clock::unbroken(&self.clock.time_text(at_ms)),
+                ),
             ],
         )
     }
@@ -2495,8 +2651,7 @@ impl View {
                 .chain(model.card_answers(key).into_iter().map(|a| {
                     let name = model
                         .contact(&a.contact_id)
-                        .map(|c| c.name.clone())
-                        .unwrap_or_default();
+                        .map_or_else(|| a.name.clone(), |c| c.name.clone());
                     let hinted = undo_open_for == Some(a.row);
                     Entry::Answer(a, name, hinted)
                 }))
@@ -2534,7 +2689,7 @@ impl View {
             let day = self.clock.local(at).day;
             let separator = match before {
                 Some(time) if self.clock.local(time).day == day => String::new(),
-                _ => crate::clock::day_text(day),
+                _ => self.clock.separator(at),
             };
             previous = Some((after, at));
             out.push((after, separator));
@@ -2550,7 +2705,10 @@ impl View {
                 .proposals
                 .get_or_insert_with(|| Rc::new(VecModel::default())),
         );
-        if shown != self.cards.proposals_shown || places != self.cards.proposal_places {
+        if shown != self.cards.proposals_shown
+            || places != self.cards.proposal_places
+            || self.cards.proposals_hour24 != Some(self.clock.hour24)
+        {
             let mut answers = HashMap::new();
             let mut swipes = HashMap::new();
             let mut handles = HashMap::new();
@@ -2666,6 +2824,7 @@ impl View {
             self.cards.proposals_shown = shown;
             shared_after(&self.shared, &places);
             self.cards.proposal_places = places;
+            self.cards.proposals_hour24 = Some(self.clock.hour24);
         }
         window.set_proposals(ModelRc::from(rows));
         // Back from the contact a link opened: the link, drawn again; its
@@ -2916,24 +3075,30 @@ impl View {
         }
         window.set_contact_letters(initials(&contact.name).into());
         window.set_contact_hue(contact_hue(&contact));
-        let when = |at: Option<u64>| at.map_or_else(String::new, |at| self.clock.date_text(at));
+        // A provenance line whose time the store does not hold is not
+        // drawn, never drawn ending in ", " (cards section 6.3; tests/cards.rs
+        // `a_provenance_line_with_no_time_or_source_is_not_drawn`).
+        let provenance = |template: UiText, at: Option<u64>| {
+            at.map(|at| fill(text(template), &[("date", &self.clock.full_date(at))]))
+                .unwrap_or_default()
+        };
         let name_source = if contact.name_from_card {
             UiText::ContactNameFromCard
         } else {
             UiText::ContactNameTyped
         };
-        window.set_contact_name_source(
-            fill(text(name_source), &[("date", &when(contact.name_at))]).into(),
-        );
+        window.set_contact_name_source(provenance(name_source, contact.name_at).into());
+        // A photo whose source the store did not record is neither the
+        // person's choice nor known to be a card's, so it has no line.
         let photo_source = match (stored, contact.photo_from_card) {
             (true, Some(true)) => Some(UiText::ContactPhotoFromCard),
-            (true, _) => Some(UiText::ContactPhotoChosen),
+            (true, Some(false)) => Some(UiText::ContactPhotoChosen),
             (false, Some(false)) => Some(UiText::ContactPhotoRemoved),
-            (false, _) => None,
+            (true, None) | (false, _) => None,
         };
         window.set_contact_photo_source(
             photo_source
-                .map(|t| fill(text(t), &[("date", &when(contact.photo_at))]))
+                .map(|t| provenance(t, contact.photo_at))
                 .unwrap_or_default()
                 .into(),
         );
@@ -3052,9 +3217,10 @@ impl View {
     }
 
     /// The editor's photo (design 5.2): the circle, its label, the
-    /// progress while a chosen photo is prepared, and what a change of step
-    /// announces -- `PhotoAdded` when one is ready, `PhotoUnusable` when
-    /// it cannot be used, each once.
+    /// progress while a chosen photo is prepared, and what the model owes
+    /// the live region -- `PhotoAdded` when one is ready, `PhotoUnusable`
+    /// when it cannot be used, or `CardNotSavedPhoto` in its place -- each
+    /// once.
     fn render_own_photo(&mut self, model: &UiModel, window: &AppWindow) -> Option<String> {
         window.set_discard_title(text(UiText::CardDiscardChanges).into());
         window.set_keep_editing_label(text(UiText::KeepEditing).into());
@@ -3102,20 +3268,19 @@ impl View {
             window.set_own_edit_photo(shown.map(image).unwrap_or_default());
             self.cards.own_photo_drawn = Some(DrawnPhoto(shown.cloned()));
         }
-        if self.cards.own_step_drawn == step {
-            return None;
-        }
-        let was = std::mem::replace(&mut self.cards.own_step_drawn, step.clone());
-        let from_preparing = matches!(was, Some(OwnPhotoStep::Preparing));
-        match step {
-            Some(OwnPhotoStep::Prepared(_)) if from_preparing => {
-                Some(text(UiText::PhotoAdded).to_owned())
-            }
-            Some(OwnPhotoStep::Unusable) if from_preparing => {
-                Some(text(UiText::PhotoUnusable).to_owned())
-            }
-            _ => None,
-        }
+        // What to say is the model's alone (`own_said`): `PhotoAdded`,
+        // `PhotoUnusable`, or `CardNotSavedPhoto` in its place, each once,
+        // so nothing is read twice. What the model owed before this view
+        // first drew that identity's model is taken unsaid: it was owed to
+        // no editor this view showed.
+        let owner = model.identity()?.endpoint.as_str().to_owned();
+        let seq = model.own_said().map_or(0, |said| said.seq);
+        let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
+        let taken = self.cards.own_said_taken.insert(owner, seq);
+        let said = model
+            .own_said()
+            .filter(|_| shown && taken.is_some_and(|t| seq > t))?;
+        Some(text(said.text).to_owned())
     }
 
     fn render_own(&mut self, model: &UiModel, window: &AppWindow) {
@@ -3264,7 +3429,9 @@ impl View {
         window.set_share_limit(limit.map_or("", text).into());
         // The note says what the primary sends, and stands only while
         // there is one that sends (section 5.3): with the photo, or of
-        // the name alone; none in "no name yet" or when nothing fits.
+        // the name alone; none in "no name yet" or when nothing fits
+        // (tests/cards.rs
+        // `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
         let note = action.map(|_| {
             if photo_goes {
                 UiText::ShareCardNote
@@ -3286,7 +3453,7 @@ impl View {
                 |at| {
                     fill(
                         text(UiText::DetailsCardShared),
-                        &[("date", &self.clock.date_text(at))],
+                        &[("date", &self.clock.full_date(at))],
                     )
                 },
             ),
@@ -3498,6 +3665,20 @@ fn route_title(
             ("route", endpoint.as_str()),
         ],
     )
+}
+
+/// Whether the model holds something of an editor that its closing or a
+/// new editor's opening lets go ([`Intent::ForgetOwnPhoto`]): a photo
+/// chosen or removed and not saved, or what the last Save left -- its
+/// line, or its written state -- so no editor opens on another's
+/// (`an_editor_opened_again_starts_with_no_save_ending`). A Save under
+/// way is not let go by it: it ends as the facade side tells it.
+fn editor_held(model: &UiModel) -> bool {
+    model.own_photo().is_some()
+        || matches!(
+            model.own_save(),
+            OwnSaveState::Saved | OwnSaveState::NotSaved(_)
+        )
 }
 
 /// The photo the own card's editor shows: the chosen one once prepared,

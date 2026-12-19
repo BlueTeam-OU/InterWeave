@@ -5,13 +5,14 @@ topic: "reflection-a-supply-folded-during-a-language-read-changes-the-must-say"
 description: "when a design supply and a language-culture read of the same strings row are both out, fold the supply first and re-ask the language role on the changed must-say"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 9caddc4aee6bf196
   - ec62c187f6f55c3d
 ---
 
@@ -31,8 +32,9 @@ itself, and a review finds it.
 whether any unfolded for/ branch touches the same rows. Fold the supply
 first, apply the text on top, keep a row whose column changed marked
 *proposed*, and send the language role a REQUEST naming the changed
-column and the head. Related: j928-801-final-english-and-f10-2026-12-01 (not in this memory store).
+column and the head. Related: [[j928-801-trust-rows-outside-rounds-5-10-2026-12-01]].
 
+*References: j928-801-trust-rows-outside-rounds-5-10-2026-12-01*
 
 *Anchors: `design/2026-10-24-identity-key.md::KeyReplaceTrustFullRemove`*
 

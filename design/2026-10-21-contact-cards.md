@@ -1179,6 +1179,12 @@ never looks like a message the app wrote:
   full PeerId under it in the code font, wrapping, selectable, with
   **Copy PeerId** (`CopyPeerId`);
 - the **context line**, exactly one of (§5.4.1);
+- `CardReceivedAt`, in body small: when the card reached this app,
+  "Card received {date} at {time}", `{date}` in the `DateFull` form
+  (§10) and `{time}` the time of day as a bubble shows it. This line is
+  the row's time, which the paragraph after this list names. It wraps
+  rather than being cut, and its `{time}` is never broken across lines
+  (the look note's §9, design/2026-10-16-android-look.md);
 - `CardGoesAtClose`, in body small: if you do not accept it, it is removed
   when InterWeave stops;
 - actions at the end: **Decline** (`Decline`, text button) and **Accept**
@@ -1195,8 +1201,8 @@ never looks like a message the app wrote:
   layout everywhere also keeps the reading and focus order the same in
   every locale.
 
-The row carries the time and the status words of any received item
-(Unread, Read) under `human-client-ui.md` §5–§6. It has no Keep: Accept
+The row carries the time (`CardReceivedAt`, above) and the status
+words of any received item (Unread, Read) under `human-client-ui.md` §5–§6. It has no Keep: Accept
 is how a card is saved, and saving an unanswered claim would add a state
 the person cannot use (architect-cto confirmed, §12 A2).
 
@@ -2001,13 +2007,14 @@ when the row has none), so a screen-reader user
 can tell this button, the Chats ⋮ and a route row's menu button apart
 (WCAG 2.4.6, the reason §4 gives).
 
-- the 96 dp avatar, and **Remove photo** when there is one;
+- the 96 dp avatar; under it, the photo's provenance line when one
+  applies (below), and **Remove photo** when there is a photo;
 - **Name** (`ContactName`), an editable field with **Save** beside it on
   a wide layout and under it on a narrow one; saving marks the name a
   local edit; the same input rules as §5.2 (the name is local only, but
   one rule is easier to learn and keeps a later card comparable);
-- the provenance line `ContactNameFromCard` ("Name from their card,
-  {date}") or `ContactNameTyped` ("Name you entered");
+- the name's provenance line, `ContactNameFromCard` ("Name from their
+  card, {date}") or `ContactNameTyped` ("Name you entered, {date}");
 - **Routes**, one row each: the short PeerId and the route label as
   `DirectTitle` builds it, the trust state in words
   (`ContactRouteTrusted` "Trusted" / `ContactRouteNotTrusted` "Not
@@ -2076,6 +2083,34 @@ can tell this button, the Chats ⋮ and a route row's menu button apart
   (architect-cto, §12 A4). A route never moves between identities: a
   contact belongs to the identity that accepted it (ADR-0061 d. 4), and
   the picker lists the identity in front's contacts only.
+
+**The provenance lines** say where the name and the photo came from,
+and when, so the person can tell what a later card would change
+(§5.4.1). Each `{date}` is the `DateFull` form (§10) of the day that
+value was last written, by Accept or by the person. Which photo line
+shows depends on the photo's state (§5.4.1 defines a local choice):
+
+- the contact shows a photo that a card wrote: `ContactPhotoFromCard`;
+- the contact shows a photo that is a local choice: `ContactPhotoChosen`.
+  This page has no control that chooses a photo, so the line shows only
+  for a photo the store records as the person's;
+- the contact has no photo by a local choice (after Remove photo):
+  `ContactPhotoRemoved`, which also says that a photo on a card this
+  contact shares later is not added;
+- any other state, such as a contact that never had a photo or a photo
+  whose source the store did not record: no photo line. A photo with no
+  recorded source is not a local choice (§5.4.1), and the store does not
+  record that it came from a card either, so neither line would be true.
+
+A line whose time the store does not hold is not drawn, rather than
+drawn with an empty `{date}` ("Name you entered, "). In the store as
+built on main on 2026-12-18 (`crates/human/store`, contacts), each
+write of a name or a photo records its time, Remove photo included. An
+Accept that removes a card's photo does not: it clears the photo's
+source and time with the photo. The contact then has no photo and no
+recorded source, the last state in the list above, which shows no
+photo line. The two time columns came with schema v9, so a line has no
+time only for a contact stored before v9.
 
 **Remove photo**: at once, snackbar `ConfirmPhotoRemoved` with Undo
 (writes the bytes back). After Remove photo, the contact has no photo by a local
@@ -2235,7 +2270,7 @@ accessibility tree) are checked now.
 
 - Proposal (§5.4): one group, read as heading (the claim, with the full
   name), "includes a photo" (when shown, §5.4), "PeerId" and the PeerId, the context line,
-  the "goes at close" line, time and status; then Copy PeerId, Open
+  the time (`CardReceivedAt`), the "goes at close" line, and the status; then Copy PeerId, Open
   your contact {name} (when the row shows `CardSameName`), Decline,
   Accept (its case label) as controls. The PeerId is read character by
   character only on request (the platform's own); the label says what
@@ -2398,8 +2433,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Switch back inside that conversation | the switch on the previous identity's Chats | keyboard |
    | the share sheet opens | Cancel when the primary would send the card (Share, Share without the photo) or no primary is offered; Add your name when the card has no name (§5.3, "Focus when the sheet opens") | keyboard: open the sheet from the overflow with Enter, press Enter again: the sheet closes and nothing is sent (no own card row appears); open it again, Tab: focus on Edit your card, Tab: focus on Share; open the sheet in the same way for an identity whose card has no name: focus on Add your name |
    | the sheet closes after Share | the control that opened it; the header title when that was the empty conversation's offer | keyboard |
-   | a Share, or Share without the photo, while it runs (§5.3, "While Share runs") | stays where it was; from 400 ms, Share's accessible name is `ShareCardSending`; Cancel and Edit your card are not reached, and Back, Escape and a tap on the scrim do nothing | keyboard, with item 30's held Share; desktop screen reader: Share read as `ShareCardSending` once the indicator shows |
-   | a Share that sent nothing (§5.3) | the line above the actions, `ShareCardNotSent` or `ShareCardNotSentChanged`, never the primary | keyboard, with item 30's runs: after the line has focus, Enter does nothing and no own card row appears; desktop screen reader: the line read when focus moves to it, with no other announcement; TalkBack blocked (§8) |
+   | a Share, or Share without the photo, while it runs (§5.3, "While Share runs") | stays where it was; from 400 ms, Share's accessible name is `ShareCardSending`; Cancel and Edit your card are not reached, and Back, Escape and a tap on the scrim do nothing | keyboard, with item 31's held Share; desktop screen reader: Share read as `ShareCardSending` once the indicator shows |
+   | a Share that sent nothing (§5.3) | the line above the actions, `ShareCardNotSent` or `ShareCardNotSentChanged`, never the primary | keyboard, with item 31's runs: after the line has focus, Enter does nothing and no own card row appears; desktop screen reader: the line read when focus moves to it, with no other announcement; TalkBack blocked (§8) |
    | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape), also after a Share that sent nothing | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
    | the offer's Share a card has focus and the offer disappears (the conversation starts to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
    | Accept (button, menu item, custom action or swipe) | the confirmation row (focusable), read once with `CardUndoHint`: no live announcement of `ConfirmContactSaved` or `ConfirmContactUpdated` follows (§8 Announcements); the snackbar's timeout waits while focus is between the row and the snackbar, for at most 2 minutes (§5.4.2) | keyboard: with three or more rows after the confirmation row, wait past 6 s on the row, then move one stop at a time, more than 6 s apart, to Undo, and Undo is still reached; move focus to something before the row, then back to the row within 6 s, wait past 6 s, and Undo is still reached; with start-window's test ceiling (its §10 item 14) page up in a conversation until a gap forms below a card proposal, and accept the proposal; then make the gap's read fail (the hook of its §10 item 7) and move focus down from the confirmation row until the gap's failure row shows; wait past 6 s on its Try again, then move on to Undo, and Undo is still reached; pointer Accept with no further input: the snackbar closes by 2 minutes; desktop screen reader: in a case N and a case U accept, the row is read with `CardUndoHint` and neither "Contact saved" nor "Contact updated" follows; TalkBack blocked (§8); swipe with TalkBack cannot occur |
@@ -2842,7 +2877,53 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     model's state (ui-model or
     ui-slint), not on a device.
 
-30. **A Share closes the sheet only once its row is made** (§5.3,
+30. **Provenance lines and the card's time** (§5.4, §6.3). A proposal
+    shows `CardReceivedAt` between the context line and the "goes at
+    close" line, and TalkBack reads it in that place. Its date is in
+    `DateFull` form for a card received today too ("Card received
+    Friday, 18 December 2026 at 1:05 PM"), never "Today". On a
+    contact's page: after Accept of a card with a photo,
+    `ContactNameFromCard` and `ContactPhotoFromCard` with that day;
+    after a name saved on the page, `ContactNameTyped` with the day of
+    the save; after Remove photo, the avatar shows no photo and
+    `ContactPhotoRemoved` shows with that day; a contact whose card
+    carried no photo and that was never given one shows no photo line.
+    Two of the states, a photo with no recorded source and a value
+    with no recorded time, cannot be reached by any step on a device
+    in the build of 2026-12-18. Each is checked in a test through the
+    model's state (ui-model or ui-slint): no photo line for the first;
+    no line at all, never a line ending in ", ", for the second. A
+    third state, a photo the store records as chosen by the person,
+    has no step in either graphical client (the page's only photo
+    control is Remove photo, and its Undo restores the photo's earlier
+    source). On the desktop the command line reaches it: with the
+    desktop client closed, run `interweave-human --profile <name>
+    contacts photo <contact-id> <image-file>`, then start the desktop
+    client and open that contact's page, which shows
+    `ContactPhotoChosen` with the day of the command. With two or more
+    identities held, each contact belongs to one identity (STATE.md,
+    schema v14), and the command-line step above changes in two ways.
+    The command also takes `--endpoint <identity>`, the EndpointId or
+    local alias of the identity holding the contact. And after the
+    desktop client starts, whichever identity the start put in front
+    (§5.7.3), the identity holding the contact is brought in front
+    with the switcher (§5.7.1) before the contact's page is opened, so
+    that the Contacts list on screen is that identity's and shows the
+    contact. On Android
+    the third state is checked in a test through the model's state,
+    with the same line.
+    On main at 72ba0f428 (rust-ui-dev-01's #933), the `{date}` in
+    `CardReceivedAt` and in each provenance line is `DateFull`, a
+    provenance line whose time is not recorded is not drawn, and a
+    photo with no recorded source has no provenance line
+    (`crates/human/ui-slint/src/cards.rs`; the test is
+    `a_provenance_line_with_no_time_or_source_is_not_drawn` in
+    `crates/human/ui-slint/tests/cards.rs`). That test is not a
+    device run: the screen and TalkBack parts of this item, which are
+    all its checks except those it says are checked in a test through
+    the model's state, are not met until a device run is made.
+
+31. **A Share closes the sheet only once its row is made** (§5.3,
     "While Share runs, and a Share that sends nothing"). This item
     depends on test hooks that no record names yet, which rust-ui-dev-02
     adds when they build j343: one that holds a Share's work after it
@@ -2921,7 +3002,12 @@ or saved name, plain text, isolated), `{title}` (a conversation's title),
 `{identity}` and `{front}` (an identity's card name, else its route
 label; `{front}` the identity in front), `{route}` (a route label),
 `{peer}` (a short PeerId),
-`{n}` (a number in digits), `{date}` (a date in the app's date format).
+`{n}` (a number in digits), `{time}` (a time of day in the look
+note's `Time24`, `TimeAm` or `TimePm` form), `{date}` (a date in the `DateFull` form
+of the look note's date table, design/2026-10-16-android-look.md §9,
+such as "Saturday, 17 October 2026"; today's date and yesterday's take
+that form too and never say `Today` or `Yesterday`; a `{date}` never
+takes the short row forms, `DateRowThisYear` and `DateRowOtherYear`).
 No string uses "keep" as an ordinary verb (Keep is a message action).
 "Identity" is the person's word for a user identity (§1); a string that
 used it for the device's PeerId and recovery phrase is marked **L1**
@@ -2971,6 +3057,7 @@ and are for them to write.
 | `CardPeerIdLabel` | PeerId | proposal, above the PeerId |
 | `CopyPeerId` | Copy PeerId | existing (#313) |
 | `CardGoesAtClose` | If you do not accept this card, it is removed when InterWeave stops. | proposal; Android's "closes" includes the system ending the app: language-culture to find the word that is true there |
+| `CardReceivedAt` | Card received {date} at {time} | proposal (§5.4): when the card reached this app, the row's time; `{time}` the time of day as a bubble shows it (`Time24`, `TimeAm` or `TimePm` of the look note's §9). Final (language-culture, 2026-12-18) |
 | `Accept` / `Decline` | Accept / Decline | proposal actions, case N |
 | `AcceptAsNew` | Accept as a new contact | cases D and P |
 | `UpdateContact` | Update contact | cases U, E |
@@ -3007,8 +3094,11 @@ and are for them to write.
 | `ContactTitleTwinBoth` | {name} ({peer}, {route}) | title of a contact sharing a name both with a contact on another PeerId and with one on its own PeerId, and of a conversation of a contact with two or more routes when the identity in front has another conversation with that conversation's PeerId (§6.1) |
 | `ContactTitleTwin` | {name} ({peer}) | title of a contact sharing a name: `{peer}` the short PeerId across devices, the route label within one device; and of each conversation of a contact with two or more routes, `{peer}` that conversation's own short PeerId, unless `ContactTitleTwinBoth` applies (§6.1) |
 | `ContactName` | Name | contact page field |
-| `ContactNameFromCard` | Name from their card, {date} | provenance |
-| `ContactNameTyped` | Name you entered | provenance |
+| `ContactNameFromCard` | Name from their card, {date} | the name's provenance (§6.3): a card wrote it; `{date}` the day the card that wrote it was accepted |
+| `ContactNameTyped` | Name you entered, {date} | the name's provenance (§6.3): the person wrote it; `{date}` the day they last wrote it. Revised: the first round's text had no date. Final (language-culture, 2026-12-18) |
+| `ContactPhotoFromCard` | Photo from their card, {date} | the photo's provenance (§6.3): a card wrote the photo shown; `{date}` the day the card that wrote it was accepted. Final (language-culture, 2026-12-18) |
+| `ContactPhotoChosen` | Photo you chose, {date} | the photo's provenance (§6.3): the photo shown is a local choice; `{date}` the day it was set. Final (language-culture, 2026-12-18) |
+| `ContactPhotoRemoved` | You removed the photo on {date}. If this contact shares a card with a photo later, that photo is not added. | the photo's provenance (§6.3): no photo by a local choice; `{date}` the day of Remove photo; must say that a later card's photo is not used (§5.4.1). Final (language-culture, 2026-12-18) |
 | `ContactRouteTrusted` / `ContactRouteNotTrusted` | Trusted / Not trusted | route trust in words |
 | `OpenConversation` | Open conversation | route row |
 | `MoveRoute` | Move to another contact | route row |

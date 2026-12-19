@@ -72,6 +72,10 @@ ui-trace = ["interweave-human-ui-slint/ui-trace", "dep:rustix"]
 test-hooks = [
     "interweave-human-store/test-hooks",
     "interweave-human-app-core/test-hooks",
+    # The own card's photo from INTERWEAVE_TEST_PHOTO_PICK_FILE in place
+    # of the file dialog (ui-slint's src/scan_images.rs), for
+    # desktop-e2e's card_save.rs.
+    "interweave-human-ui-slint/test-hooks",
 ]
 
 [dev-dependencies]

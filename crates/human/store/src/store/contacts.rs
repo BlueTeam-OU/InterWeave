@@ -392,6 +392,9 @@ pub struct Accepted {
     pub created: bool,
     /// Whether the contact's name was the person's and stayed.
     pub name_kept: bool,
+    /// The contact's display name as it stands after the write: its
+    /// previous one when `name_kept`, else the card's.
+    pub name: String,
     /// What became of the contact's photo.
     pub photo: PhotoAccepted,
     /// How the key stood before.
@@ -626,7 +629,8 @@ pub struct OwnCard {
     /// [`HumanStore::ensure_own_card`] made it with and was never saved
     /// since -- contact-cards design 5.3's "No name yet" -- `true` from the
     /// first write of a name the person typed, whatever the name, the
-    /// label included. Local: never a member of the card as sent.
+    /// label included. Local: never a member of the card as sent
+    /// (app-core's `the_card_as_sent_is_the_same_whatever_the_saved_mark`).
     pub person_saved: bool,
 }
 
@@ -1489,6 +1493,7 @@ impl Core {
                     },
                 )?;
                 let had_photo = before.photo.is_some();
+                let previous_name = before.display_name.clone();
                 let undo = AcceptUndo(UndoOf::Updated {
                     contact_id: contact_id.clone(),
                     peer: card.peer.as_str().to_owned(),
@@ -1556,6 +1561,11 @@ impl Core {
                     contact_id,
                     created: false,
                     name_kept,
+                    name: if name_kept {
+                        previous_name
+                    } else {
+                        display.clone()
+                    },
                     photo: if photo_kept {
                         PhotoAccepted::Kept
                     } else if card.photo.is_none() && had_photo {
@@ -1605,6 +1615,7 @@ impl Core {
                 // until a discard (STATE.md, #492's review F6).
                 super::window::index_direct(&tx, local, card.peer, card.endpoint)?;
                 Accepted {
+                    name: display.clone(),
                     undo: AcceptUndo(UndoOf::Created {
                         contact_id: contact_id.clone(),
                         peer: card.peer.as_str().to_owned(),

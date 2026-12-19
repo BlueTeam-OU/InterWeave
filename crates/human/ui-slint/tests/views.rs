@@ -1899,33 +1899,61 @@ fn an_image_without_alt_text_is_named_without_an_empty_alt() {
     }
 }
 
-/// Look spec acceptance 19 (b): a row whose last message is from a day
-/// before yesterday reads its time as `DateFull` in its description, never
-/// the short form the row draws -- a weekday within the week, a short date
-/// before it. Mutation: the description filled with `list_time` -- it
-/// reads "Thursday" and "Jan 1".
+/// Look spec acceptances 6 and 19 (b): a row whose last message is from
+/// a day before yesterday draws its time short -- "Sat 17 Oct" this year,
+/// inside the last week too, and "Fri 17 Oct 2025" for a past year -- and
+/// reads it as `DateFull` in its description. Mutations: the row drawn
+/// with `full_date` or a weekday alone; the year decided as always this
+/// one; the description filled with `list_time`.
 #[test]
-fn a_row_before_yesterday_reads_its_time_as_the_whole_date() {
+fn a_row_before_yesterday_draws_its_date_short_and_reads_it_whole() {
     const DAY: u64 = 86_400_000;
+    // 2026-10-17 12:00 UTC, a Saturday, and the same day a year before, a
+    // Friday: each `local_at`, the time a row shows.
+    const SAT: u64 = 20_743 * DAY + 12 * 3_600_000;
+    const FRI: u64 = SAT - 365 * DAY;
     let alice = peer();
     let kind = text(UiText::DirectConversation);
     let own = interweave_human_ui_model::fill(text(UiText::OwnLastMessage), &[("message", "hi")]);
-    // The message reaches this app at 1 ms: Thursday, 1 January 1970, UTC.
-    // Seen from the Sunday after, the row draws "Thursday"; a month on,
-    // "Jan 1". Both are read whole.
-    for (now, drawn) in [(3 * DAY + 60_000, "Thursday"), (31 * DAY, "Jan 1")] {
+    for (at, now, drawn, said) in [
+        (
+            SAT,
+            SAT + 3 * DAY,
+            "Sat 17 Oct",
+            "Saturday, 17 October 2026",
+        ),
+        (
+            SAT,
+            SAT + 7 * DAY,
+            "Sat 17 Oct",
+            "Saturday, 17 October 2026",
+        ),
+        (
+            FRI,
+            SAT + 7 * DAY,
+            "Fri 17 Oct 2025",
+            "Friday, 17 October 2025",
+        ),
+    ] {
         let mut view = view();
         view.set_clock(move || now, |_| 0);
         let mut model = UiModel::new();
-        sent(&mut model, 1, &alice, "hi");
+        sent(
+            &mut model,
+            i64::try_from(at).expect("positive"),
+            &alice,
+            "hi",
+        );
         view.render(&model);
+        let row = view
+            .window()
+            .get_conversations()
+            .row_data(0)
+            .expect("a row");
+        assert_eq!(row.time.as_str(), drawn, "drawn short");
         let read = interweave_human_ui_model::fill(
             text(UiText::ConversationDescriptionRead),
-            &[
-                ("kind", kind),
-                ("preview", &own),
-                ("time", "Thursday, 1 January 1970"),
-            ],
+            &[("kind", kind), ("preview", &own), ("time", said)],
         );
         let descriptions: Vec<String> = all(&view)
             .iter()
@@ -1936,13 +1964,6 @@ fn a_row_before_yesterday_reads_its_time_as_the_whole_date() {
             descriptions.contains(&read),
             "{drawn}: read whole, in {descriptions:?}"
         );
-        // The control: the row still draws the short form.
-        let row = view
-            .window()
-            .get_conversations()
-            .row_data(0)
-            .expect("a row");
-        assert_eq!(row.time.as_str(), drawn);
     }
 }
 

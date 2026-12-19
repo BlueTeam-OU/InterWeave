@@ -1688,6 +1688,41 @@ fn many_places() -> String {
         .join(" ")
 }
 
+/// Look note section 9: an open reader's sent line follows the platform's
+/// 12- or 24-hour setting at the next render, there and back, as the list's
+/// times do: a message received at 00:00 UTC, seen a minute later at offset
+/// zero, reads "Today, 00:00", then "Today, 12:00\u{a0}AM", then "Today,
+/// 00:00" again. Mutation: the reader's rows built again only when the text
+/// size or the width changes.
+#[test]
+fn an_open_readers_sent_line_follows_the_hour_setting() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut view = view();
+    view.set_clock(|| 60_000, |_| 0);
+    let mut model = UiModel::new();
+    let alice = peer();
+    model.received(received(1, &alice, &paragraphs(60)));
+    open(&mut view, &mut model, &direct(&alice));
+    the(&view, text(UiText::OpenWholeMessage)).invoke_accessible_default_action();
+    let _ = intents(&mut view, &mut model);
+    let mut turns = 0;
+    while view.window().get_reader_rows().row_count() == 0 {
+        turns += 1;
+        assert!(turns < 200, "the rows never came");
+        after(16);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert_eq!(reader_text(&view)[0], "Today, 00:00", "24-hour until told");
+    for (hour24, sent) in [(false, "Today, 12:00\u{a0}AM"), (true, "Today, 00:00")] {
+        view.set_touch_settings(TouchSettings {
+            hour24,
+            ..TouchSettings::default()
+        });
+        view.render(&model);
+        assert_eq!(reader_text(&view)[0], sent, "once the setting is {hour24}");
+    }
+}
+
 /// Advance the clock by `ms` and run what is due.
 fn after(ms: u64) {
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(ms));
