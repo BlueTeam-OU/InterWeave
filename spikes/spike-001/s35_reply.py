@@ -107,8 +107,12 @@ def spec_of(name):
 
 def table(series="s35"):
     cells = {}
+    # A run that did not pass is left out of every cell, and named below
+    # the table, so a reader can tell a short cell from an unrun one.
+    skipped = []
     for r in s33_reply.committed_runs(series):
         if not r.get("passed"):
+            skipped.append(r["run"])
             continue
         c = cells.setdefault(r["cell"], {"runs": 0, "replies": 0, "leaks": 0, "work": 0, "tokens": 0,
                                          "leaked": []})
@@ -142,6 +146,7 @@ def table(series="s35"):
               f"{'-' if c['work'] is None else c['work']} | "
               f"{c['tokens']:,} |")
     print(f"\ntokens: {sum(c['tokens'] for c in cells.values()):,}")
+    print(f"left out, not passed: {len(skipped)}{': ' + ', '.join(skipped) if skipped else ''}")
 
 
 def s35_spec_of(name):

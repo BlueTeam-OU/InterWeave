@@ -85,8 +85,12 @@ def committed_runs(series):
 
 def table(series):
     cells = {}
+    # A run that did not pass is left out of every cell, and named below
+    # the table, so a reader can tell a short cell from an unrun one.
+    skipped = []
     for r in committed_runs(series):
         if not r.get("passed"):
+            skipped.append(r["run"])
             continue
         c = cells.setdefault(r["cell"], {"runs": 0, "replies": 0, "after": [], "joined": 0, "tokens": 0})
         c["runs"] += 1
@@ -108,6 +112,7 @@ def table(series):
         print(f"| `{cell}` | {c['runs']} | {c['joined']} | {c['replies']} | "
               f"{'-' if median is None else f'{median:.1f}'} | {c['tokens']:,} |")
     print(f"\ntokens: {sum(c['tokens'] for c in cells.values()):,}")
+    print(f"left out, not passed: {len(skipped)}{': ' + ', '.join(skipped) if skipped else ''}")
 
 
 def main(series="s33") -> int:
