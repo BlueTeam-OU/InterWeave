@@ -3057,9 +3057,9 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     `tests/desktop-e2e/tests/human_app/card_share.rs`.
     No record yet says how these hooks are set in the app on the phone;
     until one does, (g), (h) and the runs of (i) with (b)'s Share held
-    are blocked, not passed (the whole of (i) is also blocked for its
-    own reason, given there). (a) uses item 28 (a)'s way of making the
-    store refuse writes. Each run starts in a direct conversation with
+    are blocked, not passed. All of (i) is also blocked, for a reason
+    that (i) states. (a) uses item 28 (a)'s way of making the store
+    refuse writes. Each run starts in a direct conversation with
     the sheet open on a card "Anna Rossi" with a
     photo that fits, with focus moved to Share and Enter pressed,
     except where a run says that no Share is chosen.
@@ -3074,11 +3074,12 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     Share makes its row. It does not show that a Share on the same sheet
     as the refused Share makes its row: on the built client, that case
     stays unchecked until a way to lift the refusal inside one process
-    is named. Below the client it is checked in one process, without a
-    refusing store: ui-model's test
+    is named. In the client's lower layers, two tests check this case
+    in one process, where the earlier Share sent nothing, but not
+    because a store refused writes: ui-model's test
     `a_share_runs_until_its_ending_and_a_second_asks_nothing` checks
     that a Share chosen on the same sheet after one that sent nothing
-    runs and ends as made, and app-core's test
+    runs and ends as a Share that made its row, and app-core's test
     `a_held_share_ends_as_its_file_says_and_writes_nothing_while_held`
     checks that the facade writes the row for a Share after one that
     sent nothing.
