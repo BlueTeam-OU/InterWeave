@@ -4260,33 +4260,52 @@ fn peers_under_a_fresh_model_takes_focus_on_its_title() {
     );
 }
 
-/// A fresh model that never asked Peers' focus (its mark is zero) moves
-/// no focus, whatever the model before asked by: nobody asked.
-/// Mutation: the view's comparison back to `!=`.
+/// A kept Peers model, shown again after a newer one has asked focus, moves
+/// no focus: its mark is non-zero -- it asked once, and that request was
+/// carried out -- but below the one the view carried out last.
+/// Mutation: the view's comparison back to `!=` (`peers.rs`, `fresh`) --
+/// focus goes to the title again.
 #[test]
-fn a_fresh_peers_model_that_never_asked_moves_no_focus() {
+fn a_kept_peers_models_older_focus_request_moves_no_focus() {
     let mut view = view();
-    let mut before = UiModel::new();
     let me = peer();
-    open_peers(&mut view, &mut before, &me, &[], &[]);
+    let mut kept = UiModel::new();
+    open_peers(&mut view, &mut kept, &me, &[], &[]);
     settle_peers_focus();
-    assert!(
-        before.peers().focus().1 > 0,
-        "control: the first model asked"
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "peers-title",
+        "control: the kept model's request is carried out"
     );
-
-    // Peers is open under the fresh model, which never asked: the page
-    // stays up from the view's side and its focus is the person's.
-    let model = UiModel::new();
-    assert_eq!(model.peers().focus().1, 0, "the premise: never asked");
-    view.window().set_focus_id("peers-title".into());
-    view.render(&model);
-    view.forget_window_reports();
-    view.render(&model);
+    view.window().invoke_close_peers();
+    let _ = intents(&mut view, &mut kept);
     settle_peers_focus();
-    assert!(
-        !view.window().get_focus_id().is_empty(),
-        "focus is not taken from where it was"
+
+    let mut newer = UiModel::new();
+    view.render(&newer);
+    open_peers(&mut view, &mut newer, &me, &[], &[]);
+    settle_peers_focus();
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "peers-title",
+        "control: the newer model's request is carried out"
+    );
+    let (older, newest) = (kept.peers().focus().1, newer.peers().focus().1);
+    assert!(0 < older && older < newest, "control: {older} < {newest}");
+
+    // The person moves on; the kept model is drawn again under the open
+    // page.
+    let window = view.window();
+    window.set_focus_target("add-address".into());
+    window.set_focus_seq(window.get_focus_seq().wrapping_add(1));
+    settle_peers_focus();
+    assert_eq!(view.window().get_focus_id().as_str(), "add-address");
+    view.render(&kept);
+    settle_peers_focus();
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "add-address",
+        "the kept model's carried-out request is not applied again"
     );
 }
 
