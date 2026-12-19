@@ -1378,7 +1378,15 @@ fn adopt_for_a_hand_written_entry_carries_the_overlay() {
     );
 
     home.plant_overlay(FROZEN_OVERLAY);
-    let (printed_id, lines) = printed(&home.run(&["endpoint", "adopt", "--alias", "claude"]));
+    let out = home.run(&["endpoint", "adopt", "--alias", "claude"]);
+    // The migration case the command carries and succeeds on: no note
+    // sending the operator to the command they just ran.
+    assert!(
+        !text(&out.stderr).contains("not checked"),
+        "{}",
+        text(&out.stderr)
+    );
+    let (printed_id, lines) = printed(&out);
     assert_eq!(printed_id, id);
     assert_eq!(lines.last().map(String::as_str), Some("alias: claude"));
     assert_eq!(
@@ -1387,6 +1395,17 @@ fn adopt_for_a_hand_written_entry_carries_the_overlay() {
     );
     assert!(!home.claude_enabled_as_loaded(&id));
     assert!(home.minted().is_empty(), "nothing minted");
+
+    // The control: an overlay that does not read at all still gets the note.
+    let broken = Home::new();
+    broken.claude_entry(&id);
+    broken.plant_overlay("not json");
+    let out = broken.run(&["endpoint", "adopt", "--alias", "claude"]);
+    assert!(
+        text(&out.stderr).contains("the alias was not checked against the endpoint overlay"),
+        "{}",
+        text(&out.stderr)
+    );
 }
 
 /// `init --alias claude` carries the frozen overlay to the minted id: one

@@ -34,7 +34,7 @@ use ed25519_dalek::SigningKey;
 use interweave_profile_config::endpoint_key::{
     self, Custody, KeyHeader, LEGACY_IDENTITY_KEYS_DIR, MAX_RECORD_BYTES, RawRecord,
 };
-use interweave_profile_config::endpoint_overlay::{Carried, EndpointOverlay};
+use interweave_profile_config::endpoint_overlay::{Carried, EndpointOverlay, EndpointOverlayError};
 use interweave_profile_config::{
     EndpointAlias, EndpointConfig, LoadError, PersistError, ProfileConfig, ProfilePaths, XdgRoots,
     read_private_within,
@@ -124,14 +124,25 @@ fn carry(paths: &ProfilePaths, alias: &EndpointAlias, id: &EndpointId) -> Result
 /// The entry of the composed configuration carrying `alias`: `config.yaml`
 /// with the endpoint overlay applied, as `admin.rs` composes it, so an
 /// entry the overlay `added` is seen as well as an authored one. An overlay
-/// that does not read leaves `config.yaml`'s entries alone, with a note.
+/// that does not read leaves `config.yaml`'s entries alone, with a note --
+/// except one refused only for a label member (or a carry conflict), which
+/// is the migration case the caller's carry then moves: `config.yaml`'s
+/// entries are what to look at, and a note would send the operator to the
+/// command they are running.
 fn entry_with_alias(
     paths: &ProfilePaths,
     config: &ProfileConfig,
     alias: &EndpointAlias,
 ) -> Option<EndpointConfig> {
-    let endpoints = match crate::admin::composed(paths) {
-        Ok((composed, overlay)) => overlay.apply(&composed.endpoints),
+    let endpoints = match EndpointOverlay::read_within(
+        &EndpointOverlay::path_for(paths),
+        &config.endpoints,
+        paths.boundary(),
+    ) {
+        Ok((overlay, _)) => overlay.apply(&config.endpoints),
+        Err(
+            EndpointOverlayError::LabelMember { .. } | EndpointOverlayError::CarryConflict { .. },
+        ) => config.endpoints.clone(),
         Err(why) => {
             eprintln!(
                 "transportctl: note: the alias was not checked against the endpoint overlay: {why}"
