@@ -3044,25 +3044,52 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     the model's state, are not met until a device run is made.
 
 31. **A Share closes the sheet only once its row is made** (§5.3,
-    "While Share runs, and a Share that sends nothing"). This item
-    depends on test hooks that no record names yet, which rust-ui-dev-02
-    adds when they build j343: one that holds a Share's work after it
-    was chosen and releases it on request; one that holds it from
-    starting on the facade's queue (item 28 (d3)'s hook, if it holds a
-    Share as it holds a Save); and one that lowers the profile's
-    effective payload limit while the sheet is open. Until those exist,
-    (b), (c), (d), (f), (g) and (h) cannot pass. (a) uses item 28 (a)'s
-    way of making the store refuse writes. Each run starts in a direct
-    conversation with the sheet open on a card "Anna Rossi" with a
+    "While Share runs, and a Share that sends nothing"). Its hooks,
+    built into test-hooks builds only: `INTERWEAVE_TEST_SHARE_HOLD_FILE`
+    holds a Share after it was chosen, and writing `made` or `nothing`
+    to the file releases it as a Share that made its row or as one that
+    sent nothing; `INTERWEAVE_TEST_SHARE_START_HOLD_FILE` holds a Share
+    in the facade's queue, so that the Share does not start;
+    `INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE` lowers the profile's effective
+    payload limit, and the facade reads that file again at each of its
+    turns, so the limit can be lowered while the sheet is open. The
+    desktop runs of (a) to (f) are in
+    `tests/desktop-e2e/tests/human_app/card_share.rs`.
+    No record yet says how these hooks are set in the app on the phone;
+    until one does, (g), (h) and the runs of (i) with (b)'s Share held
+    are blocked, not passed. All of (i) is also blocked, for a reason
+    that (i) states. (a) uses item 28 (a)'s way of making the store
+    refuse writes. Each run starts in a direct conversation with
+    the sheet open on a card "Anna Rossi" with a
     photo that fits, with focus moved to Share and Enter pressed,
     except where a run says that no Share is chosen.
     (a) With the store refusing writes: the sheet stays open in the
     same form, `ShareCardNotSent` shows above the actions with focus
     on it, and no own card row appears. Pressing Enter again sends
-    nothing. Once the store accepts writes, Tab to Share and Enter:
-    the sheet closes and the row appears, as "After Share" says.
-    (b) With the Share held: before 400 ms Share keeps its label, and
-    from 400 ms on it shows the indicator, read as `ShareCardSending`.
+    nothing. Then, once the store accepts writes, Tab to Share and
+    press Enter: the sheet closes and the row appears, as "After Share"
+    says. Item 28 (a)'s refusal cannot be lifted inside one process, so
+    this second Share is run after the next start of the client, on the
+    sheet opened again. That run shows that a Share after a refused
+    Share makes its row. It does not show that a Share on the same sheet
+    as the refused Share makes its row: on the built client, that case
+    stays unchecked until a way to lift the refusal inside one process
+    is named. In the client's lower layers, two tests check this case
+    in one process, where the earlier Share sent nothing, but not
+    because a store refused writes: ui-model's test
+    `a_share_runs_until_its_ending_and_a_second_asks_nothing` checks
+    that a Share chosen on the same sheet after one that sent nothing
+    runs and ends as a Share that made its row, and app-core's test
+    `a_held_share_ends_as_its_file_says_and_writes_nothing_while_held`
+    checks that the facade writes the row for a Share after one that
+    sent nothing.
+    (b) With the Share held: for the first 400 ms after Share is chosen,
+    Share keeps its label, and from 400 ms on it shows the indicator,
+    read as `ShareCardSending`. The 400 ms threshold is checked by
+    ui-slint's test `the_share_indicator_shows_from_400_ms`, on a mock
+    clock, at 399 ms and at 400 ms. A run on the built client checks
+    that the indicator shows while the Share is held, but not when it
+    starts to show, since reading the screen takes longer than 400 ms.
     A second Enter, Cancel by pointer, Back or Escape, and a tap on
     the scrim all leave the sheet open with nothing more sent. Once
     released, the sheet closes and exactly one own card row appears.
