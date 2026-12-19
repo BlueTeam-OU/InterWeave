@@ -979,9 +979,12 @@ optional: the card can be shared without it. (Revised 2026-12-16: this note firs
 named Share as where focus is when the sheet opens, which put sending
 the card one key press away from the overflow.)
 
-**After Share.** The sheet closes, focus returns to the control that
-opened it (the overflow button, or the offer's Share a card button,
-which the new row replaces, so then the conversation's header title),
+**After Share.** Once Share has made the card's row, the sheet closes
+(the next item, "While Share runs, and a Share that sends nothing",
+says what the sheet shows until then, and what it shows when Share
+makes no row), focus returns to the control that opened it (the
+overflow button, or the offer's Share a card button, which the new row
+replaces, so then the conversation's header title),
 never to the composer, which would open the keyboard unasked
 (message-swipe §7's reason); and the card appears
 at the end of the conversation as **one's own card row** (§5.5) with
@@ -1000,6 +1003,103 @@ cancelled or never accepted leaves the previous value; Details follows
 the stored value only. No
 snackbar: the row is the confirmation, and there is no undo of a
 disclosure, which is why the sheet shows the preview first.
+
+**While Share runs, and a Share that sends nothing** (j343, for
+rust-ui-dev-02's QUESTION 01a2801b, from #931's review F1). Here
+"Share" means whichever primary sends the card, Share or Share without
+the photo. The rule this item keeps is that the sheet closes only once
+the card's row exists. So a person who sees the sheet close also sees
+the row. A Share that sent nothing is reported on the sheet, where
+the person made the decision, and never only in the log (heuristic 1,
+visibility of system status; heuristic 9, recovery).
+
+- **While Share runs.** This lasts from the moment Share is chosen
+  until the client answers, either that the row is made or that
+  nothing was sent. During that time the sheet stays open and
+  unchanged. A second activation of Share does nothing. Cancel and
+  Edit your card stay shown but cannot be used, and Tab does not reach
+  them. Back (Android), Escape and a tap on the scrim do nothing, so
+  the sheet never closes before the person has seen the answer. Focus
+  stays where it was. If no answer has come 400 ms after Share was
+  chosen, Share shows a progress indicator in place of its label, and
+  its accessible name becomes `ShareCardSending`, until the answer
+  comes. A faster answer shows no indicator, so a share that finishes
+  at once does not flash one. Once the indicator shows, it stays until
+  the answer. No minimum time on screen is set for it (§11).
+  (Hypothesis, 400 ms: Share's work is local, made of the card's
+  encoding and the store's durable write; the signature is made in
+  memory and has no wait (rust-ui-dev-02, REPLY 01a28025, correcting
+  01a2801d). The hypothesis is falsified, and the threshold is moved,
+  if rust-ui-dev-02's timing on the A40, made when they build this, puts
+  ordinary shares near 400 ms, where some would flash the indicator.)
+  The wait is bounded, as §5.2 specifies Save's ("While Save runs"),
+  and for the same reason. The sheet's controls are held while Share
+  runs, so an unbounded wait would leave the person with no way out. A
+  Share whose work has not started 5 seconds after it was chosen is
+  dropped from the facade's queue before it writes anything. That
+  Share then ends as a Share that sent nothing. The queue keeps the
+  bound, never a timer in the sheet, which could fire while the row is
+  still being written. (rust-ui-dev-02 builds the bound from the time
+  of the press, which the command carries, as the bound on identity
+  changes is built (REPLY 01a28025). Save's bound is not built yet
+  either; that is theirs to fix.) Once the work has started, it ends
+  when the store answers. The work's waits are then the store's busy
+  timeout (5 s, while another connection holds the store file's lock)
+  and the durable write, which no software bound can cut without
+  leaving the outcome unknown. So the controls stay held for at most
+  about 10 seconds, plus the time one write takes.
+- **A Share that made the row** ends as "After Share" says, above.
+- **A Share that sent nothing** makes no row, whatever the cause, and
+  the sheet stays open. Causes include a card that no longer fits in
+  the form that was confirmed, a write the store refused, an identity
+  key that is no longer open, a card the client cannot build, a route
+  the client no longer sends on, and the 5 s bound. Before the sheet
+  is drawn again, the card's state is measured again, including whether
+  the card fits. The sheet then shows the form that
+  state gives. For example, a card that no longer fits with its photo
+  now offers Share without the photo; a card that fits in no form
+  shows `ShareCardTooLarge` and no primary (the forms above); and a
+  key that is no longer open gives identity-key §4.3's state.
+  The line `ShareCardNotSent` shows above the actions, in `error`, and
+  focus moves to it, so the desktop screen reader reads it there. No
+  live announcement is made, as for `CardNotSaved` (§5.2). When the
+  form now shown differs from the form in which Share was chosen (the
+  primary changed or is gone, the preview lost its photo, or another
+  state replaced the preview), the line is `ShareCardNotSentChanged`
+  instead. It says that the card was not sent and that what can be
+  shared in this conversation has changed. The sheet shows the new
+  form. The choice between the two lines is the only way the sheet
+  tells the causes apart, and it tells them apart by a change the
+  person can see, because the client gives one answer for all
+  causes. When the cause is the store, `StorageDegraded` already names
+  it once, as it does everywhere.
+  The line and the new form are drawn together, from one answer, so
+  the line never shows with a form that the new measurement is about
+  to replace. Focus goes to the line and never to the primary, so that
+  a key held down, or pressed a second time, after Share never sends
+  the card in a form the person has not seen ("Focus when the sheet
+  opens" gives the reason). The person goes on with the controls the
+  sheet now offers: Share again, when the cause has passed (a store
+  that refused the write, for example); Edit your card, when the card
+  itself is the cause (the editor's Save accepts only a card within
+  the limits a share is built for); Open your card in identity-key
+  §4.3's state; or Cancel, which is the only way on when the cause
+  does not pass.
+- **The line above the actions** is a single line, `ShareCardNotSent`
+  or `ShareCardNotSentChanged`. It stays until the next Share starts or
+  the sheet closes. It also stays across a visit to a page the sheet
+  opened (Edit your card, Add your name, Open your card), since it
+  says only what the most recent Share did. Its text is chosen once,
+  when that Share ends, and does not follow later changes to the sheet's
+  form: those changes are the person's own (an edit, a key opened),
+  made after they had read it. A later Share that sends nothing
+  replaces it and never adds a second line.
+- **A kill while Share runs** leaves what the store has. The card's
+  row is written in one transaction, so after a restart there is
+  either no row or the row as pending outbound, which the conversation
+  then shows with its status (§5.5), like any pending message. The
+  sheet showed only progress, so it had said neither that the row was
+  made nor that nothing was sent.
 
 **The offer in an empty conversation.** While a direct conversation
 shows no item and no card has been shared in it (both conditions are
@@ -2195,8 +2295,11 @@ accessibility tree) are checked now.
   `ShareCardPreviewSpokenPhoto` when the photo goes), the line that
   replaces the preview or follows it in the sheet's state
   (`ShareCardNoName`, `ShareCardNoPhoto`, `ShareCardTooLarge`), the
-  note where §5.3 shows one, then the actions shown, in their order
-  (§5.3).
+  note where §5.3 shows one, the line `ShareCardNotSent` or
+  `ShareCardNotSentChanged` after a Share that sent nothing, then the
+  actions shown, in their order (§5.3). Share's accessible name is
+  `ShareCardSending` while its progress indicator shows (§5.3, "While
+  Share runs").
 - The switch: one control, its name `IdentitySwitch` with the badge's
   count in it. The switcher: title, then each identity as "{name},
   {route label}, {unread} (`IdentityRowUnread`), selected/not selected,
@@ -2330,7 +2433,9 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Switch back inside that conversation | the switch on the previous identity's Chats | keyboard |
    | the share sheet opens | Cancel when the primary would send the card (Share, Share without the photo) or no primary is offered; Add your name when the card has no name (§5.3, "Focus when the sheet opens") | keyboard: open the sheet from the overflow with Enter, press Enter again: the sheet closes and nothing is sent (no own card row appears); open it again, Tab: focus on Edit your card, Tab: focus on Share; open the sheet in the same way for an identity whose card has no name: focus on Add your name |
    | the sheet closes after Share | the control that opened it; the header title when that was the empty conversation's offer | keyboard |
-   | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape) | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
+   | a Share, or Share without the photo, while it runs (§5.3, "While Share runs") | stays where it was; from 400 ms, Share's accessible name is `ShareCardSending`; Cancel and Edit your card are not reached, and Back, Escape and a tap on the scrim do nothing | keyboard, with item 31's held Share; desktop screen reader: Share read as `ShareCardSending` once the indicator shows |
+   | a Share that sent nothing (§5.3) | the line above the actions, `ShareCardNotSent` or `ShareCardNotSentChanged`, never the primary | keyboard, with item 31's runs: after the line has focus, Enter does nothing and no own card row appears; desktop screen reader: the line read when focus moves to it, with no other announcement; TalkBack blocked (§8) |
+   | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape), also after a Share that sent nothing | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
    | the offer's Share a card has focus and the offer disappears (the conversation starts to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
    | Accept (button, menu item, custom action or swipe) | the confirmation row (focusable), read once with `CardUndoHint`: no live announcement of `ConfirmContactSaved` or `ConfirmContactUpdated` follows (§8 Announcements); the snackbar's timeout waits while focus is between the row and the snackbar, for at most 2 minutes (§5.4.2) | keyboard: with three or more rows after the confirmation row, wait past 6 s on the row, then move one stop at a time, more than 6 s apart, to Undo, and Undo is still reached; move focus to something before the row, then back to the row within 6 s, wait past 6 s, and Undo is still reached; with start-window's test ceiling (its §10 item 14) page up in a conversation until a gap forms below a card proposal, and accept the proposal; then make the gap's read fail (the hook of its §10 item 7) and move focus down from the confirmation row until the gap's failure row shows; wait past 6 s on its Try again, then move on to Undo, and Undo is still reached; pointer Accept with no further input: the snackbar closes by 2 minutes; desktop screen reader: in a case N and a case U accept, the row is read with `CardUndoHint` and neither "Contact saved" nor "Contact updated" follows; TalkBack blocked (§8); swipe with TalkBack cannot occur |
    | Decline, by button, menu item or keyboard | message-swipe §7's removal rule: only if focus was in the row, to the next row's first control, else the previous row's, else the conversation's header title; never the composer | keyboard |
@@ -2818,6 +2923,48 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     all its checks except those it says are checked in a test through
     the model's state, are not met until a device run is made.
 
+31. **A Share closes the sheet only once its row is made** (§5.3,
+    "While Share runs, and a Share that sends nothing"). This item
+    depends on test hooks that no record names yet, which rust-ui-dev-02
+    adds when they build j343: one that holds a Share's work after it
+    was chosen and releases it on request; one that holds it from
+    starting on the facade's queue (item 28 (d3)'s hook, if it holds a
+    Share as it holds a Save); and one that lowers the profile's
+    effective payload limit while the sheet is open. Until those exist,
+    (b), (c), (d) and (f) cannot pass. (a) uses item 28 (a)'s way of
+    making the store refuse writes. Each run starts in a direct
+    conversation with the sheet open on a card "Anna Rossi" with a
+    photo that fits, with focus moved to Share and Enter pressed.
+    (a) With the store refusing writes: the sheet stays open in the
+    same form, `ShareCardNotSent` shows above the actions with focus
+    on it, and no own card row appears. Pressing Enter again sends
+    nothing. Once the store accepts writes, Tab to Share and Enter:
+    the sheet closes and the row appears, as "After Share" says.
+    (b) With the Share held: before 400 ms Share keeps its label, and
+    from 400 ms on it shows the indicator, read as `ShareCardSending`.
+    A second Enter, Cancel by pointer, Back or Escape, and a tap on
+    the scrim all leave the sheet open with nothing more sent. Once
+    released, the sheet closes and exactly one own card row appears.
+    (c) As (b), released as a Share that sent nothing: `ShareCardNotSent`
+    is focused, and the sheet is in its form from before.
+    (d) With the limit lowered, after the sheet opened, so that the card
+    fits only without its photo: Share sends nothing, the sheet shows
+    Share without the photo with the initials and `ShareCardNoPhoto`,
+    and the line reads `ShareCardNotSentChanged`, with focus on it. No
+    row appears until Share without the photo is chosen. With the
+    limit lowered so that nothing fits: `ShareCardTooLarge`, no
+    primary, and `ShareCardNotSentChanged` focused.
+    (e) A Share that sent nothing on a sheet opened from the empty
+    conversation's offer, then a message from the peer, then Cancel:
+    focus goes to the header title (item 1's row for the sheet closing
+    without Share).
+    (f) With the Share held from starting: at 5 seconds and not before,
+    `ShareCardNotSent` is focused, and after the hook releases, no row
+    appears (the dropped Share is never written). A kill while (b)'s
+    Share is held leaves no row after a restart.
+    Desktop screen reader: the line read as item 1's table says;
+    TalkBack blocked (§8).
+
 ### 9.1 `human-client-ui.md` §13 criteria
 
 architect-cto ruled on this section's first proposal on #335
@@ -2901,6 +3048,9 @@ and are for them to write.
 | `ShareCardNoPhoto` | The photo is too large to send in this conversation. | share sheet, over the limit |
 | `ShareCardWithoutPhoto` | Share without the photo | share sheet primary, over the limit |
 | `ShareCardTooLarge` | This card is too large to send in this conversation. | share sheet, nothing fits |
+| `ShareCardSending` | Sharing your card | new text, proposal (j343); the accessible name of Share, or Share without the photo, while its progress indicator shows (§5.3, "While Share runs"); says the share is under way, never that it is done |
+| `ShareCardNotSent` | Your card was not sent. | new text, proposal (j343); the line above the share sheet's actions after a Share that made no row, whatever the cause, while the sheet's form is the one Share was chosen in (§5.3); must not say why, since the client gives no cause |
+| `ShareCardNotSentChanged` | Your card was not sent. What you can share in this conversation has changed. | new text, proposal (j343); in place of `ShareCardNotSent` when the sheet's form changed after the Share that sent nothing (§5.3): the primary changed or is gone, the preview lost its photo, or another state replaced the preview; must say both that nothing went and that what the sheet shows has changed |
 | `ShareCardOffer` | Let {title} see your name instead of a PeerId. | empty conversation |
 | `CardProposal` | This peer says they are {name} | proposal heading; must keep "says": a claim, not a fact |
 | `CardIncludesPhoto` | This card has a photo. You see it after you accept. | proposal, when Accept would write the card's photo; not shown when the contact's photo is a local choice, or the contact has no photo by a local choice (§5.4) |
@@ -3048,6 +3198,19 @@ Existing keys reused unchanged: `AppOptions` (look spec §9; the Chats
 `ShortPeer`, `StorageDegraded`.
 
 ## 11. Deliberately left out
+
+- **The share sheet closed, or its window remade, by anything but the
+  person** while Share runs or while `ShareCardNotSent` shows (§5.3):
+  for example a notification opened into another conversation. No
+  record says such a closing is reachable while the sheet is up. If one
+  is found, it is designed then, so that the person is still told of
+  a Share that sent nothing.
+
+- **A minimum time on screen for Share's progress indicator** (§5.3,
+  "While Share runs"): an answer just past the 400 ms threshold shows
+  the indicator only briefly. A minimum time is added if rust-ui-dev-02's
+  A40 timing shows ordinary shares ending within about 200 ms after the
+  threshold, which would make the indicator flash.
 
 - **Choosing the photo's crop**: a centred square is taken. A crop step
   is a later addition if people's photos are cut badly (hypothesis: most
