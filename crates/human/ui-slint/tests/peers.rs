@@ -4289,3 +4289,84 @@ fn a_fresh_peers_model_that_never_asked_moves_no_focus() {
         "focus is not taken from where it was"
     );
 }
+
+/// Undo done puts focus on the row it brought back (design section 5.7's
+/// Undo row, section 8): Tab to the snackbar's Undo and Enter, its answer
+/// given, and the row the answer lists again holds focus. Mutation: the
+/// model's `undone` asking no focus fails it. What it cannot see: the
+/// desktop event loop passing both focus bumps before the new row exists,
+/// which the testing backend never does -- desktop-e2e `peers_undo.rs`
+/// holds that.
+#[test]
+fn an_undo_done_focuses_the_row_it_brought_back() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let menu = fill(text(UiText::PeerMenu), &[("peer", &short_peer(a.as_str()))]);
+    press(&view, &menu);
+    press(&view, text(UiText::RemoveAddress));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::RemoveAddress(at(&a))]
+    );
+    model.address_removed(
+        &at(&a),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList {
+                addresses: vec![added(&b)],
+            }),
+        }),
+    );
+    view.render(&model);
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+    // The person Tabs to Undo and presses Enter on it.
+    let key = |view: &View, k: slint::platform::Key| {
+        let text: slint::SharedString = k.into();
+        let window = view.window().window();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+        slint::platform::update_timers_and_animations();
+    };
+    for _ in 0..30 {
+        if view.window().get_focus_id().as_str() == "peers-snack-action" {
+            break;
+        }
+        key(&view, slint::platform::Key::Tab);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert_eq!(view.window().get_focus_id().as_str(), "peers-snack-action");
+    key(&view, slint::platform::Key::Return);
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::AddAddresses(vec![at(&a)])]
+    );
+    model.addresses_added(
+        &[at(&a)],
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added {
+                peer: Some(a.clone()),
+            },
+            list: Ok(AddressList {
+                addresses: vec![added(&a), added(&b)],
+            }),
+        }),
+    );
+    let _ = intents(&mut view, &mut model);
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+    view.render(&model);
+    assert!(
+        !view.window().get_peers_snack_shown(),
+        "as Undo done: no snackbar"
+    );
+    let id = view.window().get_focus_id();
+    assert!(
+        id.starts_with("row:"),
+        "focus on the row brought back, not {id:?}"
+    );
+    let ring = common::shown_ring(view.window());
+    assert!(ring.is_some(), "a ring drawn on it");
+}
