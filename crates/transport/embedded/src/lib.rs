@@ -440,7 +440,7 @@ impl EmbeddedHost {
                 .map_err(CompositionError::EndpointOverlay)?;
         config
             .runtime
-            .require_android_identity(&overlay.apply(&config.endpoints))
+            .require_android_identity(&config.endpoints, &overlay)
             .map_err(EmbeddedRefused::NoIdentity)?;
         // Read under the lock, so no other host is writing it. A present
         // overlay that cannot be trusted refuses the start, as the trust

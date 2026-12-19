@@ -120,7 +120,10 @@ fn form_1_validates_as_an_embedded_android_profile_with_no_identity() {
     );
     // The start's half of the lease rule refuses it by name.
     assert_eq!(
-        config.runtime.require_android_identity(&config.endpoints),
+        config.runtime.require_android_identity(
+            &config.endpoints,
+            &interweave_profile_config::endpoint_overlay::EndpointOverlay::default()
+        ),
         Err(ConfigError::AndroidNoIdentity)
     );
 }
@@ -158,7 +161,10 @@ fn form_2_is_form_1_plus_the_first_identity() {
         .collect();
     assert_eq!(kinds, ["human-client"]);
     assert_eq!(
-        config.runtime.require_android_identity(&config.endpoints),
+        config.runtime.require_android_identity(
+            &config.endpoints,
+            &interweave_profile_config::endpoint_overlay::EndpointOverlay::default()
+        ),
         Ok(()),
         "the start's rule admits it"
     );

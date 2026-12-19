@@ -564,7 +564,7 @@ impl ComposedRuntime {
         // overlay, never as a `config.yaml` the operator cannot find fault
         // with. The Android rule that some identity is enabled is the
         // start's (`require_android_identity`), which the embedded host
-        // asks on the composed set before it composes.
+        // asks of `config.yaml`'s set and the overlay before it composes.
         let authored = profile.clone();
         let mut profile = profile.clone();
         profile.endpoints = warn_key_missing(endpoint_overlay.apply(&endpoints_configured));
@@ -1898,11 +1898,13 @@ impl Driver {
             composed.endpoints = moved.apply(&self.authored.endpoints);
             // The Android rule that some identity is enabled is the
             // start's, not `validate`'s (`ENDPOINTS.md`, A 2026-11-21), so
-            // it is asked here too: a set leaving none enabled is refused.
+            // it is asked here too, of the same predicate: a set leaving
+            // no identity enabled -- only an authored route that is
+            // neither the named entry nor an added one -- is refused.
             if !composed.validate().is_empty()
                 || composed
                     .runtime
-                    .require_android_identity(&composed.endpoints)
+                    .require_android_identity(&self.authored.endpoints, moved)
                     .is_err()
             {
                 return (Err(TransportError::InvalidArgument), false);
