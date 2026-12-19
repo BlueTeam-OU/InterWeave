@@ -660,8 +660,14 @@ impl View {
                     self.peer_lists.focus_sent.clone_from(&target);
                     // Peers' focus mostly lands on a control the same
                     // render makes: a step-two block, the snackbar's
-                    // action, the list's controls as the add page closes.
-                    self.focus_key_after_draw(target);
+                    // action, the list's controls as the add page closes,
+                    // the field as it opens, a row an Undo brought back.
+                    // On the desktop's event loop both bumps can pass
+                    // before such a control exists, and focus is left on
+                    // none, so it is asked again until focus moves
+                    // (`View::focus_new_control`; desktop-e2e
+                    // `peers_undo.rs`, measured).
+                    self.focus_new_control(target, true);
                 }
             }
         }
@@ -688,7 +694,9 @@ impl View {
                 }
                 self.peer_lists.focus_sent.clone_from(&key);
                 self.peer_lists.block_move = Some(peer.clone());
-                self.focus_key_after_draw(key);
+                // The new line in the problem line's place is made by
+                // this render, as above.
+                self.focus_new_control(key, true);
             }
         }
         // A row's own Remove or Undo a read decided: focus on that row,
