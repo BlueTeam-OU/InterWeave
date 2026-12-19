@@ -22,8 +22,8 @@ use interweave_human_ui_model::{
     AcceptLine, AddFrom, AddIntent, AddValues, Avatar, AvatarHue, CardAnswer, ContactView,
     ContactsState, ConversationKey, FocusTarget, IdentityIntent, IdentityKey, Intent, KeyProblem,
     KeyStep, MoveInput, NotSavedText, OwnPhotoStep, OwnSaveState, Photo, PhotoChange, PhotoEdit,
-    PhotoState, ProposalItem, ProposalNote, RowId, ShareForm, UiModel, UiText, ViewEvent, fill,
-    isolated, name_problem, placeholder_en, short_peer,
+    PhotoState, ProposalItem, ProposalNote, RowId, ShareForm, ShareState, UiModel, UiText,
+    ViewEvent, fill, isolated, name_problem, placeholder_en, short_peer,
 };
 
 use interweave_transport_api::EndpointId;
@@ -388,6 +388,15 @@ const OFFER_FOCUS: &str = "share-offer";
 /// `share-cancel`), as they report focus.
 const SHARE_CREATE_FOCUS: &str = "share-create";
 const SHARE_CANCEL_FOCUS: &str = "share-cancel";
+
+/// The line above the sheet's actions after a Share that sent nothing
+/// (app.slint's `share-not-sent`), as it reports focus.
+const SHARE_NOT_SENT_FOCUS: &str = "share-not-sent";
+
+/// How long a Share runs before its primary shows its progress
+/// (contact-cards design 5.3, "While Share runs": 400 ms, a hypothesis
+/// the design names, and no minimum time on screen).
+pub(crate) const SHARE_PROGRESS_AFTER_MS: i32 = 400;
 
 /// Where focus goes once the share-again list leaves Your card
 /// (identity-key §8): the fingerprint row where the page draws it, else
@@ -788,6 +797,15 @@ pub(crate) struct CardScreens {
     /// sections 5.2 and 5.3), which then closes where its first showing
     /// would have (contact-cards section 5.3).
     return_to_share: Option<(ConversationKey, bool, String)>,
+    /// The conversation the open share sheet was opened for, as the last
+    /// render found it: shown another, the sheet closes as Cancel closes
+    /// it, so its Share never sends to a conversation the sheet did not
+    /// name (`View::render_share`).
+    share_key: Option<ConversationKey>,
+    /// The open sheet follows a Share: from its press, or a render that
+    /// finds one under way, until a render after the model applied it
+    /// finds it ended (contact-cards design 5.3, "While Share runs").
+    share_following: SheetShare,
     /// The proposal link that opened the contact page: its conversation,
     /// its card and the note's place (contact-cards design section 9's
     /// focus table: Back returns to the control that opened it).
@@ -875,6 +893,16 @@ pub(crate) struct CardScreens {
     /// Move's dialog as last drawn: its id and whether it was the
     /// confirmation, so its first focus is asked once per stage.
     move_shown: Option<(u64, bool)>,
+}
+
+/// Whether the open share sheet follows a Share (`View::render_share`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum SheetShare {
+    /// No Share followed.
+    #[default]
+    Idle,
+    /// One is under way: the sheet is held until its ending is drawn.
+    Following,
 }
 
 /// Where the shown own card editor stands with a Save of its card
@@ -1288,13 +1316,21 @@ impl View {
             | CardsInput::PhotoPicked(..)) => return self.take_own_photo(model, photo),
             CardsInput::Share(key, without_photo) => {
                 // Shared for the conversation still shown, by the
-                // model's own offer, in the form the sheet showed.
-                if self.shown.as_ref() == Some(&key) {
+                // model's own offer, in the form the sheet showed; a
+                // second while one runs asks nothing, and the sheet is
+                // held from the press until the Share's ending
+                // (`render_share`).
+                if self.shown.as_ref() == Some(&key)
+                    && self.cards.share_following == SheetShare::Idle
+                {
                     let intent = if without_photo {
                         model.share_card_without_photo(&key)
                     } else {
                         model.share_card(&key)
                     };
+                    if intent.is_some() {
+                        self.cards.share_following = SheetShare::Following;
+                    }
                     return intent.into_iter().collect();
                 }
             }
@@ -3327,6 +3363,90 @@ impl View {
         self.cards.own_drawn = Some(drawn);
     }
 
+    /// What a sheet left owes the model: [`Intent::ShareSheetLeft`] while
+    /// the sheet is closed with no way back to it held and the model still
+    /// holds what its last Share left, so the line goes with the sheet
+    /// (design 5.3, "The line above the actions"). A Share under way is
+    /// let go of once it ended, with no sheet up (the interim rule for a
+    /// sheet closed by anything but the person). Asked at each take, so a
+    /// close by Cancel in the window is seen at the take after it.
+    pub(crate) fn take_share_left_owed(&self, model: &UiModel) -> Vec<ViewEvent> {
+        // A card page the sheet's own control opened is a way back, held
+        // once its input is taken: one still queued counts as held.
+        let opening = self
+            .shared
+            .borrow()
+            .inputs
+            .iter()
+            .any(|input| matches!(input, Input::Cards(CardsInput::OpenCardFromShare { .. })));
+        let left = !self.window.get_share_open()
+            && self.cards.return_to_share.is_none()
+            && !opening
+            && !matches!(
+                model.share_state(),
+                ShareState::Idle | ShareState::Running { .. }
+            );
+        if !left {
+            return Vec::new();
+        }
+        vec![ViewEvent::Intent(Intent::ShareSheetLeft)]
+    }
+
+    /// The share sheet's Share (contact-cards design 5.3, "While Share
+    /// runs, and a Share that sends nothing"): followed from its press
+    /// until a render after the model applied it finds it ended -- made,
+    /// the sheet closes to its opener; its answer lost at a stop, it
+    /// closes as Cancel closes it, the store deciding what the
+    /// conversation shows; nothing sent, focus moves to the line above
+    /// the actions. Not judged in a render the take makes before the
+    /// model has the Share ([`CardScreens::rendering_in_take`]). Returns
+    /// whether the sheet is held for it.
+    fn render_share_run(&mut self, model: &UiModel, window: &AppWindow) -> bool {
+        let state = model.share_state();
+        let sheet = self.cards.share_key.clone();
+        if sheet.as_ref().is_some_and(|k| state.running_in(k)) {
+            self.cards.share_following = SheetShare::Following;
+        } else if self.cards.share_following == SheetShare::Following
+            && !self.cards.rendering_in_take
+        {
+            self.cards.share_following = SheetShare::Idle;
+            match state {
+                // Closed by this render: the take that lets the model go
+                // of the ending runs at the wake (`take_share_left_owed`).
+                ShareState::Made { key } if sheet.as_ref() == Some(key) => {
+                    window.invoke_share_made();
+                    self.wake_after(std::time::Duration::ZERO);
+                }
+                ShareState::Lost { key } if sheet.as_ref() == Some(key) => {
+                    window.invoke_close_share_unasked();
+                    self.wake_after(std::time::Duration::ZERO);
+                }
+                // The line is made by this render: its request is asked
+                // again until it lands (`View::focus_new_control`, as for
+                // the editor's line, d8106b709).
+                ShareState::NotSent { key, .. } if sheet.as_ref() == Some(key) => {
+                    self.focus_new_control(SHARE_NOT_SENT_FOCUS.to_owned(), true);
+                }
+                // Refused before it ran, or for a sheet since closed.
+                _ => {}
+            }
+        }
+        if !window.get_share_open() {
+            self.cards.share_following = SheetShare::Idle;
+            self.cards.share_key = None;
+        }
+        let running = self.cards.share_following == SheetShare::Following;
+        window.set_share_running(running);
+        window.set_share_sending_label(text(UiText::ShareCardSending).into());
+        window.set_share_progress_after(SHARE_PROGRESS_AFTER_MS);
+        let line = sheet
+            .as_ref()
+            .filter(|_| !running)
+            .and_then(|k| state.not_sent_line(k));
+        window.set_share_not_sent(line.map_or("", text).into());
+        running
+    }
+
     fn render_share(&mut self, model: &UiModel, window: &AppWindow) {
         let key = match self.page {
             crate::Page::Conversation => self.shown.clone(),
@@ -3343,6 +3463,24 @@ impl View {
             window.set_share_open(false);
             window.set_share_from_offer(false);
         }
+        // Another conversation shown under the sheet -- one that offers a
+        // card too, as a notification opens one: the sheet closes as
+        // Cancel closes it, so its Share never goes to a conversation it
+        // did not name (`the_sheet_closes_when_another_conversation_is_shown`).
+        if window.get_share_open()
+            && self
+                .cards
+                .share_key
+                .as_ref()
+                .is_some_and(|was| key.as_ref() != Some(was))
+        {
+            window.invoke_close_share_unasked();
+        }
+        self.cards.share_key = if window.get_share_open() {
+            self.cards.share_key.clone().or_else(|| key.clone())
+        } else {
+            None
+        };
         // A share-again row's conversation, now shown: its share sheet
         // opens (design/2026-10-24-identity-key.md section 5.4), not the
         // offer's.
@@ -3351,7 +3489,11 @@ impl View {
             window.set_share_from_offer(false);
             window.set_share_open(true);
         }
+        if window.get_share_open() && self.cards.share_key.is_none() {
+            self.cards.share_key.clone_from(&key);
+        }
         self.shared.borrow_mut().cards.shareable = key.clone().filter(|_| offered);
+        let running = self.render_share_run(model, window);
         let title = key
             .as_ref()
             .map(|k| model.drawn_title(k))
@@ -3381,9 +3523,38 @@ impl View {
                 .unwrap_or_default()
                 .into(),
         );
-        window.set_share_title(fill(text(UiText::ShareCardTitle), &[("title", &title)]).into());
+        if !running {
+            self.render_share_form(model, window, &title);
+        }
+        // Details: whether this identity's card was shared here, and when.
+        let details = match &key {
+            Some(
+                k @ ConversationKey::Direct {
+                    endpoint: Some(_), ..
+                },
+            ) => model.card_shared_at(k).map_or_else(
+                || text(UiText::DetailsNoCard).to_owned(),
+                |at| {
+                    fill(
+                        text(UiText::DetailsCardShared),
+                        &[("date", &self.clock.full_date(at))],
+                    )
+                },
+            ),
+            _ => String::new(),
+        };
+        window.set_details_card(details.into());
+    }
+
+    /// The sheet's form as the model holds it now (section 5.3): never
+    /// drawn while a Share runs, so the sheet stays as it was when Share
+    /// was chosen -- a fit told meanwhile is drawn with the ending, the
+    /// line and the form from one answer
+    /// (`a_running_share_holds_the_sheet`).
+    fn render_share_form(&mut self, model: &UiModel, window: &AppWindow, title: &str) {
+        window.set_share_title(fill(text(UiText::ShareCardTitle), &[("title", title)]).into());
         window.set_share_preview_heading(
-            fill(text(UiText::ShareCardPreview), &[("title", &title)]).into(),
+            fill(text(UiText::ShareCardPreview), &[("title", title)]).into(),
         );
         window.set_share_edit_label(text(UiText::EditCard).into());
         window.set_share_create_label(text(UiText::CreateCard).into());
@@ -3403,17 +3574,18 @@ impl View {
         // The form by the card's name and its fit (section 5.3): what the
         // preview shows, the line over the limit, and the primary that
         // sends -- none when nothing fits.
-        let form = model.share_form();
-        let has_photo = model.identity().is_some_and(|own| own.has_photo);
-        let (action, limit, photo_goes) = match form {
-            ShareForm::NoName => (None, None, has_photo),
-            ShareForm::Share => (Some(UiText::ShareCardAction), None, has_photo),
+        // The model's one reading of it, which a Share's ending compares
+        // with the form it was chosen in (`UiModel::share_shown`).
+        let shown = model.share_shown();
+        let (form, photo_goes) = (shown.form, shown.photo_goes);
+        let (action, limit) = match form {
+            ShareForm::NoName => (None, None),
+            ShareForm::Share => (Some(UiText::ShareCardAction), None),
             ShareForm::WithoutPhoto => (
                 Some(UiText::ShareCardWithoutPhoto),
                 Some(UiText::ShareCardNoPhoto),
-                false,
             ),
-            ShareForm::TooLarge => (None, Some(UiText::ShareCardTooLarge), false),
+            ShareForm::TooLarge => (None, Some(UiText::ShareCardTooLarge)),
         };
         window.set_share_no_name(if form == ShareForm::NoName {
             text(UiText::ShareCardNoName).into()
@@ -3449,24 +3621,6 @@ impl View {
         window.set_share_note(note.map_or("", text).into());
         window.set_share_action(action.map_or("", text).into());
         self.shared.borrow_mut().cards.share_without_photo = form == ShareForm::WithoutPhoto;
-        // Details: whether this identity's card was shared here, and when.
-        let details = match &key {
-            Some(
-                k @ ConversationKey::Direct {
-                    endpoint: Some(_), ..
-                },
-            ) => model.card_shared_at(k).map_or_else(
-                || text(UiText::DetailsNoCard).to_owned(),
-                |at| {
-                    fill(
-                        text(UiText::DetailsCardShared),
-                        &[("date", &self.clock.full_date(at))],
-                    )
-                },
-            ),
-            _ => String::new(),
-        };
-        window.set_details_card(details.into());
     }
 }
 
