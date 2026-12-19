@@ -11,7 +11,7 @@
 //! `fixtures/` must be loadable from Rust, without a network or a swarm.
 //! The one product crate the default build links is the neutral
 //! `interweave-transport-api` contract (types and validation, no I/O),
-//! whose EndpointId derivation the endpoint vectors are read against.
+//! whose `EndpointId` derivation the endpoint vectors are read against.
 //! `tools/checks/verify_fixture_vectors.py` already recomputes
 //! those vectors and is the authority on whether they are *correct*; this
 //! module answers the different question of whether an implementation can
