@@ -2636,6 +2636,32 @@ fn line_above_save(view: &View) -> String {
     view.window().get_own_not_saved().to_string()
 }
 
+/// The line above Save is made by the window when it next lays out, not by
+/// the render that sets it; on the desktop's event loop the ending's focus
+/// timers can all run first, as they did on every CI run of desktop-e2e's
+/// `card_save.rs` from bdd6b118 on. Here the timers run with nothing laying
+/// the window out, then the window is drawn: focus still reaches the line.
+/// Mutation (as run): `focus_key_after_draw` in place of
+/// `focus_new_control` for the line, and focus stays on Save.
+#[test]
+fn the_line_above_save_takes_focus_when_drawn_after_the_request() {
+    let (mut view, mut model, _) = saving_editor(false);
+    model.own_save_ended(OwnSaveEnd::NotWritten);
+    view.render(&model);
+    view.render(&model);
+    for _ in 0..4 {
+        slint::platform::update_timers_and_animations();
+    }
+    assert_ne!(focus(&view), "own-not-saved", "the premise: not drawn yet");
+    // Drawn: the testing backend lays the window out for a query.
+    assert!(shows(&view, text(UiText::CardNotSaved)));
+    for _ in 0..4 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(30));
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(focus(&view), "own-not-saved");
+}
+
 /// Design 5.2, "A Save that wrote nothing", and acceptance 28 (a): the
 /// store's refusal (or the queue's 5 s bound) leaves the editor open with
 /// what it held, `CardNotSaved` above Save, in a stop focus moves to, no
@@ -6362,6 +6388,40 @@ fn own_card(view: &mut View, model: &mut UiModel) {
         model.identities_mut().act(intent, false);
     }
     settle();
+}
+
+/// Try again's failure line is made by the window when it next lays out,
+/// after the render that asks its focus: with the focus timers run first,
+/// as the desktop's event loop can run them, focus still reaches it once
+/// drawn ([`the_line_above_save_takes_focus_when_drawn_after_the_request`]
+/// for the class). Mutation (as run): `focus_key_after_draw` in place of
+/// `focus_new_control`, and focus stays on the page's title.
+#[test]
+fn the_key_failure_line_takes_focus_when_drawn_after_the_request() {
+    use interweave_human_ui_model::KeyProblem;
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::PhysicalSize::new(900, 1400));
+    let mut model = UiModel::new();
+    model.identity_shown(keyless(KeyProblem::NotNow));
+    own_card(&mut view, &mut model);
+    model.key_retried(keyless(KeyProblem::NotNow));
+    view.render(&model);
+    for _ in 0..4 {
+        slint::platform::update_timers_and_animations();
+    }
+    assert_ne!(
+        focus(&view),
+        "own-key-failure",
+        "the premise: not drawn yet"
+    );
+    assert!(shows(&view, text(UiText::KeyNotNowAgain)));
+    for _ in 0..4 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(30));
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(focus(&view), "own-key-failure");
 }
 
 /// A focus ring draws over no neighbour on the own card page, in each

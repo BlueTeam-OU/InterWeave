@@ -1526,10 +1526,16 @@ impl View {
         // which a control made in the same render does not see
         // (`View::focus_key_after_draw`; desktop-e2e's card_save.rs,
         // `a_save_the_store_refuses_leaves_the_editor_open_with_its_line`).
+        // Setting the line does not make it: the window instantiates it
+        // when it next lays out, which on the desktop's event loop can come
+        // after both bumps, and focus then never reached it (CI's hooked
+        // cases, every run from bdd6b118 on); so the line's request is
+        // asked again until it lands, as any control that appears is
+        // (`View::focus_new_control`). Add a photo is drawn already.
         if let EditorSave::FocusOwed(to) = self.cards.own_save_view {
             self.cards.own_save_view = EditorSave::Idle;
             if shown {
-                self.focus_key_after_draw(to.to_owned());
+                self.focus_new_control(to.to_owned(), to == "own-not-saved");
             }
         }
         let following = self.cards.own_save_view == EditorSave::Following;
@@ -2421,10 +2427,11 @@ impl View {
         // After every line of the key block: where focus goes once the
         // list leaves is read from what the block draws.
         self.render_share_again(model, window, owner.as_ref());
-        // Focus, once per change of step (section 8).
+        // Focus, once per change of step (section 8), on a line this
+        // render makes: asked until it lands (`View::focus_new_control`).
         let before = std::mem::replace(&mut self.cards.key_step_drawn, step.clone());
         if before != step && matches!(step, Some(KeyStep::StillNotNow)) {
-            self.focus_key_after_draw("own-key-failure".to_owned());
+            self.focus_new_control("own-key-failure".to_owned(), true);
         }
         // Try again's answer: opened, focus on the fingerprint row.
         if let Some(tried) = self.cards.retrying.clone()
