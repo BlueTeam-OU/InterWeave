@@ -3126,12 +3126,13 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     (`design/2026-11-05-unlock-policy-pending.md` §11). It needs a way
     to make such a stop while the sheet is up; until rust-ui-dev-02
     names one, this part is blocked too. With no Share chosen, and
-    focus on Edit your card: the sheet stays as it was through the
-    stop, and focus stays on Edit your card. Share chosen while the
-    service is not running: `ShareCardNotSent` focused at once, and no
-    row. With (b)'s Share held at that stop: the sheet closes; unlike
-    at any other stop, the conversation stays, and focus is where the
-    row of item 1 for the sheet closing without Share puts it.
+    focus moved to Edit your card before the stop: the sheet stays as
+    it was through the stop, and focus stays on Edit your card. Share
+    chosen while the service is not running: `ShareCardNotSent`
+    focused at once, and no row. With (b)'s Share held at that stop:
+    the sheet closes; unlike at any other stop, the conversation
+    stays, and focus is where the row of item 1 for the sheet closing
+    without Share puts it.
     (j) The identity in front leaving the held list with the sheet up,
     in the run of identities acceptance 13 in which something other
     than this client takes the endpoint out of the configuration
