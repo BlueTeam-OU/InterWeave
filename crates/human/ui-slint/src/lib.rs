@@ -1390,7 +1390,9 @@ pub struct View {
     /// [`Self::focus_key_after_draw`]): focus there is not the person's
     /// move ([`Self::follow_migrated`]).
     app_target: RefCell<Option<String>>,
-    /// The trust settings' outcome count last announced.
+    /// The highest trust settings' outcome mark announced: an outcome is
+    /// announced when its mark is above this, and an older model's, shown
+    /// again, leaves it as it was.
     trust_announced: u64,
     /// The Trust page's unlock lines as last drawn (unlock note section 5).
     unlock_lines: unlock::Lines,
@@ -1534,11 +1536,14 @@ pub enum CopyFeedback {
 /// rendering notifier runs.
 type FrameTasks = Rc<RefCell<Vec<Box<dyn FnOnce()>>>>;
 
-/// How long [`View::focus_page_control`] waits between its bumps.
+/// How long [`View::focus_new_control`] (and [`View::focus_page_control`]
+/// through it, and `follow_migrated`'s own retry) waits between its
+/// bumps.
 const PAGE_FOCUS_RETRY: Duration = Duration::from_millis(30);
 
-/// How many bumps [`View::focus_page_control`] makes at most after its
-/// own two: about a third of a second, a page's layout many times over.
+/// How many bumps [`View::focus_new_control`] (and `follow_migrated`'s
+/// own retry) makes at most after its own two: about a third of a second,
+/// a page's layout many times over.
 const PAGE_FOCUS_TRIES: u32 = 10;
 
 /// Bump the focus request for `target` after [`PAGE_FOCUS_RETRY`], `tries`
@@ -2336,14 +2341,18 @@ impl View {
         self.focus_new_control(target, opened);
     }
 
-    /// [`Self::focus_page_control`] for a control that may be
-    /// instantiated by the render asking its focus, on a page already
-    /// shown, when `appears`: the add form's line above Create, its
-    /// in-place note, Create and Try again each come with the ending or
-    /// the Try again that asks their focus, and the bumps could pass
-    /// before the control existed (desktop-e2e `adding.rs`, F7: the
-    /// refusal's line shown, focus left on Name). Without `appears`, the
-    /// two bumps alone.
+    /// Focus `target`, a control the render that asks for it may itself
+    /// instantiate, asked again every [`PAGE_FOCUS_RETRY`] while focus
+    /// stays where it was, when `appears`: on the desktop's event loop both
+    /// of [`Self::focus_key_after_draw`]'s bumps can pass before such a
+    /// control exists, and focus is left on none (desktop-e2e `adding.rs`,
+    /// F7: the refusal's line shown, focus left on Name). The rule is the
+    /// control's, not the page's: the add form's line above Create and its
+    /// Try again, Peers' blocks, snackbar action and list controls, a card
+    /// editor's line above Save, a notice card's buttons are some of the
+    /// controls it serves, and a page this render opened asks it through
+    /// [`Self::focus_page_control`]. Without `appears`, the two bumps
+    /// alone.
     pub(crate) fn focus_new_control(&self, target: String, appears: bool) {
         self.focus_key_after_draw(target.clone());
         if !appears {
@@ -4971,20 +4980,18 @@ impl View {
         // on the desktop's event loop both bumps passed before it was:
         // its control is asked until focus moves (F15, desktop-e2e
         // `moving.rs`, measured).
+        // The card pages' lists are replaced whole, so a contact's row, its
+        // page and its title are made by this render too.
         if matches!(
             focus,
-            FocusTarget::RouteOpen { .. } | FocusTarget::RouteMenu { .. }
-        ) {
-            self.focus_new_control(target, true);
-        } else if matches!(
-            focus,
-            FocusTarget::Contacts
+            FocusTarget::RouteOpen { .. }
+                | FocusTarget::RouteMenu { .. }
+                | FocusTarget::Contacts
                 | FocusTarget::Contact(_)
                 | FocusTarget::ContactPage(_)
                 | FocusTarget::ContactRemovePhoto(_)
                 | FocusTarget::CardsTitle
         ) {
-            // The same, asked until focus moves.
             self.focus_new_control(target, true);
         } else {
             self.focus_key(target);
@@ -5379,16 +5386,18 @@ impl View {
         });
     }
 
-    /// Focus `target`, a control the same render that asks for it may
-    /// make -- Peers' blocks, snackbar action and list controls. Such a
-    /// control's `changed focus-seq` handler sees no change on the first
-    /// value it reads (measured: the first bump after the snackbar was
-    /// made focused nothing, a second one did), so the target is set and
-    /// bumped on the next turn as [`Self::focus_key`] does, and bumped
-    /// once more on the turn after. It shares `focus_key`'s one pending
-    /// request, so the newest wins. Not for the conversation views: a
-    /// late bump there took focus back from a row the person had moved
-    /// to (swipe.rs, measured).
+    /// Focus `target`, a control that exists when the render asks for it:
+    /// one already laid out, or one of the conversation views. A control
+    /// made by the asking render itself is [`Self::focus_new_control`]'s,
+    /// which builds on this. The target is set and bumped on the next turn
+    /// as [`Self::focus_key`] does, and bumped once more on the turn after:
+    /// a control's `changed focus-seq` handler sees no change on the first
+    /// value it reads (measured: the first bump after a snackbar was made
+    /// focused nothing, a second one did). It shares `focus_key`'s one
+    /// pending request, so the newest wins. Nothing here asks again after
+    /// those two bumps, which keeps it right for the conversation views: a
+    /// late bump there took focus back from a row the person had moved to
+    /// (swipe.rs, measured).
     fn focus_key_after_draw(&self, target: String) {
         self.marks.app_placed(&target);
         self.app_target.replace(Some(target.clone()));
