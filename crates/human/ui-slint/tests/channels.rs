@@ -1251,3 +1251,31 @@ fn bar_tab_order_join_page_is_the_same_right_to_left() {
         &["join-back", "join-title", "join-as", "join-field"],
     );
 }
+
+/// A fresh model -- Android makes one at each change of the service's
+/// running state, here with the Join page open -- numbers its channel
+/// requests from the process-wide sequence, so Join opened from the app
+/// options under it asks the field's focus by a number above the one the
+/// model before asked by, and the field takes focus (F1; identities'
+/// `a_fresh_models_first_focus_request_is_carried_out`, j378).
+/// Mutation: the channels' `next` counting per model from one.
+#[test]
+fn join_under_a_fresh_model_takes_focus_on_its_field() {
+    let mut before = one();
+    let mut view = view();
+    open_join(&mut view, &mut before);
+    assert_eq!(focus_id(&view), "join-field", "control: the first model");
+    let asked = before.channel_focus().map(|ask| ask.id);
+
+    let mut model = one();
+    view.render(&model);
+    view.forget_window_reports();
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_join_page().open, "control: no page held");
+    open_join(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "join-field");
+    assert!(
+        model.channel_focus().map(|ask| ask.id) > asked,
+        "the fresh model's request is newer"
+    );
+}

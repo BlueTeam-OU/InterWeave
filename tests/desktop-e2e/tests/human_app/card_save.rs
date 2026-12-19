@@ -219,12 +219,22 @@ async fn until_focused(
         if window.focused_now(&element).await == Some(true) {
             return element;
         }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "focus never reached {what}\n{}\n{}",
-            describe(&window.read().await),
-            log()
-        );
+        if tokio::time::Instant::now() >= deadline {
+            // Where focus is instead: a control (the request lost in the
+            // view) or none (the window itself not focused).
+            let tree = window.read().await;
+            let mut holding = Vec::new();
+            for e in &tree {
+                if window.focused_now(e).await == Some(true) {
+                    holding.push(format!("{} {:?}", e.role, e.name));
+                }
+            }
+            panic!(
+                "focus never reached {what}; focused instead: {holding:?}\n{}\n{}",
+                describe(&tree),
+                log()
+            );
+        }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }

@@ -2990,3 +2990,374 @@ fn bar_tab_order_the_as_lines_try_again_is_the_same_right_to_left() {
     assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
     assert_eq!(ltr_order, [said.as_str(), "Try again"]);
 }
+
+/// Your identities from the app options' item, its title taking focus as
+/// the list opens (F4), with the endpoint list's answer to the opening
+/// drawn before that focus lands, as on the A40 (37 ms after the page).
+fn open_identities_from_menu(view: &mut View, model: &mut UiModel) {
+    one(view, &view.window().get_app_options_label()).invoke_accessible_default_action();
+    settle_focus();
+    assert!(
+        focus_id(view).starts_with("app-"),
+        "the premise: focus on the app options, not {:?}",
+        focus_id(view)
+    );
+    one(view, en(UiText::IdentitiesTitle)).invoke_accessible_default_action();
+    for intent in view.take_identity_intents() {
+        model.identities_mut().act(intent, false);
+    }
+    view.render(model);
+    assert!(list_drawn(view), "the premise: the list opened");
+    model
+        .identities_mut()
+        .profile_told(facts_of(&["a", "b"], &[], "a"))
+        .expect("told");
+    view.render(model);
+    settle_focus();
+}
+
+/// A fresh model reads the view -- Android makes one at each change of
+/// the service's running state -- and Your identities opened from the app
+/// options under it takes focus on its title, not left on the menu item
+/// (j378: the A40 and the Pixel, 2026-12-10, after a service stop and
+/// start). Each model's requests are numbered from one process-wide
+/// sequence (`ui-model`'s `next_mark`), so the fresh model's is above the
+/// one the model before asked by. A model made with these identities,
+/// their mark carried on (app-core's `made_new`), and shown again does not
+/// take focus back from where the person moved it.
+/// Mutation: `ask_focus` minting per model from one, or the view's
+/// comparison back to `!=` with a per-model number.
+#[test]
+fn a_fresh_models_first_focus_request_is_carried_out() {
+    let (mut before, _) = model_with(&["a", "b"]);
+    let mut view = view(400.0);
+    turn(&mut view, &mut before);
+    open_identities_from_menu(&mut view, &mut before);
+    assert_eq!(focus_id(&view), "cards-title", "control: the first model");
+    let asked = before.identities().focus_request().map(|(seq, _)| seq);
+    assert!(view.window().invoke_handle_back(), "Back is taken");
+    turn(&mut view, &mut before);
+    assert!(!list_drawn(&view), "control: the list closed");
+
+    // The service stopped and started: a fresh model is drawn, then the
+    // view is told, as Android's surface tells it at the take after the
+    // render.
+    let (mut model, _) = model_with(&["a", "b"]);
+    view.render(&model);
+    view.forget_window_reports();
+    turn(&mut view, &mut model);
+    open_identities_from_menu(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "cards-title", "F4 under the fresh model");
+    assert!(
+        model.identities().focus_request().map(|(seq, _)| seq) > asked,
+        "the fresh model's request is newer than the one before's"
+    );
+
+    // A model made with these identities, their mark carried on, focus
+    // moved by the person meanwhile.
+    press(&view, Key::Backtab);
+    assert_eq!(
+        focus_id(&view),
+        "close-cards",
+        "control: moved by the person"
+    );
+    let mut made = UiModel::new();
+    *made.identities_mut() = model.identities().clone();
+    view.render(&made);
+    view.forget_window_reports();
+    view.render(&made);
+    settle_focus();
+    assert!(list_drawn(&view), "control: the list still open");
+    assert_eq!(
+        focus_id(&view),
+        "close-cards",
+        "the carried request not again"
+    );
+}
+
+/// A kept model shown again after a newer one -- a service's models
+/// outlive each other under the one view -- does not apply its last
+/// request, carried out under it already, over where the person's focus
+/// is: its mark is below the newer model's.
+/// Mutation: the view's comparison back to `!=`.
+#[test]
+fn a_kept_model_shown_again_does_not_apply_its_last_request_over_a_newer_ones() {
+    let (mut kept, _) = model_with(&["a", "b"]);
+    let mut view = view(400.0);
+    turn(&mut view, &mut kept);
+    open_identities_from_menu(&mut view, &mut kept);
+    assert_eq!(focus_id(&view), "cards-title", "control: the kept model");
+    // The kept model's identities as they stand, as app-core's `made_new`
+    // carries them into a model.
+    let mut snapshot = UiModel::new();
+    *snapshot.identities_mut() = kept.identities().clone();
+    assert!(view.window().invoke_handle_back(), "Back is taken");
+    turn(&mut view, &mut kept);
+
+    let (mut newer, _) = model_with(&["a", "b"]);
+    view.render(&newer);
+    view.forget_window_reports();
+    turn(&mut view, &mut newer);
+    open_identities_from_menu(&mut view, &mut newer);
+    assert_eq!(focus_id(&view), "cards-title", "control: the newer model");
+    press(&view, Key::Backtab);
+    assert_eq!(
+        focus_id(&view),
+        "close-cards",
+        "control: moved by the person"
+    );
+
+    // The kept model as it was with its page open and its request carried
+    // out, its mark below the newer model's.
+    view.render(&snapshot);
+    settle_focus();
+    assert!(list_drawn(&view), "control: the kept model's list is open");
+    assert_eq!(
+        focus_id(&view),
+        "close-cards",
+        "the kept model's carried-out request does not move focus again"
+    );
+}
+
+/// What the view carries out is the model's request when it is the newest
+/// the view has seen: one asked at a fresh model's very first render,
+/// before the view has seen any of its marks, is carried out.
+/// Mutation: the view's comparison back to `!=` with a per-model number.
+#[test]
+fn a_fresh_models_request_asked_at_its_first_render_is_carried_out() {
+    let (mut before, _) = model_with(&["a", "b"]);
+    let mut view = view(400.0);
+    turn(&mut view, &mut before);
+    open_identities_from_menu(&mut view, &mut before);
+    assert_eq!(focus_id(&view), "cards-title", "control: the first model");
+
+    assert!(view.window().invoke_handle_back(), "Back is taken");
+    turn(&mut view, &mut before);
+    assert!(!list_drawn(&view), "control: the list closed");
+
+    // The fresh model is asked to open the list before the view has drawn
+    // it once: its request is asked at its very first render.
+    let (mut model, _) = model_with(&["a", "b"]);
+    one(&view, &view.window().get_app_options_label()).invoke_accessible_default_action();
+    settle_focus();
+    one(&view, en(UiText::IdentitiesTitle)).invoke_accessible_default_action();
+    for intent in view.take_identity_intents() {
+        model.identities_mut().act(intent, false);
+    }
+    assert!(
+        model.identities().focus_request().is_some(),
+        "the premise: asked before the first render"
+    );
+    view.render(&model);
+    view.forget_window_reports();
+    model
+        .identities_mut()
+        .profile_told(facts_of(&["a", "b"], &[], "a"))
+        .expect("told");
+    view.render(&model);
+    settle_focus();
+    assert!(list_drawn(&view), "the premise: the list opened");
+    assert_eq!(focus_id(&view), "cards-title");
+}
+
+/// The centre of `element` in the window, in logical px.
+fn centre(element: &ElementHandle) -> (f32, f32) {
+    let (at, size) = (element.absolute_position(), element.size());
+    (at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
+
+fn pointer(view: &View, event: WindowEvent) {
+    view.window().window().dispatch_event(event);
+}
+
+fn pass(ms: u64) {
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+    slint::platform::update_timers_and_animations();
+}
+
+/// A finger down at `at`, held 120 ms (past a list's forwarding delay, so
+/// the control under it sees every move), moved `dx` right in 4 px steps,
+/// and lifted where it stopped. `dx` is past the slop, 8, and the lift is
+/// where the control still is.
+fn drag_right(view: &View, at: (f32, f32), dx: f32) {
+    use slint::platform::PointerEventButton;
+    let position = |dx: f32| slint::LogicalPosition::new(at.0 + dx, at.1);
+    pointer(
+        view,
+        WindowEvent::PointerPressed {
+            position: position(0.0),
+            button: PointerEventButton::Left,
+        },
+    );
+    pass(120);
+    let mut moved = 0.0;
+    while moved < dx {
+        moved = (moved + 4.0_f32).min(dx);
+        pass(16);
+        pointer(
+            view,
+            WindowEvent::PointerMoved {
+                position: position(moved),
+            },
+        );
+    }
+    pass(16);
+    pointer(
+        view,
+        WindowEvent::PointerReleased {
+            position: position(dx),
+            button: PointerEventButton::Left,
+        },
+    );
+    pass(16);
+}
+
+/// A finger down and up at `at`.
+fn tap_at(view: &View, at: (f32, f32)) {
+    use slint::platform::PointerEventButton;
+    let position = slint::LogicalPosition::new(at.0, at.1);
+    pointer(
+        view,
+        WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        },
+    );
+    pass(50);
+    pointer(
+        view,
+        WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        },
+    );
+    pass(16);
+}
+
+/// A drag from inside `element` that passes the slop and is released
+/// still inside it.
+fn drag_within(view: &View, element: &ElementHandle) {
+    let (at, size) = (element.absolute_position(), element.size());
+    let from = centre(element);
+    assert!(
+        from.0 + 12.0 < at.x + size.width,
+        "12 px right of the centre is inside {size:?}"
+    );
+    drag_right(view, from, 12.0);
+}
+
+/// Identities j411: a press acts only as a tap released within the slop of
+/// where it went down. A drag past the slop, released over the control,
+/// acts on nothing; a tap acts. The switch on Chats' bar opens the
+/// switcher. Mutation: a plain `clicked =>` on `IdentitySwitch`'s
+/// `PressArea`.
+#[test]
+fn a_drag_from_the_identity_switch_opens_nothing_and_a_tap_does() {
+    let (mut model, _) = model_with(&["a", "b"]);
+    let mut view = view(1000.0);
+    turn(&mut view, &mut model);
+    let switch = one(&view, &switch_label("a"));
+    drag_within(&view, &switch);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    assert!(!view.window().get_id_switcher().open, "opened nothing");
+    tap_at(&view, centre(&switch));
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::OpenSwitcher]);
+    assert!(view.window().get_id_switcher().open);
+}
+
+/// A switcher row chooses its identity on a tap and nothing on a drag.
+/// Mutation: a plain `clicked =>` on `IdSwitcherRow`'s `PressArea`.
+#[test]
+fn a_drag_from_a_switcher_row_chooses_nothing_and_a_tap_does() {
+    let (mut model, _) = model_with(&["a", "b"]);
+    let mut view = view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    let row = one(&view, "Name b");
+    drag_within(&view, &row);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    assert!(view.window().get_id_switcher().open, "still open");
+    assert_eq!(model.identities().front(), Some(&key("a")));
+    tap_at(&view, centre(&row));
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::Choose(key("b"))]
+    );
+}
+
+/// The switcher's scrim closes it on a tap and not on a drag. Mutation: a
+/// plain `clicked =>` on the scrim's `PressArea` in `IdentitySwitcher`.
+#[test]
+fn a_drag_across_the_switchers_scrim_leaves_it_open_and_a_tap_closes_it() {
+    let (mut model, _) = model_with(&["a", "b"]);
+    let mut view = view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    // Far from the bar and the panel hanging under it.
+    let scrim = (900.0, 700.0);
+    drag_right(&view, scrim, 12.0);
+    let _ = turn(&mut view, &mut model);
+    assert!(view.window().get_id_switcher().open, "a drag closed it");
+    tap_at(&view, scrim);
+    let _ = turn(&mut view, &mut model);
+    assert!(!view.window().get_id_switcher().open, "a tap closes it");
+}
+
+/// A text button (here the conversation's Try again line) starts its act
+/// on a tap and not on a drag. Mutation: a plain `clicked =>` on
+/// `IdTextButton`'s enabled `PressArea`.
+#[test]
+fn a_drag_from_an_identity_text_button_acts_on_nothing_and_a_tap_does() {
+    let (mut model, conversation) = model_with(&["a", "b"]);
+    let mut identities = held(&["a", "b"]);
+    identities[0].state = IdentityState::NotHidden;
+    hold(&mut model, identities);
+    let mut view = view(1000.0);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    let button = one(&view, "Try again");
+    drag_within(&view, &button);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    tap_at(&view, centre(&button));
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::TryAgain(key("a"))]
+    );
+}
+
+/// A row of Your identities opens its identity on a tap and nothing on a
+/// drag. Mutation: a plain `clicked =>` on `IdListItem`'s `PressArea`.
+#[test]
+fn a_drag_from_a_row_of_your_identities_opens_nothing_and_a_tap_does() {
+    let (mut view, mut model) = listed(&["a", "b"], 1000.0);
+    let row = labelled(&view, "Name b")
+        .into_iter()
+        .find(|e| e.accessible_description().is_some_and(|d| !d.is_empty()))
+        .expect("the row");
+    drag_within(&view, &row);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    tap_at(&view, centre(&row));
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::OpenRow(key("b"))]
+    );
+}
+
+/// The remove dialog's scrim cancels it on a tap and not on a drag.
+/// Mutation: a plain `clicked =>` on the scrim's `PressArea` in app.slint
+/// (the `id-remove.open` one).
+#[test]
+fn a_drag_across_a_dialogs_scrim_cancels_nothing_and_a_tap_cancels() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    open_remove(&mut view, &mut model, "b");
+    // Far from the dialog, which stands in the middle of the window.
+    let scrim = (20.0, 1500.0);
+    drag_right(&view, scrim, 12.0);
+    assert!(turn(&mut view, &mut model).is_empty(), "a drag");
+    assert!(view.window().get_id_remove().open, "still open");
+    tap_at(&view, scrim);
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::RemoveCancel]);
+    assert!(!view.window().get_id_remove().open, "closed");
+}

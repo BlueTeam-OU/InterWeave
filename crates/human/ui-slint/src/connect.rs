@@ -35,9 +35,11 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
 /// What of Connect the window last drew.
 #[derive(Default)]
 pub(crate) struct ConnectDrawn {
-    /// The focus request last carried out, by the model's count.
+    /// The newest focus request carried out, by its mark: a request is
+    /// carried out when its mark is above this.
     focus_seen: u64,
-    /// The model's count of times the line is said, as last said.
+    /// The newest mark of the line said, as last said: said again when
+    /// the model's is above it.
     said_seen: u64,
 }
 
@@ -128,18 +130,24 @@ impl View {
             return None;
         }
         self.connect_focus(connect);
-        let said = std::mem::replace(&mut self.peer_lists.connect.said_seen, connect.said());
+        // The mark only rises: a model whose line was said before the
+        // newest one is not said again.
+        let said_new = connect.said() > self.peer_lists.connect.said_seen;
+        self.peer_lists.connect.said_seen = self.peer_lists.connect.said_seen.max(connect.said());
         // A return finds focus inside the page it closes, never here
         // (`a_line_changed_under_add_is_said_on_the_return`,
         // `a_line_changed_under_show_is_said_on_the_return`).
         let read_in_place = self.window.get_focus_id() == LINE;
-        line.filter(|_| said != connect.said() && !read_in_place)
+        line.filter(|_| said_new && !read_in_place)
             .map(|l| placeholder_en::text(line_text(l)).to_owned())
     }
 
     fn connect_focus(&mut self, connect: &Connect) {
         let (focus, focuses) = connect.focus();
-        if focuses == self.peer_lists.connect.focus_seen {
+        // Carried out when above the last carried out: a model that never
+        // asked (zero), or one older than the last carried out, moves no
+        // focus.
+        if focuses <= self.peer_lists.connect.focus_seen {
             return;
         }
         self.peer_lists.connect.focus_seen = focuses;

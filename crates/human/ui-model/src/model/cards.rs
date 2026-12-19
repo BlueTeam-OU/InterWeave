@@ -244,7 +244,8 @@ pub enum OwnSaveEnd {
 /// read twice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OwnSaid {
-    /// This announcement's number: each new one takes the next.
+    /// This announcement's mark ([`crate::mark::next_mark`]): each new
+    /// one is above every one before it, of any model.
     pub seq: u64,
     /// `PhotoAdded`, `PhotoUnusable`, or `CardNotSavedPhoto` in its place.
     pub text: UiText,
@@ -793,8 +794,6 @@ pub(super) struct Cards {
     own_save: OwnSaveState,
     /// What the editor's last photo or Save change announces, if anything.
     own_said: Option<OwnSaid>,
-    /// The last announcement's number.
-    own_said_seq: u64,
     /// The read-proposal bound when a test build set one lower than
     /// [`READ_PROPOSAL_CAP`] (`UiModel::set_bounds_for_test`).
     cap: Option<usize>,
@@ -1397,12 +1396,11 @@ impl UiModel {
         prepared.then_some(UiText::PhotoAdded)
     }
 
-    /// Owe the live region `text`, once, under the next number.
+    /// Owe the live region `text`, once, under the next mark.
     fn say(&mut self, text: Option<UiText>) {
         if let Some(text) = text {
-            self.cards.own_said_seq += 1;
             self.cards.own_said = Some(OwnSaid {
-                seq: self.cards.own_said_seq,
+                seq: crate::mark::next_mark(),
                 text,
             });
         }

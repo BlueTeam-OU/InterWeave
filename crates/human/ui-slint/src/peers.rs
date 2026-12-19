@@ -332,7 +332,9 @@ pub(crate) struct PeerLists {
     /// block's under that identity, as a trust row's is: a block handle
     /// taken under one identity names nothing under another.
     pub(crate) block_handles: crate::IdentityHandles<TransportIdentity>,
-    /// The focus request last carried out, by the model's count.
+    /// The newest focus request carried out, by its mark: one is carried
+    /// out when its mark is above this, so a fresh model's first is and a
+    /// model older than the last carried out is not.
     focus_seen: u64,
     /// The key that request was sent as, and whether `PeerRowGoneAfterAct`
     /// was said for it: a read before its deferred move may change the
@@ -351,17 +353,18 @@ pub(crate) struct PeerLists {
     /// focus move scheduled: no older request of the model's is re-judged
     /// over it before it applies, as for `gone_move`.
     block_move: Option<TransportIdentity>,
-    /// The row read back last acted on, by the model's count.
+    /// The newest row read back acted on, by its mark.
     read_back_seen: u64,
-    /// The add page's note last drawn, by the model's count, and its text.
+    /// The add page's newest note drawn, by its mark, and its text.
     note_seen: u64,
     note_text: String,
     /// The page's add was awaiting its answer when last drawn: its wait
     /// is announced once, as it begins.
     add_waiting: bool,
-    /// The trust line's failed Try again last said, by the model's count.
+    /// The trust line's newest failed Try again said, by its mark.
     trust_line_seen: u64,
-    /// The snackbar last drawn, by the model's count, and the one timed.
+    /// The newest snackbar drawn, by its mark, and the one timed (by
+    /// equality: which one is up, not whether it is new).
     snack_seen: u64,
     snack_timed: u64,
     /// Polls the clock of a snackbar with an action (`snack_wait`).
@@ -597,17 +600,18 @@ impl View {
         // A scan's own line is said once as it is set, focus staying on
         // the control it came from (§5.5).
         let scan_line = note.is_some_and(AddNote::is_scan_line);
-        let again = notes != self.peer_lists.note_seen
+        let again = notes > self.peer_lists.note_seen
             && !text.is_empty()
             && (in_field || scan_line || text == self.peer_lists.note_text);
-        self.peer_lists.note_seen = notes;
+        self.peer_lists.note_seen = self.peer_lists.note_seen.max(notes);
         self.peer_lists.note_text.clone_from(&text);
         let mut said = said.or_else(|| (on_page && again).then_some(text));
         // The trust line's Try again failed: the line is said again, its
         // words perhaps unchanged, focus kept on Try again (design
         // section 8).
-        let line_again = peers.trust_line_said() != self.peer_lists.trust_line_seen;
-        self.peer_lists.trust_line_seen = peers.trust_line_said();
+        let line_again = peers.trust_line_said() > self.peer_lists.trust_line_seen;
+        self.peer_lists.trust_line_seen =
+            self.peer_lists.trust_line_seen.max(peers.trust_line_said());
         let line = self.window.get_peers_trust_line().to_string();
         if on_page && line_again && !line.is_empty() {
             said = Some(said.map_or_else(
@@ -625,8 +629,10 @@ impl View {
         // taken the row it names (design section 8). A field's request is
         // not, since resolving it sets the field's selection.
         let (focus, focuses) = peers.focus();
-        let fresh = focuses != self.peer_lists.focus_seen;
-        let pending = !fresh
+        let fresh = focuses > self.peer_lists.focus_seen;
+        // The request last carried out, itself: an older model's lower
+        // mark is no request to judge again.
+        let pending = focuses == self.peer_lists.focus_seen
             && !self.peer_lists.focus_sent.is_empty()
             && self.peer_lists.gone_move.is_none()
             && self.peer_lists.block_move.is_none()
@@ -660,8 +666,14 @@ impl View {
                     self.peer_lists.focus_sent.clone_from(&target);
                     // Peers' focus mostly lands on a control the same
                     // render makes: a step-two block, the snackbar's
-                    // action, the list's controls as the add page closes.
-                    self.focus_key_after_draw(target);
+                    // action, the list's controls as the add page closes,
+                    // the field as it opens, a row an Undo brought back.
+                    // On the desktop's event loop both bumps can pass
+                    // before such a control exists, and focus is left on
+                    // none, so it is asked again until focus moves
+                    // (`View::focus_new_control`; desktop-e2e
+                    // `peers_undo.rs`, measured).
+                    self.focus_new_control(target, true);
                 }
             }
         }
@@ -688,7 +700,9 @@ impl View {
                 }
                 self.peer_lists.focus_sent.clone_from(&key);
                 self.peer_lists.block_move = Some(peer.clone());
-                self.focus_key_after_draw(key);
+                // The new line in the problem line's place is made by
+                // this render, as above.
+                self.focus_new_control(key, true);
             }
         }
         // A row's own Remove or Undo a read decided: focus on that row,
@@ -696,10 +710,10 @@ impl View {
         // row-gone text; focus anywhere else stays (design section 8, the
         // read back after RemoveUnknown's snackbar leaves).
         let (back, backs) = peers.read_back();
-        let back = (backs != self.peer_lists.read_back_seen)
+        let back = (backs > self.peer_lists.read_back_seen)
             .then_some(back)
             .flatten();
-        self.peer_lists.read_back_seen = backs;
+        self.peer_lists.read_back_seen = self.peer_lists.read_back_seen.max(backs);
         let back_row = back.map(|back| {
             if free && held_row.as_deref() == Some(back.row.as_str()) {
                 self.window.set_peer_menu(-1);
@@ -1346,8 +1360,8 @@ impl View {
             }
         }
 
-        let new_snack = snacks != self.peer_lists.snack_seen;
-        self.peer_lists.snack_seen = snacks;
+        let new_snack = snacks > self.peer_lists.snack_seen;
+        self.peer_lists.snack_seen = self.peer_lists.snack_seen.max(snacks);
         if on_page && new_snack {
             return said_snack;
         }
