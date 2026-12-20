@@ -1336,15 +1336,9 @@ visibility of system status; heuristic 9, recovery).
       never named as the identity in use, and with the waiting switch
       spent, so that nothing later (a sheet closing, a stop, a window
       made again) carries it out a second time. This is the case of a
-      leaving while the sheet is up. A leaving first seen at the start
-      after a stop of the network service, when the sheet already
-      closed at the stop and the switch waits for the service (the
-      sub-bullet above), is **not decided in this note**: STATE.md's
-      rule for a start that reads a row naming an id no longer held
-      puts the default in front there, and whether the waiting switch
-      comes in front instead is architect-cto's to rule (j369, from
-      #950's review). The person sees the switch's own result: the new
-      identity's card page, with focus on `KeyReplaced`, as identity-key
+      leaving while the sheet is up; a leaving first seen at a start is
+      not decided (the end of this sub-bullet). The person sees the
+      switch's own result: the new identity's card page, with focus on `KeyReplaced`, as identity-key
       §5.4 puts it, and not the landing that identities §7 gives where
       no switch waits (the other cases of that design's F22). The
       outcome of the Share is not told, as the next bullet says. The
@@ -1373,7 +1367,14 @@ visibility of system status; heuristic 9, recovery).
       is done and that the identity named in the snackbar is gone;
       falsified if, in a test, the person takes the snackbar as
       something the replacement did, or looks for that identity in the
-      switcher.
+      switcher. A leaving first seen at the start after a stop of the
+      network service, when the sheet already closed at the stop and
+      the switch waits for the service (the sub-bullet above), is **not
+      decided in this note**: STATE.md's rule for a start that reads a
+      row naming an id no longer held puts the default in front there,
+      and whether the waiting switch is carried out there instead, with
+      the new identity in front, is architect-cto's to rule (j369, from
+      #950's review).
   - *The identity in front leaving the held list*, when its endpoint
     is taken out of the configuration by something other than this
     client (`design/2026-11-04-identities.md` §7). The sheet closes with
@@ -3532,10 +3533,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     event), on both platforms, with three identities: `human` the
     default, an added identity `team` in front with (b)'s Share held in
     one of its conversations, and `work`, the identity that the Replace
-    replaces, with one contact saved before the Replace, which step 2
-    copies to the new identity (identity-key §5.3). In each, `team`'s
-    endpoint is taken out of the device's list and its key file deleted
-    by something other than this client, and a reconnection to the
+    replaces, which has one contact, saved before the Replace;
+    identity-key §5.3 step 2 copies that contact to the new identity.
+    In each, `team`'s endpoint is taken out of the device's list and its
+    key file deleted by something other than this client, and a reconnection to the
     device then makes `admin.endpoints.list` answer, as identities
     F22's check does. With the Share still held when the list
     answers: the sheet closes, the new identity's card page shows with
@@ -3550,8 +3551,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     checks, without quitting the app and starting it again. Run the
     first of the three again (the Share still held), with the new
     identity's endpoint taken out and its key file deleted as well, in
-    the same way as `team`'s, before that list answers: `human` comes in
-    front and no `KeyReplaced` shows. `work`, an added identity, was
+    the same way as `team`'s, before `admin.endpoints.list` answers:
+    `human` comes in front and no `KeyReplaced` shows. `work`, an added identity, was
     removed by the replacement (identity-key §5.3 step 5), so `human` is
     the only identity that remains, and the leaving is as identities §7
     says when one identity remains: `ConfirmIdentityRemoved` naming
