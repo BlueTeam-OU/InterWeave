@@ -4910,6 +4910,106 @@ fn a_snackbars_action_is_held_while_its_change_is_awaited() {
     assert!(intents(&mut view, &mut model).is_empty(), "nothing sent");
 }
 
+/// The moment-2 class rule (j430): a control the render makes for a
+/// focus request takes focus in the pass that makes it -- the restored
+/// row under an Undo, the snackbar's Undo gone from under focus in that
+/// same pass -- with the window's `focus-id` naming it, before any timer
+/// or later turn runs; only a tree walk, as a draw does, makes it here.
+#[test]
+fn an_undone_row_takes_focus_in_the_pass_that_makes_it() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&a)));
+    focus_on(&mut view, &mut model, &menu);
+    let _ = model.peers_input(PeersInput::Remove(at(&a)));
+    removed_done(&mut model, &a, vec![added(&b)]);
+    settle_view(&mut view, &mut model);
+    focus_on(&mut view, &mut model, "peers-snack-action");
+    press(&view, text(UiText::Undo));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::AddAddresses(vec![at(&a)])]
+    );
+    settle_view(&mut view, &mut model);
+    model.addresses_added(
+        &[at(&a)],
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added {
+                peer: Some(a.clone()),
+            },
+            list: Ok(AddressList {
+                addresses: vec![added(&a), added(&b)],
+            }),
+        }),
+    );
+    view.render(&model);
+    // The draw's walk, no timer run.
+    assert!(
+        !labelled(&view, &short_peer(a.as_str())).is_empty(),
+        "drawn"
+    );
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("row:{}", row_handle(&view, &at(&a))),
+        "taken in the pass that made it"
+    );
+}
+
+/// The rule's guard: a request is taken in `init` only while it is
+/// pending, never because a control made later carries the key focus
+/// was once asked for. A removal left unknown takes focus to its
+/// snackbar's Try again as that is made; focus moved on, the snackbar
+/// left and the read back's snackbar made with an action under the same
+/// key, which takes nothing back.
+#[test]
+fn a_control_made_again_takes_no_focus_back_once_focus_moved() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    focus_on(&mut view, &mut model, &menu);
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    let _ = model.peers_turn();
+    model.addresses_read(Err(AddressProblem::Unavailable));
+    view.render(&model);
+    let _ = labelled(&view, text(UiText::TryAgain));
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "peers-snack-action",
+        "control: taken as it was made"
+    );
+    focus_on(&mut view, &mut model, "add-address");
+    let id = view.window().get_peers_snack_id();
+    view.window().invoke_peers_snack_closed(id);
+    let _ = intents(&mut view, &mut model);
+    settle_view(&mut view, &mut model);
+    assert!(!view.window().get_peers_snack_shown(), "control: gone");
+    assert_eq!(model.peers_turn(), Some(Intent::ReadAddresses));
+    model.addresses_read(Ok(AddressList {
+        addresses: vec![added(&a)],
+    }));
+    view.render(&model);
+    let undo = labelled(&view, text(UiText::Undo));
+    assert_eq!(
+        undo.len(),
+        1,
+        "control: made again, an action under its key"
+    );
+    assert_eq!(view.window().get_focus_id().as_str(), "add-address");
+    settle_view(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id().as_str(), "add-address");
+}
+
 /// A Remove left unknown moves focus to its snackbar's Try again only
 /// from the removal's place (design sections 5.2 and 8): from the row's
 /// menu button, to Try again; focus the person moved elsewhere while the

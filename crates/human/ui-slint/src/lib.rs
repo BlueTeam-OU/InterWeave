@@ -1562,6 +1562,12 @@ fn retry_page_focus(
     tries: u32,
 ) {
     if tries == 0 {
+        // Given up on: a control made later under its key takes nothing.
+        if let Some(shown) = window.upgrade()
+            && shown.get_focus_pending().as_str() == target
+        {
+            shown.set_focus_pending(SharedString::new());
+        }
         return;
     }
     slint::Timer::single_shot(PAGE_FOCUS_RETRY, move || {
@@ -2351,15 +2357,36 @@ impl View {
     /// Try again, Peers' blocks, snackbar action and list controls, a card
     /// editor's line above Save, a notice card's buttons are some of the
     /// controls it serves, and a page this render opened asks it through
-    /// [`Self::focus_page_control`]. Without `appears`, the two bumps
-    /// alone.
+    /// [`Self::focus_page_control`]. With `appears`, the request is also
+    /// set and bumped at once and left pending for the window's
+    /// `pending(key)`, which Peers' rows, row menu buttons, Add an address
+    /// and the snackbar's action take in their `init`: the target takes
+    /// focus in the draw that drops the old holder. Without `appears`, the
+    /// two bumps alone.
     pub(crate) fn focus_new_control(&self, target: String, appears: bool) {
+        let before = self.window.get_focus_id();
+        if appears {
+            // Asked now, before the draw, not on a later turn: the draw
+            // that drops the control focus is on also runs the change
+            // handlers an existing target takes focus in, and a target it
+            // makes takes the pending request in its `init` (app.slint
+            // `pending`), both before the accessibility adapter's
+            // zero-delay rebuild, which would otherwise find the focused
+            // control gone and report focus on the window (j430, measured
+            // over AT-SPI; `an_undone_row_takes_focus_in_the_pass_that_makes_it`).
+            // The bumps below and the retries stay, for a control no
+            // `init` takes the request in.
+            let window = &self.window;
+            window.set_focus_target(target.clone().into());
+            window.set_focus_pending(target.clone().into());
+            window.set_focus_pending_at(window.get_focus_moves());
+            window.set_focus_seq(window.get_focus_seq().wrapping_add(1));
+        }
         self.focus_key_after_draw(target.clone());
         if !appears {
             return;
         }
         let (window, wanted) = (swipe::weak(&self.window), Rc::clone(&self.focus_wanted));
-        let before = self.window.get_focus_id();
         if before.as_str() != target {
             let moves = self.window.get_focus_moves();
             retry_page_focus(window, wanted, target, (before, moves), PAGE_FOCUS_TRIES);
@@ -5370,9 +5397,19 @@ impl View {
         self.focus_key_after_draw(target.to_owned());
     }
 
+    /// A request for `target` replaces one pending for another control
+    /// ([`Self::focus_new_control`]): that control, made later, takes
+    /// nothing.
+    fn newer_than_pending(&self, target: &str) {
+        if self.window.get_focus_pending().as_str() != target {
+            self.window.set_focus_pending(SharedString::new());
+        }
+    }
+
     /// Focus the control whose focus key is `target`, once the render that
     /// draws it is done.
     fn focus_key(&self, target: String) {
+        self.newer_than_pending(&target);
         self.marks.app_placed(&target);
         self.app_target.replace(Some(target.clone()));
         if self.focus_wanted.borrow_mut().replace(target).is_some() {
@@ -5402,6 +5439,7 @@ impl View {
     /// late bump there took focus back from a row the person had moved to
     /// (swipe.rs, measured).
     fn focus_key_after_draw(&self, target: String) {
+        self.newer_than_pending(&target);
         self.marks.app_placed(&target);
         self.app_target.replace(Some(target.clone()));
         if self.focus_wanted.borrow_mut().replace(target).is_some() {
