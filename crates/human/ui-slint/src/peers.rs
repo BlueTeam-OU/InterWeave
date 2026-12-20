@@ -710,10 +710,13 @@ impl View {
                 self.focus_new_control(key, true);
             }
         }
-        // A row's own Remove or Undo a read decided: focus on that row,
-        // or a control of it, goes where the decision says, with neither
-        // row-gone text; focus anywhere else stays (design section 8, the
-        // read back after RemoveUnknown's snackbar leaves).
+        // A row's own Remove answered, or its Remove or Undo a read
+        // decided: focus on that row, or a control of it -- or on the
+        // snackbar's action, where that was the removal's place -- goes
+        // where the decision says, with neither row-gone text; focus
+        // anywhere else stays, whoever put it there (design sections 5.2
+        // and 8, the answer to a Remove and the read back after
+        // RemoveUnknown's snackbar leaves).
         let (back, backs) = peers.read_back();
         let back = (backs > self.peer_lists.read_back_seen)
             .then_some(back)
@@ -722,7 +725,9 @@ impl View {
         // (`a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_out`).
         self.peer_lists.read_back_seen = self.peer_lists.read_back_seen.max(backs);
         let back_row = back.map(|back| {
-            if free && held_row.as_deref() == Some(back.row.as_str()) {
+            let on_place = held_row.as_deref() == Some(back.row.as_str())
+                || (back.snack && self.window.get_focus_id() == "peers-snack-action");
+            if free && on_place {
                 self.window.set_peer_menu(-1);
                 let key = self.focus_target(&back.focus, peers.field());
                 self.peer_lists.focus_sent.clone_from(&key);

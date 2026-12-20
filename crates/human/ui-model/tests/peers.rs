@@ -79,6 +79,12 @@ fn focus(m: &UiModel) -> Option<PeersFocus> {
     m.peers().focus().0
 }
 
+/// Where the last row's own change sends focus from its place (section
+/// 5.2): a removal's answer asks no focus outright.
+fn landed(m: &UiModel) -> Option<PeersFocus> {
+    m.peers().read_back().0.map(|back| back.focus)
+}
+
 /// ADR-0062 decision 8: the notice keys on two facts, the address list
 /// empty and the trust set empty, each read; either gaining an entry
 /// hides it, and an unread or unreadable list claims nothing.
@@ -546,7 +552,7 @@ fn a_removal_offers_undo_unless_the_list_is_off() {
         })
     );
     assert_eq!(
-        focus(&m),
+        landed(&m),
         Some(PeersFocus::Row(at(&b))),
         "the row shown before it: b, newest, is shown first"
     );
@@ -584,7 +590,7 @@ fn a_removal_offers_undo_unless_the_list_is_off() {
         })
     );
     assert!(input(&mut m, PeersInput::Undo).is_empty());
-    assert_eq!(focus(&m), Some(PeersFocus::AddAddress), "no row left");
+    assert_eq!(landed(&m), Some(PeersFocus::AddAddress), "no row left");
 
     let configured = PeerAddress {
         origin: AddressOrigin::Configured,
@@ -653,7 +659,7 @@ fn focus_after_a_removal_follows_the_rows_as_shown() {
     let after = [configured.clone(), added(&a), added(&c)];
     m.address_removed(&at(&b), answer(AddressOutcome::Removed, &after));
     assert_eq!(
-        focus(&m),
+        landed(&m),
         Some(PeersFocus::Row(at(&a))),
         "B's next row shown"
     );
@@ -739,7 +745,7 @@ fn a_failed_or_lost_removal_is_said_truly() {
         m.peers().snack().0,
         Some(&PeersSnack::RemoveFailed { address: at(&a) })
     );
-    assert_eq!(focus(&m), Some(PeersFocus::RowMenu(at(&a))));
+    assert_eq!(landed(&m), Some(PeersFocus::RowMenu(at(&a))));
     assert_eq!(
         input(&mut m, PeersInput::TryAgain),
         vec![Intent::RemoveAddress(at(&a))]
@@ -780,7 +786,7 @@ fn a_failed_or_lost_removal_is_said_truly() {
         Some(&PeersSnack::RemoveUnknown { address: at(&a) })
     );
     assert_eq!(
-        focus(&unread),
+        landed(&unread),
         Some(PeersFocus::SnackAction),
         "on the snackbar's Try again"
     );
@@ -1132,7 +1138,7 @@ fn a_superseded_removal_is_decided_on_its_list_read_back() {
         m.peers().snack().0,
         Some(&PeersSnack::RemoveSuperseded { address: at(&a) })
     );
-    assert_eq!(focus(&m), Some(PeersFocus::RowMenu(at(&a))));
+    assert_eq!(landed(&m), Some(PeersFocus::RowMenu(at(&a))));
     assert!(
         input(&mut m, PeersInput::TryAgain).is_empty(),
         "no Try again"
@@ -1147,7 +1153,7 @@ fn a_superseded_removal_is_decided_on_its_list_read_back() {
         m.peers().snack().0,
         Some(PeersSnack::Removed { undo: true, .. })
     ));
-    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&b))));
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&b))));
 
     let mut m = opened(&me, &[], &[added(&a)]);
     remove(&mut m);
@@ -1993,7 +1999,7 @@ fn a_second_failed_undo_keeps_its_focus() {
     let _ = input(&mut m, PeersInput::Remove(at(&b)));
     let after = [added(&a), added(&c)];
     m.address_removed(&at(&b), answer(AddressOutcome::Removed, &after));
-    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&a))));
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))));
     let failed = || Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable));
     let _ = input(&mut m, PeersInput::Undo);
     m.addresses_added(&[at(&b)], failed());
@@ -2504,7 +2510,7 @@ fn an_unknown_change_stays_unknown_after_a_retry_that_writes_nothing() {
         said,
         "said again, for the screen reader"
     );
-    assert_eq!(focus(&m), Some(PeersFocus::SnackAction));
+    assert_eq!(landed(&m), Some(PeersFocus::SnackAction));
 
     let mut m = opened(&me, &[], &[added(&a), added(&b)]);
     let _ = input(&mut m, PeersInput::Remove(at(&a)));
@@ -2913,12 +2919,12 @@ fn focus_after_a_removal_skips_rows_removed_elsewhere() {
     let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
     let _ = input(&mut m, PeersInput::Remove(at(&b)));
     m.address_removed(&at(&b), answer(AddressOutcome::Removed, &[added(&c)]));
-    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&c))), "A is gone: C");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&c))), "A is gone: C");
 
     let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
     let _ = input(&mut m, PeersInput::Remove(at(&b)));
     m.address_removed(&at(&b), answer(AddressOutcome::Removed, &[]));
-    assert_eq!(focus(&m), Some(PeersFocus::AddAddress), "none left");
+    assert_eq!(landed(&m), Some(PeersFocus::AddAddress), "none left");
 }
 
 /// Any list read that succeeds is the runtime's word and ends what was
@@ -3139,15 +3145,15 @@ fn a_row_focus_asked_before_a_read_lands_on_what_is_drawn() {
         &at(&b),
         Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
     );
-    assert_eq!(focus(&m), Some(PeersFocus::RowMenu(at(&b))));
+    assert_eq!(landed(&m), Some(PeersFocus::RowMenu(at(&b))));
     m.addresses_read(Ok(list(&[added(&a), added(&c)])));
-    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&a))), "read after");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))), "read after");
     let _ = input(&mut m, PeersInput::TryAgain);
     m.address_removed(
         &at(&b),
         Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
     );
-    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&a))), "asked after");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))), "asked after");
 
     // An Undo whose list read back lacks its row, which the Remove had
     // taken off the list drawn: the row keeps its place from before.
@@ -3186,7 +3192,7 @@ fn a_placed_focus_target_a_read_drops_is_not_said_as_acted_on() {
         &at(&b),
         answer(AddressOutcome::Removed, &[added(&a), added(&c)]),
     );
-    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&a))), "after B: A");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))), "after B: A");
     m.addresses_read(Ok(list(&[added(&c)])));
     assert!(!m.peers().focus_row_gone(), "A was placed, not acted on");
 
@@ -3257,7 +3263,8 @@ fn a_removal_unknown_read_again_without_its_row_is_as_remove_done() {
             back,
             Some(RowReadBack {
                 row: at(&b),
-                focus: focus_on
+                focus: focus_on,
+                snack: false,
             }),
             "kept {kept}"
         );
@@ -3576,9 +3583,9 @@ fn a_verdict_on_an_earlier_unknown_change_never_takes_a_later_ones_place() {
         &at(&b),
         Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
     );
-    assert_eq!(focus(&m), Some(PeersFocus::SnackAction));
+    assert_eq!(landed(&m), Some(PeersFocus::SnackAction));
     m.addresses_read(Ok(list(&[added(&a), added(&c)])));
-    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&a))), "after B: A");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))), "after B: A");
 
     // An add unknown, Add again writing nothing: the line said again is
     // its own, so the read that lists it takes focus to step two.
@@ -4589,7 +4596,7 @@ fn a_removal_answered_after_a_failed_read_is_told_against_its_own_list() {
         "{:?}",
         m.peers().snack().0
     );
-    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&a))), "after B: A");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))), "after B: A");
 }
 
 /// A block whose Trust was left unknown, the page kept open, and a later
@@ -4830,7 +4837,7 @@ fn a_removal_try_again_after_a_failed_read_is_told_against_its_removals_list() {
         "{:?}",
         m.peers().snack().0
     );
-    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&a))), "after B: A");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))), "after B: A");
 }
 
 /// Two removals left unknown in turn, then the first removed again and
@@ -5423,4 +5430,133 @@ fn a_fresh_models_marks_are_above_the_model_before_its() {
     );
     let never = UiModel::new();
     assert_eq!(never.peers().focus().1, 0, "a model that never asked");
+}
+
+/// A Remove's answer moves focus only from the removal's place (section
+/// 5.2, section 8): Remove done, `RemoveFailed` and `RemoveSuperseded`
+/// each ask no focus outright -- the person may have moved it while the
+/// answer was awaited -- and say where focus goes from that row, which
+/// the view carries out only while focus is still there: the next row,
+/// else the previous, else Add an address; or the row's menu button.
+/// Sent from the row's menu, the snackbar's action is not its place.
+#[test]
+fn a_removals_answer_asks_no_focus_and_names_its_target_from_the_row() {
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    let rows = [added(&a), added(&b), added(&c)];
+    let failed = || Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable));
+    // Shown C, B, A: B's next row is A.
+    let cases: [(
+        &str,
+        Result<AddressAnswer, AddressChangeFailure>,
+        PeersFocus,
+    ); 3] = [
+        (
+            "done",
+            answer(AddressOutcome::Removed, &[added(&a), added(&c)]),
+            PeersFocus::Row(at(&a)),
+        ),
+        ("failed", failed(), PeersFocus::RowMenu(at(&b))),
+        (
+            "superseded",
+            superseded(None, Ok(list(&rows))),
+            PeersFocus::RowMenu(at(&b)),
+        ),
+    ];
+    for (what, reply, target) in cases {
+        let mut m = opened(&me, &[], &rows);
+        let before = (focus(&m), m.peers().focus().1, m.peers().read_back().1);
+        assert_eq!(
+            input(&mut m, PeersInput::Remove(at(&b))),
+            vec![Intent::RemoveAddress(at(&b))],
+            "{what}"
+        );
+        m.address_removed(&at(&b), reply);
+        assert_eq!(
+            (focus(&m), m.peers().focus().1),
+            (before.0, before.1),
+            "{what}: no focus asked"
+        );
+        let (back, mark) = m.peers().read_back();
+        assert!(mark > before.2, "{what}: a new read back");
+        assert_eq!(
+            back,
+            Some(RowReadBack {
+                row: at(&b),
+                focus: target,
+                snack: false,
+            }),
+            "{what}"
+        );
+        assert!(!m.peers().focus_row_gone(), "{what}");
+    }
+}
+
+/// A removal sent again by the snackbar's Try again: that Try again is
+/// its place too (section 5.2, "the removal's place"), so its answer
+/// says so, whatever it is.
+#[test]
+fn a_removal_sent_by_try_again_counts_the_snackbars_action_as_its_place() {
+    let (me, a, b) = (peer(), peer(), peer());
+    let failed = || Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable));
+    for done in [false, true] {
+        let mut m = opened(&me, &[], &[added(&a), added(&b)]);
+        let _ = input(&mut m, PeersInput::Remove(at(&b)));
+        m.address_removed(&at(&b), failed());
+        assert_eq!(
+            input(&mut m, PeersInput::TryAgain),
+            vec![Intent::RemoveAddress(at(&b))]
+        );
+        let reply = if done {
+            answer(AddressOutcome::Removed, &[added(&a)])
+        } else {
+            failed()
+        };
+        m.address_removed(&at(&b), reply);
+        let back = m.peers().read_back().0.expect("a read back");
+        assert!(back.snack, "done {done}: Try again is its place");
+        assert_eq!(back.row, at(&b), "done {done}");
+    }
+}
+
+/// One address change at a time (section 5.2): while a removal awaits
+/// its answer, a Remove of that row or of another sends nothing, and
+/// the first answer decides.
+#[test]
+fn a_remove_while_a_removal_is_awaited_sends_nothing() {
+    let (me, a, b) = (peer(), peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a), added(&b)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&b)));
+    assert!(m.peers().busy());
+    assert!(
+        input(&mut m, PeersInput::Remove(at(&b))).is_empty(),
+        "again"
+    );
+    assert!(
+        input(&mut m, PeersInput::Remove(at(&a))).is_empty(),
+        "another"
+    );
+    m.address_removed(&at(&b), answer(AddressOutcome::Removed, &[added(&a)]));
+    assert!(!m.peers().busy());
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))));
+}
+
+/// A Remove left unknown -- its answer lost, the read back failed --
+/// goes to its snackbar's Try again by the rule of the removal's place
+/// (section 5.2, section 8): no focus asked outright, the Try again
+/// named as where focus goes from that row.
+#[test]
+fn a_removal_left_unknown_names_try_again_from_its_place() {
+    let (me, a, b) = (peer(), peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a), added(&b)]);
+    let before = (focus(&m), m.peers().focus().1);
+    removal_unknown(&mut m, &b);
+    assert_eq!((focus(&m), m.peers().focus().1), before, "no focus asked");
+    assert_eq!(
+        m.peers().read_back().0,
+        Some(RowReadBack {
+            row: at(&b),
+            focus: PeersFocus::SnackAction,
+            snack: false,
+        })
+    );
 }

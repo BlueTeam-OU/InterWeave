@@ -566,6 +566,10 @@ fn an_unknown_removal_focuses_the_snackbars_try_again() {
     let mut model = UiModel::new();
     let (me, a) = (peer(), peer());
     open_peers(&mut view, &mut model, &me, &[], &[added(&a)]);
+    // Focus where the Remove's press leaves it, the removal's place
+    // (section 5.2): the answer moves focus only from there.
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&a)));
+    focus_on(&mut view, &mut model, &menu);
     let _ = model.peers_input(interweave_human_ui_model::PeersInput::Remove(at(&a)));
     model.address_removed(
         &at(&a),
@@ -1762,6 +1766,9 @@ fn row_held_then_dropped(held: Held) {
             );
         }
         Held::RemoveFailed => {
+            // Where a Remove's press leaves it: the answer moves focus
+            // only from the removal's place (section 5.2).
+            focus_on(&mut view, &mut model, &format!("row-menu:{b_handle}"));
             let _ = model.peers_input(PeersInput::Remove(at(&b)));
             model.address_removed(
                 &at(&b),
@@ -1875,6 +1882,10 @@ fn removal_read_back(kept: bool, moved: bool) {
         &[added(&a), added(&b), added(&c)],
     );
     let b_handle = handle_of(&view, &at(&b));
+    // Focus where the Remove's press leaves it, the removal's place
+    // (section 5.2): the answer moves focus only from there.
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    focus_on(&mut view, &mut model, &menu);
     let _ = model.peers_input(PeersInput::Remove(at(&b)));
     model.address_removed(
         &at(&b),
@@ -1963,6 +1974,10 @@ fn a_stale_focus_id_alone_sends_no_focus_to_the_row_menu() {
     let mut model = UiModel::new();
     let (me, a, b) = (peer(), peer(), peer());
     open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    // Focus where the Remove's press leaves it, the removal's place
+    // (section 5.2): the answer moves focus only from there.
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    focus_on(&mut view, &mut model, &menu);
     let _ = model.peers_input(PeersInput::Remove(at(&b)));
     model.address_removed(
         &at(&b),
@@ -2124,6 +2139,10 @@ fn a_try_again_that_writes_nothing_keeps_its_action_focused_for_the_read_back() 
     let mut model = UiModel::new();
     let (me, a, b) = (peer(), peer(), peer());
     open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    // Focus where the Remove's press leaves it, the removal's place
+    // (section 5.2): the answer moves focus only from there.
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    focus_on(&mut view, &mut model, &menu);
     let _ = model.peers_input(PeersInput::Remove(at(&b)));
     model.address_removed(
         &at(&b),
@@ -2168,6 +2187,10 @@ fn a_snackbar_gone_before_its_close_is_taken_still_reports_its_focus() {
     let mut model = UiModel::new();
     let (me, a, b) = (peer(), peer(), peer());
     open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    // Focus where the Remove's press leaves it, the removal's place
+    // (section 5.2): the answer moves focus only from there.
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    focus_on(&mut view, &mut model, &menu);
     let _ = model.peers_input(PeersInput::Remove(at(&b)));
     model.address_removed(
         &at(&b),
@@ -4543,6 +4566,10 @@ fn a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_
     // B's removal, unconfirmed, its snackbar gone and the read that
     // follows listing the row: the read back puts focus on B's menu.
     let removed_and_read_back = |view: &mut View, model: &mut UiModel| {
+        // Focus where the Remove's press leaves it, the removal's place
+        // (section 5.2): the answer moves focus only from there.
+        let menu = format!("row-menu:{}", handle_of(view, &at(&b)));
+        focus_on(view, model, &menu);
         let _ = model.peers_input(PeersInput::Remove(at(&b)));
         model.address_removed(
             &at(&b),
@@ -4596,6 +4623,122 @@ fn a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_
     );
 }
 
+/// Focus on a control by its key, as a person's Tab would put it there.
+fn focus_on(view: &mut View, model: &mut UiModel, key: &str) {
+    // Any request still on its way lands first: Peers' title, opening.
+    settle_view(view, model);
+    view.window().set_focus_target(key.into());
+    view.window()
+        .set_focus_seq(view.window().get_focus_seq().wrapping_add(1));
+    settle_view(view, model);
+    assert_eq!(view.window().get_focus_id().as_str(), key, "the control");
+}
+
+/// A Remove's answer moves focus only while focus is still on the
+/// removal's place, that row or a control of it (design sections 5.2 and
+/// 8): Remove done to the next row, `RemoveFailed` to the row's menu
+/// button, neither row-gone text said; focus the person moved elsewhere
+/// while the answer was awaited stays where they put it, the snackbar
+/// shown as usual.
+#[test]
+fn a_removals_answer_moves_focus_only_from_its_place() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    for (done, moved) in [(true, false), (false, false), (true, true), (false, true)] {
+        let case = format!("done {done}, moved {moved}");
+        let mut view = view();
+        let mut model = UiModel::new();
+        let (me, a, b, c) = (peer(), peer(), peer(), peer());
+        // Added rows show newest first: C, B, A.
+        open_peers(
+            &mut view,
+            &mut model,
+            &me,
+            &[],
+            &[added(&a), added(&b), added(&c)],
+        );
+        let b_handle = row_handle(&view, &at(&b));
+        focus_on(&mut view, &mut model, &format!("row-menu:{b_handle}"));
+        assert_eq!(
+            model.peers_input(PeersInput::Remove(at(&b))),
+            vec![Intent::RemoveAddress(at(&b))],
+            "{case}"
+        );
+        view.render(&model);
+        if moved {
+            focus_on(&mut view, &mut model, "add-address");
+        }
+        let reply = if done {
+            Ok(AddressAnswer {
+                outcome: AddressOutcome::Removed,
+                list: Ok(AddressList {
+                    addresses: vec![added(&a), added(&c)],
+                }),
+            })
+        } else {
+            Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable))
+        };
+        model.address_removed(&at(&b), reply);
+        view.render(&model);
+        assert!(
+            view.window().get_peers_snack_shown(),
+            "{case}: its snackbar"
+        );
+        let said = [text(UiText::PeerRowGone), text(UiText::PeerRowGoneAfterAct)];
+        for slot in [
+            view.window().get_announcement_a().to_string(),
+            view.window().get_announcement_b().to_string(),
+        ] {
+            assert!(!said.iter().any(|g| slot.contains(g)), "{case}: {slot}");
+        }
+        settle_view(&mut view, &mut model);
+        let wanted = match (done, moved) {
+            (_, true) => "add-address".to_owned(),
+            (true, false) => format!("row:{}", row_handle(&view, &at(&a))),
+            (false, false) => format!("row-menu:{b_handle}"),
+        };
+        assert_eq!(view.window().get_focus_id().as_str(), wanted, "{case}");
+    }
+}
+
+/// A removal sent again by the snackbar's Try again: that Try again is
+/// the removal's place too (design section 5.2), so focus on it moves as
+/// the answer says -- Remove done, to the row after.
+#[test]
+fn a_removal_try_again_answered_moves_focus_from_the_snackbars_action() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    // Shown B, A.
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    view.render(&model);
+    focus_on(&mut view, &mut model, "peers-snack-action");
+    press(&view, text(UiText::TryAgain));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::RemoveAddress(at(&b))]
+    );
+    model.address_removed(
+        &at(&b),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList {
+                addresses: vec![added(&a)],
+            }),
+        }),
+    );
+    settle_view(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("row:{}", row_handle(&view, &at(&a)))
+    );
+}
+
 /// At a Remove's press, focus goes to that row's menu button, as after
 /// Copy or Escape, the row drawn as it was while its answer is awaited
 /// (design section 5.2): never left on the item the menu took with it.
@@ -4626,4 +4769,46 @@ fn a_remove_press_puts_focus_on_its_rows_menu_button() {
         2,
         "drawn as it was"
     );
+}
+
+/// A Remove left unknown moves focus to its snackbar's Try again only
+/// from the removal's place (design sections 5.2 and 8): from the row's
+/// menu button, to Try again; focus the person moved elsewhere while the
+/// answer and its read back were awaited stays.
+#[test]
+fn a_removal_left_unknown_moves_focus_to_try_again_only_from_its_place() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    for moved in [false, true] {
+        let mut view = view();
+        let mut model = UiModel::new();
+        let (me, a, b) = (peer(), peer(), peer());
+        open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+        let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+        focus_on(&mut view, &mut model, &menu);
+        let _ = model.peers_input(PeersInput::Remove(at(&b)));
+        view.render(&model);
+        if moved {
+            focus_on(&mut view, &mut model, "add-address");
+        }
+        model.address_removed(
+            &at(&b),
+            Err(AddressChangeFailure::Unconfirmed(
+                AddressProblem::Unavailable,
+            )),
+        );
+        let _ = model.peers_turn();
+        model.addresses_read(Err(AddressProblem::Unavailable));
+        settle_view(&mut view, &mut model);
+        assert!(view.window().get_peers_snack_shown(), "moved {moved}");
+        let wanted = if moved {
+            "add-address"
+        } else {
+            "peers-snack-action"
+        };
+        assert_eq!(
+            view.window().get_focus_id().as_str(),
+            wanted,
+            "moved {moved}"
+        );
+    }
 }

@@ -529,6 +529,16 @@ pub enum LineSelection {
     End,
 }
 
+/// Where the last removal was sent from (`Peers::removal_from`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum SentFrom {
+    /// The row's menu.
+    #[default]
+    Menu,
+    /// The snackbar's Try again, which is then the removal's place too.
+    Snack,
+}
+
 /// Who chose the focus asked for (`Peers::focus_by`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum FocusBy {
@@ -540,15 +550,22 @@ enum FocusBy {
     App,
 }
 
-/// A row's own Remove or Undo a read decided without moving focus: the
-/// view sends focus to `focus` only if focus is on `row` or a control of
-/// it, and says neither row-gone text (§8).
+/// A row's own Remove answered, or its Remove or Undo a read decided,
+/// without moving focus: the view sends focus to `focus` only if focus
+/// is on the change's place -- `row` or a control of it, or, when
+/// `snack`, the snackbar's action -- and says neither row-gone text
+/// (§5.2, §8). Focus the person moved elsewhere while the answer was
+/// awaited stays where they put it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowReadBack {
     /// The row whose own change the read decided.
     pub row: String,
     /// Where focus goes from it, on what is drawn now.
     pub focus: PeersFocus,
+    /// Whether the snackbar's action is that change's place too: the Try
+    /// again that sent the removal again, or the action of the snackbar
+    /// saying that removal's outcome as it was answered (§5.2).
+    pub snack: bool,
 }
 
 /// The control of a step-two block holding focus, as the view finds it.
@@ -882,6 +899,10 @@ pub struct Peers {
     /// failing since leaves none
     /// (`a_removal_try_again_after_a_failed_read_is_told_against_its_removals_list`).
     removal_sent: Option<(String, AddressList)>,
+    /// Where the last removal sent came from: from the snackbar's Try
+    /// again, its answer moves focus from that Try again too (§5.2, "the
+    /// removal's place").
+    removal_from: SentFrom,
     /// A row an Undo restored while its list was unread, focused once a
     /// read lists it.
     restored: Option<String>,
@@ -1832,6 +1853,7 @@ impl Peers {
         }
         let before = self.list.clone().unwrap_or_default();
         self.removal_sent = Some((address.clone(), before.clone()));
+        self.removal_from = SentFrom::Menu;
         self.in_flight = Some(InFlight::Remove {
             address: address.clone(),
             before,
@@ -1872,6 +1894,7 @@ impl Peers {
                 });
                 let before = before.unwrap_or_default();
                 self.removal_sent = Some((address.clone(), before.clone()));
+                self.removal_from = SentFrom::Snack;
                 self.in_flight = Some(InFlight::Remove {
                     address: address.clone(),
                     before,
@@ -1933,6 +1956,7 @@ impl Peers {
                 Check::Add(_) => false,
             })
             .cloned();
+        let snack = !undo && self.removal_snack(address);
         match &change {
             Some(Check::Undo(a)) => self.say(PeersSnack::UndoUnknown { address: a.clone() }),
             Some(Check::Remove { address: a, .. }) => {
@@ -1941,7 +1965,12 @@ impl Peers {
             Some(Check::Add(_)) | None => {}
         }
         self.unknown_change = change;
-        self.ask_focus(PeersFocus::SnackAction);
+        // A removal's goes there only from the removal's place (§5.2).
+        if undo {
+            self.ask_focus(PeersFocus::SnackAction);
+        } else {
+            self.removal_lands(address, PeersFocus::SnackAction, snack);
+        }
         self.unknown_mark = self.focuses;
     }
 
@@ -2067,10 +2096,11 @@ impl Peers {
                 Ok(list) => {
                     self.read_back_superseded(address, list);
                     if self.list.as_ref().is_some_and(|l| listed(l, address)) {
+                        let snack = self.removal_snack(address);
                         self.say(PeersSnack::RemoveSuperseded {
                             address: address.to_owned(),
                         });
-                        self.ask_focus(PeersFocus::RowMenu(address.to_owned()));
+                        self.removal_lands(address, PeersFocus::RowMenu(address.to_owned()), snack);
                     } else {
                         self.removed(address, &before, trust);
                     }
@@ -2559,6 +2589,7 @@ impl Peers {
     }
 
     fn removed(&mut self, address: &str, before: &AddressList, trust: &TrustSettings) {
+        let snack = self.removal_snack(address);
         let row = before.addresses.iter().find(|a| a.address == address);
         // "You still trust this peer" only on the daemon's word.
         let trusted = row
@@ -2570,14 +2601,48 @@ impl Peers {
             trusted,
             undo,
         });
-        self.focus_after(before, address);
+        let focus = self.focus_after(before, address);
+        self.removal_lands(address, focus, snack);
     }
 
     fn remove_failed(&mut self, address: &str) {
+        let snack = self.removal_snack(address);
         self.say(PeersSnack::RemoveFailed {
             address: address.to_owned(),
         });
-        self.ask_focus(PeersFocus::RowMenu(address.to_owned()));
+        self.removal_lands(address, PeersFocus::RowMenu(address.to_owned()), snack);
+    }
+
+    /// Whether the snackbar's action is `address`'s removal's place as
+    /// its outcome is decided, read before that outcome's snackbar takes
+    /// the old one's: the Try again that sent it, or the action of the
+    /// snackbar on show saying this removal failed or is unknown (§5.2).
+    fn removal_snack(&self, address: &str) -> bool {
+        let by_snack = self.removal_from == SentFrom::Snack
+            && self
+                .removal_sent
+                .as_ref()
+                .is_some_and(|(sent, _)| sent == address);
+        let its_own = matches!(
+            &self.snack,
+            Some(PeersSnack::RemoveFailed { address: a } | PeersSnack::RemoveUnknown { address: a })
+                if a == address
+        );
+        by_snack || its_own
+    }
+
+    /// A removal of `address` decided: focus goes to `focus` only while
+    /// it is still on the removal's place, which the view judges (§5.2,
+    /// §8) -- never asked outright, since the person may have moved it
+    /// while the answer was awaited
+    /// (ui-slint's `a_removals_answer_moves_focus_only_from_its_place`).
+    fn removal_lands(&mut self, address: &str, focus: PeersFocus, snack: bool) {
+        self.read_back = Some(RowReadBack {
+            row: address.to_owned(),
+            focus,
+            snack,
+        });
+        self.read_backs = crate::mark::next_mark();
     }
 
     /// A lost answer, decided on the list read back. An add is all or
@@ -2650,8 +2715,12 @@ impl Peers {
                 };
                 self.unknown_change = Some(check.clone());
                 self.pend(check);
-                self.say(PeersSnack::RemoveUnknown { address });
-                self.ask_focus(PeersFocus::SnackAction);
+                let snack = self.removal_snack(&address);
+                self.say(PeersSnack::RemoveUnknown {
+                    address: address.clone(),
+                });
+                // To its Try again only from the removal's place (§5.2).
+                self.removal_lands(&address, PeersFocus::SnackAction, snack);
                 self.unknown_mark = self.focuses;
             }
         }
@@ -2696,8 +2765,14 @@ impl Peers {
                 };
                 let kept = moved || left;
                 let asked = self.decide_keeping_focus(change, kept, trust);
+                // A removal's verdict says where it goes itself
+                // (`removal_lands`); an Undo's asks, and is kept so.
                 if kept && let (Some(row), Some(focus)) = (row, asked) {
-                    self.read_back = Some(RowReadBack { row, focus });
+                    self.read_back = Some(RowReadBack {
+                        row,
+                        focus,
+                        snack: false,
+                    });
                     self.read_backs = crate::mark::next_mark();
                 }
             }
@@ -2770,7 +2845,7 @@ impl Peers {
     /// Focus after a removal: the next row shown, else the previous,
     /// else Add an address, in `list` as it stood -- kept, so an Undo
     /// refused goes as after the Remove (§8).
-    fn focus_after(&mut self, list: &AddressList, address: &str) {
+    fn focus_after(&mut self, list: &AddressList, address: &str) -> PeersFocus {
         let rows: Vec<&str> = shown(list).map(|a| a.address.as_str()).collect();
         // Only a row the list now on show still has: another administrator
         // may have removed a neighbour meanwhile. The nearest after, else
@@ -2786,7 +2861,7 @@ impl Peers {
             PeersFocus::Row((*row).to_owned())
         });
         self.after_remove = Some(focus.clone());
-        self.place_focus(focus);
+        focus
     }
 
     /// What the root carries out between turns: the read a change left
@@ -3347,6 +3422,7 @@ impl Peers {
         let back = self.read_back.as_ref().map(|b| RowReadBack {
             row: b.row.clone(),
             focus: self.drawn_focus(&b.focus),
+            snack: b.snack,
         });
         (back, self.read_backs)
     }

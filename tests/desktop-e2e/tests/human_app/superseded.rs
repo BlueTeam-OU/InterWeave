@@ -357,6 +357,13 @@ impl Seen {
         self.peers.focus().0
     }
 
+    /// Where a removal's answer sends focus from its place, which the
+    /// view carries out only while focus is still there (§5.2): the
+    /// answer asks no focus outright.
+    fn landed(&self) -> Option<PeersFocus> {
+        self.peers.read_back().0.map(|back| back.focus)
+    }
+
     /// The row A's profile authors, its static route to B: listed after
     /// every row added here.
     fn configured(&self) -> String {
@@ -768,7 +775,7 @@ async fn a_remove_held_while_transportctl_adds_it_shows_remove_superseded_the_ro
     );
     let seen = app.seen();
     assert_eq!(
-        seen.focus(),
+        seen.landed(),
         Some(PeersFocus::RowMenu(address.clone())),
         "the row's menu button"
     );
@@ -816,7 +823,7 @@ async fn a_remove_held_while_transportctl_removes_it_shows_removed_with_undo() {
     );
     let seen = app.seen();
     assert_eq!(
-        seen.focus(),
+        seen.landed(),
         Some(PeersFocus::Row(seen.configured())),
         "as Remove done: the next row"
     );
