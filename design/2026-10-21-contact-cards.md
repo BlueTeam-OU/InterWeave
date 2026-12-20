@@ -3548,9 +3548,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     the same way as `team`'s, before that list answers: `human` comes in
     front and no `KeyReplaced` shows. `work`, an added identity, was
     removed by the replacement (identity-key §5.3 step 5), so `human` is
-    the one identity left, and the leaving is as identities §7 says for
-    one left: `ConfirmIdentityRemoved` naming `team`, and Chats of
-    `human`, without the switch (§5.2). No recorded method
+    the only identity that remains, and the leaving is as identities §7
+    says when one identity remains: `ConfirmIdentityRemoved` naming
+    `team`, and Chats of `human`, without the identity switch (§5.2). No
+    recorded method
     yet takes an identity's endpoint out of the list and deletes its key
     file by something other than this client while a Share is held;
     these three runs are blocked, not passed, until rust-ui-dev-02 names
