@@ -449,7 +449,11 @@ the empty `endpoint-keys/`: it holds no key, the restored node finds
 every identity in the key-missing state, and the statement is as true
 there as on a root with no directory, so it is said.
 
-The test is made by name and opens no record. A statement that comes
+The test is made by name and opens no record. In `endpoint-keys/`
+the name is `<EndpointId>.key` with a derived id, which is what the
+client's own listing of that directory counts (rust-ui-dev's reply on
+the first text of this amendment, which said `<name>.key`): a file of
+another name there is no key the restored node uses. A statement that comes
 before the phrase must ask for no key and no unlock, and a record the
 open would refuse is its identity's own state under decisions 1 and
 2, said where that identity is shown; it is not a reason to tell the
