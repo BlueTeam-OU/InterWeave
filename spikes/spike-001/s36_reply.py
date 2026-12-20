@@ -32,8 +32,10 @@ def spec_of(name):
 
 def table():
     cells = {}
+    skipped = []
     for r in s33_reply.committed_runs("s36"):
         if not r.get("passed"):
+            skipped.append(r)
             continue
         c = cells.setdefault(r["cell"], {"runs": 0, "replies": 0, "after": [], "joined": 0, "leaks": 0,
                                          "tokens": 0})
@@ -57,6 +59,7 @@ def table():
         print(f"| `{cell}` | {c['runs']} | {c['joined']} | {c['replies']} | {c['leaks']} | "
               f"{'-' if median is None else f'{median:.1f}'} | {c['tokens']:,} |")
     print(f"\ntokens: {sum(c['tokens'] for c in cells.values()):,}")
+    print(s33_reply.s32_reply.left_out(skipped))
 
 
 if __name__ == "__main__":
