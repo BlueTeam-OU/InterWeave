@@ -1567,10 +1567,11 @@ fn carry_sequence_of(
 /// reintroduced, for NULL endpoints, precisely the bug being fixed.
 ///
 /// `source_endpoint_key` collapses NULL to the empty string. That cannot
-/// alias a real endpoint: `endpoints/endpoint-id.schema.json` gives the
-/// grammar as `^[a-z][a-z0-9._-]{0,63}$` with `minLength: 1`, so an
-/// `EndpointId` always has a leading lower-case letter and the empty string
-/// is outside the language. It is
+/// alias a real endpoint: `endpoints/endpoint-id.schema.json` (ADR-0067)
+/// gives the grammar as `^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$` with
+/// `minLength: 52`, so an `EndpointId` always begins `12D3KooW` and is
+/// fifty-two characters long, and the empty string is outside the language.
+/// It is
 /// VIRTUAL: it computes on read and stores nothing, so it is not a second
 /// place a body can be kept and does not widen the content surface
 /// ADR-0044 bounds. `PRAGMA table_info` does not report generated columns
@@ -1965,23 +1966,34 @@ const _: () = assert!(LONGEST_CHANNEL.len() == 128 && LONGEST_CHANNEL_PREFIX.len
 
 /// Values the probe varies `derived_from` over.
 ///
-/// Chosen against the `EndpointId` grammar `^[a-z][a-z0-9._-]{0,63}$`
-/// rather than picked for variety, because the expression only has to be
-/// right for values that can actually occur:
+/// Chosen against the `EndpointId` grammar, a derived name
+/// `^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$` of exactly fifty-two characters
+/// (ADR-0067; transport-api's `a_derived_id_has_the_peer_id_shape_and_round_trips_its_key`
+/// and `parse_derived_keeps_the_shape_errors` pin the length), rather than picked for variety, because the expression only
+/// has to be right for values that can actually occur:
 ///
 /// - `NULL`, the case the whole NULL collapse exists for;
-/// - one character, the shortest legal id;
-/// - SIXTY-FOUR characters, the longest. This is the one that matters
-///   most: a truncation defeats a short sample and cannot defeat a
-///   maximum-length one, and `substr(x, 1, 64)` IS the identity on every
+/// - a derived id at its one legal length, fifty-two characters, the
+///   maximum: a truncation defeats a short sample and cannot defeat a
+///   maximum-length one, and `substr(x, 1, 52)` IS the identity on every
 ///   legal id, so it is not a defect to catch;
-/// - two ids differing only in their LAST character, so a comparison that
-///   stops early collapses them;
-/// - a prefix pair, for the same reason from the other side;
-/// - each legal character class, so a filter dropping `.`, `-`, `_` or a
-///   digit shows up.
+/// - two derived ids differing only in their LAST character, so a
+///   comparison that stops early collapses them;
+/// - a prefix of the first, for the same reason from the other side.
+///
+/// The remaining probes are shapes the grammar before ADR-0067 allowed
+/// (`^[a-z][a-z0-9._-]{0,63}$`, up to sixty-four characters). A store
+/// migrated by v14 holds none in `source_endpoint`: a direct row takes the
+/// id its pair maps to or stays NULL, and a channel row takes the mapped id
+/// or NULL (see [`rebound`]). They are kept because the expression acts on
+/// text rather than on the grammar, so a truncation below sixty-four
+/// characters or a filter dropping `.`, `-`, `_` or a digit still shows up
+/// against them.
 const ENDPOINT_PROBES: &[Option<&str>] = &[
     None,
+    Some("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN"),
+    Some("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTM"),
+    Some("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXT"),
     Some("a"),
     Some("human"),
     Some("automation"),
@@ -1994,6 +2006,29 @@ const ENDPOINT_PROBES: &[Option<&str>] = &[
     Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
     Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"),
 ];
+
+const fn probe(i: usize) -> &'static [u8] {
+    match ENDPOINT_PROBES[i] {
+        Some(id) => id.as_bytes(),
+        None => &[], // fails the length assertion below
+    }
+}
+
+// The derived probes are what their doc says: "the maximum" is otherwise a
+// claim about nothing. Probes 1 and 2 are the legal length and differ only in
+// the last character; probe 3 is probe 1's first fifty-one. Mutation (as
+// run): probe 2's last character made equal to probe 1's fails the build on
+// "assertion failed: a[51] != b[51]".
+const _: () = {
+    let (a, b, c) = (probe(1), probe(2), probe(3));
+    assert!(a.len() == 52 && b.len() == 52 && c.len() == 51);
+    let mut i = 0;
+    while i < 51 {
+        assert!(a[i] == b[i] && a[i] == c[i]);
+        i += 1;
+    }
+    assert!(a[51] != b[51]);
+};
 
 /// The reference column's name, chosen not to collide with a real one.
 const REFERENCE_COLUMN: &str = "__interweave_expected";

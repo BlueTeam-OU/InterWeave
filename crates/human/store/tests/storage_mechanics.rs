@@ -3064,8 +3064,9 @@ fn a_truncating_generated_key_is_refused_even_though_it_matches_short_probes() {
     // truncated into a collision with anything sharing its prefix, which
     // is the suppression migration_3 exists to stop.
     //
-    // The probe set now reaches 64 characters, the longest legal
-    // EndpointId, so no truncation can hide inside it.
+    // The probe set now reaches 52 characters, the one length a derived
+    // EndpointId has (ADR-0067), and 64, the longest the earlier grammar
+    // allowed, so no truncation can hide inside it.
     let dir = common::private_tempdir();
     let path = dir.path().join("state").join("human.sqlite3");
     drop(
@@ -3111,6 +3112,65 @@ fn a_truncating_generated_key_is_refused_even_though_it_matches_short_probes() {
     assert!(
         matches!(&refused, Err(StoreError::Migration(m)) if m.contains("disagrees with")),
         "a truncating expression must be refused by the expression check, got {refused:?}"
+    );
+}
+
+/// A key truncating at fifty-one characters is refused by the expression
+/// check. This does NOT show the derived-id probes are needed: the
+/// sixty-four-character legacy probes (`aaa..a` / `aaa..b`) also collapse
+/// under `substr(.., 1, 51)`, so it passes with or without them. The
+/// derived probes' own shape is pinned at compile time beside
+/// `ENDPOINT_PROBES` in `schema.rs`.
+#[test]
+fn a_key_truncating_one_short_of_a_derived_endpoint_id_is_refused() {
+    // The edge that matters now: a derived EndpointId is fifty-two
+    // characters, so `substr(.., 1, 51)` is the longest truncation that
+    // still collapses two ids differing only in their last character.
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    drop(
+        HumanStore::open(
+            &path,
+            &interweave_test_support::endpoint_keys::endpoint_id("human"),
+            StoreOptions::default(),
+        )
+        .expect("opens"),
+    );
+
+    let conn = rusqlite::Connection::open(&path).expect("reopen");
+    conn.execute_batch(
+        "
+        ALTER TABLE unread_inbound RENAME TO unread_inbound_old;
+        CREATE TABLE unread_inbound (
+            row_id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            local_endpoint_id TEXT   NOT NULL,
+            app_message_id  TEXT    NOT NULL,
+            source_peer     TEXT    NOT NULL,
+            source_endpoint TEXT,
+            channel_id      TEXT,
+            media_type      TEXT,
+            payload         BLOB    NOT NULL,
+            received_at     INTEGER NOT NULL,
+            kind            TEXT    NOT NULL DEFAULT 'other',
+            source_endpoint_key TEXT
+                GENERATED ALWAYS AS (IFNULL(substr(source_endpoint, 1, 51), '')) VIRTUAL,
+            channel_key         TEXT GENERATED ALWAYS AS (IFNULL(channel_id, '')) VIRTUAL,
+            UNIQUE(local_endpoint_id, source_peer, source_endpoint_key, channel_key, app_message_id)
+        );
+        DROP TABLE unread_inbound_old;
+        ",
+    )
+    .expect("the rebuild is legal SQLite");
+    drop(conn);
+
+    let refused = HumanStore::open(
+        &path,
+        &interweave_test_support::endpoint_keys::endpoint_id("human"),
+        StoreOptions::default(),
+    );
+    assert!(
+        matches!(&refused, Err(StoreError::Migration(m)) if m.contains("disagrees with")),
+        "a key truncating a derived id by one character must be refused: {refused:?}"
     );
 }
 

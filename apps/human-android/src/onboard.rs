@@ -299,9 +299,7 @@ pub(crate) fn recovery_start(app_data_dir: &Path, cause: &RecoveryCause) -> Star
             }),
         // Unresolved paths name no PeerId either, so K1 offers no restore
         // and the line has nowhere to show.
-        new_keys: paths
-            .as_ref()
-            .is_some_and(|resolved| !crate::identity_keys::holds(resolved)),
+        new_keys: crate::identity_keys::new_keys(paths.as_ref()),
     }
 }
 
