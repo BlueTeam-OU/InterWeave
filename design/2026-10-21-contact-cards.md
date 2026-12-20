@@ -1210,11 +1210,13 @@ visibility of system status; heuristic 9, recovery).
   A change waits only while the sheet that shows the running Share is
   up. Once that sheet has closed, a change is carried out at once, even
   while that Share still runs (after the window is made again, for
-  example). The bullets below say where this does not hold: a stop of
-  the network service, after which a change may wait for the service;
-  and the identity in front leaving the held list while a
-  replacement's switch waits, which this note leaves undecided. Two changes of this kind are known; they are the first two
-  bullets below.
+  example). Two changes of this kind are known; they are the first two
+  bullets below. The bullets below say where this does not hold: a
+  window made again, which loses a notification opening held behind
+  the Share (the bullet on that event); a stop of the network service,
+  after which a change may wait for the service; and the identity in
+  front leaving the held list while a replacement's switch waits,
+  which this note leaves undecided.
   Two more events were looked for and not found to overlap a running
   Share (rust-ui-dev-02's REPLY 01a293cb, read in the code; not shown
   to be impossible): Discard of the store, offered only on R and K,
