@@ -1372,7 +1372,7 @@ visibility of system status; heuristic 9, recovery).
       is done and that the identity named in the snackbar is gone;
       falsified if, in a test, the person takes the snackbar as
       something the replacement did, or looks for that identity in the
-      switch.
+      switcher.
   - *The identity in front leaving the held list*, when its endpoint
     is taken out of the configuration by something other than this
     client (`design/2026-11-04-identities.md` §7). The sheet closes with
@@ -3542,11 +3542,15 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     page does not show again; quit the app and start it again: the new
     identity is in front. Run again, with the Share released as one that
     sent nothing and `team` taken out while the line shows: the same
-    checks, without quitting the app and starting it again. Run again,
-    with the new identity's endpoint taken out as well before that list
-    answers: `human` comes in front with
-    `ConfirmIdentityRemovedSwitched` naming `team` and `human`, as
-    identities §7 says, and no `KeyReplaced` shows. No recorded method
+    checks, without quitting the app and starting it again. Run the
+    first of the three again (the Share still held), with the new
+    identity's endpoint taken out and its key file deleted as well, in
+    the same way as `team`'s, before that list answers: `human` comes in
+    front and no `KeyReplaced` shows. `work`, an added identity, was
+    removed by the replacement (identity-key §5.3 step 5), so `human` is
+    the one identity left, and the leaving is as identities §7 says for
+    one left: `ConfirmIdentityRemoved` naming `team`, and Chats of
+    `human`, without the switch (§5.2). No recorded method
     yet takes an identity's endpoint out of the list and deletes its key
     file by something other than this client while a Share is held;
     these three runs are blocked, not passed, until rust-ui-dev-02 names
