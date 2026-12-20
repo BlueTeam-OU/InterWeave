@@ -3798,6 +3798,51 @@ async fn card_fits_answers_as_send_card_does_at_every_limit() {
     }
 }
 
+/// TEST/DEBUG BUILDS ONLY: the payload limit a test lowers
+/// (`limit_payload_for_test`, app-core's
+/// `INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE`, contact-cards acceptance 31
+/// (d)) is the one `card_fits` and `send_card` both answer by, lifted by
+/// `None`, and never raises the configured one. Mutations (as run):
+/// `payload_limit` taking the test's limit whole (no `min`) -- fails on
+/// "never raised"; `card_fits` left on the configured limit -- fails on
+/// "lowered: does not fit".
+#[cfg(feature = "test-hooks")]
+#[tokio::test]
+async fn a_test_limit_lowers_what_fits_and_never_raises_it() {
+    for (configured, lowered, fits) in [
+        (49_152, Some(200), false),
+        (49_152, None, true),
+        (200, Some(1_000_000), false),
+    ] {
+        let (a, b) = FakeNetwork::pair(node_config(), node_config());
+        let mut sender = TransportClient::new(
+            a.clone(),
+            a.clone(),
+            memory().speaking_as(agent()),
+            ClientConfig {
+                client_kind: "human-client".to_owned(),
+                endpoints: vec![agent()],
+                channels: vec![],
+                max_payload_bytes: configured,
+            },
+            wall(),
+            0,
+        )
+        .expect("pending rows read");
+        ready(&mut sender, 0).await;
+        let text = card_text(a.peer(), "agent", "Ada");
+        sender.limit_payload_for_test(Some(200));
+        sender.limit_payload_for_test(lowered);
+        let case = format!("{configured} lowered to {lowered:?}");
+        assert_eq!(sender.card_fits(&text), fits, "{case}");
+        let sent = sender.send_card(b.peer().clone(), human(), &text, 0).await;
+        assert_eq!(sent.is_ok(), fits, "{case}: {sent:?}");
+        if !fits {
+            assert_eq!(sent, Err(SendError::TooLarge), "{case}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_card_that_would_not_verify_on_its_own_route_is_refused_before_any_row() {
     let (a, b) = FakeNetwork::pair(node_config(), node_config());

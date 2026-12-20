@@ -87,6 +87,31 @@ async fn make_default_moves_the_default_and_its_undo_moves_it_back() {
     assert_eq!(asked, [Step::Default(Some(b)), Step::Default(Some(a))]);
 }
 
+/// Two identities, no switch ever made: Make default on the other moves
+/// nothing at the next start, the identity in front then being the one
+/// in front when the client closed (STATE.md, one client process,
+/// several identities, A 2026-12-18), since the start that read no row
+/// wrote the one it put in front. Mutation: `Roster::new` without that
+/// write -- the next start reads no row and resolves the new default.
+#[tokio::test]
+async fn a_start_with_no_row_writes_the_front_and_make_default_moves_nothing_at_the_next() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(Some(human()));
+    started(&mut roster).await;
+    assert_eq!(roster.front(), &human());
+    make_default(&mut roster, &a, 10).await;
+    assert_eq!(
+        default_ends(roster.take_change_told()),
+        [ended(&a, DefaultEnding::Done)],
+        "the premise: the default moved"
+    );
+    drop(roster);
+
+    let restarted = device.roster(Some(a));
+    assert_eq!(restarted.front(), &human(), "in front as when it closed");
+}
+
 /// A change the device refuses changes nothing: it ends refused, and the
 /// default is what it was. One whose answer is lost and whose list read
 /// back does not answer either ends unknown, the default left as it was

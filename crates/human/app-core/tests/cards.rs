@@ -1042,8 +1042,10 @@ async fn a_save_of_the_label_ends_no_name_yet_and_a_discard_brings_it_back() {
 /// Contact-cards §5.3: Share confirmed with the photo goes with the
 /// photo or not at all -- over the limit it fails closed, nothing
 /// committed and no row shown, never the card without its photo in its
-/// place. Mutation (as run): `share_card` building the card without its
-/// photo whatever the form -- a row goes.
+/// place. The sheet the person chose it in showed Share, so its line
+/// says the form changed ("A Share that sent nothing"). Mutation (as
+/// run): `share_card` building the card without its photo whatever the
+/// form -- a row goes.
 #[tokio::test]
 async fn a_share_confirmed_with_the_photo_that_no_longer_fits_sends_nothing() {
     let (a, b) = FakeNetwork::pair(node(), node());
@@ -1065,6 +1067,11 @@ async fn a_share_confirmed_with_the_photo_that_no_longer_fits_sends_nothing() {
         vec![(Command::ShareCard(to_bob.clone()), Failure::CardNotSent)]
     );
     assert!(alice.model().messages(&to_bob).is_empty(), "no row");
+    assert_eq!(
+        alice.model().share_state().not_sent_line(&to_bob),
+        Some(UiText::ShareCardNotSentChanged),
+        "chosen as Share, shown without the photo"
+    );
     let store = HumanStore::open_profile(
         &pa.paths,
         &FilesystemCustody,
@@ -4244,6 +4251,288 @@ async fn a_basis_finds_its_photo_under_an_answer_not_taken() {
         .identity()
         .and_then(|i| i.photo.as_ref().map(|p| (p.width, p.height)));
     assert_eq!(photo, Some((64, 64)), "P1, under the untaken P2");
+}
+
+/// How each Share told in `updates` ended, in order: `Ok` for `Done`.
+fn share_endings(updates: &[Update]) -> Vec<Result<(), Failure>> {
+    updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::Done(Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_)) => Some(Ok(())),
+            Update::Failed {
+                command: Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_),
+                why,
+            } => Some(Err(*why)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The pending rows the profile's store holds, read past the facade.
+fn pending_rows(profile: &Profile) -> usize {
+    HumanStore::open_profile(
+        &profile.paths,
+        &FilesystemCustody,
+        &human(),
+        StoreOptions::default(),
+    )
+    .expect("reopen")
+    .pending_outbound()
+    .expect("read")
+    .len()
+}
+
+/// A named identity's facade with its session ready, beside a peer to
+/// share with.
+async fn sharing_alice() -> (Root, Profile, ConversationKey, FakeNode) {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    alice.run(save_named("Ada"), 1).await;
+    let to_bob = direct(b.peer());
+    (alice, pa, to_bob, b)
+}
+
+/// Contact-cards §5.3, "While Share runs", the queue's bound: a Share
+/// taken up `CHANGE_QUEUE_WAIT_MS` after its press is dropped before
+/// anything is written and ends `NotStarted`; one taken up a millisecond
+/// sooner makes its row. Mutation (as run): `>=` made `>` in
+/// `share_asks_due` -- fails on "at the bound".
+#[tokio::test]
+async fn a_share_not_started_within_its_bound_is_dropped_and_writes_nothing() {
+    let (mut alice, pa, to_bob, _b) = sharing_alice().await;
+    let late = 100 + CHANGE_QUEUE_WAIT_MS;
+    let told = alice
+        .facade
+        .execute_asked(Command::ShareCard(to_bob.clone()), 100, late)
+        .await;
+    assert_eq!(
+        share_endings(&told),
+        vec![Err(Failure::NotStarted)],
+        "at the bound"
+    );
+    assert_eq!(pending_rows(&pa), 0, "nothing written");
+    let told = alice
+        .facade
+        .execute_asked(Command::ShareCard(to_bob), 101, late)
+        .await;
+    assert_eq!(
+        share_endings(&told),
+        vec![Ok(())],
+        "a millisecond inside it"
+    );
+    assert_eq!(pending_rows(&pa), 1);
+}
+
+/// Acceptance 31 (f) at the facade side: a Share held from starting
+/// (`FacadeSide::hold_share_starts_while`) ends `NotStarted` at
+/// `CHANGE_QUEUE_WAIT_MS` from its press and not before, and is never
+/// written once the hold goes; released before its bound, it makes its
+/// row. Mutations (as run): the hold judged before the bound -- fails on
+/// "at the bound" (it never ends); `>=` made `>` -- fails the same.
+#[tokio::test]
+async fn a_share_held_from_starting_is_dropped_at_its_bound_and_never_written() {
+    let (mut alice, pa, to_bob, _b) = sharing_alice().await;
+    let dir = common::private_tempdir();
+    let hold = dir.path().join("hold");
+    std::fs::write(&hold, "").expect("held");
+    alice.facade.hold_share_starts_while(Some(hold.clone()));
+    let mut told = alice
+        .facade
+        .execute_asked(Command::ShareCard(to_bob.clone()), 100, 100)
+        .await;
+    told.extend(alice.facade.turn(100 + CHANGE_QUEUE_WAIT_MS - 1).await);
+    assert_eq!(share_endings(&told), vec![], "held, not before the bound");
+    told.extend(alice.facade.turn(100 + CHANGE_QUEUE_WAIT_MS).await);
+    assert_eq!(
+        share_endings(&told),
+        vec![Err(Failure::NotStarted)],
+        "at the bound"
+    );
+    std::fs::remove_file(&hold).expect("released");
+    told.extend(alice.facade.turn(100 + CHANGE_QUEUE_WAIT_MS + 1).await);
+    assert_eq!(share_endings(&told), vec![Err(Failure::NotStarted)], "once");
+    assert_eq!(pending_rows(&pa), 0, "the dropped Share is never written");
+
+    std::fs::write(&hold, "").expect("held");
+    let mut told = alice
+        .facade
+        .execute_asked(Command::ShareCard(to_bob), 20_000, 20_000)
+        .await;
+    assert_eq!(share_endings(&told), vec![], "control: held");
+    std::fs::remove_file(&hold).expect("released");
+    told.extend(alice.facade.turn(20_001).await);
+    assert_eq!(share_endings(&told), vec![Ok(())], "released: made");
+    assert_eq!(pending_rows(&pa), 1);
+}
+
+/// Acceptance 31 (b) and (c) at the facade side: a started Share held by
+/// `FacadeSide::hold_shares_while` writes nothing while held -- past the
+/// queue's bound too, which no longer applies once it started -- and ends
+/// as its file says: `nothing`, `CardNotSent` with nothing written;
+/// `made`, or the file removed, its row made; held past
+/// `SHARE_HOLD_LIMIT_MS`, its work runs. Mutations (as run): the bound
+/// judged for a started Share (`started_at` ignored) -- fails on "past
+/// the bound, still held"; `share_released` answering `Run` for
+/// `nothing` -- fails on "nothing: not sent"; the limit's check removed
+/// -- fails on "past the hold's limit".
+#[tokio::test]
+async fn a_held_share_ends_as_its_file_says_and_writes_nothing_while_held() {
+    use interweave_human_app_core::test_hooks::SHARE_HOLD_LIMIT_MS;
+    let (mut alice, pa, to_bob, _b) = sharing_alice().await;
+    let dir = common::private_tempdir();
+    let hold = dir.path().join("hold");
+    alice.facade.hold_shares_while(Some(hold.clone()));
+    let share = || Command::ShareCard(to_bob.clone());
+
+    std::fs::write(&hold, "").expect("held");
+    let mut told = alice.facade.execute_asked(share(), 100, 100).await;
+    told.extend(alice.facade.turn(100 + CHANGE_QUEUE_WAIT_MS + 10).await);
+    assert_eq!(share_endings(&told), vec![], "past the bound, still held");
+    assert_eq!(pending_rows(&pa), 0, "nothing written while held");
+    std::fs::write(&hold, "nothing").expect("said");
+    told.extend(alice.facade.turn(100 + CHANGE_QUEUE_WAIT_MS + 11).await);
+    assert_eq!(
+        share_endings(&told),
+        vec![Err(Failure::CardNotSent)],
+        "nothing: not sent"
+    );
+    assert_eq!(pending_rows(&pa), 0, "nothing written");
+
+    std::fs::write(&hold, "").expect("held");
+    let mut told = alice.facade.execute_asked(share(), 10_000, 10_000).await;
+    std::fs::write(&hold, "made").expect("said");
+    told.extend(alice.facade.turn(10_001).await);
+    assert_eq!(share_endings(&told), vec![Ok(())], "made");
+    assert_eq!(pending_rows(&pa), 1);
+
+    std::fs::write(&hold, "").expect("held");
+    let mut told = alice.facade.execute_asked(share(), 20_000, 20_000).await;
+    std::fs::remove_file(&hold).expect("released");
+    told.extend(alice.facade.turn(20_001).await);
+    assert_eq!(share_endings(&told), vec![Ok(())], "the file removed");
+    assert_eq!(pending_rows(&pa), 2);
+
+    std::fs::write(&hold, "").expect("held");
+    let mut told = alice.facade.execute_asked(share(), 30_000, 30_000).await;
+    told.extend(alice.facade.turn(30_000 + SHARE_HOLD_LIMIT_MS - 1).await);
+    assert_eq!(share_endings(&told), vec![], "control: within the limit");
+    told.extend(alice.facade.turn(30_000 + SHARE_HOLD_LIMIT_MS).await);
+    assert_eq!(share_endings(&told), vec![Ok(())], "past the hold's limit");
+    assert_eq!(pending_rows(&pa), 3);
+}
+
+/// Contact-cards §5.3, "A Share that sent nothing": the card is measured
+/// again before the Share's `Failed`, in the same updates, so the form
+/// the sheet shows next and the line the ending gives come from one
+/// answer; and a payload limit a test lowers
+/// (`FacadeSide::limit_payload_from`, acceptance 31 (d)) is read at each
+/// turn without measuring the card again, so the sheet keeps the form it
+/// shows until a Share measures it. Mutations (as run): the `Owed` set
+/// dropped from `share_asks_due`'s failure -- fails on "told its fit
+/// first"; the turn not handing the file's limit to the client -- fails
+/// on "the Share sends nothing"; the hook marking the fit owed -- fails
+/// on "the fit left as told".
+#[tokio::test]
+async fn a_share_that_sends_nothing_is_told_its_fit_before_its_failure() {
+    use interweave_human_ui_model::{CardFit, ShareForm};
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    own_noise_photo(&pa);
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    assert_eq!(alice.model().share_form(), ShareForm::Share, "the premise");
+    let dir = common::private_tempdir();
+    let limit = dir.path().join("limit");
+    alice.facade.limit_payload_from(Some(limit.clone()));
+    alice.pump(1).await;
+    std::fs::write(&limit, NO_PHOTO_FITS.to_string()).expect("lowered");
+    alice.updates.clear();
+    alice.pump(2).await;
+    assert!(
+        !alice
+            .updates
+            .iter()
+            .any(|u| matches!(u, Update::CardFit(_))),
+        "the fit left as told: {:?}",
+        alice.updates
+    );
+    assert_eq!(
+        alice.model().share_form(),
+        ShareForm::Share,
+        "the sheet as shown"
+    );
+
+    let to_bob = direct(b.peer());
+    alice.updates.clear();
+    alice.will(Intent::ShareCard(to_bob.clone()));
+    alice.pump(3).await;
+    assert_eq!(
+        share_endings(&alice.updates),
+        vec![Err(Failure::CardNotSent)],
+        "the Share sends nothing"
+    );
+    let fit_at = alice
+        .updates
+        .iter()
+        .position(|u| matches!(u, Update::CardFit(CardFit::WithoutPhoto)));
+    let failed_at = alice
+        .updates
+        .iter()
+        .position(|u| matches!(u, Update::Failed { .. }));
+    assert!(
+        fit_at.is_some() && fit_at < failed_at,
+        "told its fit first: {:?}",
+        alice.updates
+    );
+    assert_eq!(alice.model().share_form(), ShareForm::WithoutPhoto);
+    assert_eq!(
+        alice.model().share_state().not_sent_line(&to_bob),
+        Some(UiText::ShareCardNotSentChanged)
+    );
+    assert_eq!(pending_rows(&pa), 0, "nothing written");
+
+    // Share without the photo, as the sheet now offers, goes.
+    alice.updates.clear();
+    alice.will(Intent::ShareCardWithoutPhoto(to_bob.clone()));
+    alice.pump(4).await;
+    assert_eq!(share_endings(&alice.updates), vec![Ok(())]);
+    assert_eq!(pending_rows(&pa), 1);
+}
+
+/// Acceptance 31 (d)'s hook, read where it measures: a payload limit
+/// lowered after the last turn binds a Share the facade executes before
+/// the next one -- the command reads the file itself
+/// (`FacadeSide::execute_asked`), so the Share with the photo is measured
+/// under the new limit, sends nothing and writes no row. The desktop's
+/// hooked run met it: a Share pressed with no turn between the file's
+/// write and the press made its row under the old limit. Mutation (as
+/// run): the read dropped from `execute_asked` -- fails on "measured
+/// under the limit written since".
+#[tokio::test]
+async fn a_share_executed_before_a_turn_is_measured_under_the_limit_written_since() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    own_noise_photo(&pa);
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    let dir = common::private_tempdir();
+    let limit = dir.path().join("limit");
+    alice.facade.limit_payload_from(Some(limit.clone()));
+    alice.pump(1).await;
+    std::fs::write(&limit, NO_PHOTO_FITS.to_string()).expect("lowered");
+    // No turn between the write and the command.
+    let told = alice
+        .facade
+        .execute(Command::ShareCard(direct(b.peer())), 2)
+        .await;
+    assert_eq!(
+        share_endings(&told),
+        vec![Err(Failure::CardNotSent)],
+        "measured under the limit written since: {told:?}"
+    );
+    assert_eq!(pending_rows(&pa), 0, "nothing written");
 }
 
 /// A Save of the name `name`, its photo the card's own.

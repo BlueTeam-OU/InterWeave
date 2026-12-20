@@ -393,10 +393,12 @@ impl<S: Surface, O: Opener> App<S, O> {
     /// reads and Forgets among them, which no model holds in flight),
     /// `crossed` (the commands of the crossings it could not hand over, as
     /// the identity each names: a switch's drain of the old front, a Try
-    /// again, a page behind the front's own), every command in flight in a
-    /// model, and the ones one more turn asks end failed as
-    /// [`Failure::ServiceStopped`], as Android's `ViewSide::refused` ends
-    /// one, and the window is drawn once for it. A crossing that is the
+    /// again, a page behind the front's own) and the ones one more turn
+    /// asks end failed as [`Failure::ServiceStopped`], as Android's
+    /// `ViewSide::refused` ends one; every command in flight in a model
+    /// ends as `ModelSide::fail_in_flight` ends it (a Share the facade
+    /// took as `AnswerLost`, any other as `ServiceStopped`); and the
+    /// window is drawn once for it. A crossing that is the
     /// switch itself owes no ending: the model side has swapped its models
     /// already, and nothing waits on the facade's answer to it. The
     /// session notice and the daemon flag stay as they were: a thread that
