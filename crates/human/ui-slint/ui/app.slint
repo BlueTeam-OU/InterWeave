@@ -4736,6 +4736,9 @@ component PathField {
     in property <string> path;
     in property <string> code-font;
     in property <string> focus-key;
+    // The label is words and sits at the start edge; the path is an exact
+    // identifier and is read from the left, as LinkButton's is.
+    in property <bool> rtl;
     // A focus request lands on the field (a dialog closing over it gives
     // focus back, `continue_editing_gives_focus_back_to_each_control`).
     in property <int> focus-seq;
@@ -4751,6 +4754,7 @@ component PathField {
             font-size: Type.body-small;
             font-weight: 700;
             color: Palette.on-surface-variant;
+            horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
             accessible-role: none;
         }
         box := Rectangle {
@@ -9965,6 +9969,7 @@ export component AppWindow inherits Window {
                                 if root.own-key-path != "": PathField {
                                     label: root.own-key-path-label;
                                     path: root.own-key-path;
+                                    rtl: root.rtl;
                                     code-font: root.code-font;
                                     focus-key: "own-key-path";
                                     focus-seq: root.focus-seq;
@@ -14450,6 +14455,8 @@ export component AppWindow inherits Window {
                             width: parent.width;
                             padding: FocusMode.ring-reach;
                             spacing: 16px;
+                            // Every text at the start edge, which is the right one right to left (design 7, "Everything mirrors").
+                            property <TextHorizontalAlignment> start-edge: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                             Text {
                                 text: root.share-title;
                                 font-size: Type.title-large;
@@ -14457,6 +14464,7 @@ export component AppWindow inherits Window {
                                 min-height: self.preferred-height;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             // The key cannot be used (section 4.3): its reason, the
@@ -14469,11 +14477,13 @@ export component AppWindow inherits Window {
                                 min-height: self.preferred-height;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             if root.share-key-path != "": PathField {
                                 label: root.own-key-path-label;
                                 path: root.share-key-path;
+                                rtl: root.rtl;
                                 code-font: root.code-font;
                                 focus-key: "share-key-path";
                                 focused(k) => {
@@ -14488,6 +14498,7 @@ export component AppWindow inherits Window {
                                 min-height: self.preferred-height;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             if share.nameless: Text {
@@ -14496,6 +14507,7 @@ export component AppWindow inherits Window {
                                 min-height: self.preferred-height;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             if share.named: VerticalLayout {
@@ -14516,6 +14528,7 @@ export component AppWindow inherits Window {
                                     min-height: self.preferred-height;
                                     color: Palette.on-surface-variant;
                                     accessible-role: text;
+                                    horizontal-alignment: share-body.start-edge;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 HorizontalLayout {
@@ -14523,7 +14536,9 @@ export component AppWindow inherits Window {
                                     // Exactly what goes: the initials in the photo's
                                     // place when it cannot go (section 5.3; tests/cards.rs
                                     // `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
-                                    PhotoCircle {
+                                    // The photo at the start edge: on the right right
+                                    // to left, as a chats row's (design 7).
+                                    if !root.rtl: PhotoCircle {
                                         has-photo: root.own-has-photo && root.share-photo-goes;
                                         photo: root.own-photo;
                                         letters: root.own-letters;
@@ -14532,6 +14547,7 @@ export component AppWindow inherits Window {
                                     }
                                     VerticalLayout {
                                         alignment: center;
+                                        horizontal-stretch: 1;
                                         Text {
                                             text: root.share-preview-name;
                                             font-size: Type.title-medium;
@@ -14539,6 +14555,7 @@ export component AppWindow inherits Window {
                                             min-height: self.preferred-height;
                                             color: Palette.on-surface;
                                             accessible-role: text;
+                                            horizontal-alignment: share-body.start-edge;
                                             accessible-label: Drawn.spoken(self.text);
                                         }
                                         if root.share-preview-photo != "": Text {
@@ -14546,8 +14563,16 @@ export component AppWindow inherits Window {
                                             font-size: Type.body-medium;
                                             color: Palette.on-surface-variant;
                                             accessible-role: text;
+                                            horizontal-alignment: share-body.start-edge;
                                             accessible-label: Drawn.spoken(self.text);
                                         }
+                                    }
+                                    if root.rtl: PhotoCircle {
+                                        has-photo: root.own-has-photo && root.share-photo-goes;
+                                        photo: root.own-photo;
+                                        letters: root.own-letters;
+                                        hue: root.own-hue;
+                                        backdrop: share-box.background;
                                     }
                                 }
                             }
@@ -14560,6 +14585,7 @@ export component AppWindow inherits Window {
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             // Only while the primary sends the card: empty in
@@ -14573,6 +14599,7 @@ export component AppWindow inherits Window {
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             // After a Share that sent nothing (section 5.3): above
