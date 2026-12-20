@@ -570,7 +570,12 @@ jobs:
     # SIGUSR2 relist hook, apps/human-desktop/src/relist.rs) and
     # card_save.rs' five (contact-cards acceptance 28 (a)-(d3); the photo
     # pick read from INTERWEAVE_TEST_PHOTO_PICK_FILE, ui-slint's
-    # test-hooks, which human-desktop's turns on), each
+    # test-hooks, which human-desktop's turns on) and card_share.rs'
+    # seven (acceptance 31 (a)-(f); the share holds and the payload limit
+    # read from INTERWEAVE_TEST_SHARE_HOLD_FILE,
+    # INTERWEAVE_TEST_SHARE_START_HOLD_FILE and
+    # INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE, app-core's test-hooks, which
+    # human-desktop's turns on too), each
     # #[ignore]d in the Tests run,
     # which starts the shipped client, and panicking without
     # INTERWEAVE_HOOKED_DESKTOP (moving_races.rs, hooked_binary).
@@ -579,7 +584,7 @@ jobs:
     # are not run here. A job
     # of its own, not steps of `rust`: that job ran 27 to 32 minutes on
     # main on 2026-12-11 against its then 35-minute cap, and a second build of
-    # the client plus fourteen windowed cases does not fit beside it.
+    # the client plus twenty-one windowed cases does not fit beside it.
     #
     # The hooked client is not a shipped one: tree-checks'
     # check_shipped_test_hooks.sh holds the release command lines to no
@@ -594,8 +599,10 @@ jobs:
     # cap is for a hang, with room for a cold cargo cache (the rust job's
     # note). With nine cases, five runs on main on 2026-12-17/18 took
     # 10m56s to 14m06s, the cases 6m56s to 8m40s of it; card_save.rs'
-    # five add about 2 min (its (d2) case waits past 30 s), so 25 still
-    # leaves room.
+    # five add about 2 min (its (d2) case waits past 30 s). With
+    # fourteen, main's run on 2026-12-19 took 13m09s, the cases 8m55s of
+    # it; card_share.rs' seven took 6 to 18 s each, about 90 s together,
+    # measured outside CI (not here), so 25 still leaves room.
     timeout-minutes: 25
     env:
       CARGO_INCREMENTAL: "0"
@@ -670,7 +677,7 @@ jobs:
         run: cargo build -p interweave-human-desktop --features test-hooks --target-dir target/hooked --locked
 
       # One run per case, each named whole: a filter matching nothing
-      # fails (--no-tests=fail), and in one filter ORing the fourteen a
+      # fails (--no-tests=fail), and in one filter ORing the twenty-one a
       # renamed case would leave the others matching and the step green
       # (the rust job's rollback row says the same). The selection is
       # Tests' own (--workspace --all-targets), so the first run builds
@@ -678,7 +685,7 @@ jobs:
       # A failing case does not stop the loop: every case runs and the
       # step names each one that failed, as .config/nextest.toml's
       # fail-fast = false does for Tests.
-      - name: The fourteen hooked desktop cases
+      - name: The twenty-one hooked desktop cases
         env:
           INTERWEAVE_HOOKED_DESKTOP: ${{ github.workspace }}/target/hooked/debug/human-desktop
         run: |
@@ -698,7 +705,14 @@ jobs:
             card_save::a_save_waits_for_its_photo_and_holds_back_until_it_ends \
             card_save::a_save_whose_photo_cannot_be_used_writes_nothing_and_says_so_once \
             card_save::a_save_whose_photo_is_slow_ends_at_30_seconds_and_not_before \
-            card_save::a_save_held_from_its_write_ends_at_5_seconds_and_is_never_written
+            card_save::a_save_held_from_its_write_ends_at_5_seconds_and_is_never_written \
+            card_share::a_share_the_store_refuses_keeps_the_sheet_with_its_line_and_makes_no_row \
+            card_share::a_held_share_holds_the_sheet_until_its_row_is_made \
+            card_share::a_held_share_that_sent_nothing_focuses_its_line_in_the_form_before \
+            card_share::a_share_over_a_lowered_limit_shows_the_new_form_and_its_changed_line \
+            card_share::after_a_share_that_sent_nothing_cancel_returns_to_the_title_once_the_offer_went \
+            card_share::a_share_held_from_starting_ends_at_5_seconds_and_is_never_written \
+            card_share::a_kill_while_a_share_is_held_leaves_no_row_after_a_restart
           do
             bash tools/ci/with_display.sh cargo nextest run --workspace --all-targets --locked --profile ci \
               --run-ignored only --no-tests=fail \

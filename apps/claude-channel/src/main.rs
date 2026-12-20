@@ -295,7 +295,11 @@ mod unix {
             EndpointOverlayError::Read(_) => "unreadable",
             EndpointOverlayError::NotPrivate { .. } => "not_private",
             EndpointOverlayError::TooLarge => "too_large",
-            EndpointOverlayError::Parse(_) | EndpointOverlayError::LabelMember { .. } => "parse",
+            EndpointOverlayError::Parse(_) => "parse",
+            // A file that parsed, written by a release before Stage 22:
+            // its own class, since `transportctl endpoint adopt|init
+            // --alias` is what moves it and a parse fault is not there.
+            EndpointOverlayError::LabelMember { .. } => "label_member",
             // `too_large` stays the file's byte ceiling: a set or a row
             // count past its bound is a file that parsed and is not a
             // legal overlay, as an added entry that collides is.
@@ -679,6 +683,59 @@ mod unix {
             assert_eq!(refused.class, "endpoint_alias");
             assert!(refused.reason.contains("too_large"), "{}", refused.reason);
             assert!(!refused.reason.contains("claude"), "{}", refused.reason);
+        }
+
+        /// An overlay a release before Stage 22 wrote, naming an endpoint
+        /// by the label a configured entry carries as its alias, parses:
+        /// the start the bridge makes over that file, through the loader
+        /// it calls, is refused `label_member`, not `parse`, and names no
+        /// label. The two members such a release wrote, `enabled` and
+        /// `default` (ENDPOINTS.md), are the only two the loader raises
+        /// it for.
+        #[test]
+        fn a_label_member_is_its_own_class_and_names_no_label() {
+            use interweave_profile_config::TrustBoundary;
+            use interweave_profile_config::endpoint_overlay::ENDPOINT_OVERLAY_FILE;
+            use std::os::unix::fs::PermissionsExt as _;
+            let loaded = profile(&endpoints());
+            for text in [
+                r#"{"enabled":{"claude":false}}"#,
+                r#"{"enabled":{},"default":"claude"}"#,
+            ] {
+                let dir = tempfile::Builder::new()
+                    .permissions(std::fs::Permissions::from_mode(0o700))
+                    .tempdir()
+                    .expect("tempdir");
+                let path = dir.path().join(ENDPOINT_OVERLAY_FILE);
+                std::fs::write(&path, text).expect("written");
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                    .expect("chmod");
+                let refused = local_endpoint(
+                    EndpointSelector::Alias(EndpointAlias::parse("claude").expect("alias")),
+                    Ok(&loaded),
+                    |configured| {
+                        EndpointOverlay::read_within(&path, configured, &TrustBoundary::root())
+                            .map(|(overlay, _normalised)| overlay)
+                    },
+                )
+                .expect_err(text);
+                assert_eq!(refused.class, "endpoint_alias", "{text}");
+                assert!(
+                    refused.reason.contains("(label_member)"),
+                    "{text}: {}",
+                    refused.reason
+                );
+                assert!(
+                    !refused.reason.contains("parse"),
+                    "{text}: {}",
+                    refused.reason
+                );
+                assert!(
+                    !refused.reason.contains("claude"),
+                    "{text}: {}",
+                    refused.reason
+                );
+            }
         }
 
         /// Each refusal the overlay's sets and added entries bring

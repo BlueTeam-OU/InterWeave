@@ -1138,6 +1138,28 @@ component KeyboardScope inherits FocusScope {
     }
 }
 
+// Work under way, drawn over what it is for: a quarter arc that turns,
+// held still when the person asked for less motion. Not a focus stop and
+// not read: what it is for says so in its own label.
+component ProgressRing inherits Rectangle {
+    in property <bool> reduced-motion;
+    in property <length> size: 40px;
+    in property <brush> ink: Palette.primary;
+    accessible-role: none;
+    width: root.size;
+    height: root.size;
+    Path {
+        width: root.size;
+        height: root.size;
+        viewbox-width: 2;
+        viewbox-height: 2;
+        stroke: root.ink;
+        stroke-width: 4px;
+        transform-rotation: root.reduced-motion ? 0deg : animation-tick() * 360deg / 1000ms;
+        commands: "M 1 0.1 A 0.9 0.9 0 0 1 1.9 1";
+    }
+}
+
 component ActionButton inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
@@ -1249,6 +1271,11 @@ component ActionButton inherits FocusScope {
     // centred, rather than set its width (contact-cards design section
     // 5.4's actions, one per line at every width and text scale).
     in property <bool> wraps;
+    // Work under way (contact-cards design 5.3, "While Share runs"): a
+    // ring in place of the label, the button keeping the size its label
+    // gives it; `name` then says what is under way.
+    in property <bool> progress;
+    in property <bool> reduced-motion;
     min-height: root.target;
     // Never narrower than its label: squeezed beside a wrapping text, the
     // label ran out of the button (seen in the rendered window).
@@ -1275,13 +1302,21 @@ component ActionButton inherits FocusScope {
                 horizontal-alignment: root.wraps ? center : left;
                 font-size: root.text-button || root.filled || root.tonal ? Type.label-large : Type.body-medium;
                 font-weight: root.text-button || root.filled || root.tonal ? 500 : 400;
-                color: root.filled ? (root.danger ? Palette.on-error : Palette.on-primary)
+                color: root.progress ? transparent
+                    : root.filled ? (root.danger ? Palette.on-error : Palette.on-primary)
                     : root.tonal ? Palette.on-primary-container
                     : root.text-button ? root.ink : root.on-notice ? Palette.notice-text
                     : root.danger ? Palette.error : Palette.on-surface;
                 vertical-alignment: center;
                 accessible-role: none;
             }
+        }
+        if root.progress: ProgressRing {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            size: 20px;
+            ink: root.filled ? (root.danger ? Palette.on-error : Palette.on-primary) : root.ink;
+            reduced-motion: root.reduced-motion;
         }
     }
     // Disabled, a press on the button moves no focus (focus-on-click),
@@ -4532,28 +4567,6 @@ component NameField inherits VerticalLayout {
 // renderer does not clip an image to rounded corners, so the corners
 // outside the circle are painted over in `backdrop`, the colour of what
 // lies behind: a circle on every renderer, as the initials are.
-// Work under way, drawn over what it is for: a quarter arc that turns,
-// held still when the person asked for less motion. Not a focus stop and
-// not read: what it is for says so in its own label.
-component ProgressRing inherits Rectangle {
-    in property <bool> reduced-motion;
-    in property <length> size: 40px;
-    in property <brush> ink: Palette.primary;
-    accessible-role: none;
-    width: root.size;
-    height: root.size;
-    Path {
-        width: root.size;
-        height: root.size;
-        viewbox-width: 2;
-        viewbox-height: 2;
-        stroke: root.ink;
-        stroke-width: 4px;
-        transform-rotation: root.reduced-motion ? 0deg : animation-tick() * 360deg / 1000ms;
-        commands: "M 1 0.1 A 0.9 0.9 0 0 1 1.9 1";
-    }
-}
-
 // The add form's Create (identities section 6.2): a filled button that
 // shows its progress in itself. While it waits -- the seed asked, or the
 // form's photo prepared -- it is inert and shows its progress only past
@@ -4749,6 +4762,9 @@ component PathField {
     in property <string> path;
     in property <string> code-font;
     in property <string> focus-key;
+    // The label is words and sits at the start edge; the path is an exact
+    // identifier and is read from the left, as LinkButton's is.
+    in property <bool> rtl;
     // A focus request lands on the field (a dialog closing over it gives
     // focus back, `continue_editing_gives_focus_back_to_each_control`).
     in property <int> focus-seq;
@@ -4764,6 +4780,7 @@ component PathField {
             font-size: Type.body-small;
             font-weight: 700;
             color: Palette.on-surface-variant;
+            horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
             accessible-role: none;
         }
         box := Rectangle {
@@ -6721,6 +6738,31 @@ export component AppWindow inherits Window {
     in property <string> share-key-path;
     in property <string> share-key-blocked;
     in property <string> share-open-card-label;
+    // A Share under way (section 5.3, "While Share runs", cards.rs
+    // `render_share`): the sheet stays up and unchanged, Cancel and Edit
+    // your card stay shown, inert and out of the Tab order -- each an
+    // enabled FocusScope while it holds focus, as the own card editor's
+    // controls are (`own-saving`) -- and no way of closing the sheet
+    // closes it (`close-share`). From `share-progress-after` ms on, the
+    // primary shows its progress and is named `share-sending-label`.
+    in property <bool> share-running;
+    // The press of Share, before the root's wake has taken it: both roots
+    // take on a deferred wake, so an Escape, Back, scrim tap or Cancel the
+    // window handles first would otherwise close the sheet while the
+    // Share goes ahead. Set by the primary's press, cleared by Rust once
+    // no Share is queued (cards.rs `render_share_run`) or the take
+    // refuses it (`take_cards`), so a sheet is never left held with
+    // nothing running (tests/cards.rs
+    // `the_sheet_is_held_from_the_press_before_the_take`).
+    in-out property <bool> share-pressed;
+    // Held: every guard of "While Share runs" reads this.
+    out property <bool> share-held: root.share-running || root.share-pressed;
+    in property <string> share-sending-label;
+    in property <int> share-progress-after;
+    // After a Share that sent nothing: `ShareCardNotSent` or
+    // `ShareCardNotSentChanged`, the line above the actions, in `error`, a
+    // stop focus moves to (cards.rs `render_share`).
+    in property <string> share-not-sent;
     // Whether the sheet was opened from the offer (`share-from-offer`),
     // read before the sheet closes and clears it, and the focus key of the
     // control that opened the card page: Open your card, Edit your card or
@@ -7005,9 +7047,13 @@ export component AppWindow inherits Window {
             root.go-to-contacts();
         }
     }
-    // Every way the sheet closes without Share -- Cancel, Escape, Back, a
-    // press on the scrim -- comes here, and Share through
-    // `close-share-to(true)`: focus goes back to what opened the sheet.
+    // Every way the person closes the sheet without Share -- Cancel,
+    // Escape, Back, a press on the scrim -- comes here, and does nothing
+    // while a Share runs, from its press on (`share-held`; section 5.3,
+    // "While Share runs"). A Share that
+    // made its row closes it through `share-made`, and Rust closes it
+    // through `close-share-unasked` when the conversation it was opened
+    // for is no longer shown: focus goes back to what opened the sheet.
     // Opened from the empty conversation's offer -- or shown again on the
     // way back from the card page its Open your card, Edit your card or
     // Add your name opened -- that is
@@ -7017,10 +7063,24 @@ export component AppWindow inherits Window {
     // 5.3; tests/cards.rs
     // `the_sheet_closed_without_share_returns_to_the_offer_or_the_title`).
     function close-share() {
+        if (root.share-held) { return; }
+        root.close-share-to(false);
+    }
+    // The Share's row is made: the sheet closes (cards.rs `render_share`).
+    public function share-made() {
+        root.close-share-to(true);
+    }
+    // The sheet closed as Cancel closes it, by Rust: the conversation it
+    // was opened for is no longer shown, or the answer to its Share was
+    // lost at a stop (cards.rs `render_share`).
+    public function close-share-unasked() {
         root.close-share-to(false);
     }
     function close-share-to(shared: bool) {
         root.share-open = false;
+        // A press not yet taken goes with its sheet: the take refuses a
+        // Share whose sheet is no longer up (cards.rs `take_cards`).
+        root.share-pressed = false;
         if (root.share-from-offer) {
             root.share-from-offer = false;
             root.focus-target = !shared && root.share-offer != "" ? "share-offer" : "h";
@@ -7401,16 +7461,20 @@ export component AppWindow inherits Window {
                             font-size: Type.title-large;
                             font-weight: 400;
                             rtl: root.rtl;
-                            // On the first of two rows the title wraps at a
-                            // word boundary, and a word wider than the row
-                            // breaks inside the word (parley
-                            // OverflowWrap::Anywhere): never an ellipsis,
-                            // which would hide part of an enlarged heading
-                            // (identities section 12, 2026-11-23). With the
-                            // switch shown, one row is chosen only when the
-                            // title fits whole; with no switch the bar is one
-                            // row as before and the title elides.
-                            wraps: chats-bar.two-rows;
+                            // The title wraps at a word boundary, and a word
+                            // wider than its line breaks inside the word
+                            // (parley OverflowWrap::Anywhere): never an
+                            // ellipsis, which would hide part of an enlarged
+                            // heading (identities section 12, 2026-11-23;
+                            // look section 8, 2026-12-18). With the switch
+                            // shown, one row is chosen only when the title
+                            // fits whole, so it wraps on the first of two
+                            // rows; with one identity there is no switch, the
+                            // bar keeps one row and the title wraps beside
+                            // the app's options, the row growing to hold it
+                            // (tests/identities.rs
+                            // with_one_identity_at_twice_the_text_the_title_*).
+                            wraps: true;
                             focus-key: "conversations-heading";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "heading";
@@ -9994,6 +10058,7 @@ export component AppWindow inherits Window {
                                 if root.own-key-path != "": PathField {
                                     label: root.own-key-path-label;
                                     path: root.own-key-path;
+                                    rtl: root.rtl;
                                     code-font: root.code-font;
                                     focus-key: "own-key-path";
                                     focus-seq: root.focus-seq;
@@ -14379,7 +14444,28 @@ export component AppWindow inherits Window {
                     root.close-share();
                     return accept;
                 }
+                // While a Share runs focus stays where it was: Tab and
+                // Shift+Tab, which the sheet's own stops reject, would
+                // otherwise leave the sheet for what is under the scrim
+                // (tests/cards.rs `a_running_share_holds_the_sheet`).
+                if (root.share-held
+                    && (event.text == Key.Tab || event.text == Key.Backtab)) {
+                    return accept;
+                }
                 reject
+            }
+            // The wait has run past the threshold: a flag the timer sets,
+            // cleared when the Share ends, so the indicator shows only for
+            // a wait that long and then stays until the answer.
+            property <bool> late;
+            property <bool> running: root.share-running;
+            changed running => {
+                if (!self.running) { share.late = false; }
+            }
+            Timer {
+                interval: root.share-progress-after * 1ms;
+                running: share.running && !share.late;
+                triggered => { share.late = true; }
             }
             property <bool> taken;
             // Which of the sheet's own controls a form draws: the key form
@@ -14458,6 +14544,8 @@ export component AppWindow inherits Window {
                             width: parent.width;
                             padding: FocusMode.ring-reach;
                             spacing: 16px;
+                            // Every text at the start edge, which is the right one right to left (design 7, "Everything mirrors").
+                            property <TextHorizontalAlignment> start-edge: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                             Text {
                                 text: root.share-title;
                                 font-size: Type.title-large;
@@ -14465,6 +14553,7 @@ export component AppWindow inherits Window {
                                 min-height: self.preferred-height;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             // The key cannot be used (section 4.3): its reason, the
@@ -14477,11 +14566,13 @@ export component AppWindow inherits Window {
                                 min-height: self.preferred-height;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             if root.share-key-path != "": PathField {
                                 label: root.own-key-path-label;
                                 path: root.share-key-path;
+                                rtl: root.rtl;
                                 code-font: root.code-font;
                                 focus-key: "share-key-path";
                                 focused(k) => {
@@ -14496,6 +14587,7 @@ export component AppWindow inherits Window {
                                 min-height: self.preferred-height;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             if share.nameless: Text {
@@ -14504,6 +14596,7 @@ export component AppWindow inherits Window {
                                 min-height: self.preferred-height;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             if share.named: VerticalLayout {
@@ -14524,6 +14617,7 @@ export component AppWindow inherits Window {
                                     min-height: self.preferred-height;
                                     color: Palette.on-surface-variant;
                                     accessible-role: text;
+                                    horizontal-alignment: share-body.start-edge;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 HorizontalLayout {
@@ -14531,7 +14625,9 @@ export component AppWindow inherits Window {
                                     // Exactly what goes: the initials in the photo's
                                     // place when it cannot go (section 5.3; tests/cards.rs
                                     // `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
-                                    PhotoCircle {
+                                    // The photo at the start edge: on the right right
+                                    // to left, as a chats row's (design 7).
+                                    if !root.rtl: PhotoCircle {
                                         has-photo: root.own-has-photo && root.share-photo-goes;
                                         photo: root.own-photo;
                                         letters: root.own-letters;
@@ -14540,6 +14636,7 @@ export component AppWindow inherits Window {
                                     }
                                     VerticalLayout {
                                         alignment: center;
+                                        horizontal-stretch: 1;
                                         Text {
                                             text: root.share-preview-name;
                                             font-size: Type.title-medium;
@@ -14547,6 +14644,7 @@ export component AppWindow inherits Window {
                                             min-height: self.preferred-height;
                                             color: Palette.on-surface;
                                             accessible-role: text;
+                                            horizontal-alignment: share-body.start-edge;
                                             accessible-label: Drawn.spoken(self.text);
                                         }
                                         if root.share-preview-photo != "": Text {
@@ -14554,8 +14652,16 @@ export component AppWindow inherits Window {
                                             font-size: Type.body-medium;
                                             color: Palette.on-surface-variant;
                                             accessible-role: text;
+                                            horizontal-alignment: share-body.start-edge;
                                             accessible-label: Drawn.spoken(self.text);
                                         }
+                                    }
+                                    if root.rtl: PhotoCircle {
+                                        has-photo: root.own-has-photo && root.share-photo-goes;
+                                        photo: root.own-photo;
+                                        letters: root.own-letters;
+                                        hue: root.own-hue;
+                                        backdrop: share-box.background;
                                     }
                                 }
                             }
@@ -14568,6 +14674,7 @@ export component AppWindow inherits Window {
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             // Only while the primary sends the card: empty in
@@ -14581,7 +14688,24 @@ export component AppWindow inherits Window {
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 accessible-role: text;
+                                horizontal-alignment: share-body.start-edge;
                                 accessible-label: Drawn.spoken(self.text);
+                            }
+                            // After a Share that sent nothing (section 5.3): above
+                            // the actions in every form, a stop that focus moves
+                            // to and the screen reader reads there, with no live
+                            // announcement; Enter on it does nothing.
+                            if root.share-not-sent != "": FocusNote {
+                                text: root.share-not-sent;
+                                ink: Palette.error;
+                                rtl: root.rtl;
+                                focus-key: "share-not-sent";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "share-not-sent";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    share-flick.reveal(self.y, self.height);
+                                }
                             }
                             // One action a line, the full width, in reading and Tab
                             // order -- Cancel, Edit your card, the primary -- as the
@@ -14596,6 +14720,8 @@ export component AppWindow inherits Window {
                                     text-button: true;
                                     wraps: true;
                                     target: 48px;
+                                    enabled: !root.share-held || self.has-focus;
+                                    enabled-action: !root.share-held;
                                     focus-key: "share-cancel";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "share-cancel";
@@ -14610,6 +14736,8 @@ export component AppWindow inherits Window {
                                     text-button: true;
                                     wraps: true;
                                     target: 48px;
+                                    enabled: !root.share-held || self.has-focus;
+                                    enabled-action: !root.share-held;
                                     focus-key: "share-edit";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "share-edit";
@@ -14656,8 +14784,14 @@ export component AppWindow inherits Window {
                                         share-flick.reveal(share-actions.y + self.y, self.height);
                                     }
                                 }
+                                // The sheet closes only once the row is made
+                                // (`share-made`); while the Share runs a press
+                                // asks nothing, which Rust refuses as well.
                                 if share.named && root.share-action != "": ActionButton {
                                     text: root.share-action;
+                                    name: share.late ? root.share-sending-label : "";
+                                    progress: share.late;
+                                    reduced-motion: root.reduced-motion;
                                     filled: true;
                                     wraps: true;
                                     target: 48px;
@@ -14665,8 +14799,10 @@ export component AppWindow inherits Window {
                                     // No focus request: no opening or return of the
                                     // sheet puts focus on a control that sends.
                                     pressed => {
-                                        root.close-share-to(true);
-                                        root.share-confirmed();
+                                        if (!root.share-held) {
+                                            root.share-pressed = true;
+                                            root.share-confirmed();
+                                        }
                                     }
                                     focused(k) => {
                                         root.focus-id = k;

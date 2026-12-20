@@ -2892,6 +2892,8 @@ impl View {
         // A card Save written that closed the editor, what it owes the
         // front's model.
         out.extend(self.take_own_save_owed(false));
+        // A share sheet left, what it owes the model.
+        out.extend(self.take_share_left_owed(model));
         // A conversation a Join opened is queued before anything is
         // judged against what is on screen.
         self.channel_open(model);
@@ -6726,6 +6728,8 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         Intent::MarkRead(_)
         // The share sheet's own primary raises it (`CardsInput::Share`).
         | Intent::ShareCardWithoutPhoto(_)
+        // The sheet's closing raises it, never a control.
+        | Intent::ShareSheetLeft
         | Intent::Send { .. }
         | Intent::OpenLink(_)
         | Intent::Restore(_)

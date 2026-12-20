@@ -308,9 +308,11 @@ fn the_endpoint_list_names_an_added_identity_and_no_longer_a_removed_one() {
 /// exit gate's "first identity turned off and never removed, listed as
 /// off" on Android -- the start is not refused, the first is held, its
 /// row Unavailable and the list naming it off. No switch ran, so the
-/// store records no identity in front, and the start puts the default
-/// (the added identity) in front, ready: the roster's "the last held in
-/// front, else the default, else the first". Being off moves no front:
+/// first start, which read no row, wrote the first identity, the one it
+/// put in front (STATE.md, A 2026-12-18); the test then plants a row
+/// naming no identity held, and the start puts the default (the added
+/// identity) in front, ready: the roster's "the last held in front, else
+/// the default, else the first". Being off moves no front:
 /// a start whose recorded front is the first, off, keeps it in front
 /// (cards acceptance 25, "leaves it in front if it was"), which
 /// android-e2e's `turn_off_on_the_phone_writes_enabled_and_the_first_stays_in_front_across_a_start`
@@ -376,6 +378,25 @@ fn the_first_turned_off_is_listed_off_and_a_start_with_no_front_recorded_puts_th
         v.enabled_ended(&first, false, DefaultEnding::Done)
     });
     service.stop(GRACE).expect("it ran");
+    {
+        let mut store = interweave_human_store::HumanStore::open_profile(
+            &paths(&app),
+            &FilesystemCustody,
+            &first,
+            interweave_human_store::StoreOptions::default(),
+        )
+        .expect("the store");
+        assert_eq!(
+            store.last_front().expect("read"),
+            Some(first.clone()),
+            "the start that read no row wrote the one it put in front"
+        );
+        // A row naming no identity held, so the start below resolves as
+        // with none.
+        store
+            .set_last_front(&interweave_test_support::endpoint_keys::endpoint_id("gone"))
+            .expect("a row naming no identity held");
+    }
     // What the stopped start told is taken and then forgotten, so every
     // wait below reads the new start's own messages.
     view.take();

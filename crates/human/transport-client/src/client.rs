@@ -642,6 +642,10 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// ([`Self::hold_attempts_while`]).
     #[cfg(feature = "test-hooks")]
     attempts_hold: Option<std::path::PathBuf>,
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): a payload
+    /// limit lower than the configured one ([`Self::limit_payload_for_test`]).
+    #[cfg(feature = "test-hooks")]
+    payload_limit_for_test: Option<usize>,
 }
 
 impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
@@ -778,6 +782,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             channels,
             #[cfg(feature = "test-hooks")]
             attempts_hold: None,
+            #[cfg(feature = "test-hooks")]
+            payload_limit_for_test: None,
         };
         let mut after = None;
         loop {
@@ -964,8 +970,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         HumanChatV2::parse(&json).map_err(|_| SendError::InvalidEnvelope)?;
         let app_message_id = AppMessageId::parse(envelope.app_message_id.clone())
             .map_err(|_| SendError::InvalidEnvelope)?;
-        let encoded = encode_outbound(envelope, self.config.max_payload_bytes)
-            .map_err(|_| SendError::TooLarge)?;
+        let encoded =
+            encode_outbound(envelope, self.payload_limit()).map_err(|_| SendError::TooLarge)?;
         Ok((app_message_id, encoded))
     }
 
@@ -1046,8 +1052,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         };
         let app_message_id =
             AppMessageId::parse(parsed.app_message_id).map_err(|_| SendError::InvalidEnvelope)?;
-        let encoded =
-            encode_card(card, self.config.max_payload_bytes).map_err(|_| SendError::TooLarge)?;
+        let encoded = encode_card(card, self.payload_limit()).map_err(|_| SendError::TooLarge)?;
         self.commit_send(
             Destination::Direct {
                 peer,
@@ -1064,7 +1069,28 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// payload limit: [`card_fits`] at [`ClientConfig::max_payload_bytes`].
     #[must_use]
     pub fn card_fits(&self, card: &str) -> bool {
-        card_fits(card, self.config.max_payload_bytes)
+        card_fits(card, self.payload_limit())
+    }
+
+    /// The payload limit this client sends and measures under:
+    /// [`ClientConfig::max_payload_bytes`], or a test's lower one
+    /// ([`Self::limit_payload_for_test`]) in a build with the hooks.
+    fn payload_limit(&self) -> usize {
+        #[cfg(feature = "test-hooks")]
+        if let Some(lower) = self.payload_limit_for_test {
+            return lower.min(self.config.max_payload_bytes);
+        }
+        self.config.max_payload_bytes
+    }
+
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): send and
+    /// measure under `limit` where it is lower than the configured one,
+    /// from now on; `None` lifts it (app-core's
+    /// `INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE`). Never raises the limit
+    /// (`a_test_limit_lowers_what_fits_and_never_raises_it`).
+    #[cfg(feature = "test-hooks")]
+    pub fn limit_payload_for_test(&mut self, limit: Option<usize>) {
+        self.payload_limit_for_test = limit;
     }
 
     /// This node's `PeerId`, as the open session learned it; `None` while
@@ -2344,7 +2370,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         let Ok(payload) = Payload::new(
             pending.media_type.clone(),
             pending.payload.clone(),
-            self.config.max_payload_bytes,
+            self.payload_limit(),
         ) else {
             self.failed(row_id, TransportError::PayloadTooLarge, now);
             return;
