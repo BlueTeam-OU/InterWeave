@@ -3115,10 +3115,16 @@ fn a_truncating_generated_key_is_refused_even_though_it_matches_short_probes() {
     );
 }
 
+/// A key truncating at fifty-one characters is refused by the expression
+/// check. This does NOT show the derived-id probes are needed: the
+/// sixty-four-character legacy probes (`aaa..a` / `aaa..b`) also collapse
+/// under `substr(.., 1, 51)`, so it passes with or without them. The
+/// derived probes' own shape is pinned at compile time beside
+/// `ENDPOINT_PROBES` in `schema.rs`.
 #[test]
 fn a_key_truncating_one_short_of_a_derived_endpoint_id_is_refused() {
     // The edge that matters now: a derived EndpointId is fifty-two
-    // characters, so `substr(.., 1, 51)` is the shortest truncation that
+    // characters, so `substr(.., 1, 51)` is the longest truncation that
     // still collapses two ids differing only in their last character.
     let dir = common::private_tempdir();
     let path = dir.path().join("state").join("human.sqlite3");

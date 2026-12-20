@@ -1968,7 +1968,8 @@ const _: () = assert!(LONGEST_CHANNEL.len() == 128 && LONGEST_CHANNEL_PREFIX.len
 ///
 /// Chosen against the `EndpointId` grammar, a derived name
 /// `^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$` of exactly fifty-two characters
-/// (ADR-0067), rather than picked for variety, because the expression only
+/// (ADR-0067; transport-api's `a_derived_id_has_the_peer_id_shape_and_round_trips_its_key`
+/// and `parse_derived_keeps_the_shape_errors` pin the length), rather than picked for variety, because the expression only
 /// has to be right for values that can actually occur:
 ///
 /// - `NULL`, the case the whole NULL collapse exists for;
@@ -2006,11 +2007,28 @@ const ENDPOINT_PROBES: &[Option<&str>] = &[
     Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"),
 ];
 
-// The first derived probe is the legal length; "the maximum" is otherwise a claim about nothing.
-const _: () = assert!(match ENDPOINT_PROBES[1] {
-    Some(id) => id.len() == 52,
-    None => false,
-});
+const fn probe(i: usize) -> &'static [u8] {
+    match ENDPOINT_PROBES[i] {
+        Some(id) => id.as_bytes(),
+        None => &[], // fails the length assertion below
+    }
+}
+
+// The derived probes are what their doc says: "the maximum" is otherwise a
+// claim about nothing. Probes 1 and 2 are the legal length and differ only in
+// the last character; probe 3 is probe 1's first fifty-one. Mutation (as
+// run): probe 2's last character made equal to probe 1's fails the build on
+// "assertion failed: a[51] != b[51]".
+const _: () = {
+    let (a, b, c) = (probe(1), probe(2), probe(3));
+    assert!(a.len() == 52 && b.len() == 52 && c.len() == 51);
+    let mut i = 0;
+    while i < 51 {
+        assert!(a[i] == b[i] && a[i] == c[i]);
+        i += 1;
+    }
+    assert!(a[51] != b[51]);
+};
 
 /// The reference column's name, chosen not to collide with a real one.
 const REFERENCE_COLUMN: &str = "__interweave_expected";
