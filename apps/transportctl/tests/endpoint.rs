@@ -1614,6 +1614,71 @@ fn adopt_without_config_yaml_still_refuses_a_key_beside_an_added_alias_of_anothe
     assert_eq!(std::fs::read(home.overlay_path()).expect("overlay"), before);
 }
 
+/// `init --alias claude` with no config.yaml (a deployment migrating
+/// from labels) beside an overlay whose `added` entry carries `claude`:
+/// nothing is minted, and the label's member goes to that entry's id,
+/// as when config.yaml loads. Fails if the no-config path mints without
+/// looking at the added list.
+#[test]
+fn init_without_config_yaml_carries_to_the_overlay_added_entry() {
+    let home = Home::new();
+    let added = EndpointId::from_ed25519_public(&test_key(2).1);
+    private_dir(
+        home.overlay_path()
+            .parent()
+            .expect("the overlay's directory"),
+    );
+    home.plant_overlay(&format!(
+        r#"{{"enabled":{{"claude":false}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[]}},"outbound":{{"{0}":[]}}}}"#,
+        added.as_str()
+    ));
+    assert!(!home.paths.config_file().exists(), "no config.yaml");
+    let out = home.run(&["endpoint", "init", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(home.minted().is_empty(), "nothing minted: {said}");
+    let (printed_id, _) = printed(&out);
+    assert_eq!(printed_id, added);
+    assert_eq!(
+        home.overlay_json()["enabled"],
+        json!({added.as_str(): false})
+    );
+}
+
+/// An overlay whose `added` list does not read (two entries carry the
+/// alias `claude`) leaves unknown where the label belongs, so `adopt` of
+/// a legacy key refuses before anything is written. Fails if that error
+/// is swallowed and the adoption goes on.
+#[test]
+fn adopt_refuses_beside_an_added_list_that_does_not_read() {
+    let home = Home::new();
+    let one = EndpointId::from_ed25519_public(&test_key(2).1);
+    let two = EndpointId::from_ed25519_public(&test_key(3).1);
+    private_dir(
+        home.overlay_path()
+            .parent()
+            .expect("the overlay's directory"),
+    );
+    home.plant_overlay(&format!(
+        r#"{{"enabled":{{"claude":false}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}},{{"key":"{1}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[],"{1}":[]}},"outbound":{{"{0}":[],"{1}":[]}}}}"#,
+        one.as_str(),
+        two.as_str()
+    ));
+    let (secret, public) = test_key(30);
+    let old = home.plant_legacy("claude", &record(1, b"claude", &public, &secret));
+    let before = std::fs::read(home.overlay_path()).expect("overlay");
+    let out = home.run(&["endpoint", "adopt", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("added endpoints do not read") && said.contains("nothing was changed"),
+        "{said}"
+    );
+    assert!(old.exists(), "the old file is kept");
+    assert!(home.minted().is_empty(), "no new key file");
+    assert_eq!(std::fs::read(home.overlay_path()).expect("overlay"), before);
+}
+
 /// `adopt` with a legacy key writes no entry, so the overlay is read
 /// again against config.yaml as it stands: `human` is an authored alias
 /// there, its label member still keeps the overlay from loading, and the
