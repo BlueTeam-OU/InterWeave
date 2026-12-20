@@ -1304,14 +1304,21 @@ visibility of system status; heuristic 9, recovery).
     stored, so the person could not get it back, whereas waiting only
     leaves them on the sheet they are already looking at.
     **An opening held with the switch** (architect-cto-01's REPLY
-    01a295ac-e396, ruling (c)): a notification opening held behind the
-    same Share (the bullet on that event, above), of any identity, the
-    old one included, is dropped when the switch is carried out, at
-    that moment and not before, wherever the switch is carried out: at
-    the sheet's close, with the leaving of the identity in front, or
-    once the service runs again after a stop. Where the switch is not
-    carried out, because its new identity is no longer held, the
-    opening is carried out as that bullet says. The person finds the
+    01a295ac-e396, ruling (c), and REPLY 01a295af-ed2e): whenever a
+    notification opening, of any identity, the old one included, and
+    this switch come to be carried out at the same moment, and the
+    switch is carried out, the opening is dropped at that moment and
+    not before. That covers an opening held behind the same Share (the
+    bullet on that event, above), wherever the switch is carried out:
+    at the sheet's close, with the leaving of the identity in front, or
+    once the service runs again after a stop. It covers as well an
+    opening made after the sheet closed while the switch waits for the
+    service, which waits for it too. Where the switch is not carried
+    out, because its new identity is no longer held, the opening is
+    carried out as that bullet says. An opening made after the switch
+    has been carried out is an ordinary opening (§5.7.5), carried out
+    at once, and it leaves `KeyReplaced`'s page as any act of the
+    person's does. The person finds the
     notification's conversation in Chats, as after a Share that sent
     nothing. The reason is the one above: the person can open the
     notification again, but cannot get `KeyReplaced` back. Carrying
