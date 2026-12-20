@@ -125,10 +125,11 @@ fn carry(paths: &ProfilePaths, alias: &EndpointAlias, id: &EndpointId) -> Result
 /// with the endpoint overlay applied, as `admin.rs` composes it, so an
 /// entry the overlay `added` is seen as well as an authored one. An overlay
 /// that does not read leaves `config.yaml`'s entries alone, with a note --
-/// except one refused only for a label member (or a carry conflict), which
-/// is the migration case the caller's carry then moves: `config.yaml`'s
-/// entries are what to look at, and a note would send the operator to the
-/// command they are running.
+/// except one refused for a member under THIS alias's label, which is the
+/// migration case the caller's carry then moves: `config.yaml`'s entries
+/// are what to look at, and a note would send the operator to the command
+/// they are running. A member under another label keeps the note, which
+/// names the command that carries it.
 fn entry_with_alias(
     paths: &ProfilePaths,
     config: &ProfileConfig,
@@ -140,9 +141,9 @@ fn entry_with_alias(
         paths.boundary(),
     ) {
         Ok((overlay, _)) => overlay.apply(&config.endpoints),
-        Err(
-            EndpointOverlayError::LabelMember { .. } | EndpointOverlayError::CarryConflict { .. },
-        ) => config.endpoints.clone(),
+        Err(EndpointOverlayError::LabelMember { label, .. }) if label == alias.as_str() => {
+            config.endpoints.clone()
+        }
         Err(why) => {
             eprintln!(
                 "transportctl: note: the alias was not checked against the endpoint overlay: {why}"
@@ -163,7 +164,10 @@ fn entry_with_alias(
 /// refused before anything is minted -- when `config.yaml` is there and
 /// loads without its keys -- unless the overlay still holds members under
 /// that label, in which case the entry was written without the carry and
-/// this run carries them to the entry's id. A `config.yaml` that does not
+/// this run carries them to the entry's id, or a pending key a cut-short
+/// run left is that entry's key, in which case this run publishes it
+/// (`init_rerun_beside_the_written_entry_finishes_a_stranded_pending_key`).
+/// A `config.yaml` that does not
 /// load is the case a deployment migrating from labels is in (its entries
 /// still carry `id`), so the mint goes on and stderr says the alias was
 /// not checked; the daemon's load refuses a duplicate alias by name.
@@ -186,8 +190,10 @@ fn init(name: &str, alias: Option<&EndpointAlias>, json: bool) -> Result<String,
                 // operator has since written from the id said on stderr: the
                 // rerun that run promised finishes the publish. Only when the
                 // pending key IS the entry's; another key is the refusal.
-                if pending_key_is(&paths, alias, &taken.id) {
-                    return init_with_alias(&paths, alias, json);
+                // The id read here is the one published: a second read could
+                // find the file gone to a concurrent run and mint in its place.
+                if let Some(id) = pending_key_for(&paths, alias, &taken.id) {
+                    return publish(&paths, alias, &id, json);
                 }
                 let refusal = Failure::Refused(format!(
                     "the alias '{alias}' is taken: the entry with key {} carries it",
@@ -205,15 +211,19 @@ fn init(name: &str, alias: Option<&EndpointAlias>, json: bool) -> Result<String,
     init_with_alias(&paths, alias, json)
 }
 
-/// Whether the pending key `init --alias` left for `alias` is there and
-/// derives `id`. One that is absent, unreadable or not a key this command
-/// minted is not: the caller's refusal stands.
-fn pending_key_is(paths: &ProfilePaths, alias: &EndpointAlias, id: &EndpointId) -> bool {
+/// The id of the pending key `init --alias` left for `alias`, when it is
+/// there and derives `id`. One that is absent, unreadable or not a key
+/// this command minted is `None`: the caller's refusal stands.
+fn pending_key_for(
+    paths: &ProfilePaths,
+    alias: &EndpointAlias,
+    id: &EndpointId,
+) -> Option<EndpointId> {
     let pending = endpoint_key::pending_key_path(paths, alias);
-    let Ok(Some(line)) = read_private_within(&pending, paths.boundary(), MAX_RECORD_BYTES) else {
-        return false;
-    };
-    pending_id(&Zeroizing::new(line), &pending.display().to_string()).is_ok_and(|p| &p == id)
+    let line = read_private_within(&pending, paths.boundary(), MAX_RECORD_BYTES).ok()??;
+    pending_id(&Zeroizing::new(line), &pending.display().to_string())
+        .ok()
+        .filter(|p| p == id)
 }
 
 /// `init --alias`: the key, then the carry, then the key's name.
@@ -240,13 +250,27 @@ fn init_with_alias(
         None => endpoint_key::mint_filesystem_at(paths, |_| pending.clone())
             .map_err(|e| refused("minting the endpoint key", &e))?,
     };
-    carry(paths, alias, &id).map_err(|f| match f {
+    publish(paths, alias, &id, json)
+}
+
+/// The carry, then the key's name, for the key `id` already in the
+/// pending file: it takes an id and mints nothing, so a pending file a
+/// concurrent run published first is a refused rename, never a second key.
+fn publish(
+    paths: &ProfilePaths,
+    alias: &EndpointAlias,
+    id: &EndpointId,
+    json: bool,
+) -> Result<String, Failure> {
+    let pending = endpoint_key::pending_key_path(paths, alias);
+    let shown = pending.display().to_string();
+    carry(paths, alias, id).map_err(|f| match f {
         Failure::Refused(m) => Failure::Refused(format!(
             "{m}; the key is kept in {shown}, and a second run finishes"
         )),
         other @ Failure::Unreachable(_) => other,
     })?;
-    let new = endpoint_key::key_path(paths, &id);
+    let new = endpoint_key::key_path(paths, id);
     // Said BEFORE the rename: once the file has its id's name a rerun no
     // longer finds it by the alias, and a run cut short after the rename
     // would otherwise leave the overlay on an id nobody was told
@@ -308,7 +332,7 @@ fn init_with_alias(
             )));
         }
     }
-    Ok(entry(&id, Some(alias), json))
+    Ok(entry(id, Some(alias), json))
 }
 
 /// The id of the key in a pending file a run left: a filesystem-custody

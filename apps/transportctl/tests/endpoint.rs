@@ -1406,6 +1406,25 @@ fn adopt_for_a_hand_written_entry_carries_the_overlay() {
         "{}",
         text(&out.stderr)
     );
+
+    // And a member under ANOTHER label, which this run's carry does not
+    // move, keeps the note naming the command that does.
+    let other_label = Home::new();
+    let human = EndpointId::from_ed25519_public(&test_key(35).1);
+    other_label.write_config(&format!(
+        "    - {{ key: {}.key, alias: claude, enabled: true, advertise: false }}\n    \
+         - {{ key: {}.key, alias: human, enabled: true, advertise: false }}",
+        id.as_str(),
+        human.as_str()
+    ));
+    other_label.plant_overlay(r#"{"enabled":{"human":false}}"#);
+    let out = other_label.run(&["endpoint", "adopt", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(
+        said.contains("the alias was not checked against the endpoint overlay")
+            && said.contains("<profile> --alias human`"),
+        "{said}"
+    );
 }
 
 /// `init --alias claude` carries the frozen overlay to the minted id: one
