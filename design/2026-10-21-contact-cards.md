@@ -1282,9 +1282,10 @@ visibility of system status; heuristic 9, recovery).
     After a Share that sent nothing, the line shows, and the switch
     waits until the sheet closes, whatever closes it: the person
     (Cancel, Back, Escape, a tap on the scrim, or a later Share that
-    made the row), or one of the events below. When the person closes
-    the sheet, the switch is carried out at that moment, if its new
-    identity is still held. The switch
+    made the row), or one of the events below. Whatever closes the
+    sheet, the switch is carried out only if its new identity is still
+    held, and at the moment the sheet closes, except where a sub-bullet
+    below says when. The switch
     is never dropped by the wait: `KeyReplaced` is shown only with this
     switch and is not stored, so the person could not get it back,
     whereas waiting only leaves them on the sheet they are already
@@ -1311,15 +1312,19 @@ visibility of system status; heuristic 9, recovery).
       switch can wait for as long as the sheet that shows the line is
       up, with no bound, so a stop must not lose it. At #941's merge,
       a stop sets aside a held opening for the next model, but not the
-      switch (`take_opening_owed` in `crates/human/android-platform`'s
-      `ViewSide`, read in the code, not run);
+      switch (`crates/human/android-platform`'s `ViewSide` takes only
+      `ModelSide::take_opening_owed` from the model it sets aside; read
+      in the code, not run);
     - when the identity in front leaves the held list while the switch
-      waits, the app first shows what identities §7 says, with its
-      snackbar, and the switch is carried out once that snackbar has
-      closed. The switch closes the snackbar of the identity that the
-      switch leaves (`ModelSide::switch`, read in the code), so a switch
-      carried out earlier would hide that the identity is no longer
-      held.
+      waits, the sheet closes and the app shows what identities §7
+      says, with its snackbar; the switch is then carried out at that
+      moment, as at any other close, with focus on `KeyReplaced`.
+      Identities §7's snackbar stays shown across the switch, so the
+      person is still told that the identity is no longer held. At
+      #941's merge, `replaced_now` keeps that snackbar across the
+      switch, which closes only the switch's own snackbar
+      (`ModelSide::switch`; read in the code by #947's review, not
+      run).
   - *The identity in front leaving the held list*, when its endpoint
     is taken out of the configuration by something other than this
     client (`design/2026-11-04-identities.md` §7). The sheet closes with
@@ -2780,7 +2785,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Share chosen on a sheet over another conversation of an identity whose Share runs (§5.3, the same bullet as the row above) | the line, as the row for a Share that sent nothing says | keyboard, with item 31 (l) |
    | a replacement that finishes while a Share runs (§5.3, "A replacement that finishes while Share runs") | while the Share runs, stays where it was; after a Share that made the row, `KeyReplaced` (identity-key §5.4); after a Share that sent nothing, the line, and `KeyReplaced` once the sheet closes; after the window is made again while the switch waits, `KeyReplaced` in the new window, at once | keyboard, with item 31 (m) |
    | the network service stopping while a replacement's switch waits behind a Share (§5.3, "A replacement that finishes while Share runs") | after the screen lock's stop, `KeyReplaced`, at once; after any other stop, `KeyReplaced` once the service runs again, never the composer | keyboard, with item 31 (m) |
-   | the identity in front leaving the held list while a replacement's switch waits behind a Share (§5.3, the same bullet as the row above) | where identities §7 puts it, then `KeyReplaced` once §7's snackbar has closed | keyboard, with item 31 (m) |
+   | the identity in front leaving the held list while a replacement's switch waits behind a Share (§5.3, the same bullet as the row above) | `KeyReplaced`, with identities §7's snackbar still shown | keyboard, with item 31 (m) |
    | the network service stopping with the sheet up (§5.3, "When something other than the person's action on the sheet closes the sheet"), at any stop, which closes the sheet whether a Share is running or not, also behind a page the sheet opened | where the window puts it for the screen it shows after the stop (with a page the sheet opened still shown, that page; once that page is closed, where the window puts it for the screen beneath, without the sheet); at a stop after which the restart is refused until the person authenticates (`design/2026-11-05-unlock-policy-pending.md` §11), then where the window puts it when it shows the conversation again, without the sheet; never the composer | keyboard, with item 31 (i) |
    | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape), also after a Share that sent nothing | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
    | the offer's Share a card has focus and the offer disappears (the conversation starts to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
@@ -3472,7 +3477,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     (Android only). This last run is blocked, not passed, for as long
     as the part of (i) that uses that stop is.
     The identity in front leaving the held list while the switch waits
-    is run as (j) is, and is blocked, not passed, as (j) is. On the
+    is run as (j) is, with `ShareCardNotSent` showing after a Share
+    that sent nothing: the sheet closes, the new identity's card page
+    shows with focus on `KeyReplaced`, and identities §7's snackbar
+    still shows. It is blocked, not passed, as (j) is. On the
     desktop, (m) runs the first two runs. No recorded method yet makes a replacement
     finish while a Share is held on the built client; this item is
     blocked, not passed, until rust-ui-dev-02 names one.
