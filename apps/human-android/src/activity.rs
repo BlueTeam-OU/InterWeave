@@ -778,7 +778,7 @@ impl Root {
         // The share sheet closes at every stop, the lock's included, as
         // Cancel closes it (contact-cards design 5.3; ViewSide::take_stopped).
         if self.side.take_stopped() {
-            self.view.borrow().close_share_at_stop();
+            self.view.borrow_mut().close_share_at_stop();
         }
         if let Some(problem) = self.side.take_held_refused() {
             log(&format!("the identities held were not taken: {problem:?}"));

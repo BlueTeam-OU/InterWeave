@@ -3421,9 +3421,23 @@ impl View {
     /// What the model still holds of the sheet's last Share is let go of
     /// at the next take ([`Self::take_share_left_owed`]), so no model shown
     /// after the stop opens the sheet or draws its line again.
-    pub fn close_share_at_stop(&self) {
+    ///
+    /// A sheet behind the card page its own control opened closes too: the
+    /// way back to it goes, and so does the way back of an opening still
+    /// queued, whose page then opens as the app options open it. Leaving
+    /// the page shows what the window then shows, without the sheet, focus
+    /// where the window puts it (contact-cards design 5.3, ux-designer's
+    /// ruling of 2026-12-20 on "closes at every stop";
+    /// `a_stop_behind_the_card_page_lets_the_sheet_go`).
+    pub fn close_share_at_stop(&mut self) {
         if self.window.get_share_open() {
             self.window.invoke_close_share_unasked();
+        }
+        self.cards.return_to_share = None;
+        for input in &mut self.shared.borrow_mut().inputs {
+            if matches!(input, Input::Cards(CardsInput::OpenCardFromShare { .. })) {
+                *input = Input::Cards(CardsInput::Open(Opened::OwnCard));
+            }
         }
     }
 
