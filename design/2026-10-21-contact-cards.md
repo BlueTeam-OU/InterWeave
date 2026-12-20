@@ -1323,11 +1323,13 @@ visibility of system status; heuristic 9, recovery).
     out, because its new identity is no longer held, the opening is
     carried out as that bullet says. The person finds a dropped
     opening's conversation in Chats, as after a Share that sent
-    nothing, except an opening of the old identity, which the
-    replacement removed or turned off (identity-key §5.3 step 5,
-    §5.4), whose news went with it. The reason is the one above: the
-    person can still reach what any other identity's notification was
-    for, but cannot get `KeyReplaced` back. Carrying
+    nothing, except an opening of an added old identity, which the
+    replacement removed with its notification (identity-key §5.3 step
+    5; identities §9). A first identity that was replaced is turned
+    off and keeps its notification and its conversations (§5.2), so
+    its opening is as any other's. The reason is the one above: the
+    person can still reach what the notification was for, except that
+    added old identity's, but cannot get `KeyReplaced` back. Carrying
     out the switch and then the opening would show `KeyReplaced` and
     leave it in the same moment; carrying out the opening and then the
     switch would add a switch after the person's own act, which
@@ -1335,8 +1337,8 @@ visibility of system status; heuristic 9, recovery).
     opened a notification and meets `KeyReplaced` instead understands
     that the replacement took the place of the opening; falsified if,
     in a test, the person says the app ignored the notification, or,
-    for a notification of an identity other than the old one, does not
-    find its conversation. An opening made after the switch
+    for a notification of an identity other than an added old one, does
+    not find its conversation. An opening made after the switch
     has been carried out is an ordinary opening (§5.7.5), carried out
     at once, and it leaves `KeyReplaced`'s page as any act of the
     person's does.
@@ -3588,7 +3590,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     focus on `KeyReplaced`. Run again, with the replacement finishing
     while the Share is held, then the window made again as in (h):
     the new window shows the new identity's card page, with focus on
-    `KeyReplaced` (Android only). Two runs, Android only (the desktop
+    `KeyReplaced` (Android only). Three runs, Android only (the desktop
     has no system notification, identities §9), check an opening
     dropped with the switch (§5.3, "An opening held with the switch"),
     with a third identity, `team`, added and in front, (b)'s Share held
@@ -3598,7 +3600,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     finish, then release the Share as one that made the row. In the
     second, release the Share as one that sent nothing after the
     replacement finishes, and with the line showing open `human`'s
-    notification. A third run is the second with, in place of opening
+    notification. The third is the second with, in place of opening
     the notification while the line shows, `STOP` run as in (i) with the
     line showing, `human`'s notification opened while the service is
     stopped, and then `START`, the checks below holding after the start.
