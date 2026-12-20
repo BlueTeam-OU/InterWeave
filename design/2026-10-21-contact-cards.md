@@ -3479,7 +3479,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     `KeyReplaced` (Android only). Run again, with the Share released
     as one that sent nothing; then, with the line showing, run `STOP`
     and `START` as in (i): after the start, the new identity's card
-    page shows, with focus on `KeyReplaced`. Run that once more with
+    page shows, with focus on `KeyReplaced` (Android only). Run that once more with
     the screen lock's stop of (i) in place of `STOP` and `START`:
     `KeyReplaced` shows at once, without waiting for the service
     (Android only). This last run is blocked, not passed, for as long
@@ -3492,7 +3492,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     happens while that snackbar shows; once it has closed, the new
     identity's card page shows with focus on `KeyReplaced`. It is
     blocked, not passed, as (j) is. On the desktop, (m) runs the first
-    two runs. No recorded method yet makes a replacement finish while a
+    two runs and the run of the identity in front leaving; the window
+    made again and the stops of the network service are Android's. No recorded method yet makes a replacement finish while a
     Share is held on the built client; this item is blocked, not
     passed, until rust-ui-dev-02 names one.
     Desktop screen reader: the line read as item 1's table says;
