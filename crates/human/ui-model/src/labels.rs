@@ -1573,6 +1573,13 @@ ui_texts! {
     CopyAddress => "Copy address",
     /// An added row's menu item.
     RemoveAddress => "Remove",
+    /// An added row's menu item in Remove's place while any change of the
+    /// address list awaits its answer, the row's own Remove included
+    /// (add-a-peer §5.2, §9): Remove cannot be used yet and why, the wait
+    /// ending by itself; claims no outcome. ux-designer's proposal; the
+    /// wording waits on language-culture.
+    // PLACEHOLDER (en)
+    RemoveWaiting => "Remove (usable when the change in progress ends)",
     /// A configuration row's menu, in place of Remove.
     PeerConfigNotRemovable => "Set in this device's configuration, so it cannot be removed here.",
     /// Peers with no address.

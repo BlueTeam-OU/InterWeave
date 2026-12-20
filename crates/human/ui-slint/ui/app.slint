@@ -2363,6 +2363,10 @@ component MenuItem inherits FocusScope {
     // and choosing it does nothing (the card editor's Add another
     // identity with the store degraded, identities section 6.2).
     in property <bool> enabled-action: true;
+    // A disabled entry whose label says why drawn at full contrast, its
+    // state the words and the accessible state alone (add-a-peer
+    // section 6, `RemoveWaiting`).
+    in property <bool> undimmed;
     callback pressed();
     callback closed();
     callback focused(string);
@@ -2428,7 +2432,7 @@ component MenuItem inherits FocusScope {
             min-height: self.preferred-height;
             horizontal-stretch: 1;
             horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
-            opacity: root.enabled-action ? 1 : 0.38;
+            opacity: root.enabled-action || root.undimmed ? 1 : 0.38;
             accessible-role: none;
         }
         if root.iconed && root.rtl: VerticalLayout {
@@ -5932,6 +5936,12 @@ export component AppWindow inherits Window {
     in property <[PeerAddressRow]> peer-rows;
     in property <string> copy-address-label;
     in property <string> remove-address-label;
+    // Remove's label while an address change awaits its answer.
+    in property <string> remove-waiting-label;
+    // An address change awaits its answer (add-a-peer section 5.2, one
+    // change at a time): every row's Remove and the snackbar's action
+    // are held -- they keep focus and take no press -- until it ends.
+    in property <bool> peers-busy;
     in property <string> not-removable-label;
     in property <string> trust-this-label;
     // A row's menu open, by handle, or -1.
@@ -8566,8 +8576,13 @@ export component AppWindow inherits Window {
                                     }
                                     focused(k) => { root.focus-id = k; }
                                 }
+                                // Held while any address change awaits its
+                                // answer: read as RemoveWaiting, a press
+                                // leaving the menu open (section 5.2).
                                 if row.removable: MenuItem {
-                                    text: root.remove-address-label;
+                                    text: root.peers-busy ? root.remove-waiting-label : root.remove-address-label;
+                                    enabled-action: !root.peers-busy;
+                                    undimmed: true;
                                     detail: row.peer;
                                     focus-key: "row-remove:" + row.handle;
                                     rtl: root.rtl;
@@ -8913,6 +8928,9 @@ export component AppWindow inherits Window {
                         focus-seq: root.focus-seq;
                         action-focus-wanted: root.focus-target == "peers-snack-action";
                         action-key: "peers-snack-action";
+                        // Held while any address change, its own
+                        // included, awaits its answer (section 5.2).
+                        action-enabled: !root.peers-busy;
                         rtl: root.rtl;
                         undo-pressed(id) => { root.peers-snack-pressed(id); }
                         dismissed(id) => { root.peers-snack-closed(id); }

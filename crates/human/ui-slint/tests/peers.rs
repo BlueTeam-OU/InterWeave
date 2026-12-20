@@ -4771,6 +4771,145 @@ fn a_remove_press_puts_focus_on_its_rows_menu_button() {
     );
 }
 
+fn key(view: &View, k: impl Into<slint::SharedString>) {
+    let k: slint::SharedString = k.into();
+    let window = view.window().window();
+    window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: k.clone() });
+    window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: k });
+}
+
+fn menu_of(p: &TransportIdentity) -> String {
+    fill(text(UiText::PeerMenu), &[("peer", &short_peer(p.as_str()))])
+}
+
+/// Rows A and B (shown B, A), B's Remove pressed and its answer awaited,
+/// focus on B's menu button.
+fn removal_awaited(view: &mut View, model: &mut UiModel) -> (TransportIdentity, TransportIdentity) {
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(view, model, &me, &[], &[added(&a), added(&b)]);
+    settle_view(view, model);
+    press(view, &menu_of(&b));
+    settle_view(view, model);
+    press(view, text(UiText::RemoveAddress));
+    assert_eq!(intents(view, model), vec![Intent::RemoveAddress(at(&b))]);
+    settle_view(view, model);
+    assert!(model.peers().busy(), "control: awaited");
+    (a, b)
+}
+
+fn removed_done(model: &mut UiModel, b: &TransportIdentity, rows: Vec<PeerAddress>) {
+    model.address_removed(
+        &at(b),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList { addresses: rows }),
+        }),
+    );
+}
+
+/// One address change at a time (design section 5.2): while one awaits
+/// its answer, Remove in any row's menu reads `RemoveWaiting`, is
+/// unavailable to a screen reader, and a press -- Enter or its
+/// accessible action -- sends nothing, the menu staying open and focus
+/// on it; when the answer ends the wait it reads Remove again where it
+/// is, focus unmoved, since it is not the removal's place.
+#[test]
+fn every_rows_remove_waits_while_a_change_is_awaited() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (a, b) = removal_awaited(&mut view, &mut model);
+    press(&view, &menu_of(&a));
+    settle_view(&mut view, &mut model);
+    let a_handle = row_handle(&view, &at(&a));
+    assert_eq!(view.window().get_peer_menu(), a_handle, "A's menu open");
+    let waiting = labelled(&view, text(UiText::RemoveWaiting));
+    assert_eq!(waiting.len(), 1, "A's Remove waits");
+    assert_eq!(waiting[0].accessible_enabled(), Some(false), "unavailable");
+    assert!(labelled(&view, text(UiText::RemoveAddress)).is_empty());
+    key(&view, slint::platform::Key::Tab);
+    settle_view(&mut view, &mut model);
+    let on_it = format!("row-remove:{a_handle}");
+    assert_eq!(view.window().get_focus_id().as_str(), on_it, "control");
+    key(&view, slint::platform::Key::Return);
+    settle_view(&mut view, &mut model);
+    waiting[0].invoke_accessible_default_action();
+    settle_view(&mut view, &mut model);
+    assert!(intents(&mut view, &mut model).is_empty(), "nothing sent");
+    assert_eq!(
+        view.window().get_peer_menu(),
+        a_handle,
+        "the menu stays open"
+    );
+    assert_eq!(view.window().get_focus_id().as_str(), on_it, "focus kept");
+
+    removed_done(&mut model, &b, vec![added(&a)]);
+    settle_view(&mut view, &mut model);
+    let back = labelled(&view, text(UiText::RemoveAddress));
+    assert_eq!(back.len(), 1, "Remove again");
+    assert_eq!(back[0].accessible_enabled(), Some(true));
+    assert_eq!(view.window().get_focus_id().as_str(), on_it, "unmoved");
+}
+
+/// Focus on `RemoveWaiting` in the awaited row's own menu is on the
+/// removal's place (design section 5.2): a Remove answered done takes
+/// the row and its menu away, and focus goes to the row after it.
+#[test]
+fn remove_waiting_in_the_awaited_rows_menu_follows_the_removal() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (a, b) = removal_awaited(&mut view, &mut model);
+    let b_handle = row_handle(&view, &at(&b));
+    press(&view, &menu_of(&b));
+    settle_view(&mut view, &mut model);
+    key(&view, slint::platform::Key::Tab);
+    settle_view(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("row-remove:{b_handle}"),
+        "control: on B's RemoveWaiting"
+    );
+    removed_done(&mut model, &b, vec![added(&a)]);
+    settle_view(&mut view, &mut model);
+    assert_eq!(view.window().get_peer_menu(), -1, "its menu went with it");
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("row:{}", row_handle(&view, &at(&a)))
+    );
+}
+
+/// A snackbar's action is held while its own change awaits its answer
+/// (design section 5.2): pressed once, its change is sent and the
+/// snackbar stays drawn, the action unavailable and a second press
+/// sending nothing, until the answer.
+#[test]
+fn a_snackbars_action_is_held_while_its_change_is_awaited() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a) = (peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a)]);
+    let _ = model.peers_input(PeersInput::Remove(at(&a)));
+    removed_done(&mut model, &a, Vec::new());
+    settle_view(&mut view, &mut model);
+    let undo = labelled(&view, text(UiText::Undo));
+    assert_eq!(undo[0].accessible_enabled(), Some(true), "control");
+    press(&view, text(UiText::Undo));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::AddAddresses(vec![at(&a)])]
+    );
+    settle_view(&mut view, &mut model);
+    assert!(
+        view.window().get_peers_snack_shown(),
+        "drawn until the answer"
+    );
+    let undo = labelled(&view, text(UiText::Undo));
+    assert_eq!(undo.len(), 1, "under its own label");
+    assert_eq!(undo[0].accessible_enabled(), Some(false), "unavailable");
+    undo[0].invoke_accessible_default_action();
+    settle_view(&mut view, &mut model);
+    assert!(intents(&mut view, &mut model).is_empty(), "nothing sent");
+}
+
 /// A Remove left unknown moves focus to its snackbar's Try again only
 /// from the removal's place (design sections 5.2 and 8): from the row's
 /// menu button, to Try again; focus the person moved elsewhere while the

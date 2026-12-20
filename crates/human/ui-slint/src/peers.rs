@@ -493,6 +493,7 @@ impl PeerLists {
         window.set_peers_no_trust(set(UiText::PeersNoTrust));
         window.set_copy_address_label(set(UiText::CopyAddress));
         window.set_remove_address_label(set(UiText::RemoveAddress));
+        window.set_remove_waiting_label(set(UiText::RemoveWaiting));
         window.set_not_removable_label(set(UiText::PeerConfigNotRemovable));
         window.set_trust_this_label(set(UiText::TrustThisPeer));
         window.set_add_title(set(UiText::AddAddress));
@@ -557,6 +558,9 @@ impl View {
             || (self.page == Page::Connect && crate::connect::page_up(model));
         self.window.set_peers_page(on_page);
         self.window.set_no_reach_shown(model.no_reach());
+        // One address change at a time: what would start another is held
+        // while one awaits its answer (design section 5.2).
+        self.window.set_peers_busy(model.peers().busy());
         let (peers, trust) = (model.peers(), model.trust_settings());
         // The row focus is in, read before the list retires its handle.
         let held_row = self.focused_peer_row();
