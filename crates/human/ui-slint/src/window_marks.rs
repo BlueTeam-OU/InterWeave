@@ -364,7 +364,9 @@ impl View {
                     _ => break,
                 }
             }
-            self.focus_key_after_draw(target);
+            // The rows are replaced whole when one went, so the target is a
+            // control this render makes ([`View::focus_new_control`]).
+            self.focus_new_control(target, true);
         }
         let mut below = HashMap::new();
         for (i, row) in rows.iter().enumerate() {

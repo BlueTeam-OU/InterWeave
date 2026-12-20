@@ -1365,3 +1365,56 @@ fn a_second_long_press_on_a_proposal_opens_its_menu_again() {
         tick(16);
     }
 }
+
+/// j411: a menu's scrim closes it on a tap, and a drag from the scrim
+/// past the slop, released on it, closes nothing: a drag is a scroll or
+/// a swipe, and the system's cancelled touch (Back's gesture) arrives as
+/// such a release. Mutation: a plain `clicked =>` on the `PressArea` of
+/// app.slint's `row-menu >= 0` scrim.
+#[test]
+fn a_drag_across_a_menus_scrim_leaves_it_open_and_a_tap_closes_it() {
+    let (mut view, mut model) = kept_row();
+    open_menu(&view, 0);
+    assert!(
+        view.window().get_row_menu() >= 0,
+        "control: the menu is open"
+    );
+    // The top-left corner: no menu item, row or bar control is there.
+    let scrim = (6.0, 6.0);
+    drag(&view, scrim, 12.0);
+    let raised = turn(&mut view, &mut model);
+    assert!(raised.is_empty(), "a drag on the scrim: {raised:?}");
+    assert!(view.window().get_row_menu() >= 0, "a drag closed the menu");
+    tap(&view, scrim);
+    let _ = turn(&mut view, &mut model);
+    assert!(view.window().get_row_menu() < 0, "a tap closes the menu");
+}
+
+/// j411: the composer's box focuses the input on a tap in its margin
+/// beside the field, and a drag across it past the slop focuses nothing.
+/// Mutation: a plain `clicked =>` on the box's `PressArea`.
+#[test]
+fn a_drag_across_the_composer_box_focuses_nothing_and_a_tap_does() {
+    let (mut view, mut model) = kept_row();
+    let input = i_slint_backend_testing::ElementQuery::from_root(view.window())
+        .match_accessible_role(i_slint_backend_testing::AccessibleRole::TextInput)
+        .find_all()
+        .into_iter()
+        .find(|e| e.accessible_enabled() == Some(true))
+        .expect("the composer's input");
+    let (at, size) = (input.absolute_position(), input.size());
+    // The box's margin left of the field, 20 px wide: a press 14 px
+    // left of the field and a drag of 12 ends 2 px from it.
+    let margin = (at.x - 14.0, at.y + size.height / 2.0);
+    assert_ne!(view.window().get_focus_id(), "composer", "control");
+    drag(&view, margin, 12.0);
+    let _ = turn(&mut view, &mut model);
+    assert_ne!(
+        view.window().get_focus_id(),
+        "composer",
+        "a drag focused it"
+    );
+    tap(&view, margin);
+    let _ = turn(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id(), "composer", "a tap focuses it");
+}

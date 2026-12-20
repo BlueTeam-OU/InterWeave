@@ -107,7 +107,10 @@ pub(crate) struct ChannelViews {
     /// Polls the clock of a channel snackbar with Try again
     /// (`snack_wait`).
     pub(crate) wait_timer: slint::Timer,
-    /// The channel snackbar last announced, by its id.
+    /// The highest channel snackbar announced, by its mark: one is
+    /// announced when it is above this, so a kept model's older snackbar,
+    /// shown again after a newer model's, is not said again (test
+    /// `a_kept_models_older_channel_snackbar_is_not_announced_again`).
     snack_announced: Option<u64>,
     /// Join could be chosen at the last render: one disabled under focus
     /// sends focus to the field (F5).
@@ -330,7 +333,7 @@ impl View {
         let Some((id, key)) = model.channel_open_request() else {
             return false;
         };
-        if self.channels.open_seen == Some(id) {
+        if self.channels.open_seen.is_some_and(|seen| id <= seen) {
             return false;
         }
         self.channels.open_seen = Some(id);
@@ -416,7 +419,11 @@ impl View {
                 });
             }
         }
-        if self.channels.snack_announced == Some(snack.id) {
+        if self
+            .channels
+            .snack_announced
+            .is_some_and(|seen| snack.id <= seen)
+        {
             return None;
         }
         self.channels.snack_announced = Some(snack.id);
@@ -431,7 +438,7 @@ impl View {
             target,
             announce,
         } = model.channel_focus()?.clone();
-        if self.channels.focus_seen == Some(id) {
+        if self.channels.focus_seen.is_some_and(|seen| id <= seen) {
             return None;
         }
         self.channels.focus_seen = Some(id);

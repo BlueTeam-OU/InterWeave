@@ -888,7 +888,10 @@ pub(crate) struct CardScreens {
     /// goes to the Contacts list, since the page it came from may be gone
     /// (contact-cards design section 6.3).
     landed: Option<Landed>,
-    /// The last outcome a Move's landing or its Undo was followed for.
+    /// The highest outcome a Move's landing or its Undo was followed for,
+    /// by its mark: an outcome is followed when it is above this, so a kept
+    /// model's older one, shown again after a newer model's, is not
+    /// followed again (test `a_kept_models_older_move_is_not_followed_again`).
     move_followed: Option<u64>,
     /// Move's dialog as last drawn: its id and whether it was the
     /// confirmation, so its first focus is asked once per stage.
@@ -1207,6 +1210,9 @@ impl View {
                 self.focus_key_after_draw(CARDS_TITLE_FOCUS.to_owned());
             }
             CardsInput::Open(opened) => {
+                // Opened from outside the cards, the page's title is a
+                // control this render makes.
+                let from_outside = self.page != crate::Page::Cards;
                 self.forget_page();
                 let page = match opened {
                     Opened::Contacts => CardsPage::Contacts,
@@ -1219,7 +1225,7 @@ impl View {
                 self.cards.own_drawn = None;
                 self.cards.own_errors = (String::new(), String::new());
                 window.set_cards_page(page);
-                self.focus_key_after_draw(CARDS_TITLE_FOCUS.to_owned());
+                self.focus_new_control(CARDS_TITLE_FOCUS.to_owned(), from_outside);
                 // The editor opens on the card as saved, with no line a
                 // Save of an earlier editor left.
                 if page == CardsPage::OwnCard && editor_held(model) {
@@ -1556,22 +1562,22 @@ impl View {
         let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
         let state = model.own_save();
         // Where the last ending put focus, asked one render after the one
-        // that drew it: the line is made by that render, and a Save
-        // refused at once ends while Save's own focus request is still
-        // pending, which the ending's would only replace -- one bump,
-        // which a control made in the same render does not see
-        // (`View::focus_key_after_draw`; desktop-e2e's card_save.rs,
+        // that set the line: a Save refused at once ends while Save's own
+        // focus request is still pending, which the ending's would only
+        // replace -- one bump, which a control made in the same render
+        // does not see (desktop-e2e's card_save.rs,
         // `a_save_the_store_refuses_leaves_the_editor_open_with_its_line`).
-        // Setting the line does not make it: the window instantiates it
-        // when it next lays out, which on the desktop's event loop can come
-        // after both bumps, and focus then never reached it (CI's hooked
-        // cases, every run from bdd6b118 on); so the line's request is
-        // asked again until it lands, as any control that appears is
-        // (`View::focus_new_control`). Add a photo is drawn already.
+        // The line exists only once the window has drawn it, and an ending
+        // the facade's clock decides (5 s held, 30 s for a photo) comes to
+        // an idle window, where both of `focus_key_after_draw`'s bumps
+        // passed before that frame in about half of CI's runs: asked again
+        // until focus moves (`View::focus_new_control`; card_save.rs'
+        // `a_save_held_from_its_write_ends_at_5_seconds_and_is_never_written`
+        // and `a_save_whose_photo_is_slow_ends_at_30_seconds_and_not_before`).
         if let EditorSave::FocusOwed(to) = self.cards.own_save_view {
             self.cards.own_save_view = EditorSave::Idle;
             if shown {
-                self.focus_new_control(to.to_owned(), to == "own-not-saved");
+                self.focus_new_control(to.to_owned(), true);
             }
         }
         let following = self.cards.own_save_view == EditorSave::Following;
@@ -1741,7 +1747,10 @@ impl View {
         window.set_route_menu(-1);
         self.cards.contact_error.clear();
         window.set_cards_page(CardsPage::Contact);
-        self.focus_key_after_draw("close-cards".to_owned());
+        // A contact's link in a conversation opens the cards over it: the
+        // back arrow is then a control this render makes
+        // ([`View::focus_new_control`]).
+        self.focus_new_control("close-cards".to_owned(), true);
     }
 
     /// Where the card pages return to once closed -- by Back, or by a
@@ -1992,7 +2001,9 @@ impl View {
                             } else {
                                 CARDS_TITLE_FOCUS
                             };
-                        self.focus_key_after_draw(to.to_owned());
+                        // The editor's page is made by this render, and so
+                        // may be the overflow ([`View::focus_new_control`]).
+                        self.focus_new_control(to.to_owned(), true);
                     }
                     Some(page) if showing(self, page) => {
                         window.invoke_cards_left();
@@ -2030,7 +2041,9 @@ impl View {
                 if self.cards.model_shown == Some(ModelPage::AddForm(AddFrom::Identities))
                     && page == ModelPage::Identities
                 {
-                    self.focus_key_after_draw("identities-add".to_owned());
+                    // The list, and its Add, are made by this render
+                    // ([`View::focus_new_control`]).
+                    self.focus_new_control("identities-add".to_owned(), true);
                 }
                 self.forget_page();
                 self.page = crate::Page::Cards;
@@ -2049,7 +2062,7 @@ impl View {
                     self.cards.own_errors = (String::new(), String::new());
                     self.cards.page_unsaved =
                         model.identities().identity_page().and_then(|p| p.unsaved);
-                    self.focus_key_after_draw(CARDS_TITLE_FOCUS.to_owned());
+                    self.focus_page_control(CARDS_TITLE_FOCUS.to_owned());
                 }
             }
         }
@@ -2467,6 +2480,7 @@ impl View {
         // render makes: asked until it lands (`View::focus_new_control`).
         let before = std::mem::replace(&mut self.cards.key_step_drawn, step.clone());
         if before != step && matches!(step, Some(KeyStep::StillNotNow)) {
+            // The line is made by this render ([`View::focus_new_control`]).
             self.focus_new_control("own-key-failure".to_owned(), true);
         }
         // Try again's answer: opened, focus on the fingerprint row.
@@ -2475,7 +2489,9 @@ impl View {
         {
             self.cards.retrying = None;
             if problem.is_none() {
-                self.focus_key_after_draw("own-key-fingerprint".to_owned());
+                // The key block is made by this render
+                // ([`View::focus_new_control`]).
+                self.focus_new_control("own-key-fingerprint".to_owned(), true);
             }
         } else if matches!(step, Some(KeyStep::StillNotNow)) {
             self.cards.retrying = None;
@@ -2589,7 +2605,9 @@ impl View {
             if let Some(i) = rows.iter().position(|r| *r == entry) {
                 if self.cards.share_focused != Some(i) {
                     self.cards.share_focused = Some(i);
-                    self.focus_key_after_draw(format!("own-share-row:{i}"));
+                    // Rows replaced whole by this render
+                    // ([`View::focus_new_control`]).
+                    self.focus_new_control(format!("own-share-row:{i}"), true);
                 }
                 self.cards.share_opened = Some((at, entry));
             } else {
@@ -2601,7 +2619,7 @@ impl View {
                 } else {
                     "own-share-done".to_owned()
                 };
-                self.focus_key_after_draw(to);
+                self.focus_new_control(to, true);
             }
         }
     }
@@ -2844,10 +2862,15 @@ impl View {
                     let found = row
                         .and_then(|row| shown.iter().enumerate().find(|(_, e)| e.place().1 == row));
                     if let Some((at, entry)) = found {
-                        self.focus_key_after_draw(match entry {
-                            Entry::Proposal(_) => format!("proposal-copy:{at}"),
-                            Entry::Answer(..) => format!("answer:{at}"),
-                        });
+                        // The row may be made by this render
+                        // ([`View::focus_new_control`]).
+                        self.focus_new_control(
+                            match entry {
+                                Entry::Proposal(_) => format!("proposal-copy:{at}"),
+                                Entry::Answer(..) => format!("answer:{at}"),
+                            },
+                            true,
+                        );
                     }
                 }
             }
@@ -2882,11 +2905,16 @@ impl View {
                 .cards
                 .links
                 .contains_key(&(handle, note));
-            self.focus_key_after_draw(if linked {
-                format!("proposal-contact:{handle}:{note}")
-            } else {
-                format!("proposal-copy:{handle}")
-            });
+            // The conversation's rows are made again by this render, as
+            // the cards close over them ([`View::focus_new_control`]).
+            self.focus_new_control(
+                if linked {
+                    format!("proposal-contact:{handle}:{note}")
+                } else {
+                    format!("proposal-copy:{handle}")
+                },
+                true,
+            );
         }
     }
 
@@ -2972,7 +3000,9 @@ impl View {
             if self.cards.contacts_shown.iter().any(|c| c.contact_id == id) {
                 self.cards.deleted = Some(id);
             } else if let Some(key) = self.contact_focus(&FocusTarget::Contacts) {
-                self.focus_key_after_draw(key);
+                // A row or the empty text, made by this render
+                // ([`View::focus_new_control`]).
+                self.focus_new_control(key, true);
             }
         }
         window.set_contact_rows(ModelRc::from(rows));
@@ -2988,7 +3018,7 @@ impl View {
                 Some("contacts-try-again".to_owned())
             };
             if let Some(key) = key {
-                self.focus_key_after_draw(key);
+                self.focus_new_control(key, true);
             }
         }
         said
@@ -3319,7 +3349,13 @@ impl View {
         let owner = model.identity()?.endpoint.as_str().to_owned();
         let seq = model.own_said().map_or(0, |said| said.seq);
         let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
-        let taken = self.cards.own_said_taken.insert(owner, seq);
+        // The mark only rises: said under a model made after the one
+        // that last spoke, not under one older than it shown again
+        // (`a_kept_models_older_own_card_line_does_not_lower_what_the_view_has_said`).
+        let taken = self.cards.own_said_taken.get(&owner).copied();
+        self.cards
+            .own_said_taken
+            .insert(owner, taken.map_or(seq, |t| t.max(seq)));
         let said = model
             .own_said()
             .filter(|_| shown && taken.is_some_and(|t| seq > t))?;
@@ -3687,7 +3723,12 @@ impl View {
         let Some(outcome) = model.outcome() else {
             return;
         };
-        if self.cards.move_followed == Some(outcome.id) || self.page != crate::Page::Cards {
+        if self
+            .cards
+            .move_followed
+            .is_some_and(|seen| outcome.id <= seen)
+            || self.page != crate::Page::Cards
+        {
             return;
         }
         self.cards.move_followed = Some(outcome.id);

@@ -1390,7 +1390,9 @@ pub struct View {
     /// [`Self::focus_key_after_draw`]): focus there is not the person's
     /// move ([`Self::follow_migrated`]).
     app_target: RefCell<Option<String>>,
-    /// The trust settings' outcome count last announced.
+    /// The highest trust settings' outcome mark announced: an outcome is
+    /// announced when its mark is above this, and an older model's, shown
+    /// again, leaves it as it was.
     trust_announced: u64,
     /// The Trust page's unlock lines as last drawn (unlock note section 5).
     unlock_lines: unlock::Lines,
@@ -1534,11 +1536,14 @@ pub enum CopyFeedback {
 /// rendering notifier runs.
 type FrameTasks = Rc<RefCell<Vec<Box<dyn FnOnce()>>>>;
 
-/// How long [`View::focus_page_control`] waits between its bumps.
+/// How long [`View::focus_new_control`] (and [`View::focus_page_control`]
+/// through it, and `follow_migrated`'s own retry) waits between its
+/// bumps.
 const PAGE_FOCUS_RETRY: Duration = Duration::from_millis(30);
 
-/// How many bumps [`View::focus_page_control`] makes at most after its
-/// own two: about a third of a second, a page's layout many times over.
+/// How many bumps [`View::focus_new_control`] (and `follow_migrated`'s
+/// own retry) makes at most after its own two: about a third of a second,
+/// a page's layout many times over.
 const PAGE_FOCUS_TRIES: u32 = 10;
 
 /// Bump the focus request for `target` after [`PAGE_FOCUS_RETRY`], `tries`
@@ -2336,15 +2341,19 @@ impl View {
         self.focus_new_control(target, opened);
     }
 
-    /// [`Self::focus_page_control`] for a control that may be
-    /// instantiated by the render asking its focus, on a page already
-    /// shown, when `appears`: the add form's line above Create, its
-    /// in-place note, Create and Try again each come with the ending or
-    /// the Try again that asks their focus, and the bumps could pass
-    /// before the control existed (desktop-e2e `adding.rs`, F7: the
-    /// refusal's line shown, focus left on Name). Without `appears`, the
-    /// two bumps alone.
-    pub(crate) fn focus_new_control(&mut self, target: String, appears: bool) {
+    /// Focus `target`, a control the render that asks for it may itself
+    /// instantiate, asked again every [`PAGE_FOCUS_RETRY`] while focus
+    /// stays where it was, when `appears`: on the desktop's event loop both
+    /// of [`Self::focus_key_after_draw`]'s bumps can pass before such a
+    /// control exists, and focus is left on none (desktop-e2e `adding.rs`,
+    /// F7: the refusal's line shown, focus left on Name). The rule is the
+    /// control's, not the page's: the add form's line above Create and its
+    /// Try again, Peers' blocks, snackbar action and list controls, a card
+    /// editor's line above Save, a notice card's buttons are some of the
+    /// controls it serves, and a page this render opened asks it through
+    /// [`Self::focus_page_control`]. Without `appears`, the two bumps
+    /// alone.
+    pub(crate) fn focus_new_control(&self, target: String, appears: bool) {
         self.focus_key_after_draw(target.clone());
         if !appears {
             return;
@@ -4625,7 +4634,8 @@ impl View {
         window.set_has_pending(pending.is_some());
         window.set_pending_text(pending.unwrap_or_default().into());
         let (outcome, count) = settings.outcome();
-        if count != self.trust_announced {
+        let new_outcome = count > self.trust_announced;
+        if new_outcome {
             self.trust_outcome_on = self.page;
         }
         // A trust step's outcome is its block's to say, wherever it lands;
@@ -4644,11 +4654,13 @@ impl View {
         let entry = matches!(outcome, Some(TrustOutcome::Entry(_)));
         window.set_entry_error(if entry { said.as_str() } else { "" }.into());
         window.set_trust_outcome(if entry { "" } else { said.as_str() }.into());
-        if count == self.trust_announced || said.is_empty() {
-            self.trust_announced = count;
+        // The mark only rises: an older model's outcome shown again is
+        // not announced, and does not lower it
+        // (`a_kept_models_older_trust_outcome_does_not_lower_what_the_view_has_said`).
+        self.trust_announced = self.trust_announced.max(count);
+        if !new_outcome || said.is_empty() {
             return None;
         }
-        self.trust_announced = count;
         Some(said)
     }
 
@@ -4800,7 +4812,10 @@ impl View {
             window.set_swipe_offset(0.0);
         }
 
-        let outcome = outcome.filter(|o| self.outcome_seen != Some(o.id));
+        // Carried out when above the last carried out, whichever model
+        // made it: a kept model's older outcome is not applied again, and
+        // a fresh model's first is (`ui-model`'s `mark`).
+        let outcome = outcome.filter(|o| self.outcome_seen.is_none_or(|seen| o.id > seen));
         let mut focus_moved = false;
         let said = outcome.map(|outcome| {
             self.outcome_seen = Some(outcome.id);
@@ -4843,7 +4858,7 @@ impl View {
         // has left the conversation, to its row on the list (§7).
         let closed = model
             .undo_closed()
-            .filter(|c| self.undo_closed_seen != Some(c.id))
+            .filter(|c| self.undo_closed_seen.is_none_or(|seen| c.id > seen))
             .cloned();
         if let Some(closed) = closed {
             self.undo_closed_seen = Some(closed.id);
@@ -4967,20 +4982,22 @@ impl View {
         // on the desktop's event loop both bumps passed before it was:
         // its control is asked until focus moves (F15, desktop-e2e
         // `moving.rs`, measured).
+        // The other card targets are asked the same way: a contact's page
+        // and its photo control can be made by this render too, and a
+        // target already standing -- the title of the contact page shown,
+        // for an Undo there -- costs nothing more, since the retry ends
+        // once focus is on it.
         if matches!(
             focus,
-            FocusTarget::RouteOpen { .. } | FocusTarget::RouteMenu { .. }
-        ) {
-            self.focus_new_control(target, true);
-        } else if matches!(
-            focus,
-            FocusTarget::Contacts
+            FocusTarget::RouteOpen { .. }
+                | FocusTarget::RouteMenu { .. }
+                | FocusTarget::Contacts
                 | FocusTarget::Contact(_)
                 | FocusTarget::ContactPage(_)
                 | FocusTarget::ContactRemovePhoto(_)
                 | FocusTarget::CardsTitle
         ) {
-            self.focus_key_after_draw(target);
+            self.focus_new_control(target, true);
         } else {
             self.focus_key(target);
         }
@@ -5095,14 +5112,17 @@ impl View {
                 // keeps the ask for the render after it goes, which shows
                 // the card.
                 // Asked of the card shown: both report focus as "notice".
-                // The card the render that shows it may make.
-                self.focus_key_after_draw(
+                // The card the render that shows it may make, and both
+                // bumps can pass before it is laid out: asked until focus
+                // moves ([`Self::focus_new_control`]).
+                self.focus_new_control(
                     if on_chats {
                         "chats-notice"
                     } else {
                         "pane-notice"
                     }
                     .to_owned(),
+                    true,
                 );
             }
         } else if was == LOCKED || (busy(was) && !busy(now)) {
@@ -5167,8 +5187,10 @@ impl View {
             self.window
                 .set_unlock_lines(ModelRc::new(VecModel::from(rows)));
         }
+        // The lines are made by the render that sets them
+        // ([`Self::focus_new_control`]).
         if let Some(focus) = drawn.focus.filter(|_| on_trust) {
-            self.focus_key_after_draw(focus);
+            self.focus_new_control(focus, true);
         }
         if on_trust && self.unlock_details == unlock::Details::Wanted {
             self.unlock_details = unlock::Details::Asked;
@@ -5177,7 +5199,7 @@ impl View {
                 .iter()
                 .any(|line| line.kind() == UnlockLineKind::Pending)
             {
-                self.focus_key_after_draw(unlock::key(UnlockLineKind::Pending).to_owned());
+                self.focus_new_control(unlock::key(UnlockLineKind::Pending).to_owned(), true);
             }
         }
         drawn.said
@@ -5197,13 +5219,16 @@ impl View {
         } else if shown && !self.window.get_identity_active() && self.reader.is_none() {
             self.once_focus_wanted.set(false);
             let on_chats = self.window.get_narrow() && self.window.get_list_shown();
-            self.focus_key_after_draw(
+            // The card the render that shows it may make: asked until
+            // focus moves ([`Self::focus_new_control`]).
+            self.focus_new_control(
                 if on_chats {
                     "chats-notice"
                 } else {
                     "pane-notice"
                 }
                 .to_owned(),
+                true,
             );
         }
     }
@@ -5366,16 +5391,18 @@ impl View {
         });
     }
 
-    /// Focus `target`, a control the same render that asks for it may
-    /// make -- Peers' blocks, snackbar action and list controls. Such a
-    /// control's `changed focus-seq` handler sees no change on the first
-    /// value it reads (measured: the first bump after the snackbar was
-    /// made focused nothing, a second one did), so the target is set and
-    /// bumped on the next turn as [`Self::focus_key`] does, and bumped
-    /// once more on the turn after. It shares `focus_key`'s one pending
-    /// request, so the newest wins. Not for the conversation views: a
-    /// late bump there took focus back from a row the person had moved
-    /// to (swipe.rs, measured).
+    /// Focus `target`, a control that exists when the render asks for it:
+    /// one already laid out, or one of the conversation views. A control
+    /// made by the asking render itself is [`Self::focus_new_control`]'s,
+    /// which builds on this. The target is set and bumped on the next turn
+    /// as [`Self::focus_key`] does, and bumped once more on the turn after:
+    /// a control's `changed focus-seq` handler sees no change on the first
+    /// value it reads (measured: the first bump after a snackbar was made
+    /// focused nothing, a second one did). It shares `focus_key`'s one
+    /// pending request, so the newest wins. Nothing here asks again after
+    /// those two bumps, which keeps it right for the conversation views: a
+    /// late bump there took focus back from a row the person had moved to
+    /// (swipe.rs, measured).
     fn focus_key_after_draw(&self, target: String) {
         self.marks.app_placed(&target);
         self.app_target.replace(Some(target.clone()));

@@ -1099,6 +1099,95 @@ fn dismiss_by_keyboard(rows: usize, at: usize) -> (View, Vec<i32>) {
     (view, handles)
 }
 
+/// Dismiss on the `at`th of three rows of `model`'s conversation, pressed
+/// by the keyboard through `view`, which may have drawn other models.
+fn dismiss_under(
+    view: &mut View,
+    model: &mut UiModel,
+    alice: &TransportIdentity,
+    at: usize,
+) -> i32 {
+    for n in 1..=3 {
+        read(model, n, alice, "text");
+    }
+    open(view, model, &direct(alice));
+    let handles: Vec<i32> = (0..3).map(|i| handle(view, i)).collect();
+    menu_by_keyboard(view, handles[at]);
+    tab_to(view, &format!("action:{}:1", handles[at]));
+    press_focused(view);
+    let _ = turn(view, model);
+    handles[at + 1]
+}
+
+/// Android makes a fresh model at each change of the service's running
+/// state under the one view; the outcome and the snackbar of its first
+/// Dismiss carry numbers above the model before's, so the outcome's
+/// focus is moved, the snackbar is shown and its words announced, as they
+/// were under the model before (j378). Mutation: the model's snackbar
+/// and outcome ids counted per model from one, or the view's comparison
+/// back to `!=` with them.
+#[test]
+fn a_fresh_models_outcome_and_snackbar_are_shown_though_the_model_before_made_the_same() {
+    let alice = peer();
+    let mut view = view();
+    let mut before = UiModel::new();
+    let next = dismiss_under(&mut view, &mut before, &alice, 1);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("item:{next}"),
+        "control: the first model's outcome moved focus"
+    );
+    let first_outcome = before.outcome().map(|o| o.id);
+
+    let mut model = UiModel::new();
+    view.render(&model);
+    view.forget_window_reports();
+    let next = dismiss_under(&mut view, &mut model, &alice, 1);
+    assert!(view.window().get_snack_shown(), "the snackbar is shown");
+    assert_eq!(
+        view.window().get_snack_text().as_str(),
+        text(UiText::ConfirmDismissed)
+    );
+    assert_eq!(announced(&view), text(UiText::ConfirmDismissed));
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("item:{next}"),
+        "the fresh model's outcome moved focus"
+    );
+    assert!(
+        model.outcome().map(|o| o.id) > first_outcome,
+        "its outcome is newer than the model before's"
+    );
+}
+
+/// A kept model shown again, its outcome already carried out under it and
+/// older than the one carried out since, moves no focus: the stale
+/// request is not applied over where the person is. Mutation: the view's
+/// comparison back to `!=`.
+#[test]
+fn a_kept_models_older_outcome_moves_no_focus_when_it_is_shown_again() {
+    let alice = peer();
+    let mut view = view();
+    let mut kept = UiModel::new();
+    let _ = dismiss_under(&mut view, &mut kept, &alice, 1);
+
+    let mut newer = UiModel::new();
+    view.render(&newer);
+    view.forget_window_reports();
+    let next = dismiss_under(&mut view, &mut newer, &alice, 0);
+    let focus = view.window().get_focus_id().to_string();
+    assert_eq!(focus, format!("item:{next}"), "control: the newer outcome");
+    assert!(kept.outcome().map(|o| o.id) < newer.outcome().map(|o| o.id));
+
+    view.render(&kept);
+    let _ = turn(&mut view, &mut kept);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        focus,
+        "the kept model's carried-out outcome is not applied again"
+    );
+}
+
 #[test]
 fn a_dismiss_by_keyboard_focuses_the_next_rows_first_control() {
     let (view, handles) = dismiss_by_keyboard(3, 1);

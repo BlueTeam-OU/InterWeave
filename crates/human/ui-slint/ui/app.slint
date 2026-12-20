@@ -16,7 +16,7 @@
 
 import { Palette as Style } from "std-widgets.slint";
 import { IdLook, IdSwitch, IdSwitcherView, IdComposer, IdListView, IdentitySwitch, IdentitySwitcher, ComposerAs, YourIdentities } from "identities.slint";
-import { IdTransition, IdentityTransition } from "identities.slint";
+import { IdTransition, IdentityTransition, PressArea, Touch } from "identities.slint";
 
 // What a row's swipe does in one direction (design/2026-10-16-message-
 // swipe.md section 3): `none` when it does nothing that way, and then the
@@ -872,15 +872,9 @@ export global Drawn {
     pure callback spoken(string) -> string;
 }
 
-export global Touch {
-    in property <length> slop: 8px;
-    // The platform's long-press time (Android's
-    // ViewConfiguration.getLongPressTimeout): a press held this long within
-    // the slop opens a message's menu (swipe spec section 4).
-    in property <duration> long-press: 500ms;
-    // The system's animations are off: a press shows no ripple.
-    in property <bool> reduced-motion;
-}
+// `Touch` is declared in identities.slint, beside the press area that
+// reads its slop, and re-exported here for Rust's `generated::Touch`.
+export { Touch } from "identities.slint";
 
 // The most a drawn item spans, in logical px, either way (HUMAN-CHAT.md,
 // Bounds: architect-cto's DECISION 01a1ab12). The desktop's software
@@ -980,40 +974,16 @@ component Ripple inherits Rectangle {
     accessible-role: none;
 }
 
-// A control's touch area: a press is its tap only while the finger stays
-// within the slop of where it went down (swipe spec section 4). A drag
-// that passes it is a swipe or a scroll, whether or not the row offers
-// one, and never presses the control under it -- a drag along a Chats
-// row once opened and read the conversation it crossed (tests/pointer.rs,
-// `a_drag_from_a_rows_button_never_presses_it_and_a_tap_does` and
-// `a_drag_on_a_conversation_row_offering_no_swipe_opens_and_reads_nothing`).
-// Inside a scrolling list the press reaches it about 100 ms late, and a
-// wander out and back before then is not seen: the release is checked
-// too, so only that is still a tap.
-component TapArea inherits TouchArea {
-    callback tapped();
+// A control's touch area: `PressArea` (identities.slint, which holds the
+// rule that a press acts only as a tap within the slop) with the press's
+// feedback drawn over it.
+component TapArea inherits PressArea {
     // The pressed control's corner radius, which its press feedback keeps,
     // and how far its drawn shape sits inside the touch area top and
     // bottom (a chip is drawn 32 px in a 48 px target).
     in property <length> radius;
     in property <length> inset-y;
-    property <bool> drifted;
-    function past-slop() -> bool {
-        abs(self.mouse-x - self.pressed-x) > Touch.slop
-            || abs(self.mouse-y - self.pressed-y) > Touch.slop
-    }
-    pointer-event(event) => {
-        if (event.kind == PointerEventKind.down) {
-            self.drifted = false;
-            FocusMode.keyboard = false;
-        }
-    }
-    moved => {
-        if (self.past-slop()) { self.drifted = true; }
-    }
-    clicked => {
-        if (!self.drifted && !self.past-slop()) { root.tapped(); }
-    }
+    down => { FocusMode.keyboard = false; }
     // A press's feedback (section 7): Material's state layer, on-surface at
     // 10 %, while a tap is still possible, and over it the ripple from the
     // press point -- unless the system's animations are off, when the flat
@@ -4346,7 +4316,7 @@ component IdentityScreen inherits FocusScope {
     if root.page.dialog: Rectangle {
         background: #00000080;
         // A tap outside the dialog is Continue entering, as Back is.
-        TouchArea { clicked => { root.dialog(false); } }
+        PressArea { tapped => { root.dialog(false); } }
         Rectangle {
             width: min(parent.width - 48px, 360px);
             height: dialog-box.preferred-height;
@@ -11648,8 +11618,8 @@ export component AppWindow inherits Window {
                                 // field is: a tap above or below its line of text
                                 // focuses it too. Under the input, which keeps its
                                 // own taps for the cursor.
-                                TouchArea {
-                                    clicked => {
+                                PressArea {
+                                    tapped => {
                                         FocusMode.keyboard = false;
                                         input.focus();
                                     }
@@ -12395,12 +12365,12 @@ export component AppWindow inherits Window {
         }
         // Over everything: a press outside the menu or Details closes it, as
         // Escape does.
-        if root.menu-open || root.details-open || root.chats-menu-open || root.share-open: TouchArea {
+        if root.menu-open || root.details-open || root.chats-menu-open || root.share-open: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 if (root.chats-menu-open) {
                     root.close-chats-menu();
@@ -12512,12 +12482,12 @@ export component AppWindow inherits Window {
         // The card editor's overflow menu (cards section 5.2), under its
         // button at the pane's top end. Escape or a press outside closes
         // it, focus back on its button.
-        if root.own-menu-open && root.own-overflow-shown: TouchArea {
+        if root.own-menu-open && root.own-overflow-shown: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 root.close-own-menu();
             }
@@ -12570,12 +12540,12 @@ export component AppWindow inherits Window {
         // button. Delete contact deletes at once: the page closes to the
         // list, focus goes where the delete puts it (the list's first row,
         // section 9's focus table), and the snackbar offers the Undo.
-        if root.contact-menu-open && root.cards-page == CardsPage.contact: TouchArea {
+        if root.contact-menu-open && root.cards-page == CardsPage.contact: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 root.close-contact-menu();
             }
@@ -12619,12 +12589,12 @@ export component AppWindow inherits Window {
         // and out of the Tab order, Escape, Back and the scrim do nothing,
         // and Remove shows its progress, named IdentityRemoving. Tab goes
         // round inside it.
-        if root.id-remove.open: TouchArea {
+        if root.id-remove.open: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 if (!root.id-remove.running) { root.id-remove-cancel(); }
             }
@@ -12769,12 +12739,12 @@ export component AppWindow inherits Window {
         // confirm, one a line. Focus opens on Cancel, so Enter alone never
         // replaces; Escape, Back and the scrim cancel; Tab goes round
         // inside it.
-        if root.id-replace.open: TouchArea {
+        if root.id-replace.open: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 root.id-replace-cancel();
             }
@@ -12991,12 +12961,12 @@ export component AppWindow inherits Window {
         // out. Focus opens on its first item; an item chosen, Escape, Back or a
         // tap outside closes it. Its items keep the focus keys the row's
         // buttons had, so the view's focus rules read focus here as the row's.
-        if root.row-menu >= 0: TouchArea {
+        if root.row-menu >= 0: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 root.close-row-menu();
             }
@@ -13097,12 +13067,12 @@ export component AppWindow inherits Window {
         // labels -- Accept and Decline, or Close alone -- then Copy PeerId; no
         // Show source, since a card has no markdown source (design section
         // 5.4.4). Placed and closed as a message's menu is.
-        if root.card-menu >= 0: TouchArea {
+        if root.card-menu >= 0: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 root.close-card-menu();
             }
@@ -13178,12 +13148,12 @@ export component AppWindow inherits Window {
         // (#304 F4 at 3b19110a): the question with its exact PeerId and what
         // follows, "Do not change" focused, and a button naming the act. A
         // tap on the scrim, Escape and Back are "Do not change".
-        if root.trust-page && root.has-pending: TouchArea {
+        if root.trust-page && root.has-pending: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 root.trust-cancel();
             }
@@ -13283,12 +13253,12 @@ export component AppWindow inherits Window {
         // round inside the page. Enter in the field presses Join; Escape,
         // the back arrow and the scrim close it, except while its Join
         // runs, when the model keeps it open. Focus is asked by Rust.
-        if root.join-page.open && !root.narrow: TouchArea {
+        if root.join-page.open && !root.narrow: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 if (root.join-page.closes) { root.join-close(); }
             }
@@ -13557,12 +13527,12 @@ export component AppWindow inherits Window {
         // scrim end the Move with nothing changed, focus as F33 gives it;
         // once Move is pressed the dialog is inert until it is answered.
         // Tab goes round inside each.
-        if root.move-dialog.open: TouchArea {
+        if root.move-dialog.open: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 if (!root.move-dialog.pressed) { root.move-cancel(root.move-dialog.id); }
             }
@@ -13834,12 +13804,12 @@ export component AppWindow inherits Window {
         // and out of the Tab order, Escape, Back and the scrim do nothing,
         // and Leave shows its progress, named Leaving. Tab goes round
         // inside it.
-        if root.leave-dialog.open: TouchArea {
+        if root.leave-dialog.open: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 if (!root.leave-dialog.running) { root.leave-cancel(); }
             }
@@ -14108,12 +14078,12 @@ export component AppWindow inherits Window {
         // a basic dialog over a scrim; focus opens on Continue editing, and
         // Escape, Back and the scrim are Continue editing. Tab stays on its two
         // buttons.
-        if root.own-discard-open: TouchArea {
+        if root.own-discard-open: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 root.keep-editing();
             }
@@ -14208,12 +14178,12 @@ export component AppWindow inherits Window {
         // OK only. Escape, Back and the scrim close it with nothing changed;
         // OK acknowledges (section 5). Focus opens on OK after a key's
         // Details, on the title after a screen reader's or a tap (section 6).
-        if root.migrated-open: TouchArea {
+        if root.migrated-open: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => {
+            tapped => {
                 FocusMode.keyboard = false;
                 root.close-migrated();
             }
@@ -15164,12 +15134,12 @@ export component RefusalWindow inherits Window {
             }
         }
         // The scrim: a press outside the confirmation is Cancel.
-        if root.dialog-open: TouchArea {
+        if root.dialog-open: PressArea {
             x: 0;
             y: 0;
             width: root.width;
             height: root.height;
-            clicked => { root.dialog-cancel(); }
+            tapped => { root.dialog-cancel(); }
             Rectangle { background: #00000052; }
         }
         if root.dialog-open: FocusScope {

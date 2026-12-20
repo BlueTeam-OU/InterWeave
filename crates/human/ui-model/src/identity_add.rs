@@ -385,12 +385,11 @@ impl AddForm {
     }
 
     fn ask_focus(&mut self, to: AddFocus) {
-        let seq = self.focus.map_or(1, |(seq, _)| seq.wrapping_add(1));
-        self.focus = Some((seq, to));
+        self.focus = Some((crate::mark::next_mark(), to));
     }
 
-    /// The newest focus request, by its count: a view moves focus once
-    /// per count.
+    /// The newest focus request, by its mark: a view moves focus once
+    /// per mark, for one above the last it carried out.
     #[must_use]
     pub const fn focus_request(&self) -> Option<(u64, AddFocus)> {
         self.focus

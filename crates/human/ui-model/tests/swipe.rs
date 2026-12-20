@@ -1271,6 +1271,39 @@ fn a_kept_or_unkept_rows_snackbar_closing_names_that_row() {
     assert_eq!(closed_since(&model, before).1, FocusTarget::Item(a));
 }
 
+/// A view outlives the models it draws, so an id it sends back -- a
+/// snackbar's close or Undo -- may name a snackbar of another model. Ids
+/// come from one process-wide sequence, so such an id matches nothing of a
+/// fresh model's: its own snackbar stays up with its Undo.
+/// Mutation: the snackbar ids counted per model from one.
+#[test]
+fn another_models_snackbar_id_closes_nothing_of_a_fresh_model() {
+    let p = peer();
+    let hide_one = |model: &mut UiModel| {
+        let a = read(model, &p, 1, 1);
+        let _ = read(model, &p, 2, 2);
+        model.hide(a);
+        snack_id(model)
+    };
+    let mut before = UiModel::new();
+    let old = hide_one(&mut before);
+    let mut fresh = UiModel::new();
+    let own = hide_one(&mut fresh);
+    assert_ne!(old, own, "the ids of two models differ");
+    assert!(own > old, "the fresh model's is the newer");
+
+    fresh.snackbar_closed(old);
+    assert_eq!(fresh.snackbar().map(|s| s.id), Some(own), "not closed");
+    assert!(fresh.undo_closed().is_none(), "no closing named");
+    assert_eq!(fresh.undo(old), None, "and no Undo taken by it");
+    assert!(
+        fresh.snackbar().is_some_and(|s| s.undo),
+        "the Undo is still offered"
+    );
+    fresh.snackbar_closed(own);
+    assert!(fresh.snackbar().is_none(), "its own id closes it");
+}
+
 #[test]
 fn a_removed_rows_snackbar_closing_names_its_place() {
     let p = peer();

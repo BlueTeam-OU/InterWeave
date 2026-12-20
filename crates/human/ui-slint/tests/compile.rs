@@ -654,3 +654,142 @@ fn the_focus_scope_scan_refuses_a_scope_that_takes_a_press() {
     let unread = ["FocusScope { focus-on-click: false; }"];
     assert_eq!(focus_scope_scan(&unread).1.len(), 1);
 }
+
+/// `clicked` is bound in exactly one element of the views: `PressArea`'s
+/// definition in identities.slint, which acts on a press only as a tap
+/// released within the slop of where it went down. Slint turns a touch the
+/// system cancels (Android's Back gesture) into a release, so a plain
+/// `TouchArea { clicked => ... }` anywhere else acts on a cancelled drag;
+/// every press-to-act area is a `PressArea`, or a `TapArea`, which
+/// inherits it and draws the press. What a drag from each does is tested
+/// in tests/pointer.rs and tests/identities.rs. The scan reads
+/// `clicked =>`, `clicked() =>` and `clicked <=>`, on a line of its own or
+/// in a one-line element. Mutation: a plain `clicked => { ... }` put on
+/// any `TouchArea`, or a `PressArea`'s `tapped =>` turned back to
+/// `clicked =>`.
+#[test]
+fn clicked_is_bound_in_one_element_only() {
+    let mut in_base = 0_usize;
+    let mut users = 0_usize;
+    for file in ["ui/app.slint", "ui/identities.slint"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let source = std::fs::read_to_string(&path).expect("a view");
+        let lines: Vec<&str> = source.lines().collect();
+        let (base, found, refused) = clicked_scan(&lines);
+        assert!(
+            refused.is_empty(),
+            "{file}: `clicked` bound outside the press area:\n{}",
+            refused.join("\n")
+        );
+        in_base += base;
+        users += found;
+    }
+    assert_eq!(in_base, 1, "`clicked` is bound once, in PressArea");
+    // A floor, the count when this was written (30) less a margin of 4: a
+    // scan that stops finding the press areas' users fails rather than
+    // checks nothing.
+    assert!(users >= 26, "the scan found only {users} press areas");
+}
+
+/// The `clicked` bindings in the press area's definition, the elements
+/// naming `PressArea` or `TapArea` (not a definition inheriting one), and
+/// each `clicked` binding anywhere else, by line.
+fn clicked_scan(lines: &[&str]) -> (usize, usize, Vec<String>) {
+    let mut in_base = 0_usize;
+    let mut users = 0_usize;
+    let mut refused = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let code = code_of(line);
+        for name in ["PressArea", "TapArea"] {
+            users += code
+                .match_indices(name)
+                .filter(|(from, _)| {
+                    let before = &code[..*from];
+                    let word = !before.ends_with(|c: char| c.is_alphanumeric() || c == '-');
+                    word && !before.trim_end().ends_with("inherits")
+                        && code[from + name.len()..].trim_start().starts_with('{')
+                })
+                .count();
+        }
+        for (from, _) in code.match_indices("clicked") {
+            let before = &code[..from];
+            let alone = before.is_empty()
+                || before.ends_with(|c: char| c.is_whitespace() || c == '{' || c == ';');
+            let after = code[from + 7..].trim_start();
+            let after = after.strip_prefix("()").unwrap_or(after).trim_start();
+            if !alone || !(after.starts_with("=>") || after.starts_with("<=>")) {
+                continue;
+            }
+            let opening = if before.trim().is_empty() {
+                element_start(lines, at).map(|open| code_of(lines[open]))
+            } else {
+                Some(before.to_owned())
+            };
+            if opening.is_some_and(|open| open.contains("component PressArea inherits")) {
+                in_base += 1;
+            } else {
+                refused.push(format!("{}: {}", at + 1, line.trim()));
+            }
+        }
+    }
+    (in_base, users, refused)
+}
+
+/// The scan counts the press area's own `clicked` and its users, and
+/// refuses a one-line `TouchArea { clicked => ... }`, a multi-line one, one
+/// under `if cond:`, a `clicked() =>`, a `clicked <=>` alias and a binding
+/// in a component that is not the press area, and passes a comment and a
+/// string holding the words.
+#[test]
+fn the_clicked_scan_refuses_a_press_that_acts_on_a_cancelled_drag() {
+    let base = [
+        "export component PressArea inherits TouchArea {",
+        "    clicked => {",
+        "        if (!self.drifted) { root.tapped(); }",
+        "    }",
+        "}",
+        "component TapArea inherits PressArea {",
+        "}",
+        "PressArea { tapped => { root.go(); } }",
+        "if root.open: TapArea {",
+        "    // clicked => { root.go(); }",
+        "    accessible-label: \"clicked => x\";",
+        "}",
+    ];
+    assert_eq!(clicked_scan(&base), (1, 2, Vec::new()));
+    let one_line = ["Foo {", "    TouchArea { clicked => { root.go(); } }", "}"];
+    assert_eq!(
+        clicked_scan(&one_line).2,
+        vec!["2: TouchArea { clicked => { root.go(); } }".to_owned()]
+    );
+    let multi = [
+        "Foo {",
+        "    TouchArea {",
+        "        clicked => {",
+        "        }",
+        "    }",
+        "}",
+    ];
+    assert_eq!(clicked_scan(&multi).2, vec!["3: clicked => {".to_owned()]);
+    let conditional = [
+        "if root.open: TouchArea {",
+        "    width: root.width;",
+        "    clicked => { root.close(); }",
+        "}",
+    ];
+    assert_eq!(
+        clicked_scan(&conditional).2,
+        vec!["3: clicked => { root.close(); }".to_owned()]
+    );
+    let call_form = ["Foo {", "    clicked() => { }", "}"];
+    assert_eq!(clicked_scan(&call_form).2.len(), 1);
+    let alias = ["Foo {", "    clicked <=> root.go;", "}"];
+    assert_eq!(clicked_scan(&alias).2.len(), 1);
+    let elsewhere = [
+        "component Other inherits TouchArea {",
+        "    clicked => { }",
+        "}",
+    ];
+    assert_eq!(clicked_scan(&elsewhere).0, 0);
+    assert_eq!(clicked_scan(&elsewhere).2.len(), 1);
+}
