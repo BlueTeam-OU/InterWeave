@@ -3574,7 +3574,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     identity in use. No
     recorded method
     yet takes an identity's endpoint out of the list and deletes its key
-    file by something other than this client while a Share is held;
+    file by something other than this client while the switch waits;
     these four runs are blocked, not passed, until rust-ui-dev-02 names
     one. No
     recorded method yet makes a replacement finish while a Share is
