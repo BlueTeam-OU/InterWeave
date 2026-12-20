@@ -1232,7 +1232,9 @@ card only when you share it with them."). When a share sheet shows a
 Share running at the moment the replacement finishes, the switch waits
 until that Share answers, and after a Share that sent nothing it waits until the sheet
 closes (cards §5.3, "A replacement that finishes while Share runs",
-j367). The line is that session's: it is
+j367); when the identity in front leaves the held list while the
+switch waits, the switch is carried out at that leaving, in one change,
+the default never in front between (cards §5.3, j369). The line is that session's: it is
 not stored, and after an added identity's step 5 nothing stored names
 the old one (REPLY 01a20525, Q-link), so once the page is left, or
 the app restarts, it does not show again; the list below does.
