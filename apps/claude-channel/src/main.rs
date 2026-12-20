@@ -687,31 +687,55 @@ mod unix {
 
         /// An overlay a release before Stage 22 wrote, naming an endpoint
         /// by the label a configured entry carries as its alias, parses:
-        /// the refusal says `label_member`, not `parse`, and names no
-        /// label.
+        /// the start the bridge makes over that file, through the loader
+        /// it calls, is refused `label_member`, not `parse`, and names no
+        /// label. The two members such a release wrote, `enabled` and
+        /// `default` (ENDPOINTS.md), are the only two the loader raises
+        /// it for.
         #[test]
         fn a_label_member_is_its_own_class_and_names_no_label() {
-            use interweave_profile_config::endpoint_overlay::OverlayMember;
+            use interweave_profile_config::TrustBoundary;
+            use interweave_profile_config::endpoint_overlay::ENDPOINT_OVERLAY_FILE;
+            use std::os::unix::fs::PermissionsExt as _;
             let loaded = profile(&endpoints());
-            let make = || EndpointOverlayError::LabelMember {
-                label: "claude".to_owned(),
-                member: OverlayMember::Inbound,
-            };
-            assert_eq!(overlay_error_class(&make()), "label_member");
-            let refused = local_endpoint(
-                EndpointSelector::Alias(EndpointAlias::parse("claude").expect("alias")),
-                Ok(&loaded),
-                |_| Err(make()),
-            )
-            .expect_err("refused");
-            assert_eq!(refused.class, "endpoint_alias");
-            assert!(
-                refused.reason.contains("(label_member)"),
-                "{}",
-                refused.reason
-            );
-            assert!(!refused.reason.contains("parse"), "{}", refused.reason);
-            assert!(!refused.reason.contains("claude"), "{}", refused.reason);
+            for text in [
+                r#"{"enabled":{"claude":false}}"#,
+                r#"{"enabled":{},"default":"claude"}"#,
+            ] {
+                let dir = tempfile::Builder::new()
+                    .permissions(std::fs::Permissions::from_mode(0o700))
+                    .tempdir()
+                    .expect("tempdir");
+                let path = dir.path().join(ENDPOINT_OVERLAY_FILE);
+                std::fs::write(&path, text).expect("written");
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                    .expect("chmod");
+                let refused = local_endpoint(
+                    EndpointSelector::Alias(EndpointAlias::parse("claude").expect("alias")),
+                    Ok(&loaded),
+                    |configured| {
+                        EndpointOverlay::read_within(&path, configured, &TrustBoundary::root())
+                            .map(|(overlay, _normalised)| overlay)
+                    },
+                )
+                .expect_err(text);
+                assert_eq!(refused.class, "endpoint_alias", "{text}");
+                assert!(
+                    refused.reason.contains("(label_member)"),
+                    "{text}: {}",
+                    refused.reason
+                );
+                assert!(
+                    !refused.reason.contains("parse"),
+                    "{text}: {}",
+                    refused.reason
+                );
+                assert!(
+                    !refused.reason.contains("claude"),
+                    "{text}: {}",
+                    refused.reason
+                );
+            }
         }
 
         /// Each refusal the overlay's sets and added entries bring
