@@ -109,10 +109,12 @@ pub struct Connect {
     /// return was changed under the page, and is said then.
     opener: Option<(ConnectFocus, Option<ConnectLine>)>,
     focus: Option<ConnectFocus>,
+    /// The mark of the newest focus request ([`crate::mark::next_mark`]),
+    /// zero while none was asked.
     focuses: u64,
-    /// Bumped at each return whose page did something §5.1 counts, its
-    /// words unchanged included, or under which the line changed; and at
-    /// each late read that changes the line with no page up.
+    /// A new mark at each return whose page did something §5.1 counts,
+    /// its words unchanged included, or under which the line changed; and
+    /// at each late read that changes the line with no page up.
     said: u64,
 }
 
@@ -150,7 +152,8 @@ impl Connect {
             .collect()
     }
 
-    /// Where focus is asked to go, and a count that changes with each ask.
+    /// Where focus is asked to go, and the mark of the newest ask: zero
+    /// before any, and above every earlier mark, of any model, after.
     #[must_use]
     pub const fn focus(&self) -> (Option<ConnectFocus>, u64) {
         (self.focus, self.focuses)
@@ -160,7 +163,7 @@ impl Connect {
         self.opener = Some((from, self.line()));
     }
 
-    /// A count bumped each time the line is to be said, once per bump,
+    /// A mark renewed each time the line is to be said, once per mark,
     /// after focus lands (§5.1, §8): at a return whose page did something
     /// §5.1 counts -- an add counted, a Show that drew this device's
     /// addresses, or a trust decided in step two -- its words unchanged
@@ -204,7 +207,7 @@ impl Connect {
         self.confirm(trust);
         // Said for what the page did, or for a line changed under it.
         if counted || page.is_some_and(|(_, then)| then != self.line()) {
-            self.said += 1;
+            self.said = crate::mark::next_mark();
         }
         let Some((opener, _)) = page else {
             return;
@@ -229,7 +232,7 @@ impl Connect {
         let before = self.line();
         self.confirm(trust);
         if self.opener.is_none() && self.line() != before {
-            self.said += 1;
+            self.said = crate::mark::next_mark();
         }
     }
 
@@ -248,7 +251,7 @@ impl Connect {
 
     fn ask_focus(&mut self, focus: ConnectFocus) {
         self.focus = Some(focus);
-        self.focuses += 1;
+        self.focuses = crate::mark::next_mark();
     }
 }
 

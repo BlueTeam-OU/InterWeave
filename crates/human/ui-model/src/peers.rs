@@ -774,9 +774,9 @@ struct AddPage {
 mod note_slot {
     use super::AddNote;
 
-    /// The add page's note and a count of every set of one, so the same
-    /// note set twice is still news to the view. The fields are private
-    /// to this module, so writing the note past the count does not
+    /// The add page's note and a mark renewed at every set of one, so the
+    /// same note set twice is still news to the view. The fields are private
+    /// to this module, so writing the note past the mark does not
     /// compile. Replacing a page's whole slot would still get round it.
     #[derive(Debug, Clone, Default, PartialEq, Eq)]
     pub(super) struct NoteSlot {
@@ -787,7 +787,7 @@ mod note_slot {
     impl NoteSlot {
         pub(super) fn set(&mut self, note: AddNote) {
             self.note = Some(note);
-            self.sets = self.sets.wrapping_add(1);
+            self.sets = crate::mark::next_mark();
         }
 
         /// The note gone; the count stays, so the next set is news.
@@ -809,16 +809,16 @@ mod note_slot {
         use super::{AddNote, NoteSlot};
 
         #[test]
-        fn a_note_set_after_a_clear_is_counted_on_from_before_it() {
+        fn a_note_set_after_a_clear_is_marked_above_the_one_before_it() {
             let mut slot = NoteSlot::default();
+            assert_eq!(slot.sets(), 0, "none set yet");
             slot.set(AddNote::AddressNeeded);
+            let first = slot.sets();
             slot.clear();
-            assert_eq!((slot.get(), slot.sets()), (None, 1));
+            assert_eq!((slot.get(), slot.sets()), (None, first));
             slot.set(AddNote::AddressNeeded);
-            assert_eq!(
-                (slot.get(), slot.sets()),
-                (Some(&AddNote::AddressNeeded), 2)
-            );
+            assert_eq!(slot.get(), Some(&AddNote::AddressNeeded));
+            assert!(slot.sets() > first, "the same note set again is news");
         }
     }
 }
@@ -837,7 +837,7 @@ pub struct Peers {
     /// the step reads the set itself (§5.2, §5.3), as a row's does, once
     /// nothing else is asked ([`Self::take_trust_read`]).
     trust_read_owed: bool,
-    /// Bumped when the trust line's Try again failed with the line still
+    /// A new mark when the trust line's Try again failed with the line still
     /// on show: said again, its words perhaps unchanged (§8).
     trust_line_said: u64,
     /// The lines of an add whose page Back closed while it was on its way:
@@ -862,7 +862,7 @@ pub struct Peers {
     focus_by: FocusBy,
     /// A row's own Remove or Undo decided by a read with no focus asked:
     /// where focus goes if it is on that row, else it stays (section 8),
-    /// and a count that changes with each.
+    /// and a mark renewed with each.
     read_back: Option<RowReadBack>,
     read_backs: u64,
     /// The rows in the order last drawn, a row a read dropped kept at its
@@ -2698,7 +2698,7 @@ impl Peers {
                 let asked = self.decide_keeping_focus(change, kept, trust);
                 if kept && let (Some(row), Some(focus)) = (row, asked) {
                     self.read_back = Some(RowReadBack { row, focus });
-                    self.read_backs = self.read_backs.wrapping_add(1);
+                    self.read_backs = crate::mark::next_mark();
                 }
             }
         }
@@ -2805,7 +2805,7 @@ impl Peers {
                 match self.trust_line(trust) {
                     None => self.ask_focus(PeersFocus::Title),
                     Some(TrustLine::Unread { retry: true }) => {
-                        self.trust_line_said = self.trust_line_said.wrapping_add(1);
+                        self.trust_line_said = crate::mark::next_mark();
                         self.ask_focus(PeersFocus::TrustRetry);
                     }
                     Some(_) => self.ask_focus(PeersFocus::TrustLine),
@@ -2964,7 +2964,7 @@ impl Peers {
 
     fn say(&mut self, snack: PeersSnack) {
         self.snack = Some(snack);
-        self.snacks = self.snacks.wrapping_add(1);
+        self.snacks = crate::mark::next_mark();
     }
 
     /// Whether the snackbar on show is the unknown change's own line.
@@ -3061,7 +3061,7 @@ impl Peers {
             return;
         }
         self.focus = Some(focus);
-        self.focuses = self.focuses.wrapping_add(1);
+        self.focuses = crate::mark::next_mark();
         self.focus_by = FocusBy::Act;
     }
 
@@ -3270,7 +3270,7 @@ impl Peers {
         self.page.as_ref().map_or("", |p| p.field.as_str())
     }
 
-    /// The add page's note and a count bumped at every note set: the same
+    /// The add page's note and a mark renewed at every note set: the same
     /// note set again is said again.
     #[must_use]
     pub fn add_note_said(&self) -> (Option<&AddNote>, u64) {
@@ -3318,7 +3318,7 @@ impl Peers {
         })
     }
 
-    /// A count that changes each time the trust line's Try again failed
+    /// A mark renewed each time the trust line's Try again failed
     /// with the line still on show, for a view to say the line again.
     #[must_use]
     pub const fn trust_line_said(&self) -> u64 {
@@ -3334,14 +3334,14 @@ impl Peers {
         self.in_flight.is_some() || self.check.is_some() || self.orphan.is_some()
     }
 
-    /// The snackbar, and a count that changes with each.
+    /// The snackbar, and a mark renewed with each.
     #[must_use]
     pub const fn snack(&self) -> (Option<&PeersSnack>, u64) {
         (self.snack.as_ref(), self.snacks)
     }
 
     /// The last row's own read back that left focus to the view, on what
-    /// is drawn now, and a count that changes with each.
+    /// is drawn now, and a mark renewed with each.
     #[must_use]
     pub fn read_back(&self) -> (Option<RowReadBack>, u64) {
         let back = self.read_back.as_ref().map(|b| RowReadBack {
@@ -3351,8 +3351,9 @@ impl Peers {
         (back, self.read_backs)
     }
 
-    /// Where focus is asked to go, on what is drawn now, and a count that
-    /// changes with each request.
+    /// Where focus is asked to go, on what is drawn now, and the mark of
+    /// the newest request: zero before any, and above every earlier mark,
+    /// of any model, after.
     #[must_use]
     pub fn focus(&self) -> (Option<PeersFocus>, u64) {
         (

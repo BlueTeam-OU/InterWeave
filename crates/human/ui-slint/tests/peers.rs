@@ -4213,3 +4213,385 @@ fn bar_tab_order_peers_is_the_same_right_to_left() {
         &["close-peers", "peers-title"],
     );
 }
+
+/// Time for a focus the page asked to land.
+fn settle_peers_focus() {
+    for _ in 0..12 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(35));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+/// Peers from the app options under a fresh model -- Android makes one at
+/// each change of the service's running state -- takes focus on its title
+/// as it does under the first model: the fresh model's focus mark is
+/// above the one the model before asked by, as every model's marks come
+/// from one process-wide sequence (identities'
+/// `a_fresh_models_first_focus_request_is_carried_out`, j378).
+/// Mutation: Peers' `ask_focus` counting per model from one.
+#[test]
+fn peers_under_a_fresh_model_takes_focus_on_its_title() {
+    let mut view = view();
+    let mut before = UiModel::new();
+    let me = peer();
+    open_peers(&mut view, &mut before, &me, &[], &[]);
+    settle_peers_focus();
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "peers-title",
+        "control: the first model"
+    );
+    let asked = before.peers().focus().1;
+    view.window().invoke_close_peers();
+    let _ = intents(&mut view, &mut before);
+    settle_peers_focus();
+    assert!(!view.window().get_peers_page(), "control: Peers closed");
+
+    let mut model = UiModel::new();
+    view.render(&model);
+    view.forget_window_reports();
+    view.render(&model);
+    open_peers(&mut view, &mut model, &me, &[], &[]);
+    settle_peers_focus();
+    assert_eq!(view.window().get_focus_id().as_str(), "peers-title");
+    assert!(
+        model.peers().focus().1 > asked,
+        "the fresh model's is newer"
+    );
+}
+
+/// A kept Peers model, shown again after a newer one has asked focus, moves
+/// no focus: its mark is non-zero -- it asked once, and that request was
+/// carried out -- but below the one the view carried out last.
+/// Mutation: the view's comparison back to `!=` (`peers.rs`, `fresh`) --
+/// focus goes to the title again.
+#[test]
+fn a_kept_peers_models_older_focus_request_moves_no_focus() {
+    let mut view = view();
+    let me = peer();
+    let mut kept = UiModel::new();
+    open_peers(&mut view, &mut kept, &me, &[], &[]);
+    settle_peers_focus();
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "peers-title",
+        "control: the kept model's request is carried out"
+    );
+    view.window().invoke_close_peers();
+    let _ = intents(&mut view, &mut kept);
+    settle_peers_focus();
+
+    let mut newer = UiModel::new();
+    view.render(&newer);
+    open_peers(&mut view, &mut newer, &me, &[], &[]);
+    settle_peers_focus();
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "peers-title",
+        "control: the newer model's request is carried out"
+    );
+    let (older, newest) = (kept.peers().focus().1, newer.peers().focus().1);
+    assert!(0 < older && older < newest, "control: {older} < {newest}");
+
+    // The person moves on; the kept model is drawn again under the open
+    // page.
+    let window = view.window();
+    window.set_focus_target("add-address".into());
+    window.set_focus_seq(window.get_focus_seq().wrapping_add(1));
+    settle_peers_focus();
+    assert_eq!(view.window().get_focus_id().as_str(), "add-address");
+    view.render(&kept);
+    settle_peers_focus();
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "add-address",
+        "the kept model's carried-out request is not applied again"
+    );
+}
+
+/// Undo done puts focus on the row it brought back (design section 5.7's
+/// Undo row, section 8): Tab to the snackbar's Undo and Enter, its answer
+/// given, and the row the answer lists again holds focus. Mutation: the
+/// model's `undone` asking no focus fails it. What it cannot see: the
+/// desktop event loop passing both focus bumps before the new row exists,
+/// which the testing backend never does -- desktop-e2e `peers_undo.rs`
+/// holds that.
+#[test]
+fn an_undo_done_focuses_the_row_it_brought_back() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let menu = fill(text(UiText::PeerMenu), &[("peer", &short_peer(a.as_str()))]);
+    press(&view, &menu);
+    press(&view, text(UiText::RemoveAddress));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::RemoveAddress(at(&a))]
+    );
+    model.address_removed(
+        &at(&a),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList {
+                addresses: vec![added(&b)],
+            }),
+        }),
+    );
+    view.render(&model);
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+    // The person Tabs to Undo and presses Enter on it.
+    let key = |view: &View, k: slint::platform::Key| {
+        let text: slint::SharedString = k.into();
+        let window = view.window().window();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+        slint::platform::update_timers_and_animations();
+    };
+    for _ in 0..30 {
+        if view.window().get_focus_id().as_str() == "peers-snack-action" {
+            break;
+        }
+        key(&view, slint::platform::Key::Tab);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert_eq!(view.window().get_focus_id().as_str(), "peers-snack-action");
+    key(&view, slint::platform::Key::Return);
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::AddAddresses(vec![at(&a)])]
+    );
+    model.addresses_added(
+        &[at(&a)],
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added {
+                peer: Some(a.clone()),
+            },
+            list: Ok(AddressList {
+                addresses: vec![added(&a), added(&b)],
+            }),
+        }),
+    );
+    let _ = intents(&mut view, &mut model);
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+    view.render(&model);
+    assert!(
+        !view.window().get_peers_snack_shown(),
+        "as Undo done: no snackbar"
+    );
+    let id = view.window().get_focus_id();
+    assert!(
+        id.starts_with("row:"),
+        "focus on the row brought back, not {id:?}"
+    );
+    let ring = common::shown_ring(view.window());
+    assert!(ring.is_some(), "a ring drawn on it");
+}
+
+/// The window's two announcement slots as they stand: each announcement
+/// swaps them, so a render that said nothing leaves them as they were.
+fn announcement_slots(view: &View) -> [String; 2] {
+    [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ]
+}
+
+/// A model made after the page was opened, as `open_peers` leaves one: both
+/// lists read in.
+fn peers_read(me: &TransportIdentity, rows: &[PeerAddress]) -> UiModel {
+    let mut model = UiModel::new();
+    let _ = model.trust_settings_mut().opened();
+    model.trust_settings_mut().read(Ok(TrustList {
+        local_peer: Some(me.clone()),
+        allowed: Vec::new(),
+    }));
+    model.addresses_read(Ok(AddressList {
+        addresses: rows.to_vec(),
+    }));
+    model
+}
+
+/// `act` under a kept model and then under a newer one, as models of one
+/// identity are made under one view; then the kept model drawn again and
+/// the newer one once more. Each said what `act` makes it say, once: the
+/// renders after say nothing, for the view's marks are the highest it has
+/// seen, not the last.
+fn kept_models_say_nothing_twice(rows: &[PeerAddress], act: impl Fn(&mut View, &mut UiModel)) {
+    let mut view = view();
+    let me = peer();
+    let mut kept = UiModel::new();
+    open_peers(&mut view, &mut kept, &me, &[], rows);
+    let before = announcement_slots(&view);
+    act(&mut view, &mut kept);
+    assert_ne!(
+        announcement_slots(&view),
+        before,
+        "control: the kept said it"
+    );
+    let mut newer = peers_read(&me, rows);
+    view.render(&newer);
+    let before = announcement_slots(&view);
+    act(&mut view, &mut newer);
+    let heard = announcement_slots(&view);
+    assert_ne!(heard, before, "control: the newer said it");
+
+    view.render(&kept);
+    assert_eq!(
+        announcement_slots(&view),
+        heard,
+        "the kept model said nothing"
+    );
+    view.render(&newer);
+    assert_eq!(announcement_slots(&view), heard, "nor the newer, again");
+}
+
+/// A note under the field said under a kept model is not said again when
+/// that model is drawn after a newer one's, nor is the newer one's said
+/// twice. Mutation: `note_seen` assigned the model's count instead of
+/// raised to it (`peers.rs`).
+#[test]
+fn a_kept_peers_models_older_note_does_not_lower_what_the_view_has_said() {
+    kept_models_say_nothing_twice(&[], |view, model| {
+        let _ = model.peers_input(PeersInput::OpenAdd);
+        view.render(model);
+        let _ = model.peers_input(PeersInput::Add);
+        view.render(model);
+    });
+}
+
+/// The trust line said again under a kept model is not said again when
+/// that model is drawn after a newer one's. Mutation: `trust_line_seen`
+/// assigned the model's mark instead of raised to it (`peers.rs`).
+#[test]
+fn a_kept_peers_models_older_trust_line_does_not_lower_what_the_view_has_said() {
+    use interweave_human_client_api::TrustProblem;
+    let a = peer();
+    kept_models_say_nothing_twice(&[added(&a)], |view, model| {
+        let settle = |view: &mut View, model: &mut UiModel| {
+            view.render(model);
+            for _ in 0..2 {
+                i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+            }
+            view.render(model);
+        };
+        let _ = model.trust_settings_mut().opened();
+        model
+            .trust_settings_mut()
+            .read(Err(TrustProblem::Unavailable));
+        settle(view, model);
+        assert_eq!(
+            model.peers_input(PeersInput::TrustReadAgain),
+            vec![Intent::ReadTrust]
+        );
+        model
+            .trust_settings_mut()
+            .read(Err(TrustProblem::Unavailable));
+        let _ = model.peers_turn();
+        settle(view, model);
+    });
+}
+
+/// A snackbar announced under a kept model is not announced again when that
+/// model is drawn after a newer one's. Mutation: `snack_seen` assigned the
+/// model's count instead of raised to it (`peers.rs`).
+#[test]
+fn a_kept_peers_models_older_snackbar_does_not_lower_what_the_view_has_said() {
+    let a = peer();
+    kept_models_say_nothing_twice(&[added(&a)], |view, model| {
+        let _ = model.peers_input(PeersInput::Remove(at(&a)));
+        model.address_removed(
+            &at(&a),
+            Ok(AddressAnswer {
+                outcome: AddressOutcome::Removed,
+                list: Ok(AddressList::default()),
+            }),
+        );
+        view.render(model);
+        assert!(view.window().get_peers_snack_shown(), "control: drawn");
+    });
+}
+
+/// A removal's read back, said to the view under a kept model, is not
+/// carried out again when that model is drawn after a newer one's: focus
+/// the person put on the row's own control stays, though the newer model's
+/// read back is for that row. Mutation: `read_back_seen` assigned the
+/// model's mark instead of raised to it (`peers.rs`) -- focus goes to the
+/// row's menu button again.
+#[test]
+fn a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_out() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let settle = |view: &mut View, model: &mut UiModel| {
+        view.render(model);
+        for _ in 0..3 {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+        }
+        view.render(model);
+    };
+    let handle_of = |view: &View, address: &str| {
+        let rows = view.window().get_peer_rows();
+        (0..rows.row_count())
+            .filter_map(|i| rows.row_data(i))
+            .find(|r| r.address.as_str() == address)
+            .expect("the row")
+            .handle
+    };
+    let (me, a, b) = (peer(), peer(), peer());
+    let rows = [added(&a), added(&b)];
+    // B's removal, unconfirmed, its snackbar gone and the read that
+    // follows listing the row: the read back puts focus on B's menu.
+    let removed_and_read_back = |view: &mut View, model: &mut UiModel| {
+        let _ = model.peers_input(PeersInput::Remove(at(&b)));
+        model.address_removed(
+            &at(&b),
+            Err(AddressChangeFailure::Unconfirmed(
+                AddressProblem::Unavailable,
+            )),
+        );
+        let _ = model.peers_turn();
+        model.addresses_read(Err(AddressProblem::Unavailable));
+        settle(view, model);
+        let id = view.window().get_peers_snack_id();
+        view.window().invoke_peers_snack_closed(id);
+        let _ = intents(view, model);
+        settle(view, model);
+        assert_eq!(model.peers_turn(), Some(Intent::ReadAddresses));
+        model.addresses_read(Ok(AddressList {
+            addresses: rows.to_vec(),
+        }));
+        settle(view, model);
+        let menu = format!("row-menu:{}", handle_of(view, &at(&b)));
+        assert_eq!(view.window().get_focus_id().as_str(), menu, "control");
+    };
+
+    let mut view = view();
+    let mut kept = UiModel::new();
+    open_peers(&mut view, &mut kept, &me, &[], &rows);
+    removed_and_read_back(&mut view, &mut kept);
+    let mut newer = peers_read(&me, &rows);
+    view.render(&newer);
+    removed_and_read_back(&mut view, &mut newer);
+    assert!(
+        kept.peers().read_back().1 < newer.peers().read_back().1,
+        "control: the kept model's read back is older"
+    );
+
+    // The person moves focus to the row itself.
+    let row = format!("row:{}", handle_of(&view, &at(&b)));
+    let window = view.window();
+    window.set_focus_target(row.clone().into());
+    window.set_focus_seq(window.get_focus_seq().wrapping_add(1));
+    settle(&mut view, &mut newer);
+    assert_eq!(view.window().get_focus_id().as_str(), row, "control: moved");
+
+    settle(&mut view, &mut kept);
+    assert_eq!(view.window().get_focus_id().as_str(), row, "the kept one");
+    settle(&mut view, &mut newer);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        row,
+        "the newer one's read back is not carried out again"
+    );
+}
