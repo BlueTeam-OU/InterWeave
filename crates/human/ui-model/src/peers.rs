@@ -545,8 +545,8 @@ enum FocusBy {
     /// Asked after the person's act on its target.
     #[default]
     Act,
-    /// Placed by the app: the row after a removed one, a closed
-    /// snackbar's row menu.
+    /// Placed by the app: an Undo not made's target, as after its
+    /// Remove; a closed snackbar's row menu.
     App,
 }
 
@@ -555,7 +555,8 @@ enum FocusBy {
 /// is on the change's place -- `row` or a control of it, or, when
 /// `snack`, the snackbar's action -- and says neither row-gone text
 /// (§5.2, §8). Focus the person moved elsewhere while the answer was
-/// awaited stays where they put it.
+/// awaited stays where they put it (ui-slint's
+/// `a_removals_answer_moves_focus_only_from_its_place`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowReadBack {
     /// The row whose own change the read decided.
@@ -563,8 +564,7 @@ pub struct RowReadBack {
     /// Where focus goes from it, on what is drawn now.
     pub focus: PeersFocus,
     /// Whether the snackbar's action is that change's place too: the Try
-    /// again that sent the removal again, or the action of the snackbar
-    /// saying that removal's outcome as it was answered (§5.2).
+    /// again that sent the removal again (§5.2).
     pub snack: bool,
 }
 
@@ -2614,21 +2614,14 @@ impl Peers {
     }
 
     /// Whether the snackbar's action is `address`'s removal's place as
-    /// its outcome is decided, read before that outcome's snackbar takes
-    /// the old one's: the Try again that sent it, or the action of the
-    /// snackbar on show saying this removal failed or is unknown (§5.2).
+    /// its outcome is decided: the Try again that sent it again, and no
+    /// other snackbar's action (§5.2).
     fn removal_snack(&self, address: &str) -> bool {
-        let by_snack = self.removal_from == SentFrom::Snack
+        self.removal_from == SentFrom::Snack
             && self
                 .removal_sent
                 .as_ref()
-                .is_some_and(|(sent, _)| sent == address);
-        let its_own = matches!(
-            &self.snack,
-            Some(PeersSnack::RemoveFailed { address: a } | PeersSnack::RemoveUnknown { address: a })
-                if a == address
-        );
-        by_snack || its_own
+                .is_some_and(|(sent, _)| sent == address)
     }
 
     /// A removal of `address` decided: focus goes to `focus` only while
@@ -3141,8 +3134,9 @@ impl Peers {
     }
 
     /// `ask_focus` for a target the app chose rather than the row the
-    /// person acted on: the next row after a Remove, a closed snackbar's
-    /// row menu.
+    /// person acted on: an Undo not made's, as after its Remove; a closed
+    /// snackbar's row menu. A removal's own answer asks none
+    /// (`removal_lands`).
     fn place_focus(&mut self, focus: PeersFocus) {
         let asked = self.focuses;
         self.ask_focus(focus);

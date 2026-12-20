@@ -36,7 +36,9 @@
 //! answer, which is how an earlier add is left `AddUnknown`.
 //!
 //! Every case asserts where focus is asked to go after its outcome
-//! (§8's table), on the model, since this client has no view. Also run:
+//! (§8's table) -- for a removal, where it goes from the removal's place,
+//! which the answer names and the view carries out (§5.2) -- on the
+//! model, since this client has no view. Also run:
 //! a superseded add carrying a line an earlier `AddUnknown` left
 //! unsettled, the line settled only by the refusal's successful read
 //! back; Trust again after `TrustStepSupersededUnread` writing nothing,

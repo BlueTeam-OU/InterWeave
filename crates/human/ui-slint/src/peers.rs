@@ -564,6 +564,12 @@ impl View {
         let (peers, trust) = (model.peers(), model.trust_settings());
         // The row focus is in, read before the list retires its handle.
         let held_row = self.focused_peer_row();
+        // Focus on the snackbar's action, by both records that outlive it
+        // -- focus-id alone can be stale -- read before this render's
+        // snackbar resets the action's own
+        // (`a_stale_focus_id_alone_moves_no_focus_from_the_snackbars_action`).
+        let held_snack = self.window.get_focus_id() == "peers-snack-action"
+            && self.window.get_peers_snack_action_focused();
         let held_block = self.focused_block_control();
         // Its move applied, or replaced by another request.
         if self.focus_wanted.borrow().as_deref() != Some(self.peer_lists.focus_sent.as_str()) {
@@ -729,8 +735,8 @@ impl View {
         // (`a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_out`).
         self.peer_lists.read_back_seen = self.peer_lists.read_back_seen.max(backs);
         let back_row = back.map(|back| {
-            let on_place = held_row.as_deref() == Some(back.row.as_str())
-                || (back.snack && self.window.get_focus_id() == "peers-snack-action");
+            let on_place =
+                held_row.as_deref() == Some(back.row.as_str()) || (back.snack && held_snack);
             if free && on_place {
                 self.window.set_peer_menu(-1);
                 let key = self.focus_target(&back.focus, peers.field());

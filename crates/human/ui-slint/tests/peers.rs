@@ -5051,3 +5051,44 @@ fn a_removal_left_unknown_moves_focus_to_try_again_only_from_its_place() {
         );
     }
 }
+
+/// A removal sent again by Try again, focus moved off it while the
+/// answer was awaited, `focus-id` left naming the action (no control
+/// having rewritten it): the action's own focus says it was not there,
+/// so the answer moves nothing (design section 5.2: focus anywhere else
+/// stays).
+#[test]
+fn a_stale_focus_id_alone_moves_no_focus_from_the_snackbars_action() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    view.render(&model);
+    focus_on(&mut view, &mut model, "peers-snack-action");
+    press(&view, text(UiText::TryAgain));
+    let _ = intents(&mut view, &mut model);
+    focus_on(&mut view, &mut model, "add-address");
+    // The stale record: what a control with no focus handler would leave.
+    view.window().set_focus_id("peers-snack-action".into());
+    model.address_removed(
+        &at(&b),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList {
+                addresses: vec![added(&a)],
+            }),
+        }),
+    );
+    settle_view(&mut view, &mut model);
+    assert_ne!(
+        view.window().get_focus_id().as_str(),
+        format!("row:{}", row_handle(&view, &at(&a))),
+        "focus not moved to the row after"
+    );
+}

@@ -1161,7 +1161,8 @@ component ActionButton inherits FocusScope {
     // A focus request for it pending as it is made (the window's
     // `pending(key)`): taken in `init`, in the pass that makes it and
     // drops the control focus was on, so the platform is never told focus
-    // is on the window between them (j430, measured over AT-SPI). Its
+    // is on the window between them (j430, measured over AT-SPI; desktop-e2e
+    // peers_undo.rs, `an_undone_row_takes_focus_in_the_pass_that_makes_it`). Its
     // report is made here, since `changed has-focus` reads the value it
     // first sees, focus already taken, as no change.
     in property <bool> focus-pending;
@@ -2125,7 +2126,8 @@ component IconButton inherits FocusScope {
     // A focus request for it pending as it is made (the window's
     // `pending(key)`): taken in `init`, in the pass that makes it and
     // drops the control focus was on, so the platform is never told focus
-    // is on the window between them (j430, measured over AT-SPI). Its
+    // is on the window between them (j430, measured over AT-SPI; desktop-e2e
+    // peers_undo.rs, `an_undone_row_takes_focus_in_the_pass_that_makes_it`). Its
     // report is made here, since `changed has-focus` reads the value it
     // first sees, focus already taken, as no change.
     in property <bool> focus-pending;
@@ -2280,7 +2282,8 @@ component Snackbar inherits Rectangle {
     in property <string> action-key: "undo";
     // The action drawn disabled, still a stop: an identity change's Undo
     // while another change runs (cards section 5.2, "While a change
-    // runs").
+    // runs"), and Peers' Undo or Try again while an address change, its
+    // own included, awaits its answer (add-a-peer section 5.2).
     in property <bool> action-enabled: true;
     // A right-to-left layout: the Undo sits at the line's end, the left
     // (swipe spec section 3).
@@ -5596,7 +5599,8 @@ export component AppWindow inherits Window {
     // that key takes it in its `init` -- in the same pass that drops the
     // control focus was on, before any change handler or timer could --
     // and any move of focus since makes it stale, so a control made later
-    // under the same key takes nothing back from where focus went.
+    // under the same key takes nothing back from where focus went
+    // (`a_control_made_again_takes_no_focus_back_once_focus_moved`).
     in property <string> focus-pending;
     in property <int> focus-pending-at: -1;
     pure function pending(key: string) -> bool {
