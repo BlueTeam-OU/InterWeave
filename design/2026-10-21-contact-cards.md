@@ -1299,10 +1299,12 @@ visibility of system status; heuristic 9, recovery).
     Share is lost with the window. While that Share still runs, the
     person can open its conversation, or another conversation of the
     same identity, from Chats, and open the sheet there: what that sheet shows is
-    "One Share at a time in an identity" (above). Notification openings
-    are not held while no sheet shows the Share. Once a sheet that the
-    person opens again over the Share's conversation shows the Share running,
-    notification openings are held under that sheet until the Share
+    "One Share at a time in an identity" (above). Changes of the screen
+    that the app makes on its own (a notification's opening, or the
+    switch of a replacement that finishes) are not held while no sheet
+    shows the Share. Once a sheet that the person opens again over the
+    Share's conversation shows the Share running, those changes are
+    held under that sheet until the Share
     answers, as the paragraph that begins "While the sheet shows its
     Share running" says. **Alternative named:** show the
     conversation, and its sheet, again in the new window. Rejected for
