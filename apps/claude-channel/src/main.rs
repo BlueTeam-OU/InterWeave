@@ -295,7 +295,11 @@ mod unix {
             EndpointOverlayError::Read(_) => "unreadable",
             EndpointOverlayError::NotPrivate { .. } => "not_private",
             EndpointOverlayError::TooLarge => "too_large",
-            EndpointOverlayError::Parse(_) | EndpointOverlayError::LabelMember { .. } => "parse",
+            EndpointOverlayError::Parse(_) => "parse",
+            // A file that parsed, written by a release before Stage 22:
+            // its own class, since `transportctl endpoint adopt|init
+            // --alias` is what moves it and a parse fault is not there.
+            EndpointOverlayError::LabelMember { .. } => "label_member",
             // `too_large` stays the file's byte ceiling: a set or a row
             // count past its bound is a file that parsed and is not a
             // legal overlay, as an added entry that collides is.
@@ -678,6 +682,35 @@ mod unix {
                     .expect_err("refused");
             assert_eq!(refused.class, "endpoint_alias");
             assert!(refused.reason.contains("too_large"), "{}", refused.reason);
+            assert!(!refused.reason.contains("claude"), "{}", refused.reason);
+        }
+
+        /// An overlay a release before Stage 22 wrote, naming an endpoint
+        /// by the label a configured entry carries as its alias, parses:
+        /// the refusal says `label_member`, not `parse`, and names no
+        /// label.
+        #[test]
+        fn a_label_member_is_its_own_class_and_names_no_label() {
+            use interweave_profile_config::endpoint_overlay::OverlayMember;
+            let loaded = profile(&endpoints());
+            let make = || EndpointOverlayError::LabelMember {
+                label: "claude".to_owned(),
+                member: OverlayMember::Inbound,
+            };
+            assert_eq!(overlay_error_class(&make()), "label_member");
+            let refused = local_endpoint(
+                EndpointSelector::Alias(EndpointAlias::parse("claude").expect("alias")),
+                Ok(&loaded),
+                |_| Err(make()),
+            )
+            .expect_err("refused");
+            assert_eq!(refused.class, "endpoint_alias");
+            assert!(
+                refused.reason.contains("(label_member)"),
+                "{}",
+                refused.reason
+            );
+            assert!(!refused.reason.contains("parse"), "{}", refused.reason);
             assert!(!refused.reason.contains("claude"), "{}", refused.reason);
         }
 
