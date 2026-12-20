@@ -1418,13 +1418,23 @@ visibility of system status; heuristic 9, recovery).
       cannot read the row, are two such cases, not a closed list. The
       switch carried across the stop is then carried out as any switch,
       where its new identity is held, and the new identity's card page shows with focus on
-      `KeyReplaced`. What that start shows before the switch is not
-      designed: whether a snackbar names the identity that left or the
-      identity the start put in front, and whether such a snackbar is
-      closed by the carried switch. This note decides it (ux-designer)
-      once rust-ui-dev says what the build shows at such a start; the
-      orders that #947's review rounds 4 to 6 rejected (above) are the
-      constraint.
+      `KeyReplaced`. Before the switch, that start shows what any start
+      shows when the identity last in front is gone (§5.7.3, item 5 and
+      "When the app starts"): the identity it put in front named on the
+      switch, its Chats, and no snackbar, so none names the identity that
+      left and none is left for the carried switch to close. The person
+      learns of the leaving from the switcher, as at any such start.
+      This follows rust-ui-dev-02's reading of the code at 59faf50d3
+      (REPLY 01a295b1-7567, read, not run): a start has no earlier list
+      to record a departure from, so §7's snackbars are not made there.
+      **Alternative named:** `ConfirmIdentityRemoved` naming the
+      identity that left, as at a start that meets the condition.
+      Rejected: no other start tells that the identity last in front
+      has gone (§5.7.3), and a snackbar at this start alone would make two
+      starts that look the same to the person say different things
+      (heuristic 4, consistency); a start that tells such a leaving would
+      be a rule for every start, raised with architect-cto, not this
+      note's.
   - *The identity in front leaving the held list*, when its endpoint
     is taken out of the configuration by something other than this
     client (`design/2026-11-04-identities.md` §7). The sheet closes with
