@@ -455,6 +455,51 @@ impl Window<'_> {
         }
     }
 
+    /// Every focus gain heard from `moves`, in order, up to and including
+    /// the first on an element `found` accepts, each as `role: name [actions]` --
+    /// the window itself included, which [`Self::next_focused`] would
+    /// read as any element -- or `(gone)` for a node gone before it is
+    /// read, which is kept, not passed over: the caller decides what an
+    /// unread gain means. Fails when `found` hears none within
+    /// [`PATIENCE`], naming what was heard.
+    pub(crate) async fn gains_until(
+        &self,
+        moves: &mut FocusMoves,
+        found: impl Fn(&Element) -> bool,
+        log: impl Fn() -> String,
+    ) -> Vec<String> {
+        use futures_util::StreamExt as _;
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        let mut heard = Vec::new();
+        loop {
+            let next = tokio::time::timeout_at(deadline, moves.stream.next()).await;
+            let Ok(Some(Ok(message))) = next else {
+                panic!(
+                    "no wanted focus gain within {PATIENCE:?}; heard {heard:?}\n{}",
+                    log()
+                );
+            };
+            let Some(at) = moves.gained(&message) else {
+                continue;
+            };
+            let element = match at.as_accessible_proxy(&self.bus.conn).await {
+                Ok(node) => self.element(&node, at.clone()).await,
+                Err(_) => None,
+            };
+            let Some(element) = element else {
+                heard.push("(gone)".to_owned());
+                continue;
+            };
+            heard.push(format!(
+                "{}: {} {:?}",
+                element.role, element.name, element.actions
+            ));
+            if found(&element) {
+                return heard;
+            }
+        }
+    }
+
     /// Every element under the application, depth first (pre-order). An
     /// element that goes away while it is read is left out, and its
     /// subtree with it: the tree is live.
