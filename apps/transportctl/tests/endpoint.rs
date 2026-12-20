@@ -1541,6 +1541,79 @@ fn adopt_of_a_key_beside_an_overlay_added_alias_of_another_id_changes_nothing() 
     assert_eq!(std::fs::read(home.overlay_path()).expect("overlay"), before);
 }
 
+/// The added entry is found whatever label the loader refuses first.
+/// `alpha` is an authored alias that sorts before `claude`, so the overlay
+/// is refused for `alpha`'s member first; `init --alias claude` still mints
+/// nothing, carries `enabled.claude` to the added entry's id (where the
+/// next load keeps it), and says `alpha` still keeps the overlay from
+/// loading. Fails if the added entry is looked for only past this alias's
+/// own label.
+#[test]
+fn init_finds_the_overlay_added_entry_when_an_earlier_label_is_refused_first() {
+    let home = Home::new();
+    let alpha = EndpointId::from_ed25519_public(&test_key(1).1);
+    let added = EndpointId::from_ed25519_public(&test_key(2).1);
+    home.write_config(&format!(
+        "    - {{ key: {}.key, alias: alpha, enabled: true, advertise: false }}",
+        alpha.as_str()
+    ));
+    home.plant_overlay(&format!(
+        r#"{{"enabled":{{"alpha":false,"claude":false}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[]}},"outbound":{{"{0}":[]}}}}"#,
+        added.as_str()
+    ));
+    let out = home.run(&["endpoint", "init", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(home.minted().is_empty(), "nothing minted: {said}");
+    let (printed_id, _) = printed(&out);
+    assert_eq!(printed_id, added);
+    assert!(!said.contains("was not checked"), "{said}");
+    assert!(
+        said.contains("the endpoint overlay still does not load after the carry")
+            && said.contains("<profile> --alias alpha`"),
+        "{said}"
+    );
+    assert_eq!(
+        home.overlay_json()["enabled"],
+        json!({"alpha": false, added.as_str(): false})
+    );
+}
+
+/// The refusal of a legacy key beside an added entry of another id does
+/// not depend on config.yaml: with none there (a deployment migrating
+/// from labels), `adopt` still refuses before writing anything, where
+/// carrying the label to the key's id would lose the disable at the
+/// first load. Fails if the added entry is looked for only when
+/// config.yaml loads.
+#[test]
+fn adopt_without_config_yaml_still_refuses_a_key_beside_an_added_alias_of_another_id() {
+    let home = Home::new();
+    let added = EndpointId::from_ed25519_public(&test_key(2).1);
+    private_dir(
+        home.overlay_path()
+            .parent()
+            .expect("the overlay's directory"),
+    );
+    home.plant_overlay(&format!(
+        r#"{{"enabled":{{"claude":false}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[]}},"outbound":{{"{0}":[]}}}}"#,
+        added.as_str()
+    ));
+    assert!(!home.paths.config_file().exists(), "no config.yaml");
+    let (secret, public) = test_key(30);
+    let old = home.plant_legacy("claude", &record(1, b"claude", &public, &secret));
+    let before = std::fs::read(home.overlay_path()).expect("overlay");
+    let out = home.run(&["endpoint", "adopt", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("carries the alias 'claude'") && said.contains("nothing was changed"),
+        "{said}"
+    );
+    assert!(old.exists(), "the old file is kept");
+    assert!(home.minted().is_empty(), "no new key file");
+    assert_eq!(std::fs::read(home.overlay_path()).expect("overlay"), before);
+}
+
 /// `adopt` with a legacy key writes no entry, so the overlay is read
 /// again against config.yaml as it stands: `human` is an authored alias
 /// there, its label member still keeps the overlay from loading, and the

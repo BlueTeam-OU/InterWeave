@@ -36,8 +36,8 @@ use interweave_profile_config::endpoint_key::{
 };
 use interweave_profile_config::endpoint_overlay::{Carried, EndpointOverlay, EndpointOverlayError};
 use interweave_profile_config::{
-    EndpointAlias, EndpointConfig, LoadError, PersistError, ProfileConfig, ProfilePaths, XdgRoots,
-    read_private_within,
+    DirectoryConfig, EndpointAlias, EndpointConfig, EndpointsConfig, LoadError, PersistError,
+    ProfileConfig, ProfilePaths, RegistrationPolicy, XdgRoots, read_private_within,
 };
 use interweave_transport_api::EndpointId;
 use zeroize::Zeroizing;
@@ -154,15 +154,17 @@ fn carry(paths: &ProfilePaths, alias: &EndpointAlias, id: &EndpointId) -> Result
 /// entry AUTHORED in `config.yaml` carries that alias, which is the
 /// migration case the caller's carry then moves: `config.yaml`'s entries
 /// are what to look at, and a note would send the operator to the command
-/// they are running. The same holds when no authored entry carries the
-/// alias but an entry the overlay `added` does, found by
-/// [`EndpointOverlay::added_with_alias_within`] past the refusal: that
-/// entry is returned, so the caller carries the label's members to its id
-/// and the alias counts as taken. A member under another label keeps the
+/// they are running. When no authored entry carries the alias, an entry
+/// the overlay `added` may, and it is looked for past ANY label member's
+/// refusal, not only this alias's: the loader meets the members in label
+/// order, so another label sorting first would otherwise hide it, and the
+/// alias would be minted afresh beside the entry that holds it. Found by
+/// [`EndpointOverlay::added_with_alias_within`], that entry is returned,
+/// so the caller carries the label's members to its id and the alias
+/// counts as taken. Otherwise a member under another label keeps the
 /// note, which names the command that carries it.
 ///
-/// The second element is the configuration, when the note was withheld
-/// for this alias's label, authored or added:
+/// The second element is the configuration, when the note was withheld:
 /// the loader reports the first member it meets, so another label may
 /// still be in the overlay, and the caller rereads it after its carry
 /// ([`recheck_overlay`]).
@@ -188,9 +190,10 @@ fn entry_with_alias<'c>(
                 .entries
                 .iter()
                 .any(|e| e.alias.as_ref() == Some(alias));
+            let label_member = matches!(&why, EndpointOverlayError::LabelMember { .. });
             if own_label && authored {
                 deferred = Some(config);
-            } else if let Some(added) = own_label
+            } else if let Some(added) = (label_member && !authored)
                 .then(|| {
                     EndpointOverlay::added_with_alias_within(
                         &EndpointOverlay::path_for(paths),
@@ -232,9 +235,9 @@ fn entry_with_alias<'c>(
 /// An entry only the overlay `added` carries the alias is the same: nothing
 /// is minted, and the label's members are carried to that entry's id
 /// (`init_carries_a_label_member_to_the_overlay_added_entry_and_mints_nothing`).
-/// The overlay is read again after that carry when the alias's members were
-/// the first thing it refused, so that a member under another label, which
-/// still keeps it from loading, is said on stderr. A `config.yaml` that does not
+/// The overlay is read again after that carry whenever the note was withheld
+/// for it, so that a member under another label, which still keeps it from
+/// loading, is said on stderr. A `config.yaml` that does not
 /// load is the case a deployment migrating from labels is in (its entries
 /// still carry `id`), so the mint goes on and stderr says the alias was
 /// not checked; the daemon's load refuses a duplicate alias by name.
@@ -454,8 +457,9 @@ fn legacy_path(paths: &ProfilePaths, alias: &EndpointAlias) -> PathBuf {
 /// still keeps it from loading; only then is the old file removed, and its
 /// directory synced. An entry the overlay `added` that carries the alias
 /// under another id than this key's is a refusal before anything is
-/// written: the carry would put the label's members on an id the load
-/// drops.
+/// written, whether or not config.yaml loads: the carry would put the
+/// label's members on an id the load drops. An `added` list that does not
+/// read is a refusal too, before anything is written.
 /// Interrupted anywhere, both files or the old one alone are left, and a second run finishes from either: a new file already there
 /// is checked, never replaced, and nothing is minted.
 /// `tests/endpoint.rs`
@@ -522,13 +526,37 @@ fn adopt(name: &str, alias: &EndpointAlias, json: bool) -> Result<String, Failur
             None
         }
     };
-    if let Some(config) = &config
-        && let Ok(Some(added)) = EndpointOverlay::added_with_alias_within(
-            &EndpointOverlay::path_for(&paths),
-            &config.endpoints,
-            paths.boundary(),
-            alias,
-        )
+    // The added entry is looked for whether or not config.yaml loads: a
+    // deployment migrating from labels is the one whose config.yaml does
+    // not load yet, and the carry would still put the label's members on
+    // this key's id. Without config.yaml the added list is read against no
+    // authored entry, and an added list that does not read is a refusal,
+    // never a skipped check.
+    let no_authored;
+    let authored = if let Some(config) = &config {
+        &config.endpoints
+    } else {
+        no_authored = EndpointsConfig {
+            registration_policy: RegistrationPolicy::default(),
+            default_direct_endpoint: None,
+            directory: DirectoryConfig::default(),
+            entries: Vec::new(),
+        };
+        &no_authored
+    };
+    let added = EndpointOverlay::added_with_alias_within(
+        &EndpointOverlay::path_for(&paths),
+        authored,
+        paths.boundary(),
+        alias,
+    )
+    .map_err(|e| {
+        Failure::Refused(format!(
+            "the endpoint overlay's added endpoints do not read, so where the label '{alias}' \
+             belongs is unknown: {e}; nothing was changed"
+        ))
+    })?;
+    if let Some(added) = added
         && added.id != id
     {
         // The carry would move the label's members to an id the entry
