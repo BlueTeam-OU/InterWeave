@@ -3112,7 +3112,11 @@ fn a_read_decides_an_unknown_change_either_way() {
 /// read before the view draws -- sends focus to the row after its place
 /// as last drawn, else the one before, else Add an address, as after a
 /// Remove, and says why (`focus_row_gone`, §8). It covers every ask of a
-/// row: a row's trust step closing, a failed removal's menu, an Undo.
+/// row: a row's trust step closing, an Undo. A failed removal's menu is
+/// no ask but where the removal's read back sends focus from its place
+/// (§5.2): the read re-aims that read back the same way, and asks no
+/// focus and says nothing (`landed`; ui-slint's
+/// `a_removal_read_back_without_its_row_moves_focus_from_it_unsaid`).
 #[test]
 fn a_row_focus_asked_before_a_read_lands_on_what_is_drawn() {
     let (me, a, b, c) = (peer(), peer(), peer(), peer());
@@ -3139,7 +3143,8 @@ fn a_row_focus_asked_before_a_read_lands_on_what_is_drawn() {
     assert_eq!(focus(&m), Some(PeersFocus::Row(at(&a))));
     assert!(!m.peers().focus_row_gone());
 
-    // A failed removal's menu, its row dropped by a read after the ask,
+    // A failed removal's menu, its row dropped by a read after the
+    // answer,
     // and its Try again failing once the row has gone.
     let mut m = opened(&me, &[], &rows);
     let _ = input(&mut m, PeersInput::Remove(at(&b)));
@@ -3179,23 +3184,34 @@ fn a_row_focus_asked_before_a_read_lands_on_what_is_drawn() {
     assert!(m.peers().focus_row_gone());
 }
 
-/// Focus the app placed -- the row after a removed one -- names a row
-/// the person did not act on: a read dropping it before focus gets there
-/// moves focus on with no `PeerRowGoneAfterAct` (section 8's first
-/// row-gone row is for a row acted on). The control: an Undo's row,
-/// acted on, is said.
+/// A target the person did not act on, dropped by a read before focus
+/// gets there, is moved on with no `PeerRowGoneAfterAct` (section 8's
+/// first row-gone row is for a row acted on). The row after a removed
+/// one is no focus asked but where the removal's read back sends focus
+/// from its place (section 5.2): the read re-aims it at the drawn
+/// neighbour, asking no focus and saying nothing. A focus ask the app
+/// placed, an Undo refused's, is
+/// `an_undo_refused_focus_is_placed_not_acted_on`. The control: an
+/// Undo's row, acted on, is said.
 #[test]
 fn a_placed_focus_target_a_read_drops_is_not_said_as_acted_on() {
     let (me, a, b, c) = (peer(), peer(), peer(), peer());
     // Added rows show newest first: C, B, A.
     let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
     let _ = input(&mut m, PeersInput::Remove(at(&b)));
+    let asked = m.peers().focus().1;
     m.address_removed(
         &at(&b),
         answer(AddressOutcome::Removed, &[added(&a), added(&c)]),
     );
     assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))), "after B: A");
     m.addresses_read(Ok(list(&[added(&c)])));
+    assert_eq!(
+        landed(&m),
+        Some(PeersFocus::Row(at(&c))),
+        "A gone: on to the one before its place"
+    );
+    assert_eq!(m.peers().focus().1, asked, "no focus asked");
     assert!(!m.peers().focus_row_gone(), "A was placed, not acted on");
 
     let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
