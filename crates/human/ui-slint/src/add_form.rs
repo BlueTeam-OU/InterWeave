@@ -263,7 +263,9 @@ impl View {
             // A form opens empty (§6.2): its fields are set once, here.
             window.set_add_name(slint::SharedString::new());
             window.set_add_surname(slint::SharedString::new());
-            // Each form counts its focus requests from one.
+            // A form opening is the view's own event, not a mark's: the
+            // request the model holds for it is carried out whatever the
+            // last form's was.
             self.add_forms.focus_seen = None;
         }
         // An inert Create's progress is the window's to time, from what
@@ -289,7 +291,7 @@ impl View {
             self.add_forms.drawn = Some(view);
         }
         if let Some((seq, at)) = form.focus_request()
-            && self.add_forms.focus_seen != Some(seq)
+            && self.add_forms.focus_seen.is_none_or(|seen| seq > seen)
         {
             self.add_forms.focus_seen = Some(seq);
             if let Some(key) = focus_key(at) {

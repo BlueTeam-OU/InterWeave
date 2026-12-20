@@ -960,9 +960,11 @@ pub struct Identities {
     switcher_open: bool,
     /// The switch's snackbar, while up.
     snackbar: Option<ShownSwitchSnackbar>,
-    /// The last snackbar's id.
+    /// The last snackbar's id, a mark of the process-wide sequence
+    /// ([`crate::mark::next_mark`]); `UndoOffer` keeps the one it was
+    /// offered under.
     snackbar_seq: u64,
-    /// The newest focus request, by its own count.
+    /// The newest focus request, by its mark.
     focus: Option<(u64, IdentityFocus)>,
     /// The row the newest [`IdentityFocus::Row`] request names.
     focus_row: Option<IdentityKey>,
@@ -1415,7 +1417,7 @@ impl Identities {
     /// A switch done: its snackbar replaces the one up, and focus goes
     /// to the switch unless a notification's Chats takes it.
     fn shown(&mut self, switched: &Switched) {
-        self.snackbar_seq = self.snackbar_seq.wrapping_add(1);
+        self.snackbar_seq = crate::mark::next_mark();
         // One snackbar at a time: the switch's replaces Done's, and a
         // change's.
         self.confirm = None;
@@ -1430,8 +1432,7 @@ impl Identities {
     }
 
     fn ask_focus(&mut self, to: IdentityFocus) {
-        let seq = self.focus.map_or(1, |(seq, _)| seq.wrapping_add(1));
-        self.focus = Some((seq, to));
+        self.focus = Some((crate::mark::next_mark(), to));
     }
 
     /// The person's act on the switch, the switcher or the switch's
@@ -1722,7 +1723,7 @@ impl Identities {
     /// its id ([`Self::added_snackbar`]); `SnackbarClosed` with that id
     /// closes it.
     pub fn confirm_added(&mut self, said: Said) {
-        self.snackbar_seq = self.snackbar_seq.wrapping_add(1);
+        self.snackbar_seq = crate::mark::next_mark();
         self.snackbar = None;
         self.change.snackbar = None;
         self.confirm = Some((self.snackbar_seq, said));
@@ -2895,7 +2896,7 @@ impl Identities {
 
     /// A change's snackbar: it replaces whatever snackbar is up.
     fn show_change(&mut self, said: Said) {
-        self.snackbar_seq = self.snackbar_seq.wrapping_add(1);
+        self.snackbar_seq = crate::mark::next_mark();
         self.snackbar = None;
         self.confirm = None;
         self.change.undo = None;
@@ -3059,8 +3060,9 @@ impl Identities {
         self.snackbar.as_ref()
     }
 
-    /// The newest focus request, by its count: a view moves focus once
-    /// per count.
+    /// The newest focus request, by its mark ([`crate::mark::next_mark`]):
+    /// a view moves focus once per mark, for one above the last it carried
+    /// out.
     #[must_use]
     pub const fn focus_request(&self) -> Option<(u64, IdentityFocus)> {
         self.focus

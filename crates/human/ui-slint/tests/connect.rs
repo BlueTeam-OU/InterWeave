@@ -14,7 +14,7 @@ use interweave_human_client_api::{
     AddressAnswer, AddressList, AddressOrigin, AddressOutcome, PeerAddress, TrustList, TrustRow,
 };
 use interweave_human_ui_model::{
-    ConnectGate, Intent, RuntimeHost, TrustChange, UiModel, UiText, placeholder_en,
+    Connect, ConnectGate, Intent, RuntimeHost, TrustChange, UiModel, UiText, placeholder_en,
 };
 use interweave_human_ui_slint::{View, ViewEvent};
 use interweave_profile_identity::ProfileIdentity;
@@ -580,4 +580,47 @@ fn connect_fits_a_320_px_window() {
         text(UiText::ConnectDoneNeedsTrust)
     );
     assert_eq!(overflowing(&view, 320.0), Vec::<String>::new(), "a line");
+}
+
+/// A kept model shown again after a newer one -- its line said under it
+/// already -- says nothing, and the newer model shown once more says
+/// nothing twice: the view's mark is the highest it has said, not the last.
+/// Mutation: `said_seen` assigned the model's mark instead of raised to it
+/// (`connect.rs`) -- the newer model's line is said again.
+#[test]
+fn a_kept_models_older_line_does_not_lower_what_the_view_has_said() {
+    let mut view = view();
+    let me = peer();
+    let said_under = |view: &mut View, model: &mut UiModel| {
+        let change = trust_lost(view, model, &peer());
+        focus_on(view, "connect-add");
+        read_not_trusted(view, model, &me, change);
+        assert_eq!(
+            view.window().get_connect_line().as_str(),
+            text(UiText::ConnectDoneNeedsTrust),
+            "control: the line is drawn"
+        );
+    };
+    let mut kept = connect_open(&mut view, &me);
+    said_under(&mut view, &mut kept);
+    let mut newer = connect_open(&mut view, &me);
+    said_under(&mut view, &mut newer);
+    assert!(
+        kept.connect().map(Connect::said) < newer.connect().map(Connect::said),
+        "control: the kept model's line is older"
+    );
+    let heard = said(&view);
+    assert!(
+        heard.contains(text(UiText::ConnectDoneNeedsTrust)),
+        "{heard}"
+    );
+
+    view.render(&kept);
+    assert_eq!(
+        said(&view),
+        heard,
+        "the kept model's line is not said again"
+    );
+    view.render(&newer);
+    assert_eq!(said(&view), heard, "nor the newer model's, shown once more");
 }

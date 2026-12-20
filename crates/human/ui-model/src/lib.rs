@@ -28,6 +28,7 @@ mod identity_remove;
 mod identity_replace;
 mod labels;
 mod look;
+mod mark;
 mod migrated;
 mod model;
 mod order;
