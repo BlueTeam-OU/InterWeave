@@ -1427,6 +1427,66 @@ fn adopt_for_a_hand_written_entry_carries_the_overlay() {
     );
 }
 
+/// The note withheld for the migration case is not a promise that the
+/// overlay loads once the carry is done: the loader reports the first
+/// label it meets, so a member under a second alias's label survives a
+/// carry of the first and the run must still say so.
+#[test]
+fn adopt_says_when_another_label_still_keeps_the_overlay_from_loading() {
+    let home = Home::new();
+    let claude = EndpointId::from_ed25519_public(&test_key(33).1);
+    let human = EndpointId::from_ed25519_public(&test_key(35).1);
+    home.write_config(&format!(
+        "    - {{ key: {}.key, alias: claude, enabled: true, advertise: false }}\n    \
+         - {{ key: {}.key, alias: human, enabled: true, advertise: false }}",
+        claude.as_str(),
+        human.as_str()
+    ));
+    home.plant_overlay(r#"{"enabled":{"claude":false,"human":false}}"#);
+    let out = home.run(&["endpoint", "adopt", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(
+        said.contains("the endpoint overlay still does not load after the carry")
+            && said.contains("<profile> --alias human`"),
+        "{said}"
+    );
+    assert!(
+        !said.contains("the alias was not checked"),
+        "one note, not two: {said}"
+    );
+    let (printed_id, _) = printed(&out);
+    assert_eq!(printed_id, claude);
+    assert_eq!(
+        home.overlay_json(),
+        json!({"enabled": {claude.as_str(): false, "human": false}}),
+        "only the claude member moved"
+    );
+}
+
+/// A label only the overlay carries (an `added` entry holds the alias,
+/// `config.yaml` has none) has no authored entry for a carry to move it
+/// to: `init` mints, and says the alias was not checked.
+#[test]
+fn init_notes_a_label_member_when_only_the_overlay_carries_the_alias() {
+    let home = Home::new();
+    let authored = EndpointId::from_ed25519_public(&test_key(1).1);
+    let added = EndpointId::from_ed25519_public(&test_key(2).1);
+    home.write_config(&format!(
+        "    - {{ key: {}.key, alias: other, enabled: true, advertise: false }}",
+        authored.as_str()
+    ));
+    home.plant_overlay(&format!(
+        r#"{{"enabled":{{"claude":false}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[]}},"outbound":{{"{0}":[]}}}}"#,
+        added.as_str()
+    ));
+    let out = home.run(&["endpoint", "init", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(
+        said.contains("the alias was not checked against the endpoint overlay"),
+        "{said}"
+    );
+}
+
 /// `init --alias claude` carries the frozen overlay to the minted id: one
 /// key file, named by its id, no pending file left, and the entry it
 /// prints loads with the endpoint disabled.

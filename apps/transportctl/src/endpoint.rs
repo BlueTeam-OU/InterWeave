@@ -97,17 +97,42 @@ fn entry(id: &EndpointId, alias: Option<&EndpointAlias>, json: bool) -> String {
 /// The overlay's members for `alias` moved to `id`, for an entry already
 /// in `config.yaml` that something other than this command wrote (by
 /// hand, or by a run that stopped after writing it). `Nothing` found to
-/// move is the caller's own refusal, `otherwise`.
+/// move is the caller's own refusal, `otherwise`. `deferred` is the
+/// configuration [`entry_with_alias`] deferred the overlay check on, when
+/// it did: see [`recheck_overlay`].
 fn carry_for_entry(
     paths: &ProfilePaths,
     alias: &EndpointAlias,
     id: &EndpointId,
     json: bool,
     otherwise: Failure,
+    deferred: Option<&ProfileConfig>,
 ) -> Result<String, Failure> {
     match carry(paths, alias, id)? {
-        Carried::Moved => Ok(entry(id, Some(alias), json)),
+        Carried::Moved => {
+            recheck_overlay(paths, deferred);
+            Ok(entry(id, Some(alias), json))
+        }
         Carried::Nothing => Err(otherwise),
+    }
+}
+
+/// After a carry whose overlay check [`entry_with_alias`] deferred, say so
+/// when the overlay still does not load: the carry moved this alias's
+/// members only, and a member under another label, which the loader
+/// reported second, would otherwise leave a run that succeeds silently
+/// beside an overlay the daemon refuses. The error's text names the
+/// command that carries that label.
+fn recheck_overlay(paths: &ProfilePaths, deferred: Option<&ProfileConfig>) {
+    let Some(config) = deferred else { return };
+    if let Err(why) = EndpointOverlay::read_within(
+        &EndpointOverlay::path_for(paths),
+        &config.endpoints,
+        paths.boundary(),
+    ) {
+        eprintln!(
+            "transportctl: note: the endpoint overlay still does not load after the carry: {why}"
+        );
     }
 }
 
@@ -125,23 +150,40 @@ fn carry(paths: &ProfilePaths, alias: &EndpointAlias, id: &EndpointId) -> Result
 /// with the endpoint overlay applied, as `admin.rs` composes it, so an
 /// entry the overlay `added` is seen as well as an authored one. An overlay
 /// that does not read leaves `config.yaml`'s entries alone, with a note --
-/// except one refused for a member under THIS alias's label, which is the
+/// except one refused for a member under THIS alias's label while an
+/// entry AUTHORED in `config.yaml` carries that alias, which is the
 /// migration case the caller's carry then moves: `config.yaml`'s entries
 /// are what to look at, and a note would send the operator to the command
 /// they are running. A member under another label keeps the note, which
-/// names the command that carries it.
-fn entry_with_alias(
+/// names the command that carries it, and so does one under this alias's
+/// label when no authored entry carries it (the label is then only in the
+/// overlay, and no carry has an entry to move it to).
+///
+/// The second element is the configuration, when the note was withheld:
+/// the loader reports the first member it meets, so another label may
+/// still be in the overlay, and the caller rereads it after its carry
+/// ([`recheck_overlay`]).
+fn entry_with_alias<'c>(
     paths: &ProfilePaths,
-    config: &ProfileConfig,
+    config: &'c ProfileConfig,
     alias: &EndpointAlias,
-) -> Option<EndpointConfig> {
+) -> (Option<EndpointConfig>, Option<&'c ProfileConfig>) {
+    let mut deferred = None;
     let endpoints = match EndpointOverlay::read_within(
         &EndpointOverlay::path_for(paths),
         &config.endpoints,
         paths.boundary(),
     ) {
         Ok((overlay, _)) => overlay.apply(&config.endpoints),
-        Err(EndpointOverlayError::LabelMember { label, .. }) if label == alias.as_str() => {
+        Err(EndpointOverlayError::LabelMember { label, .. })
+            if label == alias.as_str()
+                && config
+                    .endpoints
+                    .entries
+                    .iter()
+                    .any(|e| e.alias.as_ref() == Some(alias)) =>
+        {
+            deferred = Some(config);
             config.endpoints.clone()
         }
         Err(why) => {
@@ -151,10 +193,11 @@ fn entry_with_alias(
             config.endpoints.clone()
         }
     };
-    endpoints
+    let found = endpoints
         .entries
         .into_iter()
-        .find(|e| e.alias.as_ref() == Some(alias))
+        .find(|e| e.alias.as_ref() == Some(alias));
+    (found, deferred)
 }
 
 /// Mint a new endpoint key at filesystem custody and print its id and
@@ -167,7 +210,9 @@ fn entry_with_alias(
 /// this run carries them to the entry's id, or a pending key a cut-short
 /// run left is that entry's key, in which case this run publishes it
 /// (`init_rerun_beside_the_written_entry_finishes_a_stranded_pending_key`).
-/// A `config.yaml` that does not
+/// The overlay is read again after that carry when the alias's members were
+/// the first thing it refused, so that a member under another label, which
+/// still keeps it from loading, is said on stderr. A `config.yaml` that does not
 /// load is the case a deployment migrating from labels is in (its entries
 /// still carry `id`), so the mint goes on and stderr says the alias was
 /// not checked; the daemon's load refuses a duplicate alias by name.
@@ -185,7 +230,8 @@ fn init(name: &str, alias: Option<&EndpointAlias>, json: bool) -> Result<String,
     };
     match ProfileConfig::load_document(&paths) {
         Ok(config) => {
-            if let Some(taken) = entry_with_alias(&paths, &config, alias) {
+            let (taken, deferred) = entry_with_alias(&paths, &config, alias);
+            if let Some(taken) = taken {
                 // A key a cut-short or failed publish left, whose entry the
                 // operator has since written from the id said on stderr: the
                 // rerun that run promised finishes the publish. Only when the
@@ -193,13 +239,13 @@ fn init(name: &str, alias: Option<&EndpointAlias>, json: bool) -> Result<String,
                 // The id read here is the one published: a second read could
                 // find the file gone to a concurrent run and mint in its place.
                 if let Some(id) = pending_key_for(&paths, alias, &taken.id) {
-                    return publish(&paths, alias, &id, json);
+                    return publish(&paths, alias, &id, json, deferred);
                 }
                 let refusal = Failure::Refused(format!(
                     "the alias '{alias}' is taken: the entry with key {} carries it",
                     taken.key_file_name()
                 ));
-                return carry_for_entry(&paths, alias, &taken.id, json, refusal);
+                return carry_for_entry(&paths, alias, &taken.id, json, refusal, deferred);
             }
         }
         Err(LoadError::Read(e)) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -250,17 +296,20 @@ fn init_with_alias(
         None => endpoint_key::mint_filesystem_at(paths, |_| pending.clone())
             .map_err(|e| refused("minting the endpoint key", &e))?,
     };
-    publish(paths, alias, &id, json)
+    publish(paths, alias, &id, json, None)
 }
 
 /// The carry, then the key's name, for the key `id` already in the
 /// pending file: it takes an id and mints nothing, so a pending file a
 /// concurrent run published first is a refused rename, never a second key.
+/// `deferred` is as for [`carry_for_entry`]; its note comes straight after
+/// the carry, before the line saying the id.
 fn publish(
     paths: &ProfilePaths,
     alias: &EndpointAlias,
     id: &EndpointId,
     json: bool,
+    deferred: Option<&ProfileConfig>,
 ) -> Result<String, Failure> {
     let pending = endpoint_key::pending_key_path(paths, alias);
     let shown = pending.display().to_string();
@@ -270,6 +319,7 @@ fn publish(
         )),
         other @ Failure::Unreachable(_) => other,
     })?;
+    recheck_overlay(paths, deferred);
     let new = endpoint_key::key_path(paths, id);
     // Said BEFORE the rename: once the file has its id's name a rerun no
     // longer finds it by the alias, and a run cut short after the rename
@@ -550,10 +600,12 @@ fn nothing_to_adopt(
     shown: &str,
     json: bool,
 ) -> Result<String, Failure> {
-    let configured = ProfileConfig::load_document(paths).ok().and_then(|config| {
-        entry_with_alias(paths, &config, alias).map(|e| (e.id.clone(), e.key_file_name()))
-    });
-    match configured {
+    let config = ProfileConfig::load_document(paths).ok();
+    let (found, deferred) = match &config {
+        Some(config) => entry_with_alias(paths, config, alias),
+        None => (None, None),
+    };
+    match found.map(|e| (e.id.clone(), e.key_file_name())) {
         Some((id, key)) => carry_for_entry(
             paths,
             alias,
@@ -563,6 +615,7 @@ fn nothing_to_adopt(
                 "nothing to adopt: {shown} is not there, and config.yaml's entry with the alias \
                  '{alias}' already names key {key}"
             )),
+            deferred,
         ),
         None => Err(Failure::Refused(format!(
             "nothing to adopt: {shown} is not there. An endpoint with no sealed key gets a new \
