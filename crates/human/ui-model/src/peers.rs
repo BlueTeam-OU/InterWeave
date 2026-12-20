@@ -1965,7 +1965,12 @@ impl Peers {
             Some(Check::Add(_)) | None => {}
         }
         self.unknown_change = change;
-        // A removal's goes there only from the removal's place (§5.2).
+        // A removal's goes there only from the removal's place (§5.2):
+        // the row, or the Try again that sent it again
+        // (`a_removal_sent_by_try_again_keeps_the_snackbars_action_as_its_place_on_every_path`,
+        // `an_unknown_change_stays_unknown_after_a_retry_that_writes_nothing`;
+        // ui-slint's
+        // `a_removal_unknown_again_leaves_focus_moved_off_its_try_again`).
         if undo {
             self.ask_focus(PeersFocus::SnackAction);
         } else {
@@ -2712,7 +2717,11 @@ impl Peers {
                 self.say(PeersSnack::RemoveUnknown {
                     address: address.clone(),
                 });
-                // To its Try again only from the removal's place (§5.2).
+                // To its Try again only from the removal's place (§5.2)
+                // (`a_removal_left_unknown_names_try_again_from_its_place`,
+                // `a_removal_sent_by_try_again_keeps_the_snackbars_action_as_its_place_on_every_path`;
+                // ui-slint's
+                // `a_removal_left_unknown_moves_focus_to_try_again_only_from_its_place`).
                 self.removal_lands(&address, PeersFocus::SnackAction, snack);
                 self.unknown_mark = self.focuses;
             }

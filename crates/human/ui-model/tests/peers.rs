@@ -2500,6 +2500,7 @@ fn an_unknown_change_stays_unknown_after_a_retry_that_writes_nothing() {
     );
     let said = m.peers().snack().1;
     let _ = input(&mut m, PeersInput::TryAgain);
+    let back = m.peers().read_back().1;
     m.address_removed(&at(&a), not_written());
     assert_eq!(
         m.peers().snack().0,
@@ -2510,6 +2511,7 @@ fn an_unknown_change_stays_unknown_after_a_retry_that_writes_nothing() {
         said,
         "said again, for the screen reader"
     );
+    assert!(m.peers().read_back().1 > back, "its own read back, anew");
     assert_eq!(landed(&m), Some(PeersFocus::SnackAction));
 
     let mut m = opened(&me, &[], &[added(&a), added(&b)]);
@@ -5516,6 +5518,89 @@ fn a_removal_sent_by_try_again_counts_the_snackbars_action_as_its_place() {
         assert!(back.snack, "done {done}: Try again is its place");
         assert_eq!(back.row, at(&b), "done {done}");
     }
+}
+
+/// The same place on every other path that decides a removal sent again
+/// by Try again (section 5.2): refused `superseded` with its row still
+/// listed, left unknown by a lost answer and a failed read back, and,
+/// once left unknown, Try again answered as writing nothing
+/// (`still_unknown_again`). None asks focus outright; each says where
+/// focus goes from the row or that Try again.
+#[test]
+fn a_removal_sent_by_try_again_keeps_the_snackbars_action_as_its_place_on_every_path() {
+    let (me, a, b) = (peer(), peer(), peer());
+    let rows = [added(&a), added(&b)];
+    let failed = || Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable));
+    let lost = || {
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        ))
+    };
+    // A removal from the row's menu not made, sent again by Try again.
+    let retried = |m: &mut UiModel| {
+        let _ = input(m, PeersInput::Remove(at(&b)));
+        m.address_removed(&at(&b), failed());
+        assert_eq!(
+            input(m, PeersInput::TryAgain),
+            vec![Intent::RemoveAddress(at(&b))]
+        );
+    };
+    let marks = |m: &UiModel| (m.peers().focus().1, m.peers().read_back().1);
+    let decided = |m: &UiModel, before: (u64, u64), focus: PeersFocus, what: &str| {
+        assert_eq!(m.peers().focus().1, before.0, "{what}: no focus asked");
+        let (back, mark) = m.peers().read_back();
+        assert!(mark > before.1, "{what}: a new read back");
+        assert_eq!(
+            back,
+            Some(RowReadBack {
+                row: at(&b),
+                focus,
+                snack: true,
+            }),
+            "{what}"
+        );
+    };
+
+    let mut m = opened(&me, &[], &rows);
+    retried(&mut m);
+    let before = marks(&m);
+    m.address_removed(&at(&b), superseded(None, Ok(list(&rows))));
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveSuperseded { address: at(&b) })
+    );
+    decided(
+        &m,
+        before,
+        PeersFocus::RowMenu(at(&b)),
+        "superseded, listed",
+    );
+
+    let mut m = opened(&me, &[], &rows);
+    retried(&mut m);
+    let before = marks(&m);
+    m.address_removed(&at(&b), lost());
+    assert_eq!(m.peers_turn(), Some(Intent::ReadAddresses));
+    m.addresses_read(Err(AddressProblem::Unavailable));
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveUnknown { address: at(&b) })
+    );
+    decided(&m, before, PeersFocus::SnackAction, "left unknown");
+
+    let mut m = opened(&me, &[], &rows);
+    removal_unknown(&mut m, &b);
+    assert_eq!(
+        input(&mut m, PeersInput::TryAgain),
+        vec![Intent::RemoveAddress(at(&b))]
+    );
+    let before = marks(&m);
+    m.address_removed(&at(&b), failed());
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveUnknown { address: at(&b) })
+    );
+    decided(&m, before, PeersFocus::SnackAction, "unknown again");
 }
 
 /// One address change at a time (section 5.2): while a removal awaits

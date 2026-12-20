@@ -5204,6 +5204,64 @@ fn a_removal_left_unknown_moves_focus_to_try_again_only_from_its_place() {
     }
 }
 
+/// A removal left unknown, sent again by its Try again and answered as
+/// writing nothing, is said unknown again (design sections 5.2, 5.7 and
+/// 8): focus still on that Try again, its place, stays there; focus the
+/// person moved to Add an address while the answer was awaited stays
+/// where they put it, the snackbar said anew.
+#[test]
+fn a_removal_unknown_again_leaves_focus_moved_off_its_try_again() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    for moved in [false, true] {
+        let mut view = view();
+        let mut model = UiModel::new();
+        let (me, a, b) = (peer(), peer(), peer());
+        open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+        let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+        focus_on(&mut view, &mut model, &menu);
+        let _ = model.peers_input(PeersInput::Remove(at(&b)));
+        model.address_removed(
+            &at(&b),
+            Err(AddressChangeFailure::Unconfirmed(
+                AddressProblem::Unavailable,
+            )),
+        );
+        let _ = model.peers_turn();
+        model.addresses_read(Err(AddressProblem::Unavailable));
+        settle_view(&mut view, &mut model);
+        assert_eq!(
+            view.window().get_focus_id().as_str(),
+            "peers-snack-action",
+            "control: on Try again"
+        );
+        press(&view, text(UiText::TryAgain));
+        assert_eq!(
+            intents(&mut view, &mut model),
+            vec![Intent::RemoveAddress(at(&b))]
+        );
+        settle_view(&mut view, &mut model);
+        if moved {
+            focus_on(&mut view, &mut model, "add-address");
+        }
+        model.address_removed(
+            &at(&b),
+            Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+        );
+        settle_view(&mut view, &mut model);
+        assert!(view.window().get_peers_snack_shown(), "moved {moved}");
+        let wanted = if moved {
+            "add-address"
+        } else {
+            "peers-snack-action"
+        };
+        assert_eq!(
+            view.window().get_focus_id().as_str(),
+            wanted,
+            "moved {moved}"
+        );
+    }
+}
+
 /// A removal sent again by Try again, focus moved off it while the
 /// answer was awaited, `focus-id` left naming the action (no control
 /// having rewritten it): the action's own focus says it was not there,
