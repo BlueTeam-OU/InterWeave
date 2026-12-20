@@ -1378,7 +1378,7 @@ visibility of system status; heuristic 9, recovery).
       what this sub-bullet gives at a leaving while the sheet is up,
       with `ConfirmIdentityRemoved` naming the identity that the window
       had in front before the stop. Where the replacement had failed to
-      record which identity was last in front, that start puts the
+      record that its new identity was last in front, that start puts the
       default in front as any start does, and the switch is then
       carried out as any switch: the person sees what a start shows
       (§5.7.3, item 5) and then the switch's result, and this note
