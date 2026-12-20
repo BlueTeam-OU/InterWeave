@@ -1794,7 +1794,7 @@ where focus lands — with its dialog changed for ADR-0067:
     a stop of the network service (across a stop, only where the start
     after it meets the condition in cards §5.3's sub-bullet on that
     event; where it does not, that start shows what that sub-bullet
-    says, and neither this snackbar rule nor F22 applies to it), with
+    says, and neither this snackbar rule, the landing below, nor F22 applies to it), with
     its new identity still held: that new identity comes in front instead,
     with `KeyReplaced`, and the snackbar, landing and focus are as cards
     §5.3 says (the sub-bullet on the identity in front leaving while the
