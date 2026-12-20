@@ -877,9 +877,11 @@ pub struct Peers {
     /// row it names or was placed by the app: a read dropping a placed
     /// one says no `PeerRowGoneAfterAct` (section 8's first row-gone row).
     focus_by: FocusBy,
-    /// A row's own Remove or Undo decided by a read with no focus asked:
-    /// where focus goes if it is on that row, else it stays (section 8),
-    /// and a mark renewed with each.
+    /// A row's own Remove answered, or its Remove or Undo a read decided,
+    /// with no focus asked: where focus goes if it is on the change's
+    /// place -- that row or a control of it, or, with `snack`, the
+    /// snackbar's Try again that sent the removal again -- else it stays
+    /// (§5.2, §8; [`RowReadBack`]), and a mark renewed with each.
     read_back: Option<RowReadBack>,
     read_backs: u64,
     /// The rows in the order last drawn, a row a read dropped kept at its
