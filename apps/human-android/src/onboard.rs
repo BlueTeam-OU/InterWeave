@@ -298,7 +298,11 @@ pub(crate) fn recovery_start(app_data_dir: &Path, cause: &RecoveryCause) -> Star
                 _ => None,
             }),
         // Unresolved paths name no PeerId either, so K1 offers no restore
-        // and the line has nowhere to show.
+        // and the line has nowhere to show. Otherwise it is true when the
+        // root holds no identity key by name (identity_keys::holds): no
+        // `<derived EndpointId>.key` in `endpoint-keys/` and no
+        // `human.key` in the legacy `identity-keys/`; a bare directory
+        // is not a key.
         new_keys: crate::identity_keys::new_keys(paths.as_ref()),
     }
 }
