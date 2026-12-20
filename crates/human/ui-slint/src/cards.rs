@@ -366,6 +366,7 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
         );
     });
     let s = Rc::clone(shared);
+    let w = window.as_weak();
     window.on_share_confirmed(move || {
         let (key, without_photo) = {
             let shared = s.borrow();
@@ -376,6 +377,9 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
         };
         if let Some(key) = key {
             enqueue(&s, Input::Cards(CardsInput::Share(key, without_photo)));
+        } else if let Some(window) = w.upgrade() {
+            // Nothing queued: no take will let go of the press's hold.
+            window.set_share_pressed(false);
         }
     });
 }
@@ -1325,20 +1329,26 @@ impl View {
                 // model's own offer, in the form the sheet showed; a
                 // second while one runs asks nothing, and the sheet is
                 // held from the press until the Share's ending
-                // (`render_share`).
+                // (`render_share`). A sheet a render closed between the
+                // press and this take sends nothing: its Share would go
+                // from a sheet no longer up.
                 if self.shown.as_ref() == Some(&key)
                     && self.cards.share_following == SheetShare::Idle
+                    && window.get_share_open()
                 {
                     let intent = if without_photo {
                         model.share_card_without_photo(&key)
                     } else {
                         model.share_card(&key)
                     };
-                    if intent.is_some() {
+                    if let Some(intent) = intent {
                         self.cards.share_following = SheetShare::Following;
+                        return vec![intent];
                     }
-                    return intent.into_iter().collect();
                 }
+                // Refused: the press's hold goes with it, as no render
+                // may follow a take that asks nothing.
+                window.set_share_pressed(false);
             }
         }
         Vec::new()
@@ -3507,6 +3517,20 @@ impl View {
         }
         let running = self.cards.share_following == SheetShare::Following;
         window.set_share_running(running);
+        // The press's hold (app.slint `share-pressed`) passes to `running`
+        // once the take has the Share; while its input still waits in the
+        // queue -- a root renders before it takes -- it stays, and with
+        // none queued (taken, or never queued) it goes, so a sheet whose
+        // Share the take refused or a render closed is never left held.
+        let queued = self
+            .shared
+            .borrow()
+            .inputs
+            .iter()
+            .any(|i| matches!(i, Input::Cards(CardsInput::Share(..))));
+        if !queued {
+            window.set_share_pressed(false);
+        }
         window.set_share_sending_label(text(UiText::ShareCardSending).into());
         window.set_share_progress_after(SHARE_PROGRESS_AFTER_MS);
         let line = sheet

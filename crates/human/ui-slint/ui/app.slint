@@ -6671,6 +6671,17 @@ export component AppWindow inherits Window {
     // closes it (`close-share`). From `share-progress-after` ms on, the
     // primary shows its progress and is named `share-sending-label`.
     in property <bool> share-running;
+    // The press of Share, before the root's wake has taken it: both roots
+    // take on a deferred wake, so an Escape, Back, scrim tap or Cancel the
+    // window handles first would otherwise close the sheet while the
+    // Share goes ahead. Set by the primary's press, cleared by Rust once
+    // no Share is queued (cards.rs `render_share_run`) or the take
+    // refuses it (`take_cards`), so a sheet is never left held with
+    // nothing running (tests/cards.rs
+    // `the_sheet_is_held_from_the_press_before_the_take`).
+    in-out property <bool> share-pressed;
+    // Held: every guard of "While Share runs" reads this.
+    out property <bool> share-held: root.share-running || root.share-pressed;
     in property <string> share-sending-label;
     in property <int> share-progress-after;
     // After a Share that sent nothing: `ShareCardNotSent` or
@@ -6963,7 +6974,8 @@ export component AppWindow inherits Window {
     }
     // Every way the person closes the sheet without Share -- Cancel,
     // Escape, Back, a press on the scrim -- comes here, and does nothing
-    // while a Share runs (section 5.3, "While Share runs"). A Share that
+    // while a Share runs, from its press on (`share-held`; section 5.3,
+    // "While Share runs"). A Share that
     // made its row closes it through `share-made`, and Rust closes it
     // through `close-share-unasked` when the conversation it was opened
     // for is no longer shown: focus goes back to what opened the sheet.
@@ -6976,7 +6988,7 @@ export component AppWindow inherits Window {
     // 5.3; tests/cards.rs
     // `the_sheet_closed_without_share_returns_to_the_offer_or_the_title`).
     function close-share() {
-        if (root.share-running) { return; }
+        if (root.share-held) { return; }
         root.close-share-to(false);
     }
     // The Share's row is made: the sheet closes (cards.rs `render_share`).
@@ -6991,6 +7003,9 @@ export component AppWindow inherits Window {
     }
     function close-share-to(shared: bool) {
         root.share-open = false;
+        // A press not yet taken goes with its sheet: the take refuses a
+        // Share whose sheet is no longer up (cards.rs `take_cards`).
+        root.share-pressed = false;
         if (root.share-from-offer) {
             root.share-from-offer = false;
             root.focus-target = !shared && root.share-offer != "" ? "share-offer" : "h";
@@ -14329,7 +14344,7 @@ export component AppWindow inherits Window {
                 // Shift+Tab, which the sheet's own stops reject, would
                 // otherwise leave the sheet for what is under the scrim
                 // (tests/cards.rs `a_running_share_holds_the_sheet`).
-                if (root.share-running
+                if (root.share-held
                     && (event.text == Key.Tab || event.text == Key.Backtab)) {
                     return accept;
                 }
@@ -14601,8 +14616,8 @@ export component AppWindow inherits Window {
                                     text-button: true;
                                     wraps: true;
                                     target: 48px;
-                                    enabled: !root.share-running || self.has-focus;
-                                    enabled-action: !root.share-running;
+                                    enabled: !root.share-held || self.has-focus;
+                                    enabled-action: !root.share-held;
                                     focus-key: "share-cancel";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "share-cancel";
@@ -14617,8 +14632,8 @@ export component AppWindow inherits Window {
                                     text-button: true;
                                     wraps: true;
                                     target: 48px;
-                                    enabled: !root.share-running || self.has-focus;
-                                    enabled-action: !root.share-running;
+                                    enabled: !root.share-held || self.has-focus;
+                                    enabled-action: !root.share-held;
                                     focus-key: "share-edit";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "share-edit";
@@ -14680,7 +14695,10 @@ export component AppWindow inherits Window {
                                     // No focus request: no opening or return of the
                                     // sheet puts focus on a control that sends.
                                     pressed => {
-                                        if (!root.share-running) { root.share-confirmed(); }
+                                        if (!root.share-held) {
+                                            root.share-pressed = true;
+                                            root.share-confirmed();
+                                        }
                                     }
                                     focused(k) => {
                                         root.focus-id = k;

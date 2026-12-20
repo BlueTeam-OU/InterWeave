@@ -2387,7 +2387,7 @@ fn the_sheet_closes_only_once_the_shares_row_is_made() {
 /// where it was -- and drawn as it was when Share was chosen: a fit told
 /// meanwhile changes nothing on it until the ending, which draws the new
 /// form and its line together. Mutations (as run): the `share-running`
-/// guard dropped from `close-share` -- fails on "Escape"; the sheet's Tab
+/// guard (`share-held` since) dropped from `close-share` -- fails on "Escape"; the sheet's Tab
 /// interception dropped -- fails on "Tab" (focus leaves the sheet for
 /// what is under the scrim); `render_share` drawing the form while
 /// running -- fails on "a fit told mid-run draws nothing".
@@ -2451,6 +2451,110 @@ fn a_running_share_holds_the_sheet() {
         "and its line"
     );
     assert_eq!(view.window().get_focus_id(), "share-not-sent");
+}
+
+/// Section 5.3, "While Share runs": the sheet is held from the press of
+/// Share itself, not from the render after the root's wake has taken it.
+/// Both roots take on a deferred wake (`ui_slint::defer`, a zero timer),
+/// so an Escape, a Back, a tap on the scrim, Cancel or Edit your card the
+/// window handles first must leave the sheet up, the Share going ahead,
+/// and Tab must leave focus where it was. The hold passes to the running
+/// Share and goes with its ending, and a sheet the root closed before the
+/// take sends nothing, so a sheet is never left held with nothing
+/// running. Mutations (as run): the press's `share-pressed = true`
+/// dropped from the primary -- fails on "Escape before the take";
+/// `render_share_run` not clearing `share-pressed` -- fails on "closable
+/// once it ended"; `take_cards` not refusing a Share whose sheet is
+/// closed -- fails on "closed before the take: nothing sent".
+#[test]
+fn the_sheet_is_held_from_the_press_before_the_take() {
+    use slint::platform::Key;
+    type Closer = (&'static str, fn(&mut View));
+    let closers: [Closer; 5] = [
+        ("Escape", |v| key(v, Key::Escape)),
+        ("Back", |v| assert!(v.back(), "Back is taken")),
+        ("a tap on the scrim", |v| tap_at(v, (2.0, 2.0))),
+        ("Cancel", |v| press(v, text(UiText::Cancel))),
+        ("Edit your card", |v| press(v, text(UiText::EditCard))),
+    ];
+    for (name, close) in closers {
+        let mut view = view();
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        sheet_from_the_overflow(&mut view, &mut model);
+        press(&view, text(UiText::ShareCardAction));
+        close(&mut view);
+        assert!(
+            view.window().get_share_open(),
+            "{name} before the take: the sheet stays up"
+        );
+        assert_eq!(
+            intents(&mut view, &mut model),
+            vec![Intent::ShareCard(direct(P))],
+            "{name} before the take: the Share goes ahead, and nothing else"
+        );
+        assert!(
+            view.window().get_share_open(),
+            "{name}: held after the take"
+        );
+        assert!(view.window().get_share_running(), "{name}: running");
+        share_ends(&mut view, &mut model, false);
+        assert!(view.window().get_share_open(), "{name}: not sent, still up");
+        assert_eq!(
+            view.window().get_share_not_sent(),
+            text(UiText::ShareCardNotSent),
+            "{name}: and its line"
+        );
+    }
+    // Tab before the take: focus stays on the primary.
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    key(&view, Key::Tab);
+    key(&view, Key::Tab);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-confirm", "control");
+    key(&view, Key::Return);
+    key(&view, Key::Tab);
+    settle();
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-confirm",
+        "Tab before the take"
+    );
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::ShareCard(direct(P))],
+        "Tab before the take: the Share goes ahead"
+    );
+    share_ends(&mut view, &mut model, false);
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+    assert!(!view.window().get_share_open(), "closable once it ended");
+    // A sheet the root closes between the press and the take -- a stop
+    // -- sends nothing, and the sheet opened next is not held.
+    let mut view = crate::view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    view.close_share_at_stop();
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "closed before the take: nothing sent"
+    );
+    assert!(!view.window().get_share_open());
+    press(&view, text(UiText::MoreOptions));
+    press_overflow_share(&view);
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "opened again");
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+    assert!(
+        !view.window().get_share_open(),
+        "not held: Cancel closes it"
+    );
 }
 
 /// Section 5.3: from 400 ms after Share is chosen, and not before, the
