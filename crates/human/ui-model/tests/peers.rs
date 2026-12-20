@@ -5401,3 +5401,26 @@ fn an_address_list_is_every_line_a_multiaddr() {
     assert!(!is_address_list(&format!("{}\nhello", at(&peer()))));
     assert!(!is_address_list(" \n"));
 }
+
+/// A view outlives the models it draws and carries a request out when its
+/// mark is above the last it carried out, so a model made after another
+/// asks by marks above everything the one before asked
+/// (`interweave_human_ui_slint`'s `peers_under_a_fresh_model_takes_focus_on_its_title`;
+/// j378). Mutation: Peers' `ask_focus` counting per model from one.
+#[test]
+fn a_fresh_models_marks_are_above_the_model_before_its() {
+    let me = peer();
+    let mut before = opened(&me, &[], &[]);
+    let _ = input(&mut before, PeersInput::Close);
+    let _ = input(&mut before, PeersInput::Opened);
+    let last = before.peers().focus().1;
+    assert_ne!(last, 0, "control: the first model asked");
+
+    let fresh = opened(&me, &[], &[]);
+    assert!(
+        fresh.peers().focus().1 > last,
+        "the fresh model's first ask"
+    );
+    let never = UiModel::new();
+    assert_eq!(never.peers().focus().1, 0, "a model that never asked");
+}

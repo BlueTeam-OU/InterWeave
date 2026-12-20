@@ -127,8 +127,11 @@ pub enum ContactChange {
 /// The one snackbar, while it is up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snackbar {
-    /// Its identity: the view closes or undoes THIS one by it, so an
-    /// answer to a snackbar already replaced does nothing.
+    /// Its identity, a mark of the process-wide sequence
+    /// ([`crate::mark::next_mark`]): the view closes or undoes THIS one by
+    /// it, so an answer to a snackbar already replaced, or to one of
+    /// another model, does nothing
+    /// (`another_models_snackbar_id_closes_nothing_of_a_fresh_model`).
     pub id: u64,
     /// What it confirms.
     pub confirms: Confirmation,
@@ -214,8 +217,9 @@ pub enum Announce {
 }
 
 /// The latest outcome of a swipe, a button or an Undo, for the view to
-/// act on once: each has a new `id`, and the view acts on an id it has
-/// not acted on yet.
+/// act on once: each has a new `id`, a mark above every one before it of
+/// any model ([`crate::mark::next_mark`]), and the view acts on an id
+/// above the last it acted on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     /// Its identity.
@@ -237,7 +241,8 @@ pub struct Outcome {
 /// A snackbar closed with no Undo taken -- its timeout, a swipe away, a
 /// newer snackbar, leaving, an arrival (§7, §8, §10): where focus goes if
 /// the closed snackbar's Undo held it, since that control is gone. The
-/// view knows where focus was, and acts on each `id` once.
+/// view knows where focus was, and acts on an `id` above the last it acted
+/// on, so once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UndoClosed {
     /// Its identity.
@@ -361,6 +366,9 @@ enum Awaiting {
 /// The swipe state the model holds.
 #[derive(Debug, Default)]
 pub(super) struct SwipeState {
+    /// The mark of the last snackbar, outcome or closing made
+    /// ([`crate::mark::next_mark`]): a Cancel stamps itself with it, and a
+    /// snackbar opened later has a higher id.
     seq: u64,
     open: Option<Open>,
     awaiting: Option<Awaiting>,
@@ -1449,7 +1457,7 @@ impl UiModel {
         // A channel's snackbar too: there is one snackbar
         // (`one_snackbar_at_a_time_across_channels_and_rows`).
         self.channel_snack_closed();
-        self.swipe.seq += 1;
+        self.swipe.seq = crate::mark::next_mark();
         self.swipe.open = Some(Open {
             id: self.swipe.seq,
             confirms,
@@ -1473,7 +1481,7 @@ impl UiModel {
         focus: Option<FocusTarget>,
         moves_from: Option<FocusTarget>,
     ) {
-        self.swipe.seq += 1;
+        self.swipe.seq = crate::mark::next_mark();
         self.swipe.outcome = Some(Outcome {
             id: self.swipe.seq,
             announce,
@@ -1570,7 +1578,7 @@ impl UiModel {
                 .clone()
                 .map_or(FocusTarget::ConversationsHeading, FocusTarget::Header)
         });
-        self.swipe.seq += 1;
+        self.swipe.seq = crate::mark::next_mark();
         self.swipe.undo_closed = Some(UndoClosed {
             id: self.swipe.seq,
             conversation: open.conversation.clone(),
