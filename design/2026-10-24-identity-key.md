@@ -1236,9 +1236,9 @@ identity in front leaves the held list while the switch waits and its
 new identity is still held, the switch is carried out at that leaving,
 in one change, the default never in front between (cards §5.3, j369).
 Where that leaving happens while the network service is stopped, the
-start after the stop puts the new identity in front only where it meets
+start after the stop puts the new identity in front only where that start meets
 the condition in cards §5.3's sub-bullet on that leaving, and the carried switch
-then shows only its result; where the start does not meet it, what the
+then shows only its result; where the start does not meet the condition, what the
 start shows and how the carried switch follows it are as that sub-bullet
 says (cards §5.3).
 The line is that session's: it is not stored, and after an added
