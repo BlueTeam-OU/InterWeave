@@ -1183,9 +1183,19 @@ fn a_wheel_that_keeps_the_focused_row_in_view_leaves_focus_on_it() {
 /// view, a row scrolled out of a Flickable included, though the same
 /// crate lets Tab walk onto such a row (`is_visible_or_clipped_by_flickable`,
 /// line 1608). The row's element is alive; no code of ours drops it.
-/// Un-ignore when the decision on the span's rule or the toolkit is made.
+///
+/// The vendored patch of i-slint-core that would keep the focus is
+/// deferred, not refused (the plan's section 18 closing record, ruled
+/// 2026-12-14); the span's rule and acceptance 24 stand as written. The
+/// deferral ends, and the ruling is made again, when one of these is
+/// known: upstream's answer (a fix in a release, or a refusal); the
+/// measurement of a focused text field scrolled out of a Flickable with
+/// the patch built locally, on the Pixel and on the desktop (does the soft
+/// keyboard and input connection stay up, and where does typing go); or
+/// the owner asking for this clause before a release. Un-ignore when the
+/// toolkit this test builds against keeps the focus.
 #[test]
-#[ignore = "Slint 1.18.1 drops focus from a control clipped out of view at the next input event (window.rs:846, :1306); a decision for the designer"]
+#[ignore = "Slint 1.18.1 drops focus from a control clipped out of view at the next input event (window.rs:846, :1306); the patch is deferred, plan section 18 (2026-12-14)"]
 fn the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it() {
     let (shown, landed) = wheel_then_tab(8, 120.0);
     assert!(!shown, "control: the wheel took its row out of view");
