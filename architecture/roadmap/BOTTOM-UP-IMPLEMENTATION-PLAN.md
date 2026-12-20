@@ -4806,10 +4806,10 @@ carried by this record and are the run's to state. The test of the
 carried clause is on main, ignored
 (`crates/human/ui-slint/tests/snack_wait.rs`,
 `the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it`, d1de4b4a0
-on #920), ready to be un-ignored; its ignore reason and comment were
-written before this ruling and at this writing still named a decision
-for the designer and on the span's rule, and their rewording to this
-record is rust-ui-dev's. The deferral ends, and architect-cto
+on #920), ready to be un-ignored; its ignore reason and comment,
+written before this ruling as a decision for the designer and on the
+span's rule, were reworded to this record by rust-ui-dev (45d4ac75e).
+The deferral ends, and architect-cto
 rules again, when one of these is known: upstream's answer (a fix in a
 release, or a refusal; filing it is rust-ui-dev's and waits for the
 owner's word, being outward); the input-method measurement above,
