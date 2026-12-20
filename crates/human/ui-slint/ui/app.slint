@@ -1161,8 +1161,8 @@ component ActionButton inherits FocusScope {
     // A focus request for it pending as it is made (the window's
     // `pending(key)`): taken in `init`, in the pass that makes it and
     // drops the control focus was on, so the platform is never told focus
-    // is on the window between them (j430, measured over AT-SPI; desktop-e2e
-    // peers_undo.rs, `an_undone_row_takes_focus_in_the_pass_that_makes_it`). Its
+    // is on the window between them (j430, measured over AT-SPI in desktop-e2e
+    // peers_undo.rs; ui-slint tests/peers.rs `an_undone_row_takes_focus_in_the_pass_that_makes_it`). Its
     // report is made here, since `changed has-focus` reads the value it
     // first sees, focus already taken, as no change.
     in property <bool> focus-pending;
@@ -2126,8 +2126,8 @@ component IconButton inherits FocusScope {
     // A focus request for it pending as it is made (the window's
     // `pending(key)`): taken in `init`, in the pass that makes it and
     // drops the control focus was on, so the platform is never told focus
-    // is on the window between them (j430, measured over AT-SPI; desktop-e2e
-    // peers_undo.rs, `an_undone_row_takes_focus_in_the_pass_that_makes_it`). Its
+    // is on the window between them (j430, measured over AT-SPI in desktop-e2e
+    // peers_undo.rs; ui-slint tests/peers.rs `an_undone_row_takes_focus_in_the_pass_that_makes_it`). Its
     // report is made here, since `changed has-focus` reads the value it
     // first sees, focus already taken, as no change.
     in property <bool> focus-pending;
