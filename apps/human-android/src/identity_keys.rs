@@ -30,6 +30,14 @@ pub(crate) fn holds(paths: &ProfilePaths) -> bool {
     })
 }
 
+/// K1's `new_keys` (src/onboard.rs `recovery_start`): true only when the
+/// paths resolved and the root holds no key directory. Unresolved paths
+/// name no `PeerId` either, so K1 offers no restore and the line has
+/// nowhere to show.
+pub(crate) fn new_keys(paths: Option<&ProfilePaths>) -> bool {
+    paths.is_some_and(|resolved| !holds(resolved))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -54,8 +62,7 @@ mod tests {
     /// the file and fails the file case; `Path::is_dir` for it follows a
     /// link and fails the link case (as run: fails on "a link to a
     /// directory is no key directory: endpoint-keys"); dropping either directory from the list
-    /// fails that directory's case; a `!` dropped at the call site is
-    /// `k1_says_new_keys_only_with_no_identity_keys`'s in ui-model.
+    /// fails that directory's case.
     #[test]
     fn key_directories_count_only_as_a_directory_under_the_state_root() {
         use interweave_human_store::identity_key::{ENDPOINT_KEYS_DIR, IDENTITY_KEYS_DIR};
@@ -97,6 +104,32 @@ mod tests {
             );
             std::fs::remove_file(&keys).expect("rm link");
         }
+    }
+
+    /// K1 says new keys only on resolved paths with no key directory:
+    /// the `!` of [`new_keys`] and its `is_some_and` are pinned here, on
+    /// the function `recovery_start` computes its field with. Mutations
+    /// (as run): the `!` dropped fails on "fresh state says new keys";
+    /// `is_some_and` for `is_none_or` fails on "unresolved paths say
+    /// nothing". That `recovery_start` calls this is not pinned on the
+    /// host (onboard.rs is Android-only).
+    #[test]
+    fn k1_says_new_keys_only_with_resolved_paths_and_no_key_directory() {
+        let scratch = Scratch(std::env::temp_dir().join(format!(
+            "interweave-new-keys-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        )));
+        std::fs::create_dir(&scratch.0).expect("scratch");
+        let paths = TrustBoundary::new(&scratch.0)
+            .and_then(|boundary| ProfilePaths::resolve_embedded("test", boundary))
+            .expect("paths");
+        assert!(!new_keys(None), "unresolved paths say nothing");
+        assert!(new_keys(Some(&paths)), "fresh state says new keys");
+        std::fs::create_dir_all(paths.state_dir().join("endpoint-keys")).expect("keys");
+        assert!(!new_keys(Some(&paths)), "a held directory says none");
     }
 
     /// Every identity's key lies under the app data directory Android
