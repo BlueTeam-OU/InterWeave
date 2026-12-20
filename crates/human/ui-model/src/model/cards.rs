@@ -4593,11 +4593,12 @@ mod tests {
         assert_eq!(model.take_released().cards, vec![row(1)]);
     }
 
-    /// A refused Undo of a Decline closes its snackbar and lets the card
-    /// go, held for no second Undo: a declined card whose Undo window has
-    /// closed does not come back, and the peer can send it again
-    /// (contact-cards §5.4.3, message-swipe §7). Mutation: the refusal
-    /// not releasing the row fails on the released list.
+    /// Pressing Undo on a Decline closes its snackbar (message-swipe §7);
+    /// the refusal of that Undo then lets the card go, held for no second
+    /// Undo: a declined card whose Undo window has closed does not come
+    /// back, and the peer can send it again (contact-cards §5.4.3).
+    /// Mutation (as run): the refusal not releasing the row -- fails on
+    /// "assertion `left == right` failed" of the released list.
     #[test]
     fn a_refused_undo_of_a_decline_lets_the_card_go() {
         let mut model = UiModel::new();
@@ -4606,8 +4607,8 @@ mod tests {
         let id = model.snackbar().expect("Card declined").id;
         assert!(model.take_released().cards.is_empty(), "held for the Undo");
         let undo = model.undo(id).expect("an Undo");
+        assert!(model.snackbar().is_none(), "the press closed it");
         model.intent_refused(&undo);
-        assert!(model.snackbar().is_none(), "closed");
         assert_eq!(model.take_released().cards, vec![row(1)]);
     }
 
