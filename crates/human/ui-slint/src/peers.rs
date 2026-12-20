@@ -1323,13 +1323,17 @@ impl View {
             window.set_peers_snack_pointer_on(false);
         }
         window.set_peers_snack_id(i32::try_from(snacks).unwrap_or(i32::MAX));
-        // The clock follows its snackbar: another or none dropped.
+        // The clock follows its snackbar: another or none dropped. Its
+        // action is held while any change awaits its answer, and no time
+        // runs meanwhile (add-a-peer section 5.2, `SnackWait::hold`).
+        let held = peers.busy();
+        let now = (self.monotonic)();
         crate::snack_wait::follow(
             &self.shared,
             &self.peer_lists.wait_timer,
             crate::snack_wait::Kind::Peers,
             snack.map(|_| snacks),
-            |_| {},
+            |wait| wait.hold(held, now),
         );
         let said_snack = snack.map(snack_text);
         if let Some(s) = snack {
@@ -1355,14 +1359,17 @@ impl View {
                 if action.is_some() {
                     // Its time waits while focus is between the control it
                     // was left on and its action (message-swipe section 6,
-                    // `snack_wait`); the pointer's report stands as it is,
-                    // for the instance it is on may be the one it was on.
-                    let wait = crate::snack_wait::SnackWait::new(
+                    // `snack_wait`), and while its action is held, which
+                    // it may be from its appearing (add-a-peer section
+                    // 5.2); the pointer's report stands as it is, for the
+                    // instance it is on may be the one it was on.
+                    let mut wait = crate::snack_wait::SnackWait::new(
                         snacks,
                         ms,
-                        (self.monotonic)(),
+                        now,
                         crate::snack_wait::Anchor::Untaken,
                     );
+                    wait.hold(held, now);
                     crate::snack_wait::start(
                         &self.shared,
                         window,

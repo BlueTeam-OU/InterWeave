@@ -3850,7 +3850,10 @@ fn a_row_handle_acts_nowhere_between_a_switch_and_its_render() {
 //
 // Acceptance 24: Peers' snackbar with Undo or Try again runs its time
 // only while focus is outside the span to its action and the pointer is
-// off it, and closes at two minutes whatever happens. NOT proved here:
+// off it, and closes at two minutes whatever they do. Add-a-peer section
+// 5.2 adds that no time runs while its action is held by a change
+// awaiting its answer, and that the time and its two minutes start again
+// in full when that wait ends. NOT proved here:
 // that a platform reports the pointer on the snackbar (the test writes
 // `peers-snack-pointer-on`).
 
@@ -4152,6 +4155,113 @@ fn a_remove_snackbar_closes_six_seconds_after_focus_moves_before_its_anchor() {
         !view.window().get_peers_snack_shown(),
         "6 s after the pointer left"
     );
+}
+
+/// Add-a-peer section 5.2: Undo pressed, its change awaited, holds the
+/// action, and the snackbar does not close by time while it is held --
+/// focus left before its anchor, outside the span, so neither the span nor
+/// the pointer holds it -- past its 6 s and past its two minutes; the
+/// answer then takes it away as section 5.7 gives (an Undo done). Mutation:
+/// the hold ignored (`SnackWait::hold` never setting `held`): it closes 6 s
+/// after focus left.
+#[test]
+fn a_peers_snackbar_held_by_its_own_change_stays_until_the_answer() {
+    let (mut view, mut model, clock) = removed();
+    let id = view.window().get_peers_snack_id();
+    view.window().set_focus_id("peers-title".into());
+    wait(&mut view, &mut model, &clock, 2);
+    view.window().invoke_peers_snack_pressed(id);
+    let asked = intents(&mut view, &mut model);
+    let [Intent::AddAddresses(lines)] = asked.as_slice() else {
+        panic!("control: Undo asks the add back, got {asked:?}");
+    };
+    let lines = lines.clone();
+    assert!(
+        view.window().get_peers_busy(),
+        "control: its change awaited"
+    );
+    // Focus where the press left it is the action's; put it back outside.
+    view.window().set_focus_id("peers-title".into());
+    wait(&mut view, &mut model, &clock, 10);
+    assert!(view.window().get_peers_snack_shown(), "held past its 6 s");
+    wait(&mut view, &mut model, &clock, 120);
+    assert!(view.window().get_peers_snack_shown(), "held past 2 minutes");
+    assert_eq!(view.window().get_peers_snack_id(), id, "control: the same");
+    let address = lines[0].clone();
+    model.addresses_added(
+        &lines,
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added { peer: None },
+            list: Ok(AddressList {
+                addresses: vec![PeerAddress {
+                    address,
+                    ..added(&peer())
+                }],
+            }),
+        }),
+    );
+    let _ = intents(&mut view, &mut model);
+    assert!(!view.window().get_peers_busy(), "control: the wait ended");
+    assert!(!view.window().get_peers_snack_shown(), "the Undo's answer");
+    assert!(!view.peers_snack_clock_running(), "its poll stops");
+}
+
+/// Add-a-peer section 5.2: another change awaited holds the action too --
+/// here an add whose page Back closed, whose answer shows no snackbar of
+/// its own (section 5.3) and leaves this one shown. Focus outside the span
+/// with 3 s of the 6 run, the add then holds it past its two minutes; when
+/// the wait ends its time starts again from its full length: still shown
+/// 5 s after, gone by 7 s. Mutations: the hold ignored (gone before the
+/// wait ends); the two minutes left counted from its appearing (gone at
+/// the first look after); the 3 s left of its timeout resumed (gone 3 s
+/// after).
+#[test]
+fn a_peers_snackbar_held_by_another_change_starts_its_time_again_in_full() {
+    let (mut view, mut model, clock) = removed();
+    let id = view.window().get_peers_snack_id();
+    view.window().set_focus_id("peers-title".into());
+    wait(&mut view, &mut model, &clock, 3);
+    assert!(view.window().get_peers_snack_shown(), "control: 3 s of 6");
+    let c = at(&peer());
+    let mut asked = model.peers_input(PeersInput::OpenAdd);
+    asked.extend(model.peers_input(PeersInput::FieldChanged(c.clone())));
+    asked.extend(model.peers_input(PeersInput::Add));
+    asked.extend(model.peers_input(PeersInput::Close));
+    assert_eq!(asked, vec![Intent::AddAddresses(vec![c.clone()])]);
+    view.render(&model);
+    assert!(view.window().get_peers_busy(), "control: the add awaited");
+    // The close sends focus to Add an address, in the span: back outside.
+    settle_view(&mut view, &mut model);
+    view.window().set_focus_id("peers-title".into());
+    wait(&mut view, &mut model, &clock, 130);
+    assert!(view.window().get_peers_snack_shown(), "held past 2 minutes");
+    model.addresses_added(
+        std::slice::from_ref(&c),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added { peer: None },
+            list: Ok(AddressList {
+                addresses: vec![PeerAddress {
+                    address: c.clone(),
+                    ..added(&peer())
+                }],
+            }),
+        }),
+    );
+    view.render(&model);
+    assert!(!view.window().get_peers_busy(), "control: the wait ended");
+    assert!(
+        view.window().get_peers_snack_shown(),
+        "control: still shown"
+    );
+    assert_eq!(view.window().get_peers_snack_id(), id, "control: the same");
+    assert_eq!(view.window().get_focus_id().as_str(), "peers-title");
+    wait(&mut view, &mut model, &clock, 5);
+    assert!(
+        view.window().get_peers_snack_shown(),
+        "5 s of its full 6 from the wait's end"
+    );
+    wait(&mut view, &mut model, &clock, 2);
+    assert!(!view.window().get_peers_snack_shown(), "its full 6 s ran");
 }
 
 /// A snackbar with no action keeps its fixed time and runs no clock: the
