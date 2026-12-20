@@ -744,7 +744,9 @@ impl Root {
     /// (`Notices::opened`) -- and the transition it began, timed. The
     /// Activity's `onNewIntent` or `onCreate` hands it over after the
     /// unlock: the lock screen's entry is handed over once the keyguard is
-    /// past (the Activity's own ordering, checked on a device).
+    /// past (the Activity's own ordering, checked on a device). An opening
+    /// a stop took from under the share sheet's Share waits the same way,
+    /// and one opened since replaces it (`ViewSide::open_owed`).
     fn open_notice(&mut self) {
         let hub = ServiceHost::global().hub();
         let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -754,6 +756,8 @@ impl Root {
         {
             self.side
                 .open_notification(&opened, now, |crossing| hub.cross(crossing));
+        } else {
+            self.side.open_owed(now, |crossing| hub.cross(crossing));
         }
         if let Some(ends) = self.side.opening_turn(now) {
             after(Duration::from_millis(ends.saturating_sub(now)), turn);
@@ -770,6 +774,11 @@ impl Root {
             if self.side.apply(message).is_err() {
                 log("the message store could not be listed");
             }
+        }
+        // The share sheet closes at every stop, the lock's included, as
+        // Cancel closes it (contact-cards design 5.3; ViewSide::take_stopped).
+        if self.side.take_stopped() {
+            self.view.borrow().close_share_at_stop();
         }
         if let Some(problem) = self.side.take_held_refused() {
             log(&format!("the identities held were not taken: {problem:?}"));

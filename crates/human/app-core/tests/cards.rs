@@ -4501,6 +4501,40 @@ async fn a_share_that_sends_nothing_is_told_its_fit_before_its_failure() {
     assert_eq!(pending_rows(&pa), 1);
 }
 
+/// Acceptance 31 (d)'s hook, read where it measures: a payload limit
+/// lowered after the last turn binds a Share the facade executes before
+/// the next one -- the command reads the file itself
+/// (`FacadeSide::execute_asked`), so the Share with the photo is measured
+/// under the new limit, sends nothing and writes no row. The desktop's
+/// hooked run met it: a Share pressed with no turn between the file's
+/// write and the press made its row under the old limit. Mutation (as
+/// run): the read dropped from `execute_asked` -- fails on "measured
+/// under the limit written since".
+#[tokio::test]
+async fn a_share_executed_before_a_turn_is_measured_under_the_limit_written_since() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    own_noise_photo(&pa);
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    alice.pump(0).await;
+    let dir = common::private_tempdir();
+    let limit = dir.path().join("limit");
+    alice.facade.limit_payload_from(Some(limit.clone()));
+    alice.pump(1).await;
+    std::fs::write(&limit, NO_PHOTO_FITS.to_string()).expect("lowered");
+    // No turn between the write and the command.
+    let told = alice
+        .facade
+        .execute(Command::ShareCard(direct(b.peer())), 2)
+        .await;
+    assert_eq!(
+        share_endings(&told),
+        vec![Err(Failure::CardNotSent)],
+        "measured under the limit written since: {told:?}"
+    );
+    assert_eq!(pending_rows(&pa), 0, "nothing written");
+}
+
 /// A Save of the name `name`, its photo the card's own.
 fn save_named(name: &str) -> Command {
     Command::SetOwnCard {

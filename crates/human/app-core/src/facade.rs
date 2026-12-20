@@ -577,7 +577,7 @@ struct ShareHooks {
     /// Holds a started Share's work and says how it ends
     /// ([`crate::test_hooks::SHARE_HOLD_FILE_VARIABLE`]).
     work_hold: Option<std::path::PathBuf>,
-    /// Names a lower payload limit, read at each turn
+    /// Names a lower payload limit, read at each turn and each command
     /// ([`crate::test_hooks::PAYLOAD_LIMIT_FILE_VARIABLE`]).
     payload_limit: Option<std::path::PathBuf>,
 }
@@ -822,11 +822,27 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     }
 
     /// TEST/DEBUG BUILDS ONLY: read the payload limit from `file` at each
-    /// turn, as [`crate::test_hooks::PAYLOAD_LIMIT_FILE_VARIABLE`] names
-    /// one; `None` lifts it at the next turn.
+    /// turn and each command, as
+    /// [`crate::test_hooks::PAYLOAD_LIMIT_FILE_VARIABLE`] names one; `None`
+    /// lifts it at the next of either.
     #[cfg(feature = "test-hooks")]
     pub fn limit_payload_from(&mut self, file: Option<std::path::PathBuf>) {
         self.share_hooks.payload_limit = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: the payload limit read from its file
+    /// ([`Self::limit_payload_from`]) and handed to the client. Read at the
+    /// top of each entry that can measure or send a payload -- every turn
+    /// and every command ([`Self::execute_asked`]) -- so a Share taken up
+    /// before the next turn is measured under the limit the file says
+    /// now, not the one the last turn read
+    /// (`a_share_executed_before_a_turn_is_measured_under_the_limit_written_since`).
+    /// The fit is left as it was told: the sheet keeps the form it showed,
+    /// as under a limit lowered while it is open (acceptance 31 (d)).
+    #[cfg(feature = "test-hooks")]
+    fn read_test_payload_limit(&mut self) {
+        let limit = crate::test_hooks::payload_limit(self.share_hooks.payload_limit.as_deref());
+        self.client.limit_payload_for_test(limit);
     }
 
     /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): lay
@@ -1630,11 +1646,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         {
             self.race_held_due(now);
             updates.append(&mut self.raced);
-            // Read at every turn, the fit left as it was told: the sheet
-            // keeps the form it showed, as under a limit lowered while it
-            // is open (acceptance 31 (d)).
-            let limit = crate::test_hooks::payload_limit(self.share_hooks.payload_limit.as_deref());
-            self.client.limit_payload_for_test(limit);
+            self.read_test_payload_limit();
         }
         self.key_view_due(&mut updates);
         self.card_rows_due(&mut updates);
@@ -2182,6 +2194,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         now: u64,
     ) -> Vec<Update> {
         let mut updates = Vec::new();
+        #[cfg(feature = "test-hooks")]
+        self.read_test_payload_limit();
         self.card_rows_due(&mut updates);
         if let Some(act) = SettingsAct::start(&self.client, &command, now) {
             self.settings_command(command, act, now, &mut updates);

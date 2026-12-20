@@ -894,7 +894,8 @@ pub(super) struct Cards {
 enum HeldOpening {
     /// The Share has not ended.
     Waiting(crate::NotificationOpened),
-    /// The Share made its row: the opening is carried out now
+    /// The Share made its row, or the sheet closed before it answered:
+    /// the opening is carried out now
     /// ([`UiModel::take_opening_after_share`]).
     Due(crate::NotificationOpened),
 }
@@ -1882,20 +1883,28 @@ impl UiModel {
     /// stopped before it answered, so whether its row was made is the
     /// store's to say ([`ShareState::Lost`]). With no Share under way it
     /// changes nothing.
+    ///
+    /// The sheet closes with no answer told, so an opening held behind the
+    /// Share is due, carried out as if the notification had been opened
+    /// as the sheet closed: no line is left that it would hide (design
+    /// 5.3, "When something other than the person's action on the sheet
+    /// closes the sheet"). Where the model is put away with the sheet --
+    /// a stop of the service, the identity in front leaving the held list
+    /// -- the root takes it from here and carries it where openings wait.
     pub fn share_lost(&mut self) {
         if let ShareState::Running { key, .. } = &self.cards.share {
             self.cards.share = ShareState::Lost { key: key.clone() };
-            // An opening held behind it waited for an answer that will not
-            // come: it is dropped, as at an answer that is not "made".
-            self.cards.share_opening = None;
+            if let Some(HeldOpening::Waiting(opened)) = self.cards.share_opening.take() {
+                self.cards.share_opening = Some(HeldOpening::Due(opened));
+            }
         }
     }
 
     /// A notification's opening (identities §9) that came while a Share
     /// runs: held, with nothing asked and nothing changed, until the Share
-    /// ends -- carried out once its row is made
-    /// ([`Self::take_opening_after_share`]), dropped once it sent nothing
-    /// or its answer was lost (design 5.3, "A notification opened while
+    /// ends -- carried out once its row is made or its answer was lost
+    /// ([`Self::take_opening_after_share`], [`Self::share_lost`]), dropped
+    /// once it sent nothing (design 5.3, "A notification opened while
     /// Share runs"; a later opening replaces an earlier one held). With no
     /// Share under way it is handed back, to be carried out at once.
     ///
@@ -1912,9 +1921,9 @@ impl UiModel {
         Ok(())
     }
 
-    /// The opening held behind a Share that has since made its row, once:
-    /// to be carried out now, as if the notification had been opened at
-    /// this moment (design 5.3).
+    /// The opening held behind a Share that has since made its row or
+    /// lost its answer, once: to be carried out now, as if the
+    /// notification had been opened at this moment (design 5.3).
     pub fn take_opening_after_share(&mut self) -> Option<crate::NotificationOpened> {
         match self.cards.share_opening.take() {
             Some(HeldOpening::Due(opened)) => Some(opened),
@@ -1923,6 +1932,15 @@ impl UiModel {
                 None
             }
         }
+    }
+
+    /// An opening owed by a model put away before its Share answered --
+    /// the identity in front leaving the held list -- handed to this one,
+    /// due now: [`Self::take_opening_after_share`] gives it once, as if
+    /// the notification had been opened then (design 5.3). It replaces any
+    /// opening this model holds.
+    pub fn owe_opening(&mut self, opened: crate::NotificationOpened) {
+        self.cards.share_opening = Some(HeldOpening::Due(opened));
     }
 
     /// The share sheet was left -- closed, and not on its way back from a
@@ -2809,17 +2827,19 @@ mod tests {
         assert_eq!(model.share_state(), &ShareState::Idle, "made, left");
     }
 
-    /// Design 5.3, "A notification opened while Share runs": an opening is
-    /// held only while a Share runs, a later one replacing it; it is due
-    /// once the Share made its row, taken once, and dropped when the Share
-    /// sent nothing or lost its answer, so no later Share carries it.
+    /// Design 5.3, "A notification opened while Share runs" and "When
+    /// something other than the person's action on the sheet closes the
+    /// sheet": an opening is held only while a Share runs, a later one
+    /// replacing it; it is due once the Share made its row or lost its
+    /// answer (the sheet closing before Share answers), taken once, and
+    /// dropped when the Share sent nothing, so no later Share carries it.
     /// Mutations (as run): `hold_opening_while_sharing` holding with no
     /// Share under way -- fails on "no Share: handed back"; `share_ended`
     /// making it due whatever the ending -- fails on "not sent: dropped";
-    /// `share_lost` keeping it -- fails on "lost: no later Share carries
-    /// it".
+    /// `share_lost` dropping it -- fails on "lost: carried"; `share_lost`
+    /// leaving it waiting -- fails on "lost: carried" too.
     #[test]
-    fn an_opening_held_behind_a_share_goes_on_only_once_its_row_is_made() {
+    fn an_opening_held_behind_a_share_goes_on_once_its_row_is_made_or_its_answer_lost() {
         use crate::{IdentityKey, NotificationOpened};
         let key = direct(P, "human");
         let opened = |k: &str| NotificationOpened::Identity(IdentityKey::new(k));
@@ -2852,14 +2872,25 @@ mod tests {
         assert!(model.share_started(&key, false));
         assert_eq!(model.hold_opening_while_sharing(opened("a")), Ok(()));
         model.share_lost();
-        assert_eq!(model.take_opening_after_share(), None, "lost: not carried");
+        assert_eq!(
+            model.take_opening_after_share(),
+            Some(opened("a")),
+            "lost: carried"
+        );
+        assert_eq!(model.take_opening_after_share(), None, "lost: once");
+
+        // Not sent: no later Share carries what was dropped.
+        model.share_sheet_left();
+        assert!(model.share_started(&key, false));
+        assert_eq!(model.hold_opening_while_sharing(opened("a")), Ok(()));
+        model.share_ended(false);
         model.share_sheet_left();
         assert!(model.share_started(&key, false));
         model.share_ended(true);
         assert_eq!(
             model.take_opening_after_share(),
             None,
-            "lost: no later Share carries it"
+            "not sent: no later Share carries it"
         );
     }
 

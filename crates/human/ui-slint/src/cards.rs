@@ -3363,13 +3363,32 @@ impl View {
         self.cards.own_drawn = Some(drawn);
     }
 
+    /// The network service stopped (Android's `ViewSide::take_stopped`):
+    /// the share sheet closes as Cancel closes it, whether a Share runs or
+    /// not, focus going where Cancel sends it, never the composer, and its
+    /// line goes with it. At every stop, the lock's included -- after which
+    /// the set-aside conversation shows again without the sheet -- since
+    /// which kind a stop is is known only after the stopped window was
+    /// drawn (contact-cards design 5.3, "The network service stopping or
+    /// starting under the sheet";
+    /// `the_sheet_closes_at_every_stop_and_the_kept_model_shows_none`).
+    /// What the model still holds of the sheet's last Share is let go of
+    /// at the next take ([`Self::take_share_left_owed`]), so no model shown
+    /// after the stop opens the sheet or draws its line again.
+    pub fn close_share_at_stop(&self) {
+        if self.window.get_share_open() {
+            self.window.invoke_close_share_unasked();
+        }
+    }
+
     /// What a sheet left owes the model: [`Intent::ShareSheetLeft`] while
     /// the sheet is closed with no way back to it held and the model still
     /// holds what its last Share left, so the line goes with the sheet
     /// (design 5.3, "The line above the actions"). A Share under way is
     /// let go of once it ended, with no sheet up: a sheet closed by
     /// anything but the person -- another conversation or identity shown,
-    /// a stop of the service -- tells nothing of its Share once it is gone
+    /// a stop of the service ([`Self::close_share_at_stop`]) -- tells
+    /// nothing of its Share once it is gone
     /// (design 5.3, "When something other than the person's action on the
     /// sheet closes the sheet"). Asked at each take, so a close by Cancel
     /// in the window is seen at the take after it.
@@ -3401,12 +3420,12 @@ impl View {
     /// the sheet closes to its opener; its answer lost at a stop, it
     /// closes as Cancel closes it, the store deciding what the
     /// conversation shows; nothing sent, focus moves to the line above
-    /// the actions. A model that no longer holds the Share at all -- the
-    /// one a stop of the service makes in place of the stopped one --
-    /// closes the sheet as Cancel closes it too, telling nothing: the
-    /// Share's outcome at a stop is not told (section 5.3, "The network
-    /// service stopping or starting under the sheet";
-    /// `a_share_running_at_a_stop_closes_the_sheet_and_tells_nothing`).
+    /// the actions. A model that no longer holds the Share at all -- one
+    /// made again under the view with no stop told, as Android's reattach
+    /// to its hub makes one -- closes the sheet as Cancel closes it too,
+    /// telling nothing, as a stop does ([`Self::close_share_at_stop`];
+    /// section 5.3, "The network service stopping or starting under the
+    /// sheet"; `a_model_made_again_without_the_running_share_closes_the_sheet`).
     /// Not judged in a render the take makes before the model has the
     /// Share ([`CardScreens::rendering_in_take`]). Returns whether the
     /// sheet is held for it.
@@ -3436,8 +3455,8 @@ impl View {
                 ShareState::NotSent { key, .. } if sheet.as_ref() == Some(key) => {
                     self.focus_new_control(SHARE_NOT_SENT_FOCUS.to_owned(), true);
                 }
-                // A model made again at a stop, holding no Share: closed as
-                // Cancel closes it, with no line.
+                // A model made again holding no Share: closed as Cancel
+                // closes it, with no line.
                 _ if window.get_share_open() => {
                     window.invoke_close_share_unasked();
                     self.wake_after(std::time::Duration::ZERO);

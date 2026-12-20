@@ -2614,55 +2614,115 @@ fn the_sheet_closes_when_another_conversation_is_shown() {
 }
 
 /// Section 5.3, "The network service stopping or starting under the
-/// sheet", and section 9 item 31 (i): a Share running at a stop of the
-/// service closes the sheet as Cancel closes it, focus on its opener, and
-/// tells nothing -- no `ShareCardNotSent` -- whether the window then
-/// shows the model a stop makes, which holds no Share, or, at the lock's
-/// stop, the stopped model set aside, whose Share lost its answer
-/// (android-platform's `ViewSide`, which renders the first and may render
-/// the second after it). Mutation (as run): the arm closing the sheet for
-/// a model that holds no Share dropped from `render_share_run` -- fails
-/// on "the model a stop makes: closed".
+/// sheet", and section 9 item 1's row and item 31 (i): at every stop the
+/// root closes the sheet (`View::close_share_at_stop`, Android's
+/// `ViewSide::take_stopped`) as Cancel closes it -- with no Share chosen,
+/// with a Share running, and with `ShareCardNotSent` showing -- its line
+/// going with it and focus on its opener, never the composer; the Share's
+/// outcome is not told. After the lock's stop the set-aside model is
+/// shown again, its Share lost or its line held: the sheet stays closed,
+/// with no line, and what the model held of it is let go of. Mutation (as
+/// run): `close_share_at_stop` closing nothing -- fails on "no Share: the
+/// stop closes it" and on "the line: the stop closes it".
 #[test]
-fn a_share_running_at_a_stop_closes_the_sheet_and_tells_nothing() {
-    for kept_after in [false, true] {
-        let mut view = view();
-        let mut model = UiModel::new();
-        model.identity_shown(sharer());
-        sheet_from_the_overflow(&mut view, &mut model);
-        press(&view, text(UiText::ShareCardAction));
-        let _ = intents(&mut view, &mut model);
-        settle();
-        assert!(view.window().get_share_running(), "control: running");
-        // The model the stop makes: the identity told again, nothing else.
-        let mut stopped = UiModel::new();
-        stopped.identity_shown(sharer());
-        let _ = intents(&mut view, &mut stopped);
-        settle();
-        let _ = intents(&mut view, &mut stopped);
-        assert!(
-            !view.window().get_share_open(),
-            "the model a stop makes: closed"
-        );
-        assert!(!view.window().get_share_running());
-        assert_eq!(view.window().get_share_not_sent(), "", "no line");
-        assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
-        if kept_after {
-            // The lock's stop: the model set aside shown again, its Share
-            // lost at the stop.
+fn the_sheet_closes_at_every_stop_and_the_kept_model_shows_none() {
+    use interweave_human_ui_model::ShareState;
+    for share in ["no Share", "running", "the line"] {
+        for lock in [false, true] {
+            let mut view = view();
+            let mut model = UiModel::new();
+            model.identity_shown(sharer());
+            sheet_from_the_overflow(&mut view, &mut model);
+            match share {
+                "running" => {
+                    press(&view, text(UiText::ShareCardAction));
+                    let _ = intents(&mut view, &mut model);
+                    settle();
+                    assert!(view.window().get_share_running(), "control: running");
+                }
+                "the line" => {
+                    press(&view, text(UiText::ShareCardAction));
+                    let _ = intents(&mut view, &mut model);
+                    share_ends(&mut view, &mut model, false);
+                    assert!(
+                        shows(&view, text(UiText::ShareCardNotSent)),
+                        "control: the line"
+                    );
+                }
+                _ => {}
+            }
+            // The stop: the stopped model's Share loses its answer
+            // (`ModelSide::stopped`), the root closes the sheet, and the
+            // window shows the model the stop makes.
             model.share_lost();
-            let _ = intents(&mut view, &mut model);
+            view.close_share_at_stop();
+            let mut stopped = UiModel::new();
+            stopped.identity_shown(sharer());
+            let _ = intents(&mut view, &mut stopped);
             settle();
-            assert!(!view.window().get_share_open(), "stays closed");
-            assert_eq!(view.window().get_share_not_sent(), "");
-            assert!(!view.window().get_own_discard_open(), "nothing asked");
-            assert_eq!(
-                model.share_state(),
-                &interweave_human_ui_model::ShareState::Idle,
-                "let go"
+            let _ = intents(&mut view, &mut stopped);
+            assert!(
+                !view.window().get_share_open(),
+                "{share}: the stop closes it"
             );
+            assert!(!view.window().get_share_running(), "{share}");
+            assert_eq!(view.window().get_share_not_sent(), "", "{share}: no line");
+            assert_eq!(
+                view.window().get_focus_id(),
+                "more-options",
+                "{share}: its opener, never the composer"
+            );
+            if lock {
+                // The lock's stop: the model set aside shown again.
+                let _ = intents(&mut view, &mut model);
+                settle();
+                let _ = intents(&mut view, &mut model);
+                assert!(
+                    !view.window().get_share_open(),
+                    "{share}: the kept model opens none"
+                );
+                assert_eq!(view.window().get_share_not_sent(), "", "{share}");
+                assert!(!shows(&view, text(UiText::ShareCardNotSent)), "{share}");
+                assert!(!view.window().get_own_discard_open(), "nothing asked");
+                assert_eq!(
+                    view.window().get_focus_id(),
+                    "more-options",
+                    "{share}: focus stays, never the composer"
+                );
+                assert_eq!(model.share_state(), &ShareState::Idle, "{share}: let go");
+            }
         }
     }
+}
+
+/// A model made again under the sheet that no longer holds its running
+/// Share -- the one a reattach to the hub makes, with no stop told --
+/// closes the sheet as Cancel closes it, focus on its opener, telling
+/// nothing (section 5.3). Mutation (as run): the arm closing the sheet
+/// for a model that holds no Share dropped from `render_share_run` --
+/// fails on "a model made again: closed".
+#[test]
+fn a_model_made_again_without_the_running_share_closes_the_sheet() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(view.window().get_share_running(), "control: running");
+    let mut made = UiModel::new();
+    made.identity_shown(sharer());
+    let _ = intents(&mut view, &mut made);
+    settle();
+    let _ = intents(&mut view, &mut made);
+    assert!(
+        !view.window().get_share_open(),
+        "a model made again: closed"
+    );
+    assert!(!view.window().get_share_running());
+    assert_eq!(view.window().get_share_not_sent(), "", "no line");
+    assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
 }
 
 /// Section 5.3: the sheet is never shown over another identity's screen

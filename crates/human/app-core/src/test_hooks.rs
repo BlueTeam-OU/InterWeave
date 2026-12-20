@@ -361,14 +361,17 @@ pub const SHARE_HOLD_LIMIT_MS: u64 = 120_000;
 
 /// The variable naming a file that lowers the profile's effective payload
 /// limit, for contact-cards design acceptance 31 (d): read at every turn
-/// of the facade, a file holding a whole number of bytes makes that the
+/// of the facade and at every command it executes, so a Share taken up
+/// before the next turn is measured under it too, a file holding a whole
+/// number of bytes makes that the
 /// limit the client sends and measures under, where it is lower than the
 /// configured one; no file, or one holding anything else, lifts it. The
 /// card's fit is not measured again for it, so an open sheet keeps the
 /// form it shows until a Share measures it. Unset or empty, nothing is
 /// lowered. Read once, when the identity's facade is built; a test of
 /// the facade side lays one with `FacadeSide::limit_payload_from`
-/// (`a_lowered_limit_is_read_at_each_turn_and_leaves_the_fit_as_told`).
+/// (tests/cards.rs `a_share_that_sends_nothing_is_told_its_fit_before_its_failure`,
+/// `a_share_executed_before_a_turn_is_measured_under_the_limit_written_since`).
 pub const PAYLOAD_LIMIT_FILE_VARIABLE: &str = "INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE";
 
 /// The Shares' start hold file, from [`SHARE_START_HOLD_FILE_VARIABLE`].

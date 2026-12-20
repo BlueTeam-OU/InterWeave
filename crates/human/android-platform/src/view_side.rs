@@ -21,6 +21,15 @@
 //! stopped model, so the set-aside rows are no longer the list as it was
 //! (a refused or discarded store's rows never come back).
 //!
+//! The share sheet closes at every stop, the lock's included: which kind
+//! a stop is is known only once the restart is refused, after the stopped
+//! window was drawn, so the root closes it at each one
+//! ([`ViewSide::take_stopped`]; contact-cards design 5.3, "The network
+//! service stopping or starting under the sheet"). An opening held
+//! behind that sheet's Share is not put away with the stopped model: it
+//! waits here as an opening made in a stopped window waits
+//! ([`ViewSide::open_owed`]).
+//!
 //! Every model made here is named with the identities the hub last said
 //! are held ([`ToView::Held`]) as it is made, and every update applies to
 //! the model of the identity it names, as the desktop's window does: a
@@ -31,7 +40,7 @@ use interweave_human_app_core::{
     AddAct, Command, Crossing, Failure, IdentityAct, ModelSide, Opener, Surface, Update,
 };
 use interweave_human_ui_model::{
-    ConnectPhase, ContactChange, HeldIdentity, HeldProblem, StartBusy,
+    ConnectPhase, ContactChange, HeldIdentity, HeldProblem, NotificationOpened, StartBusy,
 };
 use interweave_transport_api::EndpointId;
 
@@ -145,6 +154,15 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// waits for that choice, so the form keeps its photo across the stop
     /// (identities §6.2).
     photo_owed: Option<AddAct>,
+    /// A notification's opening held behind the share sheet's Share when a
+    /// stop put its model away before the Share answered: carried out as
+    /// if opened at the stop, once the window can open a notification
+    /// ([`Self::open_owed`]); a later opening replaces it, and a window
+    /// made again, a new view side, has none (contact-cards design 5.3).
+    opening_owed: Option<NotificationOpened>,
+    /// A stop of the service was applied and the root has not closed the
+    /// share sheet for it yet ([`Self::take_stopped`]).
+    stop_owed: bool,
     /// DEBUG BUILDS ONLY: the Move dialog and stage last told
     /// ([`Self::move_moment`]); cleared with every model made or shown
     /// again, whose dialogs count afresh.
@@ -181,6 +199,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             change_classes: Vec::new(),
             left_owed: false,
             photo_owed: None,
+            opening_owed: None,
+            stop_owed: false,
             #[cfg(feature = "dev-stand-ins")]
             move_seen: None,
         }
@@ -329,6 +349,14 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                     self.stopped = self.store.map(|(_, generation)| generation);
                     let mut last = last;
                     last.stopped();
+                    // The sheet closes at the stop, its Share's answer lost:
+                    // an opening held behind it is not set aside with the
+                    // model, which a start drops, but waits here
+                    // (`an_opening_held_behind_a_share_outlives_a_stop`).
+                    if let Some(opened) = last.take_opening_owed() {
+                        self.opening_owed = Some(opened);
+                    }
+                    self.stop_owed = true;
                     self.kept = Some(last);
                 }
                 self.running = running;
@@ -590,7 +618,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
 
     /// The model the last stop set aside, shown again: the restart is
     /// refused for the person, and the list and an open conversation stay
-    /// as they were (unlock note §11).
+    /// as they were (unlock note §11). The share sheet does not: the root
+    /// closed it at the stop ([`Self::take_stopped`]), and the set-aside
+    /// model's Share state shows no line without it.
     fn show_kept(&mut self) {
         if let Some(mut kept) = self.kept.take() {
             kept.network_access(self.network);
@@ -752,14 +782,46 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
 
     /// Open `opened` as the model decides it
     /// ([`ModelSide::open_notification`]), each crossing handed to `cross`
-    /// as a switch's are ([`Self::switch`]). True when it was taken.
+    /// as a switch's are ([`Self::switch`]). True when it was taken. An
+    /// opening owed from a stop ([`Self::open_owed`]) is replaced by it,
+    /// as a later open replaces one waiting in the hub.
     pub fn open_notification(
         &mut self,
         opened: &NoticeOpened,
         now: u64,
         cross: impl FnMut(Crossing) -> Result<u64, Crossing>,
     ) -> bool {
-        let opened = opened.to_model();
+        self.opening_owed = None;
+        self.open_model(opened.to_model(), now, cross)
+    }
+
+    /// The opening a stop took from under a running Share
+    /// ([`ModelSide::take_opening_owed`]), carried out at `now` as
+    /// [`Self::open_notification`] carries one, once the window can open a
+    /// notification ([`Self::notice_open_ready`]): until then it waits, as
+    /// an opening made while the service is stopped waits in the hub. True
+    /// when one was taken (contact-cards design 5.3;
+    /// `an_opening_held_behind_a_share_outlives_a_stop`).
+    pub fn open_owed(
+        &mut self,
+        now: u64,
+        cross: impl FnMut(Crossing) -> Result<u64, Crossing>,
+    ) -> bool {
+        if !self.notice_open_ready() {
+            return false;
+        }
+        let Some(opened) = self.opening_owed.take() else {
+            return false;
+        };
+        self.open_model(opened, now, cross)
+    }
+
+    fn open_model(
+        &mut self,
+        opened: NotificationOpened,
+        now: u64,
+        cross: impl FnMut(Crossing) -> Result<u64, Crossing>,
+    ) -> bool {
         let mut taken = false;
         self.carry(cross, |side, send| {
             taken = side.open_notification(opened, now, send);
@@ -880,6 +942,19 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         if let Some(class) = class {
             self.change_class(class);
         }
+    }
+
+    /// Whether a stop of the service was applied since the last call: the
+    /// root closes the share sheet then, as Cancel closes it, at every
+    /// stop -- the lock's, after which the set-aside conversation shows
+    /// again, included -- whether a Share runs or not (contact-cards
+    /// design 5.3, "The network service stopping or starting under the
+    /// sheet"; `a_stop_is_told_once_at_every_stop`, ui-slint's
+    /// `the_sheet_closes_at_every_stop_and_the_kept_model_shows_none`).
+    pub const fn take_stopped(&mut self) -> bool {
+        let stopped = self.stop_owed;
+        self.stop_owed = false;
+        stopped
     }
 
     /// The model side, for the root's turn.
@@ -4438,10 +4513,11 @@ mod tests {
     /// Contact-cards design 5.3, "The network service stopping or starting
     /// under the sheet", and item 31 (i), as far as the models go: a Share
     /// running at a stop is never told as one that sent nothing -- the
-    /// model the stop makes holds no Share (ui-slint's
-    /// `a_share_running_at_a_stop_closes_the_sheet_and_tells_nothing`
-    /// closes the sheet on it), and the stopped model the lock's stop
-    /// shows again holds it lost (the sheet closes as Cancel closes it).
+    /// model the stop makes holds no Share, and the stopped model the
+    /// lock's stop shows again holds it lost (the root has closed the
+    /// sheet at the stop, `a_stop_is_told_once_at_every_stop`; ui-slint's
+    /// `a_stop_is_told_once_at_every_stop`, ui-slint's
+    /// `the_sheet_closes_at_every_stop_and_the_kept_model_shows_none`).
     /// Mutation (as run): `ModelSide::stop_front` failing a Share
     /// `ServiceStopped` like any other command -- fails on "lost, not
     /// sent".
@@ -4471,36 +4547,25 @@ mod tests {
         );
     }
 
-    /// Design 5.3, the lock's stop: the stopped model shown again keeps
-    /// what the sheet showed -- the line of a Share that sent nothing
-    /// before the stop among it -- and a Share chosen on the kept sheet
-    /// while the service does not run ends at once as one that sent
-    /// nothing: the root's turn finds no facade to take it and fails it
-    /// to the model (`ViewSide::refused`). Mutation (as run): `refused`
-    /// failing the command `AnswerLost` -- fails on "sent nothing, at
-    /// once".
+    /// Design 5.3, "The network service stopping or starting under the
+    /// sheet": a Share chosen while the service is not running ends at
+    /// once as one that sent nothing, whichever stopped window it is
+    /// chosen in -- here the lock's, the set-aside model shown again, its
+    /// earlier Share lost at the stop: the root's turn finds no facade to
+    /// take it and fails it to the model (`ViewSide::refused`). Mutation
+    /// (as run): `refused` failing the command `AnswerLost` -- fails on
+    /// "sent nothing, at once".
     #[test]
     fn a_share_chosen_while_stopped_under_the_lock_sends_nothing_at_once() {
         use interweave_human_ui_model::ShareState;
         let (mut side, pushed) = sharing();
-        side.apply(ToView::Update(
-            me(),
-            Box::new(Update::Failed {
-                command: Command::ShareCard(shared_in()),
-                why: Failure::CardNotSent,
-            }),
-        ))
-        .expect("applied");
         side.apply(ToView::Running(false)).expect("applied");
         side.apply(ToView::AuthenticationNeeded(true))
             .expect("applied");
-        assert!(
-            side.side()
-                .model()
-                .share_state()
-                .not_sent_line(&shared_in())
-                .is_some(),
-            "the lock's stop keeps the line"
+        assert_eq!(
+            side.side().model().share_state(),
+            &ShareState::Lost { key: shared_in() },
+            "control: the set-aside model"
         );
 
         pushed.borrow_mut().push(ViewEvent::Intent(
@@ -4518,5 +4583,179 @@ mod tests {
             "sent nothing, at once: {:?}",
             side.side().model().share_state()
         );
+    }
+
+    /// Design 5.3 and section 9 item 1's row for a stop: the root closes
+    /// the share sheet at every stop, so each stop of a running service is
+    /// told once ([`ViewSide::take_stopped`]) -- with a Share running or
+    /// none, at a plain stop and at the lock's, whose set-aside model is
+    /// shown again after it, and at a stop and a start applied in one
+    /// pump -- and a start alone tells none. Mutation (as run): the stop
+    /// not recorded in `apply` -- fails on "no Share: a plain stop".
+    #[test]
+    fn a_stop_is_told_once_at_every_stop() {
+        for share in [false, true] {
+            for lock in [false, true] {
+                let (mut side, _) = if share {
+                    sharing()
+                } else {
+                    let (mut side, pushed) = pressable();
+                    side.apply(ToView::Held(held())).expect("applied");
+                    side.apply(ToView::Running(true)).expect("applied");
+                    (side, pushed)
+                };
+                assert!(!side.take_stopped(), "control: a start tells none");
+                side.apply(ToView::Running(false)).expect("applied");
+                if lock {
+                    side.apply(ToView::AuthenticationNeeded(true))
+                        .expect("applied");
+                }
+                let case = format!(
+                    "{}: {}",
+                    if share { "a Share" } else { "no Share" },
+                    if lock {
+                        "the lock's stop"
+                    } else {
+                        "a plain stop"
+                    }
+                );
+                assert!(side.take_stopped(), "{case}");
+                assert!(!side.take_stopped(), "{case}: once");
+            }
+        }
+        let (mut side, _) = sharing();
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        assert!(side.take_stopped(), "a stop and a start in one pump");
+    }
+
+    /// Two identities held and their rows told, the share sheet's Share
+    /// pressed and handed over, and a notification of the other identity
+    /// opened while it runs: held behind the Share, nothing crossed.
+    fn sharing_with_an_opening() -> (ViewSide<Pushed, Blank>, Vec<Crossing>) {
+        let (mut side, pushed) = pressable();
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: me(),
+        }))
+        .expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(ToView::Identities(rows(&[(me(), "Ann"), (other(), "Bo")])))
+            .expect("applied");
+        pushed.borrow_mut().push(ViewEvent::Intent(
+            interweave_human_ui_model::Intent::ShareCard(shared_in()),
+        ));
+        assert_eq!(
+            side.side_mut().turn(),
+            vec![Command::ShareCard(shared_in())],
+            "control: handed over"
+        );
+        let mut crossed = Vec::new();
+        assert!(side.open_notification(&news_of_other(), 5, |c| {
+            crossed.push(c);
+            Ok(1)
+        }));
+        assert!(crossed.is_empty(), "control: held behind the Share");
+        (side, crossed)
+    }
+
+    /// Every crossing into `crossed`, each taken.
+    fn record(crossed: &mut Vec<Crossing>) -> impl FnMut(Crossing) -> Result<u64, Crossing> + '_ {
+        move |c| {
+            crossed.push(c);
+            Ok(1)
+        }
+    }
+
+    fn news_of_other() -> NoticeOpened {
+        NoticeOpened {
+            identity: Some(other().as_str().to_owned()),
+            with_news: vec![other().as_str().to_owned()],
+        }
+    }
+
+    /// Contact-cards design 5.3, "When something other than the person's
+    /// action on the sheet closes the sheet": an opening held behind a
+    /// Share whose sheet a stop closes is not dropped with the stopped
+    /// model -- it waits as an opening made in a stopped window waits,
+    /// until the window can open one (`notice_open_ready`: the service
+    /// runs again and the identities' rows are told), then is carried out
+    /// once, as if opened then; and an opening made since replaces it.
+    /// Mutations (as run): the stop not taking the opening from the
+    /// stopped model -- fails on "carried once the identities are told";
+    /// `open_owed` not waiting for `notice_open_ready` -- fails on "the
+    /// stopped window: waits".
+    #[test]
+    fn an_opening_held_behind_a_share_outlives_a_stop() {
+        let (mut side, mut crossed) = sharing_with_an_opening();
+        side.apply(ToView::Running(false)).expect("applied");
+        assert!(
+            !side.open_owed(10, record(&mut crossed)),
+            "the stopped window: waits"
+        );
+        assert!(!side.take_identity_acts(10, record(&mut crossed)));
+        side.apply(ToView::Running(true)).expect("applied");
+        assert!(
+            !side.open_owed(20, record(&mut crossed)),
+            "rows not told: waits"
+        );
+        assert!(crossed.is_empty(), "nothing crossed yet: {crossed:?}");
+        side.apply(ToView::Identities(rows(&[(me(), "Ann"), (other(), "Bo")])))
+            .expect("applied");
+        assert!(
+            side.open_owed(30, record(&mut crossed)),
+            "carried once the identities are told"
+        );
+        assert_eq!(crossed, vec![Crossing::Front(other())]);
+        assert_eq!(side.side().front(), Some(&other()));
+        assert_eq!(
+            side.opening_turn(30),
+            Some(30 + interweave_human_ui_model::SWITCHING_HOLD_MS),
+            "as if opened then"
+        );
+        assert!(!side.open_owed(40, record(&mut crossed)), "once");
+        assert!(!side.take_identity_acts(40, record(&mut crossed)));
+        assert_eq!(crossed.len(), 1, "once: {crossed:?}");
+
+        // An opening made since the stop replaces it.
+        let (mut side, mut crossed) = sharing_with_an_opening();
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(ToView::Identities(rows(&[(me(), "Ann"), (other(), "Bo")])))
+            .expect("applied");
+        let own = NoticeOpened {
+            identity: Some(me().as_str().to_owned()),
+            with_news: vec![me().as_str().to_owned()],
+        };
+        assert!(side.open_notification(&own, 50, record(&mut crossed)));
+        assert!(!side.open_owed(60, record(&mut crossed)), "replaced");
+        assert!(crossed.is_empty(), "the later opening switches nothing");
+        assert_eq!(side.side().front(), Some(&me()));
+    }
+
+    /// The same at the lock's stop: the set-aside model shown again knows
+    /// its identities, so the window can open a notification at once, and
+    /// the opening is carried out at the next take of openings -- with no
+    /// facade to take its switch, as any opening made in that window is --
+    /// once, the set-aside model carrying nothing of it again. Mutation
+    /// (as run): the stop not taking the opening from the stopped model
+    /// -- fails on "offered once" (the set-aside model carries it at its
+    /// take, `open_owed` none).
+    #[test]
+    fn an_opening_held_behind_a_share_at_the_locks_stop_is_offered_once() {
+        let (mut side, _) = sharing_with_an_opening();
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::AuthenticationNeeded(true))
+            .expect("applied");
+        assert!(side.notice_open_ready(), "control: the set-aside model");
+        let mut offered = Vec::new();
+        let mut refuse = |c: Crossing| -> Result<u64, Crossing> {
+            offered.push(c.clone());
+            Err(c)
+        };
+        assert!(side.open_owed(10, &mut refuse), "offered once");
+        let _ = side.take_identity_acts(20, &mut refuse);
+        assert!(!side.open_owed(30, &mut refuse));
+        assert_eq!(offered, vec![Crossing::Front(other())], "once");
     }
 }

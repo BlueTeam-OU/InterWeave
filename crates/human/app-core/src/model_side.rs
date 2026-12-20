@@ -688,6 +688,15 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             return;
         };
         let carried = self.model.identities().clone();
+        // The sheet goes with the identity before its Share answered: an
+        // opening held behind that Share outlives the model dropped below,
+        // handed to the model that comes in front and carried out at the
+        // next take as if opened then (contact-cards design 5.3;
+        // `an_opening_held_behind_a_share_outlives_its_front_leaving`). Held
+        // in the model, not in a field of this side, whose size every
+        // root's futures carry.
+        self.model.share_lost();
+        let owed = self.model.take_opening_after_share();
         let (new, mut behind) = self.behind.remove(i);
         // What the surface hands back is the departed front's, whose
         // model is dropped below: nothing of it is applied or sent.
@@ -695,6 +704,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.exchange(&mut behind);
         // `behind` holds the old front's model now: dropped here.
         *self.model.identities_mut() = carried;
+        if let Some(opened) = owed {
+            self.model.owe_opening(opened);
+        }
         self.identity = Some(new);
     }
 
@@ -723,17 +735,19 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// opening held behind `CardDiscardChanges` goes on at it when the
     /// person answers Close without saving
     /// (`close_without_saving_carries_on_a_held_notification_opening`), and
-    /// one held behind a Share whose row has been made since goes on at it
-    /// first ([`Self::open_notification`]).
+    /// one held behind a Share whose row has been made since, or whose
+    /// sheet closed before it answered -- its answer lost, or its identity
+    /// gone from the held list ([`Self::take_opening_owed`]) -- goes on at
+    /// it first ([`Self::open_notification`]).
     pub fn take_identity_acts(&mut self, now: u64, mut send: impl FnMut(Crossing)) {
         // A replacement told done since the last take switches first: what
         // the person does next is the new identity's.
         self.replaced_now(&mut send);
         // A notification's opening held behind a Share whose row is made
-        // since: carried out now, as if it had been opened at this moment
-        // (contact-cards design 5.3, "A notification opened while Share
-        // runs").
-        if let Some(opened) = self.model.take_opening_after_share() {
+        // since, or whose sheet closed before it answered: carried out
+        // now, as if it had been opened at this moment (contact-cards
+        // design 5.3, "A notification opened while Share runs").
+        if let Some(opened) = self.take_opening_owed() {
             let _ = self.open_notification(opened, now, &mut send);
         }
         for intent in self.surface.take_identity_intents() {
@@ -1671,7 +1685,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// (`a_notification_that_switches_nothing_is_held_over_an_unsaved_edit`).
     /// While the share sheet's Share runs every notification is held too,
     /// with nothing asked, until the Share ends: carried out then if its
-    /// row was made, dropped if not (contact-cards design 5.3).
+    /// row was made or the sheet closed before it answered, dropped if
+    /// nothing was sent (contact-cards design 5.3).
     /// The notification of another
     /// identity brings that identity in front through [`Self::switch`]
     /// with the transition under way, so the old front's drain, the
@@ -1696,9 +1711,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         };
         // While the share sheet's Share runs the opening waits for its
         // ending, with nothing asked and nothing changed: carried out by
-        // `take_identity_acts` once the row is made, dropped once nothing
-        // was sent (contact-cards design 5.3, "A notification opened while
-        // Share runs";
+        // `take_identity_acts` once the row is made or the answer lost,
+        // dropped once nothing was sent (contact-cards design 5.3, "A
+        // notification opened while Share runs";
         // `a_notification_opened_while_a_share_runs_waits_for_its_ending`).
         let opened = match self.model.hold_opening_while_sharing(opened) {
             Ok(()) => return true,
@@ -1977,6 +1992,16 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 behind.model.carry_channels_left(channels);
             }
         }
+    }
+
+    /// The notification's opening held behind a Share whose sheet has gone
+    /// -- its row made, its answer lost at a stop, or the identity in
+    /// front leaving the held list before it answered -- once, to be
+    /// carried out as if opened now. A root that puts this model side
+    /// away at a stop takes it here, so the opening waits where every
+    /// opening of a stopped window waits (android-platform's `ViewSide`).
+    pub fn take_opening_owed(&mut self) -> Option<NotificationOpened> {
+        self.model.take_opening_after_share()
     }
 
     /// This model is shown again over its surface, after another was:
@@ -5087,6 +5112,63 @@ mod tests {
             "at once: {:?}",
             log.borrow()
         );
+    }
+
+    /// Contact-cards design 5.3, "When something other than the person's
+    /// action on the sheet closes the sheet": an opening held behind a
+    /// Share is not dropped when the sheet closes before Share answers --
+    /// its answer lost at a stop (`AnswerLost`) or the identity in front
+    /// leaving the held list, its model dropped -- but carried out at the
+    /// next take as if opened then, once. Mutations (as run):
+    /// `UiModel::share_lost` dropping the opening -- fails on "carried"
+    /// for both; `drop_departed` not keeping it -- fails on "carried" for
+    /// the leaving front alone.
+    #[test]
+    fn an_opening_held_behind_a_share_outlives_its_front_leaving() {
+        let shared = || ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(
+                "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+            )
+            .expect("a PeerId"),
+            endpoint: Some(first()),
+        };
+        for leaving in [false, true] {
+            let log: Log = std::rc::Rc::default();
+            let mut side = person_side(&log);
+            let share = side
+                .command_for(Intent::ShareCard(shared()))
+                .expect("issued");
+            assert!(open(
+                &mut side,
+                NotificationOpened::Identity(key_of(&second())),
+                5
+            ));
+            act_at(&mut side, 9, Vec::new());
+            assert!(log.borrow().is_empty(), "held: {:?}", log.borrow());
+            let carried = if leaving {
+                side.held_changed(&[held(second().as_str(), true)])
+                    .expect("one held");
+                assert_eq!(side.front(), Some(&second()), "control: it left");
+                // The identity in front now is the notification's.
+                "show front chats"
+            } else {
+                side.apply(Update::Failed {
+                    command: share,
+                    why: Failure::AnswerLost,
+                });
+                "front second"
+            };
+            log.borrow_mut().clear();
+            act_at(&mut side, 1_000, Vec::new());
+            assert!(
+                log.borrow().iter().any(|l| l == carried),
+                "leaving {leaving}: carried: {:?}",
+                log.borrow()
+            );
+            act_at(&mut side, 2_000, Vec::new());
+            let crossed = log.borrow().iter().filter(|l| *l == carried).count();
+            assert_eq!(crossed, 1, "leaving {leaving}: once");
+        }
     }
 
     /// The acts that switch nothing change what the front's model shows
