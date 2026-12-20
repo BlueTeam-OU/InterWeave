@@ -3520,8 +3520,12 @@ impl View {
         // The press's hold (app.slint `share-pressed`) passes to `running`
         // once the take has the Share; while its input still waits in the
         // queue -- a root renders before it takes -- it stays, and with
-        // none queued (taken, or never queued) it goes, so a sheet whose
-        // Share the take refused or a render closed is never left held.
+        // none queued (taken, or never queued) it goes. A sheet closed
+        // before the take drops its hold in app.slint's `close-share-to`
+        // and a take that refuses drops it in `take_cards`; this line ends
+        // the hold of a Share that was taken, and
+        // `the_sheet_is_held_from_the_press_before_the_take` fails on its
+        // "closable once it ended" if it stops doing so.
         let queued = self
             .shared
             .borrow()
