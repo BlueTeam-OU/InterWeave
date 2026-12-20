@@ -475,6 +475,36 @@ fn nothing_acts_beneath_the_chats_menu() {
     assert!(view.window().get_trust_page(), "Trust opens");
 }
 
+/// The Chats menu over the Contacts list: its rows, each an `OpenRow`,
+/// do nothing.
+#[test]
+fn nothing_acts_beneath_the_chats_menu_over_contacts() {
+    let mut view = view();
+    let mut model = populated();
+    model.contacts_listed(vec![contact("c1", "Ada", P), contact("c2", "Bea", Q)]);
+    view.render(&model);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::ContactsTitle));
+    let _ = drain(&mut view, &mut model);
+    let under = everything(&view);
+    assert!(
+        under
+            .iter()
+            .any(|e| e.type_name().as_deref() == Some("OpenRow")),
+        "control: the Contacts rows are in the walk"
+    );
+    press(&view, text(UiText::AppOptions));
+    settle();
+    let open = |v: &View| v.window().get_chats_menu_open();
+    assert_inert_beneath(
+        &mut view,
+        &mut model,
+        &under,
+        open,
+        "chats menu over contacts",
+    );
+}
+
 /// A conversation's overflow menu.
 #[test]
 fn nothing_acts_beneath_the_conversations_menu() {
@@ -1068,6 +1098,36 @@ fn identity_page(view: &mut View, model: &mut UiModel, front: &str) {
     assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
 }
 
+/// The Chats menu over Your identities: its rows (`IdListItem`) and its
+/// Add (`IdTextButton`) do nothing.
+#[test]
+fn nothing_acts_beneath_the_chats_menu_over_your_identities() {
+    let (mut view, mut model) = identities(&["a", "b"], "a", None);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenIdentities, false);
+    let _ = drain(&mut view, &mut model);
+    let _ = drain(&mut view, &mut model);
+    assert_eq!(view.window().get_cards_page(), CardsPage::Identities);
+    let under = everything(&view);
+    for kind in ["IdListItem", "IdTextButton"] {
+        assert!(
+            under.iter().any(|e| e.type_name().as_deref() == Some(kind)),
+            "control: an {kind} is in the walk"
+        );
+    }
+    press(&view, text(UiText::AppOptions));
+    settle();
+    let open = |v: &View| v.window().get_chats_menu_open();
+    assert_inert_beneath(
+        &mut view,
+        &mut model,
+        &under,
+        open,
+        "chats menu over your identities",
+    );
+}
+
 /// The identity switcher: its rows choose, Escape closes it.
 #[test]
 fn nothing_acts_beneath_the_identity_switcher() {
@@ -1167,11 +1227,48 @@ fn nothing_acts_beneath_the_replace_dialog() {
 
 /// A read-only field refuses a screen reader's set-value with no overlay
 /// open: Slint's own set-value wrote the text and called `edited`
-/// whatever `read-only` said. The card editor's name fields while its
-/// Save runs, made inert (`NameField`'s `read-only`), are the case; the
-/// same field editable is the control.
+/// whatever `read-only` said. Two cases: the trust page's own `PeerId`,
+/// read-only and enabled, so `read-only` alone refuses it; and the card
+/// editor's name fields while its Save runs, inert (read-only and
+/// disabled), with the same field editable as the control.
 #[test]
 fn a_read_only_field_refuses_a_set_value() {
+    let mut view = view();
+    let mut model = populated();
+    let _ = drain(&mut view, &mut model);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::TrustHeading));
+    let _ = drain(&mut view, &mut model);
+    model.trust_settings_mut().read(Ok(TrustList {
+        local_peer: Some(peer(R)),
+        allowed: vec![TrustRow::configured(peer(P))],
+    }));
+    view.render(&model);
+    settle();
+    assert!(!view.window().get_overlay_open(), "the premise: no overlay");
+    let own = ElementQuery::from_root(view.window())
+        .match_accessible_role(AccessibleRole::TextInput)
+        .find_all()
+        .into_iter()
+        .find(|e| e.accessible_value().as_deref() == Some(R))
+        .expect("the own PeerId's field");
+    assert_eq!(own.accessible_read_only(), Some(true), "the premise");
+    assert_eq!(own.accessible_enabled(), Some(true), "the premise");
+    own.set_accessible_value("walked");
+    assert_eq!(
+        own.accessible_value().as_deref(),
+        Some(R),
+        "the PeerId kept"
+    );
+    assert!(
+        drain(&mut view, &mut model).is_empty(),
+        "nothing handed to the root"
+    );
+}
+
+/// The card editor's inert name field; see the test above.
+#[test]
+fn an_inert_name_field_refuses_a_set_value() {
     let mut view = view();
     let mut model = populated();
     let _ = drain(&mut view, &mut model);

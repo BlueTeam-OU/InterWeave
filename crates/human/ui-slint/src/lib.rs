@@ -5826,10 +5826,6 @@ const fn hue_index(hue: AvatarHue) -> i32 {
     }
 }
 
-/// Gives a window's `Drawn` global its functions. Every window built
-/// needs it: an unset pure callback answers an empty string, which would
-/// leave every accessible text of the window empty (`tests/refusal.rs`
-/// finds its labels only through it).
 /// `Layers.covered` (identities.slint) as AppWindow's `overlay-open`, read
 /// when an accessible action asks it rather than copied into the global,
 /// so no action runs between an overlay opening and a copy catching up.
@@ -5841,6 +5837,10 @@ fn wire_layers(window: &AppWindow) {
         .on_covered(move || weak.upgrade().is_some_and(|w| w.get_overlay_open()));
 }
 
+/// Gives a window's `Drawn` global its functions. Every window built
+/// needs it: an unset pure callback answers an empty string, which would
+/// leave every accessible text of the window empty (`tests/refusal.rs`
+/// finds its labels only through it).
 pub(crate) fn wire_drawn(drawn: &generated::Drawn<'_>) {
     drawn.on_drawable(|text| cluster::drawable(&text).as_ref().into());
     drawn.on_spoken(|text| spoken(&text).into());
