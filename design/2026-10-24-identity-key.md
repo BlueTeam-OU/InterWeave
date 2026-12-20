@@ -1238,9 +1238,9 @@ in one change, the default never in front between (cards §5.3, j369).
 Where that leaving happens while the network service is stopped, the
 start after the stop puts the new identity in front only where it meets
 the condition in cards §5.3's sub-bullet on that leaving, and the carried switch
-then shows only its result; where the start does not meet it, the start
-resolves as any start does and the carried switch is a switch as any
-other.
+then shows only its result; where the start does not meet it, what the
+start shows and how the carried switch follows it are as that sub-bullet
+says (cards §5.3).
 The line is that session's: it is not stored, and after an added
 identity's step 5 nothing stored names the old one (REPLY 01a20525,
 Q-link), so once the page is left, or the app restarts, it does not show
