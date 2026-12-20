@@ -38,9 +38,10 @@ rand = { workspace = true }
 serde_json = { workspace = true }
 
 [features]
-# TEST/DEBUG BUILDS ONLY: a send committed with no wait, and attempts held
-# while a file exists (`TransportClient::send_now`, `hold_attempts_while`),
-# for app-core's Leave race hooks. Turned on through app-core's `test-hooks`,
+# TEST/DEBUG BUILDS ONLY: a send committed with no wait, attempts held
+# while a file exists and the payload limit lowered (`TransportClient::send_now`,
+# `hold_attempts_while`, `limit_payload_for_test`),
+# for app-core's Leave race and share sheet hooks. Turned on through app-core's `test-hooks`,
 # which test crates, the debug desktop build and the debug APK turn on;
 # tools/checks/check_shipped_test_hooks.sh fails a shipped graph that
 # resolves `test-hooks` anywhere.

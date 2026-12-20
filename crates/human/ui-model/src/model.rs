@@ -553,6 +553,10 @@ pub enum Intent {
     /// payload limit (contact-cards design 5.3), made by
     /// [`UiModel::share_card_without_photo`].
     ShareCardWithoutPhoto(ConversationKey),
+    /// The share sheet was left -- closed, and not on its way back from a
+    /// card page it opened: the line its last Share left goes
+    /// ([`UiModel::share_sheet_left`]). The model's alone.
+    ShareSheetLeft,
     /// Open the identity in front's key once more
     /// (design/2026-10-24-identity-key.md section 6). No intent makes a
     /// new key: the key is the identity (ADR-0067 decision 5).

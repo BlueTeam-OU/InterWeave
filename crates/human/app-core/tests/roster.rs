@@ -683,21 +683,105 @@ async fn the_front_at_start_is_the_last_held_else_the_default_else_the_first() {
     );
 }
 
+/// A store on disk whose last-front row this build cannot read (a label,
+/// not a derived `EndpointId`), planted past the store.
+fn unreadable_row() -> (tempfile::TempDir, std::path::PathBuf, HumanStore) {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("opens");
+    rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute(
+            "INSERT INTO settings (key, value) VALUES ('last_front', 'human')",
+            [],
+        )
+        .expect("a label");
+    (dir, path, store)
+}
+
+/// The last-front row's raw value, past the store.
+fn raw_row(path: &std::path::Path) -> Option<String> {
+    rusqlite::Connection::open(path)
+        .expect("a second connection")
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'last_front'",
+            [],
+            |r| r.get(0),
+        )
+        .ok()
+}
+
+/// A start that read no row, or a row naming an identity it does not
+/// hold, writes the identity it put in front (STATE.md, A 2026-12-18);
+/// one that read a held identity's row leaves it. Mutation: the start's
+/// write removed -- the no-row and the unheld-row cases read what was
+/// there before.
+#[tokio::test]
+async fn a_start_writes_the_front_it_resolved_from_no_row_or_an_unheld_one() {
+    let row_after = |row: Option<EndpointId>, default: Option<EndpointId>| {
+        let (a, _b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+        let spy = Spy::new(a);
+        let mut store = memory();
+        if let Some(row) = row {
+            store.set_last_front(&row).expect("a row");
+        }
+        let rows = store.handle_speaking_as(human());
+        let roster = build(&spy, store, config(vec![second(), third()], default));
+        assert_eq!(
+            rows.last_front().expect("read").as_ref(),
+            Some(roster.front()),
+            "the row names the identity in front"
+        );
+        rows.last_front().expect("read")
+    };
+    assert_eq!(row_after(None, Some(second())), Some(second()), "no row");
+    assert_eq!(row_after(None, None), Some(human()), "no row, no default");
+    assert_eq!(
+        row_after(Some(endpoint_id("gone")), Some(third())),
+        Some(third()),
+        "a row naming no identity held"
+    );
+    assert_eq!(
+        row_after(Some(third()), Some(second())),
+        Some(third()),
+        "a held identity's row stands"
+    );
+}
+
+/// A start whose read of the row fails puts the default in front, as
+/// with no row, and leaves the row as it is: what could not be read was
+/// not shown to be wrong (STATE.md, A 2026-12-18). Mutation: the start
+/// writing whether or not its read failed -- the row reads the default's
+/// id, not the label.
+#[tokio::test]
+async fn a_start_that_cannot_read_the_row_leaves_it_as_it_is() {
+    let (_dir, path, store) = unreadable_row();
+    let (a, _b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let spy = Spy::new(a);
+    let roster = build(&spy, store, config(vec![second()], Some(second())));
+    assert_eq!(roster.front(), &second(), "the premise: the default");
+    assert!(roster.front_unread().is_some(), "the premise: unread");
+    assert_eq!(raw_row(&path).as_deref(), Some("human"), "left as it was");
+}
+
 /// A change of the identity in front swaps it and only then is the
 /// last-front row written, naming the new front, the open order leading
 /// with it; a change to the identity in front or to one not held changes
-/// nothing and writes no row. The model side's steps, which run before it
-/// on their own thread, are pinned where they live
-/// (`a_switch_drains_sends_closes_tells_then_names_the_new_front`).
+/// nothing and writes no row. Over a row the start could not read and
+/// left (`a_start_that_cannot_read_the_row_leaves_it_as_it_is`): any
+/// other row the start leaves already names the identity in front, so a
+/// write for an unchanged front would read the same. The model side's
+/// steps, which run before it on their own thread, are pinned where they
+/// live (`a_switch_drains_sends_closes_tells_then_names_the_new_front`).
 /// Mutations: `set_front` writing the row for an unchanged front -- the
-/// row reads the first identity; `set_front` writing the row without the
-/// swap -- the front stays; the swap without the row -- the row reads
-/// none.
+/// row reads the first identity, not the label; `set_front` writing the
+/// row without the swap -- the front stays; the swap without the row --
+/// the row reads the label.
 #[tokio::test]
 async fn set_front_swaps_and_writes_the_row_and_an_unchanged_front_writes_nothing() {
     let (a, _b) = FakeNetwork::pair(node(&[human(), second()]), node(&[human()]));
     let spy = Spy::new(a);
-    let store = memory();
+    let (_dir, path, store) = unreadable_row();
     let rows = store.handle_speaking_as(human());
     let mut roster = build(&spy, store, config(vec![second()], None));
     roster.turn(0).await;
@@ -712,7 +796,7 @@ async fn set_front_swaps_and_writes_the_row_and_an_unchanged_front_writes_nothin
         SwitchOutcome::Unchanged
     ));
     assert_eq!(roster.front(), &human());
-    assert_eq!(rows.last_front().expect("read"), None, "no row written");
+    assert_eq!(raw_row(&path).as_deref(), Some("human"), "no row written");
 
     let outcome = roster.set_front(&second());
     assert!(

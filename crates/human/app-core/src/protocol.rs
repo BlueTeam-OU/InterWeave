@@ -147,7 +147,12 @@ pub enum Command {
     ForgetCard(RowId),
     /// Send this identity's own card on a direct conversation's route,
     /// its photo with it when it has one: over the payload limit, nothing
-    /// is sent ([`Failure::CardNotSent`]).
+    /// is sent ([`Failure::CardNotSent`]). Queued as the own card's Save
+    /// is, and told `Done` only once its row is made, or `Failed` with
+    /// nothing written, once: one not started
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] after its press is dropped
+    /// ([`Failure::NotStarted`]); the share sheet stays up until then
+    /// (contact-cards design 5.3, "While Share runs").
     ShareCard(ConversationKey),
     /// The same card without its photo, as the share sheet's Share
     /// without the photo confirmed it.
@@ -1281,9 +1286,17 @@ pub enum Failure {
     /// No facade took the command: the service was not running, or was
     /// stopping. Nothing was carried out (owner's finding P2-2).
     ServiceStopped,
+    /// A facade took the command and stopped before it answered: it may
+    /// have been carried out or not, and the store says which. Told only
+    /// of a Share in flight at a stop (`ModelSide::stopped`,
+    /// `fail_in_flight`), whose row is written in one transaction, so the
+    /// share sheet says neither made nor not sent
+    /// (`a_share_in_flight_at_a_stop_closes_the_sheet_and_says_nothing`).
+    AnswerLost,
     /// A Save of the own card whose write had not started
-    /// [`crate::CHANGE_QUEUE_WAIT_MS`] after its photo was ready: dropped
-    /// from the queue before its first statement. Nothing was written.
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] after its photo was ready, or a
+    /// Share not started that long after its press: dropped from the
+    /// queue before its first statement. Nothing was written.
     NotStarted,
     /// A Save of the own card that waited for its new photo, which proved
     /// unusable: nothing was written, the name included (contact-cards

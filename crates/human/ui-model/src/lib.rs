@@ -87,7 +87,7 @@ pub use model::cards::{
     NameProblem, NotSavedLine, NotSavedText, OwnKey, OwnPhotoStep, OwnSaid, OwnSaveEnd,
     OwnSaveState, Photo, PhotoBasis, PhotoChange, PhotoEdit, Proposal, ProposalContext,
     ProposalItem, ProposalNote, READ_PROPOSAL_CAP, RouteActions, RouteView, SentCard, ShareForm,
-    ValueChanges, name_problem,
+    ShareShown, ShareState, ValueChanges, name_problem,
 };
 pub use model::directory::{ContactsState, DirectoryContact, PHOTO_CAP, PhotoAsk, PhotoState};
 pub use model::replies::ReplyAsk;

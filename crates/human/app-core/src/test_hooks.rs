@@ -31,7 +31,12 @@
 //! ([`OWN_PHOTO_HOLD_FILE_VARIABLE`], [`OWN_SAVE_HOLD_FILE_VARIABLE`]): a
 //! photo's preparation held and released usable or not, and a Save held
 //! from starting its write, for design/2026-10-21-contact-cards.md
-//! acceptance 28's desktop runs. Nothing that ships builds this module
+//! acceptance 28's desktop runs; and the share sheet's
+//! ([`SHARE_START_HOLD_FILE_VARIABLE`], [`SHARE_HOLD_FILE_VARIABLE`],
+//! [`PAYLOAD_LIMIT_FILE_VARIABLE`]): a Share held from starting, a started
+//! one held and released as made or as sending nothing, and the payload
+//! limit lowered under an open sheet, for its acceptance 31. Nothing that
+//! ships builds this module
 //! (architect-cto's A1 for j68).
 
 use std::collections::HashSet;
@@ -324,6 +329,96 @@ pub const OWN_PHOTO_HOLD_LIMIT: Duration = Duration::from_secs(120);
 /// `FacadeSide::hold_own_saves_while`
 /// (`a_held_save_is_dropped_at_its_bound_and_never_written`).
 pub const OWN_SAVE_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_OWN_SAVE_HOLD_FILE";
+
+/// The variable naming a file that holds the share sheet's Shares from
+/// starting, for contact-cards design acceptance 31 (f): while a file
+/// exists at that path, a Share stays in the facade's queue, nothing
+/// written, and the turns still judge its 5 s bound
+/// ([`crate::CHANGE_QUEUE_WAIT_MS`]), so it is dropped at the first turn
+/// at or past it and ends as a Share that sent nothing; removed, the
+/// Shares still queued start. Unset or empty, nothing is held. Read once,
+/// when the identity's facade is built; a test of the facade side lays
+/// one with `FacadeSide::hold_share_starts_while`
+/// (`a_share_held_from_starting_is_dropped_at_its_bound_and_never_written`).
+pub const SHARE_START_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SHARE_START_HOLD_FILE";
+
+/// The variable naming a file that holds a started Share's work, for
+/// contact-cards design acceptance 31 (b) and (c): a Share that starts
+/// while a file exists at that path writes nothing until the file holds
+/// `made` or is removed (its work runs, and makes its row as it would),
+/// or holds `nothing` (it ends as a Share that sent nothing, nothing
+/// written), or [`SHARE_HOLD_LIMIT_MS`] passes from its start (its work
+/// runs). Anything else in it holds on. Its bound no longer applies once
+/// it started. Unset or empty, nothing is held. Read once, when the
+/// identity's facade is built; a test of the facade side lays one with
+/// `FacadeSide::hold_shares_while`
+/// (`a_held_share_ends_as_its_file_says_and_writes_nothing_while_held`).
+pub const SHARE_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SHARE_HOLD_FILE";
+
+/// The longest a started Share is held: a test that never releases one
+/// fails on its own assertions rather than holding the sheet forever.
+pub const SHARE_HOLD_LIMIT_MS: u64 = 120_000;
+
+/// The variable naming a file that lowers the profile's effective payload
+/// limit, for contact-cards design acceptance 31 (d): read at every turn
+/// of the facade and at every command it executes, so a Share taken up
+/// before the next turn is measured under it too, a file holding a whole
+/// number of bytes makes that the
+/// limit the client sends and measures under, where it is lower than the
+/// configured one; no file, or one holding anything else, lifts it. The
+/// card's fit is not measured again for it, so an open sheet keeps the
+/// form it shows until a Share measures it. Unset or empty, nothing is
+/// lowered. Read once, when the identity's facade is built; a test of
+/// the facade side lays one with `FacadeSide::limit_payload_from`
+/// (tests/cards.rs `a_share_that_sends_nothing_is_told_its_fit_before_its_failure`,
+/// `a_share_executed_before_a_turn_is_measured_under_the_limit_written_since`).
+pub const PAYLOAD_LIMIT_FILE_VARIABLE: &str = "INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE";
+
+/// The Shares' start hold file, from [`SHARE_START_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_share_start_hold_file() -> Option<PathBuf> {
+    env_file(SHARE_START_HOLD_FILE_VARIABLE)
+}
+
+/// A started Share's hold file, from [`SHARE_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_share_hold_file() -> Option<PathBuf> {
+    env_file(SHARE_HOLD_FILE_VARIABLE)
+}
+
+/// The payload limit's file, from [`PAYLOAD_LIMIT_FILE_VARIABLE`].
+pub(crate) fn env_payload_limit_file() -> Option<PathBuf> {
+    env_file(PAYLOAD_LIMIT_FILE_VARIABLE)
+}
+
+/// What the hold `file` ([`SHARE_HOLD_FILE_VARIABLE`]) says of a Share
+/// started `held_ms` ago: run with no file named or none there, with
+/// `made` in it, or past [`SHARE_HOLD_LIMIT_MS`]; end having sent
+/// nothing with `nothing` in it; else wait.
+pub(crate) fn share_released(
+    file: Option<&std::path::Path>,
+    held_ms: u64,
+) -> crate::facade::ShareWork {
+    use crate::facade::ShareWork;
+    let Some(file) = file else {
+        return ShareWork::Run;
+    };
+    if held_ms >= SHARE_HOLD_LIMIT_MS {
+        return ShareWork::Run;
+    }
+    match std::fs::read_to_string(file) {
+        Err(_) => ShareWork::Run,
+        Ok(said) => match said.trim() {
+            "made" => ShareWork::Run,
+            "nothing" => ShareWork::Nothing,
+            _ => ShareWork::Held,
+        },
+    }
+}
+
+/// The payload limit the file `file` ([`PAYLOAD_LIMIT_FILE_VARIABLE`])
+/// names: its whole number of bytes, else none.
+pub(crate) fn payload_limit(file: Option<&std::path::Path>) -> Option<usize> {
+    std::fs::read_to_string(file?).ok()?.trim().parse().ok()
+}
 
 /// The file `variable` names, if set and not empty.
 fn env_file(variable: &str) -> Option<PathBuf> {

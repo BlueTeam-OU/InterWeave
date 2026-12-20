@@ -30,12 +30,22 @@
 //!   (`an_overloaded_identity_retries_at_its_pace_and_the_others_act`);
 //! - the identity in front at start, from the store's last-front row
 //!   (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
+//!   a start that read no row, or one naming no identity held, writes the
+//!   identity it put in front, so Make default before the next start moves
+//!   nothing (`a_start_with_no_row_writes_the_front_and_make_default_moves_nothing_at_the_next`),
+//!   and one that could not read the row leaves it as it is
+//!   (`a_start_that_cannot_read_the_row_leaves_it_as_it_is`);
 //! - a change of the identity in front swaps it and writes the last-front
 //!   row, and a change to the identity in front or to one not held writes
 //!   nothing
 //!   (`set_front_swaps_and_writes_the_row_and_an_unchanged_front_writes_nothing`);
 //!   a partly removed identity is brought in front without a row
 //!   (`a_partly_removed_identity_is_brought_in_front_and_no_row_names_it`);
+//! - the end of a Remove of the identity in front writes the row naming
+//!   the one that came in front
+//!   (`a_remove_of_the_front_writes_what_came_in_front_and_make_default_moves_nothing_at_the_next_start`),
+//!   unless it is partly removed
+//!   (`a_partly_removed_default_brought_in_front_by_a_remove_has_no_row_naming_it`);
 //! - an identity other than the first whose key cannot be opened is
 //!   asserted and leased as the first is, and given no key in its place
 //!   (`an_added_identity_without_its_key_is_leased_and_given_no_key`),
@@ -124,7 +134,7 @@
 //! `an_assertion_that_blocks_takes_no_lease_until_it_answers`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use interweave_human_client_api::{ClientEvent, SessionProblem, SessionState};
 use interweave_human_store::identity_key::{self, KeyCipher};
@@ -166,6 +176,63 @@ pub const CHANGE_QUEUE_WAIT_MS: u64 = 5_000;
 /// times; revisited if a camera photograph's preparation on the Pixel 9a
 /// reaches it (`a_save_whose_photo_is_not_ready_in_30_s_ends_and_is_never_written`).
 pub const OWN_PHOTO_WAIT_MS: u64 = 30_000;
+
+/// The identities whose rows a Remove deleted while its administrative
+/// remove did not finish -- partly removed -- in this process run: each
+/// one's session stays closed and is never leased again until its Remove
+/// completes, a list that answered does not hold its id, or the client's
+/// process ends (ADR-0061 decision 7, A 2026-11-28). Held in memory: no
+/// file and no store row holds it, so it ends with the operating system's
+/// process.
+///
+/// A clone shares the one set, so a client that builds more than one
+/// roster in one process hands each the same one
+/// ([`Roster::new_carrying`]): Android builds a roster at each start of
+/// its service, and a stop and a start within one process opens no
+/// partly removed identity again (android-platform's
+/// `tests/partly_removed_restart.rs`). Its writes are this module's: a
+/// roster adds an identity where its Remove's rows delete, and takes it
+/// out where the identity leaves the roster (`Roster::unhold`: a Remove
+/// done, the clean-up rule's taking), so a set that outlives a roster
+/// names no identity that roster let go of
+/// (`a_carried_set_names_a_partly_removed_identity_until_its_remove_completes`,
+/// `the_clean_up_rules_taking_leaves_no_partly_removed_identity_in_the_carried_set`).
+#[derive(Debug, Clone, Default)]
+pub struct ClosedIdentities(Arc<Mutex<BTreeSet<EndpointId>>>);
+
+impl ClosedIdentities {
+    /// An empty set, as a process starts with.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether `identity` is partly removed in this process run.
+    #[must_use]
+    pub fn contains(&self, identity: &EndpointId) -> bool {
+        self.lock().contains(identity)
+    }
+
+    /// The partly removed identities, in id order.
+    #[must_use]
+    pub fn names(&self) -> Vec<EndpointId> {
+        self.lock().iter().cloned().collect()
+    }
+
+    fn insert(&self, identity: EndpointId) -> bool {
+        self.lock().insert(identity)
+    }
+
+    fn remove(&self, identity: &EndpointId) {
+        self.lock().remove(identity);
+    }
+
+    // A poisoned lock still holds a whole set: each write is one insert
+    // or one remove.
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeSet<EndpointId>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 /// What a roster is built from: what `ClientConfig` carries on `main`,
 /// with the identities besides the first and the profile's default.
@@ -323,8 +390,11 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// handed no command (the migration notice's OK is carried out by
     /// [`Self::execute`] itself) and never leased again, until it leaves
     /// or the process
-    /// ends (ADR-0061 decision 7, A 2026-11-28). Nothing stores it.
-    closed: BTreeSet<EndpointId>,
+    /// ends (ADR-0061 decision 7, A 2026-11-28). Nothing stores it: it is
+    /// shared with every roster the process builds with the same
+    /// [`ClosedIdentities`] ([`Self::new_carrying`]), which is what
+    /// carries it past this roster's end.
+    closed: ClosedIdentities,
     /// The one Remove whose administrative remove is waited for, by its
     /// identity.
     removal: Option<(EndpointId, Removal<A>)>,
@@ -793,9 +863,34 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     pub fn new<W>(
         config: RosterConfig,
         store: HumanStore,
+        bindings: impl FnMut(&EndpointId) -> (B, A),
+        wall: W,
+        now: u64,
+    ) -> Result<Self, RosterError>
+    where
+        A: AssertingBinding,
+        W: Fn() -> u64 + Clone + Send + Sync + 'static,
+    {
+        Self::new_carrying(config, store, bindings, wall, now, ClosedIdentities::new())
+    }
+
+    /// [`Self::new`] for a process that builds more than one roster:
+    /// `closed` is the process's set of partly removed identities, which
+    /// this roster starts from and fills and empties as its own
+    /// ([`ClosedIdentities`]). An identity in it is held as partly
+    /// removed from the start: never turned, so its session is never
+    /// opened or leased, and no last-front row the start writes names it
+    /// (`a_start_carrying_a_partly_removed_default_writes_no_row_naming_it`).
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn new_carrying<W>(
+        config: RosterConfig,
+        store: HumanStore,
         mut bindings: impl FnMut(&EndpointId) -> (B, A),
         wall: W,
         now: u64,
+        closed: ClosedIdentities,
     ) -> Result<Self, RosterError>
     where
         A: AssertingBinding,
@@ -897,7 +992,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             factory: None,
             held_more: Vec::new(),
             adding: Adding::new(),
-            closed: BTreeSet::new(),
+            closed,
             removal: None,
             change_told: Vec::new(),
             cleaning: false,
@@ -921,14 +1016,27 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         // over it (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
         // the error is kept for the root to report
         // ([`Self::front_unread`]).
-        let last = match roster.store.last_front() {
-            Ok(last) => last,
+        let read = match roster.store.last_front() {
+            Ok(last) => Some(last),
             Err(e) => {
                 roster.front_unread = Some(e);
                 None
             }
         };
-        roster.front = roster.resolve(last);
+        roster.front = roster.resolve(read.clone().flatten());
+        // A row read that names no identity held -- none, or one not held
+        // -- is written now with the identity the start put in front, so a
+        // change of the default before the next start moves nothing
+        // (STATE.md, one client process, several identities, A 2026-12-18;
+        // `a_start_with_no_row_writes_the_front_and_make_default_moves_nothing_at_the_next`).
+        // A row that could not be read is left as it is: it was not shown
+        // to be wrong, and a later start may read it
+        // (`a_start_that_cannot_read_the_row_leaves_it_as_it_is`).
+        if let Some(last) = read
+            && last.as_ref() != Some(&roster.front)
+        {
+            roster.remember_front();
+        }
         Ok(roster)
     }
 
@@ -1329,7 +1437,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
 
     /// Why the last-front row could not be read at start, when it could
     /// not: the start went on without it (the default if held, else the
-    /// first), and the root says so once.
+    /// first), wrote no row over it, and the root says so once.
     #[must_use]
     pub const fn front_unread(&self) -> Option<&StoreError> {
         self.front_unread.as_ref()
@@ -2224,9 +2332,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// - then the administrative remove, polled at each turn and never
     ///   awaited (`the_calls_of_a_remove_hold_no_other_identitys_turn`):
     ///   done un-holds the identity, the default -- else the first --
-    ///   coming in front when it was in front, with no last-front row
-    ///   written (the delete took one naming it, and the next start
-    ///   resolves no row to the default; Q-N6); not finished leaves it
+    ///   coming in front when it was in front, and the last-front row
+    ///   written naming it (the delete took the one naming the identity
+    ///   removed; [`Self::unhold`]); not finished leaves it
     ///   held and told [`IdentityState::PartlyRemoved`]
     ///   (`a_remove_done_unholds_it_and_brings_the_default_in_front_when_it_was_in_front`).
     ///
@@ -2714,8 +2822,18 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// Take `identity` out of everything the roster holds of it: the
     /// held list, its alias, the endpoints a client may lease, the queue
     /// of identities waiting to be held. When it was in front, the
-    /// default comes in front, else the first, and no last-front row is
-    /// written (Q-N6).
+    /// default comes in front, else the first, and the last-front row is
+    /// written naming it ([`Self::remember_front`]; STATE.md, A
+    /// 2026-12-18, which reversed Q-N6's "no row"): the Remove's delete
+    /// took the row naming the identity leaving, and with none the next
+    /// start would resolve the default again, which a Make default
+    /// between could have moved
+    /// (`a_remove_of_the_front_writes_what_came_in_front_and_make_default_moves_nothing_at_the_next_start`).
+    /// The write is here and not at one caller's: every caller -- a
+    /// Remove's end, the clean-up of identities the list no longer names,
+    /// a replacement's Remove, after which the new identity's row is
+    /// written over this one -- takes the identity in front away, and the
+    /// row follows the identity in front whatever took it.
     fn unhold(&mut self, identity: &EndpointId) {
         let Some(i) = self.index(identity) else {
             return;
@@ -2730,8 +2848,28 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.replacing.forget(identity);
         if &self.front == identity {
             self.front = self.resolve(None);
+            self.remember_front();
         }
         self.stale = true;
+    }
+
+    /// Write the last-front row naming the identity in front, unless it
+    /// is partly removed (in `closed`): its rows were deleted by its
+    /// Remove, and a row naming it would be one that Remove's end or the
+    /// clean-up rule has to delete again, as [`Self::set_front`] says
+    /// (`a_partly_removed_default_brought_in_front_by_a_remove_has_no_row_naming_it`);
+    /// the start's write is this one too, and the set is the roster's
+    /// before it runs, so a start over a carried set writes no row naming
+    /// a partly removed identity either
+    /// (`a_start_carrying_a_partly_removed_default_writes_no_row_naming_it`).
+    /// A write that fails refuses nothing: the identity stays in front,
+    /// and the next start resolves as any start does (STATE.md, A
+    /// 2026-12-18).
+    fn remember_front(&mut self) {
+        if !self.closed.contains(&self.front) {
+            let front = self.front.clone();
+            let _ = self.store.set_last_front(&front);
+        }
     }
 
     /// What came of the identity acts since this was last asked, in
