@@ -1299,8 +1299,10 @@ visibility of system status; heuristic 9, recovery).
     Share is lost with the window. While that Share still runs, the
     person can open its conversation, or another conversation of the
     same identity, from Chats, and open the sheet there: what that sheet shows is
-    "One Share at a time in an identity" (above), and openings are no
-    longer held, since no sheet shows the Share. **Alternative named:** show the
+    "One Share at a time in an identity" (above). Openings are not held
+    while no sheet shows the Share. Once a sheet opened again over its
+    conversation shows it running, they are held under that sheet, as
+    the paragraph on changes that wait says, until the Share answers. **Alternative named:** show the
     conversation, and its sheet, again in the new window. Rejected for
     this note: it would change what a made-again window shows for every
     screen, beyond add-a-peer §5.1, and it needs a design of its own
@@ -3373,7 +3375,9 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     released as one that sent nothing while no sheet shows it; then
     open P's sheet: it shows no line. And in one of these runs, while
     P's Share is held and no sheet shows it, open a notification of
-    `work`: the transition shows at once. This item, like (h) with (b)'s
+    `work`: the transition shows at once. In another, open P's sheet
+    again while P's Share is held, then open a notification of `work`:
+    no transition starts until the Share is released, as in (g). This item, like (h) with (b)'s
     Share held, is blocked until a record says how the hooks are set on
     the phone (the preface). In the client's lower layers, the tests
     that rust-ui-dev-02 names when they build this check the same
