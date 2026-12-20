@@ -1463,14 +1463,49 @@ fn adopt_says_when_another_label_still_keeps_the_overlay_from_loading() {
     );
 }
 
-/// A label only the overlay carries (an `added` entry holds the alias,
-/// `config.yaml` has none) has no authored entry for a carry to move it
-/// to: `init` mints, and says the alias was not checked.
+/// The alias `claude` is held only by an entry the overlay `added`, and the
+/// overlay still holds the pre-Stage-22 `enabled.claude`. The added entry
+/// is where that member belongs, so `init --alias claude` mints NOTHING
+/// (no pending key, no key file), carries the member to the added entry's
+/// id, prints that id, and the overlay then loads with the added endpoint
+/// still disabled. Said nothing about "not checked", and no note that the
+/// overlay still fails to load. The same state under `adopt` (no sealed
+/// key to adopt) carries the same way.
 #[test]
-fn init_notes_a_label_member_when_only_the_overlay_carries_the_alias() {
-    let home = Home::new();
-    let authored = EndpointId::from_ed25519_public(&test_key(1).1);
+fn init_carries_a_label_member_to_the_overlay_added_entry_and_mints_nothing() {
     let added = EndpointId::from_ed25519_public(&test_key(2).1);
+    for command in ["init", "adopt"] {
+        let home = Home::new();
+        plant_added_claude_with_label(&home, &added);
+        let out = home.run(&["endpoint", command, "--alias", "claude"]);
+        let said = text(&out.stderr);
+        assert!(out.status.success(), "{command}: {said}");
+        assert!(home.minted().is_empty(), "{command}: nothing minted");
+        let (printed_id, _) = printed(&out);
+        assert_eq!(printed_id, added, "{command}");
+        assert!(
+            !said.contains("was not checked") && !said.contains("still does not load"),
+            "{command}: {said}"
+        );
+        let overlay = home.overlay_json();
+        assert_eq!(
+            overlay["enabled"],
+            json!({added.as_str(): false}),
+            "{command}"
+        );
+        assert_eq!(overlay["added"].as_array().map(Vec::len), Some(1));
+        assert!(
+            !home.claude_enabled_as_loaded(&added),
+            "{command}: disable kept"
+        );
+    }
+}
+
+/// `config.yaml` with no `claude` entry, and an overlay whose `added`
+/// entry carries the alias `claude` beside the label member
+/// `enabled.claude`.
+fn plant_added_claude_with_label(home: &Home, added: &EndpointId) {
+    let authored = EndpointId::from_ed25519_public(&test_key(1).1);
     home.write_config(&format!(
         "    - {{ key: {}.key, alias: other, enabled: true, advertise: false }}",
         authored.as_str()
@@ -1479,11 +1514,61 @@ fn init_notes_a_label_member_when_only_the_overlay_carries_the_alias() {
         r#"{{"enabled":{{"claude":false}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[]}},"outbound":{{"{0}":[]}}}}"#,
         added.as_str()
     ));
-    let out = home.run(&["endpoint", "init", "--alias", "claude"]);
-    let said = text(&out.stderr);
+}
+
+/// A legacy key whose id is not the added entry's is not adopted for an
+/// alias that entry carries: carrying the label to the key's id would be
+/// dropped at the next load as an unknown endpoint, the disable lost.
+/// Refused before anything is written; the old file and the overlay stay.
+#[test]
+fn adopt_of_a_key_beside_an_overlay_added_alias_of_another_id_changes_nothing() {
+    let home = Home::new();
+    let added = EndpointId::from_ed25519_public(&test_key(2).1);
+    plant_added_claude_with_label(&home, &added);
+    let (secret, public) = test_key(30);
+    let old = home.plant_legacy("claude", &record(1, b"claude", &public, &secret));
+    let before = std::fs::read(home.overlay_path()).expect("overlay");
+    let out = home.run(&["endpoint", "adopt", "--alias", "claude"]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
     assert!(
-        said.contains("the alias was not checked against the endpoint overlay"),
+        text(&out.stderr).contains("carries the alias 'claude'")
+            && text(&out.stderr).contains("nothing was changed"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert!(old.exists(), "the old file is kept");
+    assert!(home.minted().is_empty(), "no new key file");
+    assert_eq!(std::fs::read(home.overlay_path()).expect("overlay"), before);
+}
+
+/// `adopt` with a legacy key writes no entry, so the overlay is read
+/// again against config.yaml as it stands: `human` is an authored alias
+/// there, its label member still keeps the overlay from loading, and the
+/// run says so (the claude member moved to the adopted id). Fails if the
+/// legacy path stops rereading the overlay after its carry.
+#[test]
+fn adopt_of_a_legacy_key_says_when_another_label_still_keeps_the_overlay_from_loading() {
+    let home = Home::new();
+    let human = EndpointId::from_ed25519_public(&test_key(35).1);
+    home.write_config(&format!(
+        "    - {{ key: {}.key, alias: human, enabled: true, advertise: false }}",
+        human.as_str()
+    ));
+    let (secret, public) = test_key(30);
+    let id = EndpointId::from_ed25519_public(&public);
+    home.plant_legacy("claude", &record(1, b"claude", &public, &secret));
+    home.plant_overlay(r#"{"enabled":{"claude":false,"human":false}}"#);
+    let out = home.run(&["endpoint", "adopt", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        said.contains("the endpoint overlay still does not load after the carry")
+            && said.contains("<profile> --alias human`"),
         "{said}"
+    );
+    assert_eq!(
+        home.overlay_json(),
+        json!({"enabled": {id.as_str(): false, "human": false}})
     );
 }
 
@@ -1651,6 +1736,35 @@ fn init_rerun_beside_the_written_entry_finishes_a_stranded_pending_key() {
         text(&out.stderr)
     );
     assert_eq!(other.minted(), [".pending-claude.key".to_owned()]);
+}
+
+/// The stranded-pending-key rerun carries `claude`'s members through
+/// `publish`, and a second label (`human`, an authored alias too) still
+/// keeps the overlay from loading: the run says so, BEFORE the line that
+/// names the key, and publishes the key. Fails if `publish` stops
+/// rereading the overlay after its carry.
+#[test]
+fn init_publish_says_when_another_label_still_keeps_the_overlay_from_loading() {
+    let home = Home::new();
+    let id = home.plant_pending();
+    let human = EndpointId::from_ed25519_public(&test_key(35).1);
+    home.write_config(&format!(
+        "    - {{ key: {}.key, alias: claude, enabled: true, advertise: false }}\n    \
+         - {{ key: {}.key, alias: human, enabled: true, advertise: false }}",
+        id.as_str(),
+        human.as_str()
+    ));
+    home.plant_overlay(r#"{"enabled":{"claude":false,"human":false}}"#);
+    let out = home.run(&["endpoint", "init", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    let note = said
+        .find("still does not load after the carry")
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(said.contains("<profile> --alias human`"), "{said}");
+    let key_line = said.find("the key for 'claude' is").expect("the key line");
+    assert!(note < key_line, "the note comes first: {said}");
+    assert_eq!(home.minted(), [format!("{}.key", id.as_str())]);
 }
 
 /// A carry that fails in `init` leaves the pending file, so the rerun
