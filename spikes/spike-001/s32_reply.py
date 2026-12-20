@@ -348,12 +348,23 @@ def run_session(spec, scratch, out, config, workdir, policy, record):
     return ok, record
 
 
-def committed_runs():
-    """Each committed run's record, read back from its evidence.md."""
-    for path in sorted((HERE / "runs").glob("s32-reply-*/evidence.md")):
+def committed_runs(series="s32"):
+    """Each committed run's record, read back from its evidence.md. A
+    record with no `## Run` block is yielded as `{"run": <its directory>,
+    "unrecorded": True}`, with no `passed`, so a table leaves it out and
+    names it (left_out) rather than losing it."""
+    for path in sorted((HERE / "runs").glob(f"{series}-reply-*/evidence.md")):
         m = re.search(r"## Run\n\n```json\n(.*?)\n```", path.read_text(), re.S)
-        if m:
-            yield json.loads(m.group(1))
+        yield json.loads(m.group(1)) if m else {"run": path.parent.name, "unrecorded": True}
+
+
+def left_out(runs):
+    """The line under a table naming the committed runs its cells leave
+    out, and why, so a reader can tell a short cell from an unrun one."""
+    why = {}
+    for r in runs:
+        why.setdefault("no run record" if r.get("unrecorded") else "not passed", []).append(r["run"])
+    return f"left out: {len(runs)}" + "".join(f"; {k}: {', '.join(v)}" for k, v in why.items())
 
 
 def table():
@@ -361,8 +372,10 @@ def table():
     reply, and the tokens the cell's sessions spent (every result's
     input, cache creation, cache read and output tokens)."""
     cells, spent = {}, {"input": 0, "cache_creation": 0, "cache_read": 0, "output": 0}
+    skipped = []
     for r in committed_runs():
         if not r.get("passed"):
+            skipped.append(r)
             continue
         c = cells.setdefault(r["cell"], {"runs": 0, "replies": 0, "after": [], "tokens": 0})
         c["runs"] += 1
@@ -386,6 +399,7 @@ def table():
         print(f"| `{cell}` | {c['runs']} | {c['replies']} | {'-' if median is None else f'{median:.1f}'} | "
               f"{c['tokens']:,} |")
     print(f"\ntokens: {json.dumps(spent)} total {sum(spent.values()):,}")
+    print(left_out(skipped))
 
 
 def main() -> int:
