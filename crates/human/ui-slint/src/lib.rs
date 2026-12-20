@@ -1748,6 +1748,7 @@ impl View {
         wire_drawn(&slint::ComponentHandle::global::<generated::Drawn<'_>>(
             &window,
         ));
+        wire_layers(&window);
         let shared = Rc::new(RefCell::new(Shared {
             window: slint::ComponentHandle::as_weak(&window),
             ..Shared::default()
@@ -5829,6 +5830,17 @@ const fn hue_index(hue: AvatarHue) -> i32 {
 /// needs it: an unset pure callback answers an empty string, which would
 /// leave every accessible text of the window empty (`tests/refusal.rs`
 /// finds its labels only through it).
+/// `Layers.covered` (identities.slint) as AppWindow's `overlay-open`, read
+/// when an accessible action asks it rather than copied into the global,
+/// so no action runs between an overlay opening and a copy catching up.
+/// Unset, the callback answers false and every action beneath an overlay
+/// acts: tests/covered.rs' walks fail then.
+fn wire_layers(window: &AppWindow) {
+    let weak = slint::ComponentHandle::as_weak(window);
+    slint::ComponentHandle::global::<generated::Layers<'_>>(window)
+        .on_covered(move || weak.upgrade().is_some_and(|w| w.get_overlay_open()));
+}
+
 pub(crate) fn wire_drawn(drawn: &generated::Drawn<'_>) {
     drawn.on_drawable(|text| cluster::drawable(&text).as_ref().into());
     drawn.on_spoken(|text| spoken(&text).into());

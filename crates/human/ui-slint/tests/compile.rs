@@ -793,3 +793,163 @@ fn the_clicked_scan_refuses_a_press_that_acts_on_a_cancelled_drag() {
     assert_eq!(clicked_scan(&elsewhere).0, 0);
     assert_eq!(clicked_scan(&elsewhere).2.len(), 1);
 }
+
+/// Every accessible action declared in the views asks `Layers.acts`
+/// (identities.slint) before it acts, and every `TextInput` declares its
+/// own set-value, which asks it too. Slint keeps what lies under an
+/// overlay's translucent scrim in the accessibility tree, so an action
+/// that does not ask runs beneath an open dialog, sheet or menu; and a
+/// TextInput without its own set-value keeps Slint's, which writes the
+/// text and calls `edited` whatever `read-only` says. What the guard does
+/// is tests/covered.rs'; this holds that a new handler or field cannot
+/// leave it out. Mutation: `Layers.acts(...)` taken out of any one
+/// handler, or the set-value taken off any one TextInput.
+#[test]
+fn every_accessible_action_asks_whether_it_acts() {
+    let mut handlers = 0_usize;
+    let mut inputs = 0_usize;
+    for file in ["ui/app.slint", "ui/identities.slint"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let source = std::fs::read_to_string(&path).expect("a view");
+        let lines: Vec<&str> = source.lines().collect();
+        let (found, fields, refused) = action_scan(&lines);
+        assert!(
+            refused.is_empty(),
+            "{file}: an accessible action that does not ask `Layers.acts`:\n{}",
+            refused.join("\n")
+        );
+        handlers += found;
+        inputs += fields;
+    }
+    // Floors, the counts when this was written (14 default actions and 13
+    // set-values; 13 TextInputs): a scan that stops finding them fails
+    // rather than checks nothing.
+    assert!(handlers >= 27, "the scan found only {handlers} handlers");
+    assert!(inputs >= 13, "the scan found only {inputs} TextInputs");
+}
+
+/// The accessible-action handlers, the `TextInput` elements, and each
+/// handler not asking `Layers.acts` or TextInput without its own
+/// set-value, by line.
+fn action_scan(lines: &[&str]) -> (usize, usize, Vec<String>) {
+    let mut handlers = 0_usize;
+    let mut inputs = 0_usize;
+    let mut refused = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let code = code_of(line);
+        if let Some(from) = code.find("accessible-action-")
+            && code[from..].contains("=>")
+        {
+            handlers += 1;
+            let mut body = String::new();
+            let mut depth = 0_i32;
+            for next in &lines[at..] {
+                let next = code_of(next);
+                depth += braces(&next, '{') - braces(&next, '}');
+                body.push_str(&next);
+                if depth <= 0 {
+                    break;
+                }
+            }
+            if !body.contains("Layers.acts(") {
+                refused.push(format!("{}: {}", at + 1, line.trim()));
+            }
+        }
+        let opens_input = code.match_indices("TextInput").any(|(from, _)| {
+            let before = &code[..from];
+            !before.ends_with(|c: char| c.is_alphanumeric() || c == '-')
+                && !before.trim_end().ends_with("inherits")
+                && code[from + "TextInput".len()..]
+                    .trim_start()
+                    .starts_with('{')
+        });
+        if opens_input {
+            inputs += 1;
+            let mut depth = 0_i32;
+            let mut declared = false;
+            for next in &lines[at + 1..] {
+                let next = code_of(next);
+                if depth == 0 && next.trim_start().starts_with("accessible-action-set-value") {
+                    declared = true;
+                }
+                depth += braces(&next, '{') - braces(&next, '}');
+                if depth < 0 {
+                    break;
+                }
+            }
+            if !declared {
+                refused.push(format!(
+                    "{}: {} without its own set-value",
+                    at + 1,
+                    line.trim()
+                ));
+            }
+        }
+    }
+    (handlers, inputs, refused)
+}
+
+/// The scan passes a guarded handler on one line or several and a
+/// TextInput with its own set-value, and refuses a handler without the
+/// guard, one whose guard is only in a comment, a TextInput without a
+/// set-value, and one whose set-value is a child's, not its own.
+#[test]
+fn the_action_scan_refuses_an_action_that_does_not_ask() {
+    let passing = [
+        "component B inherits FocusScope {",
+        "    accessible-action-default => { if (Layers.acts(root.on-overlay)) { root.pressed(); } }",
+        "    accessible-action-increment => {",
+        "        if (Layers.acts(false)) {",
+        "            root.up();",
+        "        }",
+        "    }",
+        "    input := TextInput {",
+        "        accessible-action-set-value(value) => {",
+        "            if (!self.read-only && Layers.acts(false)) { self.text = value; }",
+        "        }",
+        "    }",
+        "}",
+    ];
+    assert_eq!(action_scan(&passing), (3, 1, Vec::new()));
+    let bare = [
+        "B {",
+        "    accessible-action-default => { root.pressed(); }",
+        "}",
+    ];
+    assert_eq!(
+        action_scan(&bare).2,
+        vec!["2: accessible-action-default => { root.pressed(); }".to_owned()]
+    );
+    let multi = [
+        "B {",
+        "    accessible-action-expand => {",
+        "        root.open();",
+        "    }",
+        "    accessible-action-default => { if (Layers.acts(false)) { root.go(); } }",
+        "}",
+    ];
+    assert_eq!(action_scan(&multi).2.len(), 1);
+    let commented = [
+        "B {",
+        "    accessible-action-default => { root.go(); } // Layers.acts(false)",
+        "}",
+    ];
+    assert_eq!(action_scan(&commented).2.len(), 1);
+    let no_value = ["if root.shown: TextInput {", "    read-only: true;", "}"];
+    assert_eq!(
+        action_scan(&no_value),
+        (
+            0,
+            1,
+            vec!["1: if root.shown: TextInput { without its own set-value".to_owned()]
+        )
+    );
+    let childs = [
+        "TextInput {",
+        "    Rectangle {",
+        "        accessible-action-set-value(v) => { if (Layers.acts(false)) { } }",
+        "    }",
+        "}",
+    ];
+    assert_eq!(action_scan(&childs).2.len(), 1);
+}

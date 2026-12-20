@@ -35,6 +35,30 @@ export global Touch {
     in property <bool> reduced-motion;
 }
 
+// Whether a modal overlay is open over the window: a dialog, a sheet, a
+// menu or the identity switcher, each over a scrim. The scrim stops the
+// pointer and each overlay traps Tab, Escape and Back, but Slint keeps
+// what lies under a translucent scrim in the accessibility tree, and an
+// accessible action invoked on it runs. So every declared accessible
+// action, and every TextInput's set-value, asks `acts` first: while an
+// overlay is open only the overlay's own controls, which say so with
+// their `on-overlay`, act (tests/covered.rs; tests/compile.rs
+// `every_accessible_action_asks_whether_it_acts`).
+//
+// `covered` is AppWindow's `overlay-open`, the one expression over the
+// overlays' flags, given by Rust in `View::new` (`wire_layers`). A
+// global's property takes no binding from a component, and a `changed`
+// handler copying it in would run only at the next timer or frame, after
+// an action already delivered; the callback reads the root's property
+// when the action runs. Unset, a pure callback returns false and every
+// action acts: tests/covered.rs' walks fail then.
+export global Layers {
+    pure callback covered() -> bool;
+    public pure function acts(on-overlay: bool) -> bool {
+        on-overlay || !root.covered()
+    }
+}
+
 // The one touch area every press-to-act area in the client is: a press
 // acts only as a tap released within the slop of where it went down,
 // without having moved past it (swipe spec section 4). A drag that passes
@@ -340,8 +364,10 @@ component IdTextButton inherits FocusScope {
     accessible-label: root.label;
     accessible-description: root.detail;
     accessible-enabled: root.enabled-action;
+    // Drawn on an overlay, so it acts while one is open (`Layers`).
+    in property <bool> on-overlay;
     accessible-action-default => {
-        if (root.enabled-action) { root.pressed(); }
+        if (root.enabled-action && Layers.acts(root.on-overlay)) { root.pressed(); }
     }
     // A focus request: each new `focus-seq` focuses it while
     // `focus-wanted` is true.
@@ -484,7 +510,8 @@ export component IdentitySwitch inherits FocusScope {
     }
     accessible-role: button;
     accessible-label: root.view.accessible;
-    accessible-action-default => { root.pressed(); }
+    // Never on an overlay: it opens the switcher, under which it lies.
+    accessible-action-default => { if (Layers.acts(false)) { root.pressed(); } }
     key-pressed(event) => {
         if (event.text == Key.Return || event.text == " ") {
             root.pressed();
@@ -648,7 +675,10 @@ component IdSwitcherRow inherits FocusScope {
     accessible-checked: root.item.chosen;
     accessible-label: root.item.name-said;
     accessible-description: root.item.description;
-    accessible-action-default => { root.chosen(root.index); }
+    // Drawn in the switcher alone, an overlay, so it acts while one is
+    // open unless told otherwise (`Layers`).
+    in property <bool> on-overlay: true;
+    accessible-action-default => { if (Layers.acts(root.on-overlay)) { root.chosen(root.index); } }
     key-pressed(event) => {
         if (event.text == Key.Return || event.text == " ") {
             root.chosen(root.index);
@@ -959,6 +989,7 @@ export component IdentitySwitcher inherits Rectangle {
                             padding-left: 16px;
                             padding-right: 16px;
                             IdTextButton {
+                                on-overlay: true;
                                 look: root.look;
                                 label: item.try-again;
                                 detail: item.name-said;
@@ -976,6 +1007,7 @@ export component IdentitySwitcher inherits Rectangle {
                         padding-left: 8px;
                         padding-right: 8px;
                         identities := IdTextButton {
+                            on-overlay: true;
                             look: root.look;
                             label: root.view.identities;
                             focus-key: "identity-your-identities";
@@ -1157,7 +1189,8 @@ component IdListItem inherits FocusScope {
     accessible-role: button;
     accessible-label: root.item.name-said;
     accessible-description: root.item.description;
-    accessible-action-default => { root.chosen(root.index); }
+    // Drawn in Your identities, a page: never on an overlay (`Layers`).
+    accessible-action-default => { if (Layers.acts(false)) { root.chosen(root.index); } }
     key-pressed(event) => {
         if (event.text == Key.Return || event.text == " ") {
             root.chosen(root.index);
