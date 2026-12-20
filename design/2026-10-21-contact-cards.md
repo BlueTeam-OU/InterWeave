@@ -1307,29 +1307,34 @@ visibility of system status; heuristic 9, recovery).
     leaves them on the sheet they are already looking at.
     **An opening held with the switch** (architect-cto-01's REPLY
     01a295ac-e396, ruling (c), and REPLY 01a295af-ed2e): whenever a
-    notification opening, of any identity, the old one included, and
-    this switch come to be carried out at the same moment, and the
-    switch is carried out, the opening is dropped at that moment and
-    not before. That covers an opening held behind the same Share (the
-    bullet on that event, above), wherever the switch is carried out:
-    at the sheet's close, with the leaving of the identity in front, or
-    once the service runs again after a stop. It covers as well an
-    opening made after the sheet closed while the switch waits for the
-    service, which waits for it too. And it covers an opening made
+    notification opening and this switch come to be carried out at
+    the same moment, and the switch is carried out, the opening is
+    dropped at that moment and not before. The opening can be of any
+    identity, the old identity included. The rule covers an opening
+    held behind the same Share ("A notification opened while Share
+    runs", above),
+    wherever the switch is carried out: at the sheet's close, with the
+    leaving of the identity in front, or once the service runs again
+    after a stop. It also covers an opening made after the sheet
+    closed, while the switch waits for the service: that opening waits
+    for the service too. And it covers an opening made
     while the line shows and the switch waits for the sheet to close:
     that opening would close the sheet, and the close releases the
     switch at the same moment, so the opening is dropped, the sheet
     closes, and the switch is carried out. Where the switch is not carried
     out, because its new identity is no longer held, the opening is
-    carried out as that bullet says. The person finds a dropped
-    opening's conversation in Chats, as after a Share that sent
-    nothing, except an opening of an added old identity, which the
-    replacement removed with its notification (identity-key §5.3 step
-    5; identities §9). A first identity that was replaced is turned
-    off and keeps its notification and its conversations (§5.2), so
-    its opening is as any other's. The reason is the one above: the
-    person can still reach what the notification was for, except that
-    added old identity's, but cannot get `KeyReplaced` back. Carrying
+    carried out as "A notification opened while Share runs" says
+    (above). The person finds a dropped opening's conversation in
+    Chats, as after a Share that sent nothing, except for an opening
+    of an added old identity: the replacement removed that old
+    identity, and the old identity took its notification with it
+    (identity-key §5.3 step 5;
+    identities §9). A first identity that was replaced is turned off
+    and keeps its notification and its conversations (§5.2), so the
+    person finds the conversation of a dropped opening of that
+    identity in Chats, as for any other identity. The reason is the one above: the person can still reach
+    what the notification was for (except for the notification of an
+    added old identity), but cannot get `KeyReplaced` back. Carrying
     out the switch and then the opening would show `KeyReplaced` and
     leave it in the same moment; carrying out the opening and then the
     switch would add a switch after the person's own act, which
@@ -1424,21 +1429,24 @@ visibility of system status; heuristic 9, recovery).
       which identities §7 and F22 and identity-key §5.4 point to: the
       start reads the row of the identity last in front, the row names
       the new identity, and the new identity is held (STATE.md, A
-      2026-12-20, 1ce013e9e). Where any part of that fails, the start
-      resolves as any start does (§5.7.3, "When the app starts"): a
-      replacement whose write of the row failed, and a start that
-      cannot read the row, are two such cases, not a closed list. The
-      switch carried across the stop is then carried out, where its new
+      2026-12-20, 1ce013e9e). Where any part of the condition fails,
+      the start resolves as any start does (§5.7.3, "When the app
+      starts"). Two examples of such a failure are a replacement whose
+      write of the row failed and a start that cannot read the row;
+      they are examples, not a closed list. The
+      switch carried across the stop is then carried out, only where its new
       identity is held, with identity-key §5.4's result: the new identity's card page shows with focus on
       `KeyReplaced`. Before the switch, that start shows what any start
       shows when the identity last in front is gone (§5.7.3, item 5 and
       "When the app starts"): the identity it put in front named on the
-      switch, its Chats, and no snackbar, so none names the identity that
-      left and none is left for the carried switch to close. The person
+      identity switch, its Chats, and no snackbar, so no snackbar names
+      the identity that left, and the carried switch has no snackbar to
+      close. The person
       learns of the leaving from the switcher, as at any such start.
       This follows rust-ui-dev-02's reading of the code at 59faf50d3
       (REPLY 01a295b1-7567, read, not run): a start has no earlier list
-      to record a departure from, so §7's snackbars are not made there.
+      to record a departure from, so identities §7's snackbars are not
+      made there.
       **Alternative named:** `ConfirmIdentityRemoved` naming the
       identity that left, as at a start that meets the condition.
       Rejected: no other start tells that the identity last in front
@@ -3600,11 +3608,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     finish, then release the Share as one that made the row. In the
     second, release the Share as one that sent nothing after the
     replacement finishes, and with the line showing open `human`'s
-    notification. The third is the second with, in place of opening
-    the notification while the line shows, `STOP` run as in (i) with the
-    line showing, `human`'s notification opened while the service is
-    stopped, and then `START`, the checks below holding after the start.
-    In all three, the new identity's card page shows with
+    notification. The third run is the second run with these steps in place of
+    opening the notification while the line shows: run `STOP` as in
+    (i) with the line showing, open `human`'s notification while the
+    service is stopped, and then run `START`; the checks that follow
+    hold after the start. In all three, the new identity's card page shows with
     focus on `KeyReplaced`, and up to the person's next act no
     transition naming `human` shows and `human`'s Chats is not shown
     (identities §9: opening another identity's notification shows that
@@ -3649,14 +3657,15 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     says when one identity remains: `ConfirmIdentityRemoved` naming
     `team`, and Chats of `human`, without the identity switch (§5.2).
     One more run, Android only: the setup of the second of the three
-    runs, with the line showing; run `STOP` as in (i); while the service
-    is stopped, take `team`'s endpoint out of the device's list and
-    delete its key file by something other than this client, with no
-    reconnection (none answers while the service is stopped); then run
-    `START`, whose `admin.endpoints.list` is the first to answer after
-    the stop. This run is of a start that meets §5.3's condition (on
-    that event): nothing in it makes the store refuse the row's write
-    or its read. After the start, the new
+    runs on the identity in front leaving, with the line showing; run
+    `STOP` as in (i); while the service is stopped, take `team`'s
+    endpoint out of the device's list and delete its key file by
+    something other than this client, with no reconnection (no
+    `admin.endpoints.list` answers while the service is stopped); then
+    run `START`, whose `admin.endpoints.list` is the first to answer
+    after the stop. In this run, the start meets the condition of
+    §5.3's sub-bullet on the identity in front leaving: nothing in the
+    run makes the store refuse the row's write or its read. After the start, the new
     identity's card page shows with focus on `KeyReplaced`, and
     `ConfirmIdentityRemoved` naming `team` shows, read after
     `KeyReplaced`; no screen and no snackbar names `human` as the
