@@ -399,7 +399,9 @@ pub fn install(
 /// [`IdentityKey::from_record`] applies after it.
 ///
 /// # Errors
-/// A persistence refusal of the file, or the record's refusal.
+/// A persistence refusal of the file, [`KeyFileRead::DirUnsafe`] for a key
+/// directory that is a link, not a directory, another account's or not
+/// private (judged first), or the record's refusal.
 pub fn open(
     paths: &ProfilePaths,
     endpoint: &EndpointId,
@@ -593,7 +595,10 @@ pub fn remove_legacy(
 ///
 /// # Errors
 /// [`IdentityKeyFileError::Read`] for a directory that is a link, not a
-/// directory or another account's, or one that cannot be listed.
+/// directory or another account's, one this account owns with any
+/// permission for its group or for other users
+/// ([`KeyFileRead::DirUnsafe`], judged before the listing), or one that
+/// cannot be listed.
 pub fn sealed(paths: &ProfilePaths) -> Result<Vec<EndpointId>, IdentityKeyFileError> {
     keys_dir_is_safe(paths, ENDPOINT_KEYS_DIR)?;
     let io = |e: std::io::Error| IdentityKeyFileError::Read(KeyFileRead::Io(e.kind()));
