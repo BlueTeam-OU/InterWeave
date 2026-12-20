@@ -1133,7 +1133,8 @@ visibility of system status; heuristic 9, recovery).
   person's action on the sheet closes the sheet", below). The only
   event found that closes the sheet before its Share answers, while the
   window still shows the identity's conversations, is the window made
-  again (the bullet on that event in the item just named; rust-ui-dev-02's
+  again (the bullet on that event in "When something other than the person's
+  action on the sheet closes the sheet"; rust-ui-dev-02's
   REPLY 01a293cb, read in the code). A Share's controls are held
   for at most about 10 seconds ("While Share runs"), so the case lasts
   no longer than that.
@@ -1154,7 +1155,7 @@ visibility of system status; heuristic 9, recovery).
   Cancel closes it, with no line): a sheet that closes after Share reads
   as a card sent, and this item's rule is that the sheet closes only
   once the row exists. (Hypothesis: a person who sees `ShareCardNotSent`
-  after this press chooses Share again and the card goes; falsified if,
+  on the second sheet chooses Share again and the card goes; falsified if,
   in a test, the person believes the card was sent, or gives up.)
 - **A kill while Share runs** leaves what the store has. The card's
   row is written in one transaction, so after a restart there is
@@ -1191,7 +1192,7 @@ visibility of system status; heuristic 9, recovery).
   - after a Share that sent nothing, the sheet shows the line. The
     change that waited is dropped if the person can make it again
     themselves (a notification, which they can open again). If they
-    cannot, it waits until the sheet closes, in any way, and is carried out then.
+    cannot, it waits until the sheet closes, however it closes, and is carried out then.
   A change waits only while the sheet that shows the running Share is
   up. Once that sheet has closed, a change is carried out at once, even
   while that Share still runs (after the window is made again, for
@@ -1265,7 +1266,7 @@ visibility of system status; heuristic 9, recovery).
     that made the row, the sheet closes, and the switch is then carried
     out, with focus on `KeyReplaced`, as identity-key §5.4 puts it.
     After a Share that sent nothing, the line shows, and the switch
-    waits until the sheet closes, in any way (Cancel, Back, Escape, a
+    waits until the sheet closes, however it closes (Cancel, Back, Escape, a
     tap on the scrim, or a later Share that made the row), and is
     carried out then. The switch is never dropped: `KeyReplaced` is
     shown only with this switch and is not stored, so the person could
