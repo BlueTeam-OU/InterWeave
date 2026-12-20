@@ -1226,18 +1226,19 @@ start will open it.
 
 **Replaced.** The client switches to the new identity and shows the
 new identity's card page in front, with no transition and no switch
-snackbar: its fingerprint row, and under it
-`KeyReplaced` ("{new} has replaced {old}. Your contacts get the new
-card only when you share it with them."). When a share sheet shows a
-Share running at the moment the replacement finishes, the switch waits
-until that Share answers, and after a Share that sent nothing it waits until the sheet
-closes (cards §5.3, "A replacement that finishes while Share runs",
-j367); when the identity in front leaves the held list while the
-switch waits, the switch is carried out at that leaving, in one change,
-the default never in front between (cards §5.3, j369). The line is that session's: it is
-not stored, and after an added identity's step 5 nothing stored names
-the old one (REPLY 01a20525, Q-link), so once the page is left, or
-the app restarts, it does not show again; the list below does.
+snackbar: its fingerprint row, and under it `KeyReplaced` ("{new} has
+replaced {old}. Your contacts get the new card only when you share it
+with them."). When a share sheet shows a Share running at the moment the
+replacement finishes, the switch waits until that Share answers, and
+after a Share that sent nothing it waits until the sheet closes (cards
+§5.3, "A replacement that finishes while Share runs", j367); when the
+identity in front leaves the held list while the switch waits and its
+new identity is still held, the switch is carried out at that leaving,
+in one change, the default never in front between (cards §5.3, j369).
+The line is that session's: it is not stored, and after an added
+identity's step 5 nothing stored names the old one (REPLY 01a20525,
+Q-link), so once the page is left, or the app restarts, it does not show
+again; the list below does.
 
 The person learns of the switch from `KeyReplaced` itself, on the new
 identity's page: it names both identities, and it is focused and so

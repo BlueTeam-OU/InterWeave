@@ -1327,49 +1327,52 @@ visibility of system status; heuristic 9, recovery).
       run);
     - when the identity in front leaves the held list while the switch
       waits (identities §7's last item: the device's list no longer
-      names it and its key path holds no key file), while the Share
-      runs or while the line shows: the sheet closes, and the app goes
-      from the identity that left straight to the replacement's new
-      identity, as `architecture/clients/human/STATE.md` says of that
-      taking (A 2026-12-20; architect-cto-01's REPLY 01a29514-b929,
-      ruling (a)): in one change, with the default never in front
-      between and so never named as the identity in use, and with the
-      waiting switch spent, so that nothing later (a sheet closing, a
-      stop, a window made again) carries it out a second time. This
-      holds at whichever list answers with the identity gone, the one
-      after a stop of the network service included (the sub-bullet
+      names it and its key path holds no key file), while the Share runs
+      or while the line shows: the sheet closes, and the app goes from
+      the identity that left straight to the replacement's new identity,
+      as `architecture/clients/human/STATE.md` says of that taking (A
+      2026-12-20; architect-cto-01's REPLY 01a29514-b929, ruling (a)):
+      in one change, with the default never in front between and so
+      never named as the identity in use, and with the waiting switch
+      spent, so that nothing later (a sheet closing, a stop, a window
+      made again) carries it out a second time. This holds at every list
+      that answers with the identity gone, including the list that
+      answers after a stop of the network service (the sub-bullet
       above). The person sees the switch's own result: the new
       identity's card page, with focus on `KeyReplaced`, as identity-key
-      §5.4 puts it, and not the landing of identities §7 (its F22). The
+      §5.4 puts it, and not the landing that identities §7 gives where
+      no switch waits (the other cases of that design's F22). The
       outcome of the Share is not told, as the next bullet says. The
-      identity that left is told by `ConfirmIdentityRemoved`, naming
-      it, whatever the number of identities left; the snackbar takes no
-      focus and is announced once, after `KeyReplaced`, as identity-key's
-      focus table has it for a snackbar shown with `KeyReplaced`
-      (`IdentityRemoveUnfinishedRows`). The person was looking at a
-      conversation of that identity, which has gone with it, and
-      `KeyReplaced` does not name it unless it is the identity replaced
-      (Nielsen's heuristic 1, visibility of system status).
-      `ConfirmIdentityRemovedSwitched` is not shown: the {front} that §7
-      gives it is the default, which is not in front, and naming the new
-      identity there would say again what `KeyReplaced`, focused, has
-      just said. Where the identity that left is the one `KeyReplaced`
-      names as replaced, no snackbar shows: the line already says it
-      has gone. Where the new identity is no longer held at that
-      taking, none of this applies: the default comes in front, else
-      the first, with §7's snackbar and landing, and the switch is not
-      carried out (above: "only if its new identity is still held").
-      **Alternative named:** carry the switch out after §7's own change,
-      the default first. Rejected: every order of the two tried in
-      #947's review rounds 4 to 6 either lost `KeyReplaced`, which is
-      not stored, or showed §7's snackbar naming the default as the
-      identity in use while the new identity was in front, or closed
-      that snackbar (and its Undo) with a switch the person did not
-      make. **Hypothesis:** a person who meets `KeyReplaced` with this
-      snackbar reads both, that the replacement is done and that the
-      identity named in the snackbar is gone; falsified if, in a test,
-      the person takes the snackbar as something the replacement did,
-      or looks for that identity in the switch.
+      identity that left is told by `ConfirmIdentityRemoved`, naming it,
+      however many identities remain; the snackbar takes no focus and is
+      announced once, after `KeyReplaced`, as identity-key's focus table
+      has it for `IdentityRemoveUnfinishedRows` when that snackbar is
+      shown with `KeyReplaced`. The person was looking at a conversation
+      of the identity that left, and that conversation has gone with it;
+      `KeyReplaced` does not name the identity that left unless that
+      identity is the one replaced (Nielsen's heuristic 1, visibility of
+      system status). `ConfirmIdentityRemovedSwitched` is not shown: the
+      {front} that identities §7 gives it is the default, which is not
+      in front, and naming the new identity there would say again what
+      `KeyReplaced`, focused, has just said. Where the identity that
+      left is the one `KeyReplaced` names as replaced, no snackbar
+      shows: `KeyReplaced` already says it has gone. Where the new
+      identity is no longer held at that taking, the switch is not
+      carried out (the sub-bullet on a stop, above: "only if its new
+      identity is still held"), and the leaving is as identities §7
+      says: the default comes in front, else the first, with that
+      section's snackbar and landing. **Alternative named:** carry the
+      switch out after §7's own change, the default first. Rejected:
+      every order of the two tried in #947's review rounds 4 to 6 either
+      lost `KeyReplaced`, which is not stored, or showed §7's snackbar
+      naming the default as the identity in use while the new identity
+      was in front, or closed that snackbar (and its Undo) with a switch
+      the person did not make. **Hypothesis:** a person who meets
+      `KeyReplaced` with this snackbar reads both, that the replacement
+      is done and that the identity named in the snackbar is gone;
+      falsified if, in a test, the person takes the snackbar as
+      something the replacement did, or looks for that identity in the
+      switch.
   - *The identity in front leaving the held list*, when its endpoint
     is taken out of the configuration by something other than this
     client (`design/2026-11-04-identities.md` §7). The sheet closes with
@@ -2829,7 +2832,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | the share sheet's window made again while the same start runs (§5.3, the same bullet as the row above), which shows no sheet | where `design/2026-10-22-add-a-peer.md` §5.1 lands the new window, as for any screen | keyboard, with item 31 (h) |
    | the share sheet opened over the conversation whose Share still runs, after its earlier sheet closed (§5.3, "One Share at a time in an identity") | Share, which shows as "While Share runs" says and cannot be activated again; then, at the Share's ending, as the row "the sheet closes after Share" or the row "a Share that sent nothing" says | keyboard, with item 31 (l) |
    | Share chosen on a sheet over another conversation of an identity whose Share runs (§5.3, the same bullet as the row above) | the line, as the row for a Share that sent nothing says | keyboard, with item 31 (l) |
-   | a replacement that finishes while a Share runs (§5.3, "A replacement that finishes while Share runs") | while the Share runs, stays where it was; after a Share that made the row, `KeyReplaced` (identity-key §5.4); after a Share that sent nothing, the line, and `KeyReplaced` once the sheet closes; when the identity in front leaves the held list while the switch waits, `KeyReplaced` on the new identity's card page at the leaving, with `ConfirmIdentityRemoved` taking no focus and announced once after it (none where the identity that left is the one replaced), and §7's F22 not applied; after the window is made again while the switch waits, `KeyReplaced` in the new window, at once | keyboard, with item 31 (m) |
+   | a replacement that finishes while a Share runs (§5.3, "A replacement that finishes while Share runs") | while the Share runs, stays where it was; after a Share that made the row, `KeyReplaced` (identity-key §5.4); after a Share that sent nothing, the line, and `KeyReplaced` once the sheet closes; when the identity in front leaves the held list while the switch waits, `KeyReplaced` on the new identity's card page at the leaving (the first case of identities' F22), with `ConfirmIdentityRemoved` taking no focus and announced once after it (none where the identity that left is the one replaced); after the window is made again while the switch waits, `KeyReplaced` in the new window, at once | keyboard, with item 31 (m) |
    | the network service stopping while a replacement's switch waits behind a Share (§5.3, "A replacement that finishes while Share runs") | after the screen lock's stop, `KeyReplaced`, at once; after any other stop, `KeyReplaced` once the service runs again, never the composer | keyboard, with item 31 (m) |
    | the network service stopping with the sheet up (§5.3, "When something other than the person's action on the sheet closes the sheet"), at any stop, which closes the sheet whether a Share is running or not, also behind a page the sheet opened | where the window puts it for the screen it shows after the stop (with a page the sheet opened still shown, that page; once that page is closed, where the window puts it for the screen beneath, without the sheet); at a stop after which the restart is refused until the person authenticates (`design/2026-11-05-unlock-policy-pending.md` §11), then where the window puts it when it shows the conversation again, without the sheet; never the composer | keyboard, with item 31 (i) |
    | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape), also after a Share that sent nothing | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
@@ -3521,13 +3524,14 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     and `START`: `KeyReplaced` shows at once, without waiting for the
     service (Android only). This last run is blocked, not passed, for
     as long as the part of (i) that uses that stop is. On the
-    desktop, (m) runs the first two runs; the runs with the window
-    made again and with (i)'s stops are Android only. Three runs check
-    the identity in front leaving the held list while the switch waits
-    (§5.3, the sub-bullet on that event), on both platforms, with three
-    identities: `human` the default, an added identity `team` in front
-    with (b)'s Share held in one of its conversations, and the Replace
-    of `work`. In each, `team`'s endpoint is taken out of the device's
+    desktop, (m) runs the first two runs and the three runs below;
+    the runs with the window made again and with (i)'s stops are
+    Android only. Three runs check the identity in front leaving the
+    held list while the switch waits (§5.3, the sub-bullet on that
+    event), on both platforms, with three identities: `human` the
+    default, an added identity `team` in front with (b)'s Share held in
+    one of its conversations, and `work`, the identity that the Replace
+    replaces. In each, `team`'s endpoint is taken out of the device's
     list and its key file deleted by something other than this client,
     and the list then answers. With the Share still held when the list
     answers: the sheet closes, the new identity's card page shows with
@@ -3537,15 +3541,16 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     identity, open the share sheet there and choose Cancel: the card
     page does not show again; quit the app and start it again: the new
     identity is in front. Run again, with the Share released as one that
-    sent nothing and `team` taken out while the line shows: the same,
-    without the restart. Run again, with the new identity's endpoint
-    taken out as well before that list answers: `human` comes in front
-    with `ConfirmIdentityRemovedSwitched` naming `team` and `human`, as
+    sent nothing and `team` taken out while the line shows: the same
+    checks, without quitting the app and starting it again. Run again,
+    with the new identity's endpoint taken out as well before that list
+    answers: `human` comes in front with
+    `ConfirmIdentityRemovedSwitched` naming `team` and `human`, as
     identities §7 says, and no `KeyReplaced` shows. No recorded method
-    yet takes an identity's endpoint out of the list and deletes its
-    key file by something other than this client while a Share is
-    held; these three runs are blocked, not passed, until rust-ui-dev-02
-    names one. No
+    yet takes an identity's endpoint out of the list and deletes its key
+    file by something other than this client while a Share is held;
+    these three runs are blocked, not passed, until rust-ui-dev-02 names
+    one. No
     recorded method yet makes a replacement finish while a Share is
     held on the built client; this item is blocked, not passed, until
     rust-ui-dev-02 names one.
@@ -3720,7 +3725,7 @@ and are for them to write.
 | `IdentityRemoveTitle` | Remove {identity}? | dialog title |
 | `IdentityRemoveLoses` | This deletes from this device: the conversations of {identity}, with their unread and kept messages and the messages waiting to be sent; the contacts of {identity}; the card of {identity}, with its name and photo. People who write to {identity} will no longer reach you. This cannot be undone. | dialog list, one item per line; must list exactly §5.2's items and say there is no undo |
 | `IdentityRemoveMayHaveReached` | One: 1 of the messages waiting to be sent may already have arrived. Deleting it does not take it back. Other: {n} of the messages waiting to be sent may already have arrived. Deleting them does not take them back. | Remove dialog, when pending rows were already tried (RETENTION.md `may_have_reached`); plural forms language-culture's; must say they may have arrived and that deleting does not recall them |
-| `ConfirmIdentityRemoved` | {identity} removed | snackbar after Remove, no Undo; also, whatever the number left, for the identity in front that leaves the held list while a replacement's switch waits, shown with `KeyReplaced` on the new identity's card page and read after it (§5.3, j369), where {identity} is never the new identity |
+| `ConfirmIdentityRemoved` | {identity} removed | snackbar after Remove, no Undo; also, however many identities remain, for the identity in front that leaves the held list while a replacement's switch waits, shown with `KeyReplaced` on the new identity's card page and read after it (§5.3, j369), and there {identity} is never the new identity; not shown where the identity that left is the one `KeyReplaced` names as replaced |
 | `ConfirmIdentityRemovedSwitched` | {identity} removed. You are now using {front}. | snackbar after Remove of the identity in front with two or more left; must name both; where the two names are the same, each as identities §6.1's `IdentityNameTwin` (2026-12-07, j265) |
 | `IdentityRemoveLabel` | The label {route} can then be given to a new identity. If that happens, people who have {identity} as a contact will reach the new identity through the contact they saved for {identity}, until they accept the new identity's card. | Remove dialog, last line; must say the label is freed and what reusing it would mean for this identity's contacts |
 | `TurnOffIdentity` / `TurnOnIdentity` | Turn off this identity / Turn on this identity | Turn off: the first identity's overflow; Turn on: the overflow of any identity that is off (§5.2); language-culture-en's final English (REPLY 01a23d9b to rust-ui-dev-02, 2026-12-03; carried by #830's labels.rs, 6aa92c0c1) |
