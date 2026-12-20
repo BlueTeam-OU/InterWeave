@@ -2369,12 +2369,13 @@ mod tests {
         assert_eq!(now(admin.seed_endpoint_trust(human)), Ok(TrustSeed::Seeded));
     }
 
-    /// An allow of the local peer is refused before any bound is looked
-    /// at and with nothing written: with the sets full it is refused, not
-    /// answered by the bounds. The control: a revoke of it is answered
-    /// `Set` even then.
+    /// An allow of the local peer is refused and writes nothing: the
+    /// endpoint's set is still `Inherited` afterwards. The sets are full,
+    /// so a bounds refusal would look the same; this does not say which
+    /// check refuses first. The control: a revoke of it is answered `Set`
+    /// even with the sets full.
     #[test]
-    fn an_allow_of_the_local_peer_is_refused_before_the_bounds() {
+    fn an_allow_of_the_local_peer_is_refused_with_nothing_written() {
         let (a, _b) = three_endpoints();
         let human = endpoint_id("human");
         fill_two_sets(&a);
