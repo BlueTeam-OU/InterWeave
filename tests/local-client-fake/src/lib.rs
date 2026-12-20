@@ -1596,7 +1596,8 @@ impl AdminPort for FakeAdmin {
         })
     }
 
-    /// The runtime's order: the endpoint, the local peer, the bounds,
+    /// The runtime's order: the endpoint, the local peer (refused on an
+    /// allow only; a revoke of it is answered as any revoke), the bounds,
     /// then `superseded` keyed by the endpoint and the peer together. The
     /// first write copies what the endpoint admitted into both members,
     /// then changes both, a no-op included. A peer the write takes out of
@@ -1619,7 +1620,9 @@ impl AdminPort for FakeAdmin {
         if !state.endpoints.contains_key(&endpoint) {
             return Err(TransportError::EndpointUnknown);
         }
-        if peer == self.node.peer {
+        // A revoke of the local peer is answered as any revoke (the
+        // operator form's two sides, LOCAL-IPC.md); only an allow is not.
+        if allowed && peer == self.node.peer {
             return Err(TransportError::InvalidArgument);
         }
         let mut own = state.own.get(&endpoint).cloned().unwrap_or_else(|| OwnSet {
@@ -2366,25 +2369,27 @@ mod tests {
         assert_eq!(now(admin.seed_endpoint_trust(human)), Ok(TrustSeed::Seeded));
     }
 
-    /// The local peer is refused whatever the direction, before any
-    /// bound is looked at and with nothing written: with the sets full, a
-    /// removal of it is refused, not answered as the no-op it would be
-    /// inside the bounds.
+    /// An allow of the local peer is refused before any bound is looked
+    /// at and with nothing written: with the sets full it is refused, not
+    /// answered by the bounds. The control: a revoke of it is answered
+    /// `Set` even then.
     #[test]
-    fn the_local_peer_is_refused_before_the_bounds() {
+    fn an_allow_of_the_local_peer_is_refused_before_the_bounds() {
         let (a, _b) = three_endpoints();
         let human = endpoint_id("human");
         fill_two_sets(&a);
         let admin = now(a.admin([AdminCapability::Trust].into())).expect("a port");
-        for allowed in [false, true] {
-            assert_eq!(
-                now(admin.set_endpoint_trust(human.clone(), a.peer().clone(), allowed)),
-                Err(TransportError::InvalidArgument),
-                "allowed {allowed}"
-            );
-        }
-        let view = now(admin.endpoint_trust(human, TrustDirection::Inbound)).expect("read");
+        assert_eq!(
+            now(admin.set_endpoint_trust(human.clone(), a.peer().clone(), true)),
+            Err(TransportError::InvalidArgument)
+        );
+        let view = now(admin.endpoint_trust(human.clone(), TrustDirection::Inbound)).expect("read");
         assert_eq!(view.set, EndpointSetKind::Inherited);
+        assert_eq!(
+            now(admin.set_endpoint_trust(human, a.peer().clone(), false)),
+            Ok(TrustChange::Set),
+            "the control: a revoke is answered, the sets full"
+        );
     }
 
     /// An endpoint write that takes the paired node out of the last set

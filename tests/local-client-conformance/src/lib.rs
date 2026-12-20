@@ -1705,6 +1705,72 @@ pub async fn endpoint_trust_is_the_endpoints_own<B: DataSessionBinding + AdminBi
     from_b.close().await.expect("closes");
 }
 
+/// The endpoint form's two sides on the local peer, at one binding: an
+/// allow of it is refused `InvalidArgument` and writes nothing -- the
+/// endpoint still inherits and the operator's list is as it was -- while
+/// a revoke of it is answered `Set` as any revoke is, the first write
+/// making the endpoint's set its own with no row for the local peer in
+/// either member (the operator form's two sides, LOCAL-IPC.md).
+pub async fn endpoint_trust_on_the_local_peer_refuses_an_allow_not_a_revoke<
+    B: DataSessionBinding + AdminBinding,
+>(
+    a: &B,
+    local: &TransportIdentity,
+    endpoint: &EndpointId,
+) {
+    use interweave_local_client_api::{EndpointSetKind, TrustDirection};
+    let admin = port(a, &[AdminCapability::Trust]).await;
+    let operators = sorted(admin.trust().await.expect("the operator's list"));
+    for direction in TrustDirection::ALL {
+        let view = admin
+            .endpoint_trust(endpoint.clone(), direction)
+            .await
+            .expect("read");
+        assert_eq!(view.set, EndpointSetKind::Inherited, "{direction:?}");
+    }
+    assert_eq!(
+        admin
+            .set_endpoint_trust(endpoint.clone(), local.clone(), true)
+            .await,
+        Err(TransportError::InvalidArgument),
+        "an allow of the local peer is refused"
+    );
+    for direction in TrustDirection::ALL {
+        let view = admin
+            .endpoint_trust(endpoint.clone(), direction)
+            .await
+            .expect("read");
+        assert_eq!(
+            view.set,
+            EndpointSetKind::Inherited,
+            "the refused allow wrote nothing: {direction:?}"
+        );
+    }
+    assert_eq!(
+        sorted(admin.trust().await.expect("the operator's list")),
+        operators,
+        "the refused allow changed the operator's list"
+    );
+    assert_eq!(
+        admin
+            .set_endpoint_trust(endpoint.clone(), local.clone(), false)
+            .await,
+        Ok(TrustChange::Set),
+        "a revoke of the local peer is answered as any revoke"
+    );
+    for direction in TrustDirection::ALL {
+        let view = admin
+            .endpoint_trust(endpoint.clone(), direction)
+            .await
+            .expect("read");
+        assert_eq!(view.set, EndpointSetKind::Own, "{direction:?}");
+        assert!(
+            !view.allowed.iter().any(|row| &row.peer == local),
+            "no row for the local peer: {view:?}"
+        );
+    }
+}
+
 /// One direct message from `session` to `peer`'s `endpoint`, its answer.
 async fn send_to<S: DataSessionPort>(
     session: &S,
