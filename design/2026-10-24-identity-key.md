@@ -1228,7 +1228,11 @@ start will open it.
 new identity's card page in front, with no transition and no switch
 snackbar: its fingerprint row, and under it
 `KeyReplaced` ("{new} has replaced {old}. Your contacts get the new
-card only when you share it with them."). The line is that session's: it is
+card only when you share it with them."). When a share sheet shows a
+Share running as the replacement finishes, the switch waits for that
+Share, and after a Share that sent nothing it waits until the sheet
+closes (cards §5.3, "A replacement that finishes while Share runs",
+j367). The line is that session's: it is
 not stored, and after an added identity's step 5 nothing stored names
 the old one (REPLY 01a20525, Q-link), so once the page is left, or
 the app restarts, it does not show again; the list below does.
