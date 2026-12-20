@@ -4595,3 +4595,35 @@ fn a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_
         "the newer one's read back is not carried out again"
     );
 }
+
+/// At a Remove's press, focus goes to that row's menu button, as after
+/// Copy or Escape, the row drawn as it was while its answer is awaited
+/// (design section 5.2): never left on the item the menu took with it.
+#[test]
+fn a_remove_press_puts_focus_on_its_rows_menu_button() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    settle_view(&mut view, &mut model);
+    let menu = fill(text(UiText::PeerMenu), &[("peer", &short_peer(a.as_str()))]);
+    press(&view, &menu);
+    settle_view(&mut view, &mut model);
+    press(&view, text(UiText::RemoveAddress));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::RemoveAddress(at(&a))]
+    );
+    settle_view(&mut view, &mut model);
+    let a_handle = row_handle(&view, &at(&a));
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("row-menu:{a_handle}")
+    );
+    assert_eq!(view.window().get_peer_menu(), -1, "its menu closed");
+    assert_eq!(
+        view.window().get_peer_rows().row_count(),
+        2,
+        "drawn as it was"
+    );
+}

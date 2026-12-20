@@ -8571,8 +8571,16 @@ export component AppWindow inherits Window {
                                     detail: row.peer;
                                     focus-key: "row-remove:" + row.handle;
                                     rtl: root.rtl;
+                                    // Focus waits on the row's menu button, as
+                                    // after Copy or Escape, while the removal
+                                    // is awaited: the item goes with its menu,
+                                    // and focus on nothing until the answer was
+                                    // reported as on the window (add-a-peer
+                                    // section 5.2; desktop-e2e peers_undo.rs).
                                     pressed => {
                                         root.peer-menu = -1;
+                                        root.focus-target = "row-menu:" + row.handle;
+                                        root.focus-seq += 1;
                                         root.row-remove(row.handle);
                                     }
                                     closed => {
