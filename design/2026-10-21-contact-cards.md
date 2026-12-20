@@ -1270,10 +1270,13 @@ visibility of system status; heuristic 9, recovery).
     no rows, does not hold there. A Share running at the stop, or
     chosen while the daemon is not running, ends by its outcome as
     "After Share" says: the sheet closes once the row exists, and
-    otherwise the sheet shows the line. This bullet is written so that the
-    stop rule above is not read as Android's alone by omission: a
-    desktop event found later that takes the conversation away closes
-    the sheet by the rules at the top of this item.
+    otherwise the sheet shows the line. The stop rule above follows
+    from a principle that is not Android's alone: an event that takes
+    the conversation away closes the sheet. The desktop's daemon stop
+    is not such an event, because the desktop window goes on showing
+    the conversation. A desktop event found later that takes the
+    conversation away closes the sheet by the rules at the top of this
+    item.
 
 **The offer in an empty conversation.** While a direct conversation
 shows no item and no card has been shared in it (both conditions are
