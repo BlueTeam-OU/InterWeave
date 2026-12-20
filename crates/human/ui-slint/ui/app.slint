@@ -1757,6 +1757,22 @@ component FocusNote inherits FocusScope {
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
     }
+    // A focus request for it pending as it is made (the window's
+    // `pending(key)`): taken in `init`, in the pass that makes it and
+    // drops the control focus was on -- Peers' problem line, made as a
+    // Remove answered not permitted drops the row's menu button -- so the
+    // platform is never told focus is on the window between them
+    // (ui-slint tests/peers.rs
+    // `a_barred_removals_problem_line_takes_focus_in_the_pass_that_makes_it`).
+    // Its report is made here, since `changed has-focus` reads the value
+    // it first sees, focus already taken, as no change.
+    in property <bool> focus-pending;
+    init => {
+        if (root.focus-pending) {
+            root.focus();
+            if (root.has-focus) { root.focused(root.focus-key); }
+        }
+    }
     // The layout is the only child counted for the note's size, as the
     // heading's; the ring is placed.
     VerticalLayout {
@@ -8396,6 +8412,7 @@ export component AppWindow inherits Window {
                             focus-key: "peers-problem";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "peers-problem";
+                            focus-pending: root.pending("peers-problem");
                             focused(k) => { root.focus-id = k; }
                         }
                         if root.peers-list-shown && root.peers-problem != "" && root.peers-problem-retry: HorizontalLayout {

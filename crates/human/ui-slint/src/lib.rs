@@ -2359,8 +2359,11 @@ impl View {
     /// controls it serves, and a page this render opened asks it through
     /// [`Self::focus_page_control`]. With `appears`, the request is also
     /// set and bumped at once and left pending for the window's
-    /// `pending(key)`, which Peers' rows, row menu buttons, Add an address
-    /// and the snackbar's action take in their `init`: the target takes
+    /// `pending(key)`, which Peers' rows, row menu buttons, Add an address,
+    /// the snackbar's action and the problem line take in their `init`
+    /// (`an_undone_row_takes_focus_in_the_pass_that_makes_it`,
+    /// `a_barred_removals_problem_line_takes_focus_in_the_pass_that_makes_it`):
+    /// the target takes
     /// focus in the draw that drops the old holder. Without `appears`, the
     /// two bumps alone.
     pub(crate) fn focus_new_control(&self, target: String, appears: bool) {

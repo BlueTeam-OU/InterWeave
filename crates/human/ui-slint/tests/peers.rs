@@ -5021,10 +5021,15 @@ fn a_snackbars_action_is_held_while_its_change_is_awaited() {
 }
 
 /// The moment-2 class rule (j430): a control the render makes for a
-/// focus request takes focus in the pass that makes it -- the restored
+/// focus request takes focus in the pass that makes it, when it is one
+/// that takes the window's pending request in its `init` -- Peers' rows,
+/// row menu buttons, Add an address, the snackbar's action and the
+/// problem line (lib.rs `View::focus_new_control`) -- here the restored
 /// row under an Undo, the snackbar's Undo gone from under focus in that
-/// same pass -- with the window's `focus-id` naming it, before any timer
-/// or later turn runs; only a tree walk, as a draw does, makes it here.
+/// same pass, with the window's `focus-id` naming it, before any timer or
+/// later turn runs; only a tree walk, as a draw does, makes it here.
+/// Another control made for a request takes it from the bumps and
+/// retries, a turn later.
 #[test]
 fn an_undone_row_takes_focus_in_the_pass_that_makes_it() {
     let mut view = view();
@@ -5063,6 +5068,43 @@ fn an_undone_row_takes_focus_in_the_pass_that_makes_it() {
     assert_eq!(
         view.window().get_focus_id().as_str(),
         format!("row:{}", row_handle(&view, &at(&a))),
+        "taken in the pass that made it"
+    );
+}
+
+/// The same rule for Peers' problem line (design section 8): a keyboard
+/// Remove answered not permitted takes Peers to its unreadable state,
+/// the row and its menu button focus was on dropped, and the line made
+/// in that pass takes focus as it is made, `focus-id` naming it before
+/// any timer or later turn runs. The window's `focus-id` is reported
+/// only once the line has focus (app.slint `FocusNote`'s `init`); the test
+/// API reads no element's focus.
+#[test]
+fn a_barred_removals_problem_line_takes_focus_in_the_pass_that_makes_it() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&a)));
+    focus_on(&mut view, &mut model, &menu);
+    let _ = model.peers_input(PeersInput::Remove(at(&a)));
+    view.render(&model);
+    model.address_removed(
+        &at(&a),
+        Err(AddressChangeFailure::NotMade(AddressProblem::NotPermitted)),
+    );
+    view.render(&model);
+    let problem = view.window().get_peers_problem().to_string();
+    // The draw's walk, no timer run.
+    assert!(!labelled(&view, &problem).is_empty(), "drawn");
+    assert!(
+        view.window().get_peer_rows().row_count() == 0,
+        "control: the row and its menu button gone"
+    );
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "peers-problem",
         "taken in the pass that made it"
     );
 }
