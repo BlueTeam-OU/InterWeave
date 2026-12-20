@@ -1645,6 +1645,132 @@ fn init_without_config_yaml_carries_to_the_overlay_added_entry() {
     );
 }
 
+/// A cut-short `init --alias claude` left its pending key, the operator
+/// added the endpoint to the overlay from the id said on stderr, and
+/// config.yaml is absent: the rerun publishes that pending key, as when
+/// config.yaml loads, with or without a label member still to carry.
+/// Fails if the no-config path refuses or carries without publishing it.
+#[test]
+fn init_without_config_yaml_finishes_a_pending_key_the_added_entry_names() {
+    for enabled in [r#"{"claude":false}"#, "{}"] {
+        let home = Home::new();
+        let id = home.plant_pending();
+        private_dir(
+            home.overlay_path()
+                .parent()
+                .expect("the overlay's directory"),
+        );
+        home.plant_overlay(&format!(
+            r#"{{"enabled":{enabled},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[]}},"outbound":{{"{0}":[]}}}}"#,
+            id.as_str()
+        ));
+        assert!(!home.paths.config_file().exists(), "no config.yaml");
+        let out = home.run(&["endpoint", "init", "--alias", "claude"]);
+        let said = text(&out.stderr);
+        assert!(out.status.success(), "{enabled}: {said}");
+        let (printed_id, _) = printed(&out);
+        assert_eq!(printed_id, id, "{enabled}");
+        assert_eq!(home.minted(), [format!("{}.key", id.as_str())], "{enabled}");
+        let expected = if enabled == "{}" {
+            json!({})
+        } else {
+            json!({id.as_str(): false})
+        };
+        assert_eq!(home.overlay_json()["enabled"], expected, "{enabled}");
+    }
+}
+
+/// With no config.yaml, the overlay `added` both `claude` and `human`,
+/// and both labels still hold a member: `init --alias claude` carries
+/// `claude`'s to its entry and says that `human`'s still keeps the
+/// overlay from loading. Fails if the no-config carry skips the reread.
+#[test]
+fn init_without_config_yaml_says_when_another_label_still_keeps_the_overlay_from_loading() {
+    let home = Home::new();
+    let claude = EndpointId::from_ed25519_public(&test_key(2).1);
+    let human = EndpointId::from_ed25519_public(&test_key(3).1);
+    private_dir(
+        home.overlay_path()
+            .parent()
+            .expect("the overlay's directory"),
+    );
+    home.plant_overlay(&format!(
+        r#"{{"enabled":{{"claude":false,"human":false}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}},{{"key":"{1}.key","alias":"human","enabled":true,"advertise":false}}],"inbound":{{"{0}":[],"{1}":[]}},"outbound":{{"{0}":[],"{1}":[]}}}}"#,
+        claude.as_str(),
+        human.as_str()
+    ));
+    let out = home.run(&["endpoint", "init", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(home.minted().is_empty(), "nothing minted: {said}");
+    assert!(
+        said.contains("the endpoint overlay still does not load after the carry")
+            && said.contains("<profile> --alias human`"),
+        "{said}"
+    );
+    assert_eq!(
+        home.overlay_json()["enabled"],
+        json!({claude.as_str(): false, "human": false})
+    );
+}
+
+/// A config.yaml that does not load (still on labels) is the same as
+/// none: the overlay's `added` entry for `claude` takes the label's member
+/// and nothing is minted. Fails if the does-not-load branch mints without
+/// looking at the added list.
+#[test]
+fn init_beside_a_configuration_that_does_not_load_carries_to_the_overlay_added_entry() {
+    let home = Home::new();
+    let added = EndpointId::from_ed25519_public(&test_key(2).1);
+    home.write_config("    - { id: human, enabled: true, advertise: false }");
+    home.plant_overlay(&format!(
+        r#"{{"enabled":{{"claude":false}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[]}},"outbound":{{"{0}":[]}}}}"#,
+        added.as_str()
+    ));
+    let out = home.run(&["endpoint", "init", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(said.contains("which does not load"), "{said}");
+    assert!(home.minted().is_empty(), "nothing minted: {said}");
+    let (printed_id, _) = printed(&out);
+    assert_eq!(printed_id, added);
+    assert_eq!(
+        home.overlay_json()["enabled"],
+        json!({added.as_str(): false})
+    );
+}
+
+/// With no config.yaml and an `added` list that does not read (two entries
+/// carry `claude`), `init` cannot tell where the label belongs: it says
+/// the alias was not checked against the overlay and mints, as for an
+/// overlay that does not read when config.yaml loads. Fails if that note
+/// is dropped.
+#[test]
+fn init_without_config_yaml_says_an_added_list_that_does_not_read() {
+    let home = Home::new();
+    let one = EndpointId::from_ed25519_public(&test_key(2).1);
+    let two = EndpointId::from_ed25519_public(&test_key(3).1);
+    private_dir(
+        home.overlay_path()
+            .parent()
+            .expect("the overlay's directory"),
+    );
+    home.plant_overlay(&format!(
+        r#"{{"enabled":{{}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}},{{"key":"{1}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[],"{1}":[]}},"outbound":{{"{0}":[],"{1}":[]}}}}"#,
+        one.as_str(),
+        two.as_str()
+    ));
+    let out = home.run(&["endpoint", "init", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        said.contains("the alias was not checked against the endpoint overlay"),
+        "{said}"
+    );
+    let (printed_id, _) = printed(&out);
+    assert_eq!(home.minted(), [format!("{}.key", printed_id.as_str())]);
+}
+
 /// An overlay whose `added` list does not read (two entries carry the
 /// alias `claude`) leaves unknown where the label belongs, so `adopt` of
 /// a legacy key refuses before anything is written. Fails if that error
