@@ -4980,8 +4980,11 @@ impl View {
         // on the desktop's event loop both bumps passed before it was:
         // its control is asked until focus moves (F15, desktop-e2e
         // `moving.rs`, measured).
-        // The card pages' lists are replaced whole, so a contact's row, its
-        // page and its title are made by this render too.
+        // The other card targets are asked the same way: a contact's page
+        // and its photo control can be made by this render too, and a
+        // target already standing -- the title of the contact page shown,
+        // for an Undo there -- costs nothing more, since the retry ends
+        // once focus is on it.
         if matches!(
             focus,
             FocusTarget::RouteOpen { .. }
