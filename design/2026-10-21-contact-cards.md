@@ -1210,7 +1210,10 @@ visibility of system status; heuristic 9, recovery).
   A change waits only while the sheet that shows the running Share is
   up. Once that sheet has closed, a change is carried out at once, even
   while that Share still runs (after the window is made again, for
-  example). Two changes of this kind are known; they are the first two
+  example). The bullets below say where this does not hold: a stop of
+  the network service, after which a change may wait for the service;
+  and the identity in front leaving the held list while a
+  replacement's switch waits, which this note leaves undecided. Two changes of this kind are known; they are the first two
   bullets below.
   Two more events were looked for and not found to overlap a running
   Share (rust-ui-dev-02's REPLY 01a293cb, read in the code; not shown
@@ -1313,11 +1316,12 @@ visibility of system status; heuristic 9, recovery).
       switch can wait for as long as the sheet that shows the line is
       up, with no bound, so a stop must not lose it. At #941's merge,
       a stop sets aside a held opening for the next model, but not the
-      switch (`crates/human/android-platform`'s `ViewSide` takes only
-      the held opening from the model it sets aside, through
+      switch (`crates/human/android-platform`'s `ViewSide` takes
+      the held opening, but not the switch, from the model it sets aside, through
       `ModelSide::take_opening_owed`; read in the code, not run);
     - when the identity in front leaves the held list while the switch
-      waits: **not decided in this note** (j369). The sheet closes and
+      waits: **not decided in this note** (ux-designer-01's job j369,
+      from #947's review rounds 4 to 6). The sheet closes and
       the app shows what identities §7 says, with its snackbar; when
       the switch is carried out, and in what order with that snackbar,
       is left unspecified here. Every answer tried in #947's review
@@ -2790,7 +2794,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | the share sheet's window made again while the same start runs (§5.3, the same bullet as the row above), which shows no sheet | where `design/2026-10-22-add-a-peer.md` §5.1 lands the new window, as for any screen | keyboard, with item 31 (h) |
    | the share sheet opened over the conversation whose Share still runs, after its earlier sheet closed (§5.3, "One Share at a time in an identity") | Share, which shows as "While Share runs" says and cannot be activated again; then, at the Share's ending, as the row "the sheet closes after Share" or the row "a Share that sent nothing" says | keyboard, with item 31 (l) |
    | Share chosen on a sheet over another conversation of an identity whose Share runs (§5.3, the same bullet as the row above) | the line, as the row for a Share that sent nothing says | keyboard, with item 31 (l) |
-   | a replacement that finishes while a Share runs (§5.3, "A replacement that finishes while Share runs") | while the Share runs, stays where it was; after a Share that made the row, `KeyReplaced` (identity-key §5.4); after a Share that sent nothing, the line, and `KeyReplaced` once the sheet closes; after the window is made again while the switch waits, `KeyReplaced` in the new window, at once | keyboard, with item 31 (m) |
+   | a replacement that finishes while a Share runs (§5.3, "A replacement that finishes while Share runs") | while the Share runs, stays where it was; after a Share that made the row, `KeyReplaced` (identity-key §5.4); after a Share that sent nothing, the line, and `KeyReplaced` once the sheet closes (not decided when the identity in front leaves the held list, §5.3); after the window is made again while the switch waits, `KeyReplaced` in the new window, at once | keyboard, with item 31 (m) |
    | the network service stopping while a replacement's switch waits behind a Share (§5.3, "A replacement that finishes while Share runs") | after the screen lock's stop, `KeyReplaced`, at once; after any other stop, `KeyReplaced` once the service runs again, never the composer | keyboard, with item 31 (m) |
    | the network service stopping with the sheet up (§5.3, "When something other than the person's action on the sheet closes the sheet"), at any stop, which closes the sheet whether a Share is running or not, also behind a page the sheet opened | where the window puts it for the screen it shows after the stop (with a page the sheet opened still shown, that page; once that page is closed, where the window puts it for the screen beneath, without the sheet); at a stop after which the restart is refused until the person authenticates (`design/2026-11-05-unlock-policy-pending.md` §11), then where the window puts it when it shows the conversation again, without the sheet; never the composer | keyboard, with item 31 (i) |
    | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape), also after a Share that sent nothing | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
