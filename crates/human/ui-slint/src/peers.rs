@@ -723,10 +723,14 @@ impl View {
         // A row's own Remove answered, or its Remove or Undo a read
         // decided: focus on that row, or a control of it -- or on the
         // snackbar's action, where that was the removal's place -- goes
-        // where the decision says, with neither row-gone text; focus
-        // anywhere else stays, whoever put it there (design sections 5.2
-        // and 8, the answer to a Remove and the read back after
-        // RemoveUnknown's snackbar leaves).
+        // where the decision says; focus anywhere else stays, whoever put
+        // it there, and nothing is said (design sections 5.2 and 8, the
+        // answer to a Remove and the read back after RemoveUnknown's
+        // snackbar leaves). PeerRowGone is not said for it: a
+        // RemoveFailed or RemoveSuperseded whose row a read dropped
+        // before focus reached its menu says PeerRowGoneAfterAct first,
+        // as a focus request does (section 8's first row-gone row;
+        // `a_failed_removals_row_a_read_drops_is_said_as_focus_moves`).
         let (back, backs) = peers.read_back();
         let back = (backs > self.peer_lists.read_back_seen)
             .then_some(back)
@@ -738,6 +742,18 @@ impl View {
             let on_place =
                 held_row.as_deref() == Some(back.row.as_str()) || (back.snack && held_snack);
             if free && on_place {
+                if peers.read_back_row_gone() {
+                    let gone = placeholder_en::text(UiText::PeerRowGoneAfterAct).to_owned();
+                    said = Some(said.take().map_or_else(
+                        || gone.clone(),
+                        |rest| {
+                            fill(
+                                placeholder_en::text(UiText::AnnounceBoth),
+                                &[("first", &gone), ("rest", &rest)],
+                            )
+                        },
+                    ));
+                }
                 self.window.set_peer_menu(-1);
                 let key = self.focus_target(&back.focus, peers.field());
                 self.peer_lists.focus_sent.clone_from(&key);

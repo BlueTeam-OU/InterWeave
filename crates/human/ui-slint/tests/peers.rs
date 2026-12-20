@@ -4810,6 +4810,83 @@ fn a_removals_answer_moves_focus_only_from_its_place() {
     }
 }
 
+/// A Remove answered `RemoveFailed`, and a read that no longer lists
+/// its row, both reaching the model before the view renders: focus on
+/// the row's menu button, the removal's place, goes to the row drawn
+/// after it, `PeerRowGoneAfterAct` said first (design section 8's first
+/// row-gone row), and `PeerRowGone` not said.
+#[test]
+fn a_failed_removals_row_a_read_drops_is_said_as_focus_moves() {
+    failed_removal_then_dropped(false);
+}
+
+/// The control: focus moved off the removal's place before the answer,
+/// so nothing is said and focus stays where the person put it.
+#[test]
+fn a_failed_removals_row_dropped_with_focus_moved_off_says_nothing() {
+    failed_removal_then_dropped(true);
+}
+
+fn failed_removal_then_dropped(moved: bool) {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    // Added rows show newest first: C, B, A.
+    open_peers(
+        &mut view,
+        &mut model,
+        &me,
+        &[],
+        &[added(&a), added(&b), added(&c)],
+    );
+    let b_handle = row_handle(&view, &at(&b));
+    let c_key = format!("row:{}", row_handle(&view, &at(&c)));
+    focus_on(&mut view, &mut model, &format!("row-menu:{b_handle}"));
+    assert_eq!(
+        model.peers_input(PeersInput::Remove(at(&b))),
+        vec![Intent::RemoveAddress(at(&b))]
+    );
+    view.render(&model);
+    if moved {
+        focus_on(&mut view, &mut model, &c_key);
+    }
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    model.addresses_read(Ok(AddressList {
+        addresses: vec![added(&a), added(&c)],
+    }));
+    view.render(&model);
+    let slots = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    let after_act = text(UiText::PeerRowGoneAfterAct);
+    assert_eq!(
+        slots.iter().any(|s| s.starts_with(after_act)),
+        !moved,
+        "moved {moved}: {slots:?}"
+    );
+    let focused = text(UiText::PeerRowGone);
+    assert!(
+        !slots.iter().any(|s| s.contains(focused)),
+        "moved {moved}: {slots:?}"
+    );
+    settle_view(&mut view, &mut model);
+    let wanted = if moved {
+        c_key
+    } else {
+        format!("row:{}", row_handle(&view, &at(&a)))
+    };
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        wanted,
+        "moved {moved}"
+    );
+}
+
 /// A removal sent again by the snackbar's Try again: that Try again is
 /// the removal's place too (design section 5.2), so focus on it moves as
 /// the answer says -- Remove done, to the row after.

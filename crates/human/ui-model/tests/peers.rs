@@ -3114,9 +3114,10 @@ fn a_read_decides_an_unknown_change_either_way() {
 /// Remove, and says why (`focus_row_gone`, §8). It covers every ask of a
 /// row: a row's trust step closing, an Undo. A failed removal's menu is
 /// no ask but where the removal's read back sends focus from its place
-/// (§5.2): the read re-aims that read back the same way, and asks no
-/// focus and says nothing (`landed`; ui-slint's
-/// `a_removal_read_back_without_its_row_moves_focus_from_it_unsaid`).
+/// (§5.2): the read re-aims that read back the same way and asks no
+/// focus (`landed`), the row gone after the person's act on it
+/// (`read_back_row_gone`; ui-slint's
+/// `a_failed_removals_row_a_read_drops_is_said_as_focus_moves`).
 #[test]
 fn a_row_focus_asked_before_a_read_lands_on_what_is_drawn() {
     let (me, a, b, c) = (peer(), peer(), peer(), peer());
@@ -3155,6 +3156,7 @@ fn a_row_focus_asked_before_a_read_lands_on_what_is_drawn() {
     assert_eq!(landed(&m), Some(PeersFocus::RowMenu(at(&b))));
     m.addresses_read(Ok(list(&[added(&a), added(&c)])));
     assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))), "read after");
+    assert!(m.peers().read_back_row_gone(), "acted on, then dropped");
     let _ = input(&mut m, PeersInput::TryAgain);
     m.address_removed(
         &at(&b),
@@ -3288,6 +3290,140 @@ fn a_removal_unknown_read_again_without_its_row_is_as_remove_done() {
         );
         assert!(!m.peers().focus_row_gone());
     }
+}
+
+/// A Remove answered `RemoveFailed` aims its read back at its row's
+/// menu; a read that no longer lists the row before focus reached it
+/// makes that read back the first row-gone row's (section 8): row-gone,
+/// on the row drawn after it -- and still so when the read back is read
+/// again after a further read, until a read lists the row again.
+#[test]
+fn a_failed_removals_row_a_read_drops_is_gone_after_act() {
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    // Added rows show newest first: C, B, A.
+    let mut m = failed_removal(&me, &a, &b, &c);
+    m.addresses_read(Ok(list(&[added(&a), added(&c)])));
+    assert!(m.peers().read_back_row_gone(), "acted on, then dropped");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))), "the row after");
+    assert!(!m.peers().focus_row_gone(), "no focus asked");
+    m.addresses_read(Ok(list(&[added(&a), added(&c)])));
+    assert!(m.peers().read_back_row_gone(), "read again");
+    m.addresses_read(Ok(list(&[added(&a), added(&b), added(&c)])));
+    assert!(!m.peers().read_back_row_gone(), "listed again");
+    assert_eq!(landed(&m), Some(PeersFocus::RowMenu(at(&b))));
+}
+
+/// The control: the same read still listing the row is no row gone.
+#[test]
+fn a_failed_removals_row_still_listed_is_not_gone() {
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    let mut m = failed_removal(&me, &a, &b, &c);
+    assert!(!m.peers().read_back_row_gone(), "as answered");
+    m.addresses_read(Ok(list(&[added(&a), added(&b), added(&c)])));
+    assert!(!m.peers().read_back_row_gone());
+    assert_eq!(landed(&m), Some(PeersFocus::RowMenu(at(&b))));
+}
+
+fn failed_removal(
+    me: &TransportIdentity,
+    a: &TransportIdentity,
+    b: &TransportIdentity,
+    c: &TransportIdentity,
+) -> UiModel {
+    let mut m = opened(me, &[], &[added(a), added(b), added(c)]);
+    let _ = input(&mut m, PeersInput::Remove(at(b)));
+    m.address_removed(
+        &at(b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveFailed { address: at(b) })
+    );
+    assert_eq!(landed(&m), Some(PeersFocus::RowMenu(at(b))));
+    m
+}
+
+/// A Remove refused `superseded` and read back with its row
+/// (`RemoveSuperseded`) aims at the row's menu, no row gone; a later read
+/// dropping the row makes it the first row-gone row's (section 8).
+#[test]
+fn a_superseded_removals_row_a_later_read_drops_is_gone_after_act() {
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    let rows = [added(&a), added(&b), added(&c)];
+    let mut m = opened(&me, &[], &rows);
+    let _ = input(&mut m, PeersInput::Remove(at(&b)));
+    m.address_removed(&at(&b), superseded(None, Ok(list(&rows))));
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveSuperseded { address: at(&b) })
+    );
+    assert!(!m.peers().read_back_row_gone(), "read back with the row");
+    m.addresses_read(Ok(list(&[added(&a), added(&c)])));
+    assert!(m.peers().read_back_row_gone(), "then dropped");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))));
+}
+
+/// Remove done aims at the next row, which the person did not act on: a
+/// read dropping that row is no row gone after an act (section 8's
+/// third row-gone row), the target moving on to its own neighbour.
+#[test]
+fn a_removal_dones_next_row_a_read_drops_is_not_gone_after_act() {
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    // Added rows show newest first: C, B, A.
+    let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&c)));
+    m.address_removed(
+        &at(&c),
+        answer(AddressOutcome::Removed, &[added(&a), added(&b)]),
+    );
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&b))), "the next row");
+    m.addresses_read(Ok(list(&[added(&a)])));
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))));
+    assert!(!m.peers().read_back_row_gone());
+}
+
+/// The read back after `RemoveUnknown`'s snackbar leaves has section 8's
+/// own row: listing the row it is `RemoveFailed` on the row's menu, and
+/// a later read dropping the row says no row-gone text for it.
+#[test]
+fn a_removal_unknown_read_again_with_its_row_then_dropped_says_no_row_gone() {
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
+    removal_unknown(&mut m, &b);
+    let _ = input(&mut m, PeersInput::SnackClosed { from_action: false });
+    assert_eq!(m.peers_turn(), Some(Intent::ReadAddresses));
+    m.addresses_read(Ok(list(&[added(&a), added(&b), added(&c)])));
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveFailed { address: at(&b) })
+    );
+    assert_eq!(landed(&m), Some(PeersFocus::RowMenu(at(&b))));
+    m.addresses_read(Ok(list(&[added(&a), added(&c)])));
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))));
+    assert!(!m.peers().read_back_row_gone());
+}
+
+/// A removal left unknown decided by a read while its `RemoveUnknown`
+/// snackbar is still on show, the read listing the row: read back as not
+/// made, `RemoveFailed` on the row's menu, the person's own act (section
+/// 8's first row-gone row) -- unlike the read after the snackbar leaves.
+/// A later read dropping the row makes it row-gone.
+#[test]
+fn a_removal_unknown_decided_on_show_then_dropped_is_gone_after_act() {
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
+    removal_unknown(&mut m, &b);
+    m.addresses_read(Ok(list(&[added(&a), added(&b), added(&c)])));
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveFailed { address: at(&b) })
+    );
+    assert_eq!(landed(&m), Some(PeersFocus::RowMenu(at(&b))));
+    assert!(!m.peers().read_back_row_gone(), "listed");
+    m.addresses_read(Ok(list(&[added(&a), added(&c)])));
+    assert!(m.peers().read_back_row_gone(), "then dropped");
+    assert_eq!(landed(&m), Some(PeersFocus::Row(at(&a))));
 }
 
 /// Focus on the snackbar's Try again as a removal unknown's snackbar
