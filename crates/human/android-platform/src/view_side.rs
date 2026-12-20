@@ -4516,7 +4516,6 @@ mod tests {
     /// model the stop makes holds no Share, and the stopped model the
     /// lock's stop shows again holds it lost (the root has closed the
     /// sheet at the stop, `a_stop_is_told_once_at_every_stop`; ui-slint's
-    /// `a_stop_is_told_once_at_every_stop`, ui-slint's
     /// `the_sheet_closes_at_every_stop_and_the_kept_model_shows_none`).
     /// Mutation (as run): `ModelSide::stop_front` failing a Share
     /// `ServiceStopped` like any other command -- fails on "lost, not

@@ -1824,7 +1824,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// Ready, and hold a command in flight no facade will answer. So in
     /// every identity held, in front or behind (the service is the
     /// profile's, not one identity's), every command in flight fails as
-    /// [`Failure::ServiceStopped`], and the session reads as a fresh
+    /// [`Self::fail_in_flight`] fails it -- a Share as
+    /// [`Failure::AnswerLost`], any other as [`Failure::ServiceStopped`]
+    /// -- and the session reads as a fresh
     /// model's with no service: not running. Counts and kept state are
     /// left as they are, as the front's always were
     /// (`a_stop_reaches_the_identity_behind_as_it_does_the_front`).
@@ -1835,8 +1837,10 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     }
 
     /// What [`Self::stopped`] does to commands alone: in every identity
-    /// held, in front or behind, each command in flight fails as
-    /// [`Failure::ServiceStopped`], and each Leave sent and not told ends
+    /// held, in front or behind, each command in flight fails -- a Share
+    /// as [`Failure::AnswerLost`], since a facade took it and its row may
+    /// be made (`stop_front`), any other as
+    /// [`Failure::ServiceStopped`] -- and each Leave sent and not told ends
     /// failed. No session notice and no daemon flag changes: a root whose
     /// facade is gone for a reason that says nothing of the daemon (the
     /// desktop's thread ended) frees what waits, and claims nothing about

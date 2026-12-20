@@ -2630,12 +2630,6 @@ mod tests {
         );
     }
 
-    /// Contact-cards §5.3: the sheet's form by the card and its fit --
-    /// no card read, no name; a card read, Share while its fit is not
-    /// measured, then the fit's form, which a later measure replaces.
-    /// Mutations (as run): the fit's `WithoutPhoto` arm answering
-    /// `Share` -- fails on "over the limit with the photo"; `None`
-    /// answering `TooLarge` -- fails on "not measured yet".
     /// A named identity, its key ready, with a photo when `photo`.
     fn sharing(photo: bool) -> IdentityView {
         IdentityView {
@@ -2918,6 +2912,12 @@ mod tests {
         assert_eq!(model.share_state(), &ShareState::Idle);
     }
 
+    /// Contact-cards §5.3: the sheet's form by the card and its fit --
+    /// no card read, no name; a card read, Share while its fit is not
+    /// measured, then the fit's form, which a later measure replaces.
+    /// Mutations (as run): the fit's `WithoutPhoto` arm answering
+    /// `Share` -- fails on "over the limit with the photo"; `None`
+    /// answering `TooLarge` -- fails on "not measured yet".
     #[test]
     fn the_sheets_form_follows_the_name_and_the_fit() {
         let mut model = UiModel::new();
