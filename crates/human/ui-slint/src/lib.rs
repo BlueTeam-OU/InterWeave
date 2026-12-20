@@ -1562,7 +1562,8 @@ fn retry_page_focus(
     tries: u32,
 ) {
     if tries == 0 {
-        // Given up on: a control made later under its key takes nothing.
+        // Given up on: a control made later under its key takes nothing
+        // (`a_request_whose_retries_ran_out_leaves_no_control_made_later`).
         if let Some(shown) = window.upgrade()
             && shown.get_focus_pending().as_str() == target
         {
@@ -5402,7 +5403,7 @@ impl View {
 
     /// A request for `target` replaces one pending for another control
     /// ([`Self::focus_new_control`]): that control, made later, takes
-    /// nothing.
+    /// nothing (`a_newer_request_leaves_a_pending_one_to_no_control_made_later`).
     fn newer_than_pending(&self, target: &str) {
         if self.window.get_focus_pending().as_str() != target {
             self.window.set_focus_pending(SharedString::new());
@@ -7219,6 +7220,86 @@ mod tests {
         assert_eq!(view.queued_inputs(), before, "an ended scan's result");
         put(1);
         assert_eq!(view.queued_inputs(), before + 1, "the open scan's result");
+    }
+
+    /// A shown window on Peers, its list unreadable, the problem line not
+    /// yet made: no walk of its tree has run since `peers-problem` was
+    /// set. Set from here rather than drawn from a model, so that no
+    /// render asks for that line's focus itself; Peers' render asks it
+    /// in the same pass that makes the line (tests/peers.rs
+    /// `a_barred_removals_problem_line_takes_focus_in_the_pass_that_makes_it`).
+    fn peers_problem_view() -> super::View {
+        i_slint_backend_testing::init_no_event_loop();
+        let view =
+            super::View::new(interweave_human_ui_model::RuntimeHost::Daemon).expect("a window");
+        slint::ComponentHandle::show(&view.window).expect("shown");
+        view.window.set_peers_page(true);
+        view
+    }
+
+    const PROBLEM: &str = "The list of addresses cannot be read.";
+
+    /// Make the problem line, as a draw's walk does, and say whether
+    /// the window reports focus on it.
+    fn problem_made_takes_focus(view: &super::View) -> bool {
+        view.window.set_peers_problem(PROBLEM.into());
+        let made =
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(&view.window, PROBLEM)
+                .count();
+        assert_eq!(made, 1, "the line made");
+        view.window.get_focus_id().as_str() == "peers-problem"
+    }
+
+    /// Run the window's timers for `ms` of mock time, a step at a time
+    /// so each chained timer is due on its own step.
+    fn elapse(ms: u64) {
+        for _ in 0..ms / 10 {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// The control for the two below: a request pending for a control
+    /// not yet made is taken in the `init` of the control made for it,
+    /// with nothing between.
+    #[test]
+    fn a_pending_request_is_taken_by_the_control_made_for_it() {
+        let view = peers_problem_view();
+        view.focus_new_control("peers-problem".to_owned(), true);
+        assert!(problem_made_takes_focus(&view));
+    }
+
+    /// A newer request for another control, focus not moved by it (the
+    /// control it names not drawn), replaces the pending one: the control
+    /// made later under the older key takes nothing
+    /// (`View::newer_than_pending`). Mutation: `newer_than_pending` with
+    /// an empty body -- the line takes focus.
+    #[test]
+    fn a_newer_request_leaves_a_pending_one_to_no_control_made_later() {
+        let view = peers_problem_view();
+        view.focus_new_control("peers-problem".to_owned(), true);
+        let moves = view.window.get_focus_moves();
+        view.focus_key_after_draw("peers-done".to_owned());
+        elapse(100);
+        assert_eq!(view.window.get_focus_moves(), moves, "control: not moved");
+        assert_eq!(view.window.get_focus_target().as_str(), "peers-done");
+        assert!(!problem_made_takes_focus(&view));
+    }
+
+    /// A pending request whose retries ran out, its control never made
+    /// meanwhile, is given up: the control made after takes nothing
+    /// (`retry_page_focus` at `tries == 0`). Mutation: the clear at
+    /// `tries == 0` deleted -- the line takes focus.
+    #[test]
+    fn a_request_whose_retries_ran_out_leaves_no_control_made_later() {
+        let view = peers_problem_view();
+        view.focus_new_control("peers-problem".to_owned(), true);
+        let moves = view.window.get_focus_moves();
+        let tries = u64::from(super::PAGE_FOCUS_TRIES + 2);
+        let retry = u64::try_from(super::PAGE_FOCUS_RETRY.as_millis()).expect("ms");
+        elapse(tries * retry);
+        assert_eq!(view.window.get_focus_moves(), moves, "control: not moved");
+        assert_eq!(view.window.get_focus_target().as_str(), "peers-problem");
+        assert!(!problem_made_takes_focus(&view));
     }
 
     /// Rows that count what a keyed update did to them.
