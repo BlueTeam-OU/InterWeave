@@ -1301,8 +1301,8 @@ visibility of system status; heuristic 9, recovery).
       model (`replaced_owed` in app-core's `ModelSide`) and is lost
       with that model;
     - a stop of the network service, while the switch waits, closes
-      the sheet, and the switch is then carried out as a notification
-      opening held behind the Share is carried out at a stop (the
+      the sheet, and the switch is then carried out in the same way as
+      a notification opening held behind the Share at a stop (the
       bullet on a notification, above): at once after the screen
       lock's stop, since the window then shows its model again; after
       any other stop, once the service runs again and the window knows
@@ -1316,8 +1316,8 @@ visibility of system status; heuristic 9, recovery).
     - when the identity in front leaves the held list while the switch
       waits, the app first shows what identities §7 says, with its
       snackbar, and the switch is carried out once that snackbar has
-      closed. The switch closes the snackbar of the identity that it
-      leaves (`ModelSide::switch`, read in the code), so a switch
+      closed. The switch closes the snackbar of the identity that the
+      switch leaves (`ModelSide::switch`, read in the code), so a switch
       carried out earlier would hide that the identity is no longer
       held.
   - *The identity in front leaving the held list*, when its endpoint
@@ -3467,9 +3467,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     as one that sent nothing; then, with the line showing, run `STOP`
     and `START` as in (i): after the start, the new identity's card
     page shows, with focus on `KeyReplaced`. Run that once more with
-    the screen lock's stop of (i) in place of `STOP` and `START`, and
-    blocked as that part of (i) is: `KeyReplaced` shows at once,
-    without waiting for the service (Android only).
+    the screen lock's stop of (i) in place of `STOP` and `START`:
+    `KeyReplaced` shows at once, without waiting for the service
+    (Android only). This last run is blocked, not passed, for as long
+    as the part of (i) that uses that stop is.
     The identity in front leaving the held list while the switch waits
     is run as (j) is, and is blocked, not passed, as (j) is. On the
     desktop, (m) runs the first two runs. No recorded method yet makes a replacement
