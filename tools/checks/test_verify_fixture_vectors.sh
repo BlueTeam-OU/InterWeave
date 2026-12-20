@@ -738,6 +738,10 @@ cfg_refuses "a key that is no EndpointId file name" "e[0]['key']=e[0]['key'][:-4
 cfg_refuses "a key whose stem is no derived id" "e[0]['key']='12D3KooW'+'z'*44+'.key'"
 cfg_refuses "an alias outside the grammar" "e[0]['alias']='Human'"
 cfg_refuses "an alias taken" "e[1]['alias']='human'"
+# No vector holds a policy of another shape, so only these cases keep the
+# shape rule: one direction each, as the rule is checked per direction.
+cfg_refuses "an inbound policy of an unknown shape" "e[0]['inbound']={'allow':[]}"
+cfg_refuses "an outbound policy of an unknown shape" "e[0]['outbound']='deny_all'"
 
 # ── usage ────────────────────────────────────────────────────────────────
 [ "$(run_code "$TMP/nothing-here")" = "2" ] && ok "a missing fixtures/ exits 2" || bad "missing tree should exit 2"
