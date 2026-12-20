@@ -1115,8 +1115,8 @@ visibility of system status; heuristic 9, recovery).
   sheet closes, as Cancel closes it. Four events that close the sheet
   or make its window again were found in the Android code (by
   rust-ui-dev-02, who read the code and did not run it), and none was
-  found in the desktop's code (its daemon stop is not one: the last
-  bullet). They are examples of these rules, not a
+  found in the desktop's code (the last bullet says why its daemon
+  stop is not one). They are examples of these rules, not a
   closed list, and the same rules apply to an event found later, on
   either platform.
   - *A notification opened while Share runs*: a notification of any
@@ -1149,16 +1149,17 @@ visibility of system status; heuristic 9, recovery).
     service stop, or when the identity in front leaves the held list,
     both below), the opening is carried out as if the person had opened
     the notification at the moment the sheet closed. In a stopped
-    window, it is then carried out as any opening of that window is,
-    and never waits longer than one (`ViewSide::notice_open_ready` in
-    `crates/human/android-platform`, read in the code, not run). At a
-    plain stop it waits until the service runs again and the window
-    knows the identities. After the screen lock's stop (the stop bullet,
-    below), the window shows the set-aside model again, which still knows
-    its identities, so the opening is carried out at once. (Revised for
-    rust-ui-dev-02's QUESTION 01a29128, point 1: this sentence first
-    said the opening waits for the service at every stop, which the
-    lock's stop does not do for any opening.) The
+    window, the opening is then carried out as any opening of that window is,
+    and never waits longer than such an opening
+    (`ViewSide::notice_open_ready` in `crates/human/android-platform`,
+    read in the code, not run). It is therefore carried out at once after the
+    screen lock's stop (the stop bullet, below), since the window then
+    shows again what it showed before the stop, and still knows its
+    identities; after any other stop, the opening waits until the
+    service runs again and the window knows the identities. (Revised for
+    rust-ui-dev-02's QUESTION 01a29128, point 1: these sentences first
+    said that the opening waits for the service at every stop, but no
+    opening waits for it after the screen lock's stop.) The
     reason for dropping the opening after a Share that sent nothing
     does not hold once the sheet has closed: no line is left that the
     opening would hide. In a window made again, the opening is
@@ -1208,12 +1209,12 @@ visibility of system status; heuristic 9, recovery).
     finding F3). So the sheet closes at every stop, whether a Share is
     running or not, as Cancel closes it. The line, if it showed, is
     removed with the sheet. Focus goes where the window puts it for the
-    screen it shows after the stop, never on the composer. "At every
-    stop" includes a sheet that is not on top: when a page the sheet
-    opened (Open your card, for example) is in front of it at the stop,
-    the sheet closes behind that page, and if the page is still shown
-    after the stop, closing it shows the screen beneath without the
-    sheet (QUESTION 01a29128, point 2). The outcome
+    screen it shows after the stop, never on the composer. The sheet
+    closes at every stop also when it is not on top: when a page the
+    sheet opened (Open your card, for example) is in front of it at the
+    stop, the sheet closes behind that page, and if the page is still
+    shown after the stop, closing the page shows the screen beneath
+    without the sheet (rust-ui-dev-02's QUESTION 01a29128, point 2). The outcome
     of a Share running at the stop is not told: the sheet does not show
     `ShareCardNotSent` for that Share, since its row may have been
     written. Once the service runs again, the conversation shows what
@@ -1269,7 +1270,7 @@ visibility of system status; heuristic 9, recovery).
     no rows, does not hold there. A Share running at the stop, or
     chosen while the daemon is not running, ends by its outcome as
     "After Share" says: the sheet closes once the row exists, and
-    otherwise it shows the line. This bullet is written so that the
+    otherwise the sheet shows the line. This bullet is written so that the
     stop rule above is not read as Android's alone by omission: a
     desktop event found later that takes the conversation away closes
     the sheet by the rules at the top of this item.
@@ -2610,7 +2611,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | a Share that sent nothing (§5.3) | the line above the actions, `ShareCardNotSent` or `ShareCardNotSentChanged`, never the primary | keyboard, with item 31's runs: after the line has focus, Enter does nothing and no own card row appears; desktop screen reader: the line read when focus moves to it, with no other announcement; TalkBack blocked (§8) |
    | a notification opened while a Share runs (§5.3, "When something other than the person's action on the sheet closes the sheet") | while it runs, stays where it was, as the row for a Share while it runs says; after a Share that made the row, as the opening's own row says (the transition's text, then the header title, for another identity's notification); after a Share that sent nothing, the line, as the row for a Share that sent nothing says | keyboard, with item 31 (g); TalkBack blocked (§8) |
    | the share sheet's window made again while the same start runs (§5.3, the same bullet as the row above), which shows no sheet | where `design/2026-10-22-add-a-peer.md` §5.1 lands the new window, as for any screen | keyboard, with item 31 (h) |
-   | the network service stopping with the sheet up (§5.3, the same bullet as the two rows above), at any stop, which closes the sheet whether a Share is running or not, also behind a page the sheet opened | where the window puts it for the screen it shows after the stop (with a page the sheet opened still shown, that page; closing it, where the window puts it for the screen beneath, without the sheet); at a stop after which the restart is refused until the person authenticates (`design/2026-11-05-unlock-policy-pending.md` §11), then where the window puts it when it shows the conversation again, without the sheet; never the composer | keyboard, with item 31 (i) |
+   | the network service stopping with the sheet up (§5.3, the same bullet as the two rows above), at any stop, which closes the sheet whether a Share is running or not, also behind a page the sheet opened | where the window puts it for the screen it shows after the stop (with a page the sheet opened still shown, that page; once that page is closed, where the window puts it for the screen beneath, without the sheet); at a stop after which the restart is refused until the person authenticates (`design/2026-11-05-unlock-policy-pending.md` §11), then where the window puts it when it shows the conversation again, without the sheet; never the composer | keyboard, with item 31 (i) |
    | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape), also after a Share that sent nothing | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
    | the offer's Share a card has focus and the offer disappears (the conversation starts to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
    | Accept (button, menu item, custom action or swipe) | the confirmation row (focusable), read once with `CardUndoHint`: no live announcement of `ConfirmContactSaved` or `ConfirmContactUpdated` follows (§8 Announcements); the snackbar's timeout waits while focus is between the row and the snackbar, for at most 2 minutes (§5.4.2) | keyboard: with three or more rows after the confirmation row, wait past 6 s on the row, then move one stop at a time, more than 6 s apart, to Undo, and Undo is still reached; move focus to something before the row, then back to the row within 6 s, wait past 6 s, and Undo is still reached; with start-window's test ceiling (its §10 item 14) page up in a conversation until a gap forms below a card proposal, and accept the proposal; then make the gap's read fail (the hook of its §10 item 7) and move focus down from the confirmation row until the gap's failure row shows; wait past 6 s on its Try again, then move on to Undo, and Undo is still reached; pointer Accept with no further input: the snackbar closes by 2 minutes; desktop screen reader: in a case N and a case U accept, the row is read with `CardUndoHint` and neither "Contact saved" nor "Contact updated" follows; TalkBack blocked (§8); swipe with TalkBack cannot occur |
