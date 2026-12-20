@@ -744,7 +744,9 @@ mod tests {
 
     /// The variant after `capability`, `None` after the last. The match has
     /// no wildcard, so a new `RequestedCapability` variant does not compile
-    /// until it is placed in the chain, and the test below walks the chain.
+    /// until it has an arm here. Give it a place in the chain (a predecessor
+    /// that returns it), not a second `None`: the test below walks from
+    /// `Events`, and a variant no arm returns is never reached.
     fn next(capability: RequestedCapability) -> Option<RequestedCapability> {
         match capability {
             RequestedCapability::Events => Some(RequestedCapability::Commands),
@@ -764,7 +766,7 @@ mod tests {
     /// later minor brings fails here, and the capability rule's probe
     /// (`LOCAL-IPC.md` §Version negotiation) must come back with it. The
     /// capabilities are walked through [`next`], whose exhaustive match
-    /// makes a new variant a compile error until it is in the chain.
+    /// makes a new variant a compile error until it has an arm there.
     #[test]
     fn every_capability_is_named_in_a_first_hello() {
         let mut at = Some(RequestedCapability::Events);
