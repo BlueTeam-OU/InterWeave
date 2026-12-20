@@ -1802,8 +1802,7 @@ On both clients unless said; Android's screen-reader checks blocked as
     shows Try again alone, and refused again (item 10's seam returning
     the platform error twice) shows `KeyNotNowAgain` with Try again
     alone. This item checks `KeyNotNowAgain` for part 1 only; with
-    part 2 built, item 21 checks it. The store's new-key refusal (`KeyIsTheIdentity`) is never
-    reached from the interface.
+    part 2 built, item 21 checks it.
 20. With every kind of item 2 and `KeyMissing` in turn, the sheet of
     §4.3 shows the reason line and `KeyCannotShareHere` and not
     `KeyNoNewKey`; Open your card opens the page, which shows it.
