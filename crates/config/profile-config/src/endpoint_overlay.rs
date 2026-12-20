@@ -563,7 +563,8 @@ impl core::fmt::Display for EndpointOverlayError {
             Self::LabelMember { label, member } => write!(
                 f,
                 "the endpoint overlay names an endpoint by its label '{label}' in `{member}`, \
-                 and config.yaml has an entry with that alias; a release before Stage 22 wrote \
+                 and an endpoint of the configuration (config.yaml's, or one the overlay \
+                 added) has that alias; a release before Stage 22 wrote \
                  it, and the overlay is read by id. Run `transportctl endpoint adopt --profile \
                  <profile> --alias {label}` (or `transportctl endpoint init --profile <profile> \
                  --alias {label}` for an endpoint that had no sealed key), which moves it"
