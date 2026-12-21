@@ -1210,7 +1210,8 @@ component ActionButton inherits FocusScope {
     // does, but drawn at full contrast and keeping its stop. Add and the
     // scan controls while another change of the address list awaits its
     // answer (add-a-peer section 6: only the snackbar's held action may
-    // dim).
+    // dim; `the_held_controls_are_drawn_at_full_contrast_during_another_changes_wait`
+    // in tests/peers.rs reads each one's opacity).
     in property <bool> held;
     property <bool> acts: root.enabled-action && !root.held;
     callback pressed();

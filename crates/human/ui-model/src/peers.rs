@@ -3520,7 +3520,9 @@ impl Peers {
     /// page's own add -- or that add's read back, which `close` takes for
     /// the same -- is [`Self::add_waiting`] instead. Derived, never kept in
     /// the page's note slot: that slot carries `AddFailed` and
-    /// `AddUnknown`, which other rules read.
+    /// `AddUnknown`, which other rules read
+    /// (`another_change_awaited_is_the_add_pages_waiting_other` holds the
+    /// slot empty through each kind of wait).
     #[must_use]
     pub fn add_waiting_other(&self) -> bool {
         self.busy()

@@ -327,7 +327,9 @@ pub const PEERS_ANSWER_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_PEERS_ANSWER_
 
 /// The longest a held answer waits, from when it came: longer than a
 /// test's window checks, bounded so a test that forgets the file does not
-/// wedge the client for good.
+/// wedge the client for good
+/// (`a_held_answer_is_released_past_the_limit_with_the_file_still_there`
+/// in `tests/silent_settings.rs`).
 pub const PEERS_ANSWER_HOLD_LIMIT: Duration = Duration::from_secs(120);
 
 /// The variable naming a file that holds the own card's photo

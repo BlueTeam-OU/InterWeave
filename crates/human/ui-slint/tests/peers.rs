@@ -5759,6 +5759,51 @@ fn a_page_opened_during_another_change_says_its_wait_once() {
     assert_eq!(add[0].accessible_enabled(), Some(true), "Add free again");
 }
 
+/// Held is not dimmed (add-a-peer section 6: only a snackbar's held
+/// action may dim): Add, Scan a code, Open an image and Paste an image
+/// are drawn at full opacity through another change's wait, themselves
+/// and everything drawn in them, though unavailable. Mutation:
+/// `ActionButton`'s drawn opacity read from `acts` instead of
+/// `enabled-action` -- each held control is drawn at 38 %.
+#[test]
+fn the_held_controls_are_drawn_at_full_contrast_during_another_changes_wait() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let _ = removal_awaited(&mut view, &mut model);
+    view.offer_scans(true, true, true);
+    press(&view, text(UiText::AddAddress));
+    let _ = intents(&mut view, &mut model);
+    settle_view(&mut view, &mut model);
+    assert!(view.window().get_add_waiting_other());
+    for label in [
+        text(UiText::AddAction),
+        text(UiText::ScanCode),
+        text(UiText::OpenCodeImage),
+        text(UiText::PasteCodeImage),
+    ] {
+        let held = labelled(&view, label);
+        assert_eq!(held.len(), 1, "{label}");
+        assert_eq!(held[0].accessible_enabled(), Some(false), "{label} held");
+        // What it draws: the parts not hidden outright (a hidden one
+        // reads 0), as `tests/look.rs` takes them.
+        let drawn: Vec<_> = held[0]
+            .query_descendants()
+            .find_all()
+            .into_iter()
+            .filter(|part| part.computed_opacity() > 0.0)
+            .collect();
+        assert!(!drawn.is_empty(), "{label} draws something");
+        for part in &drawn {
+            assert!(
+                (part.computed_opacity() - 1.0).abs() < f32::EPSILON,
+                "{label}: {:?} drawn at {}",
+                part.type_name(),
+                part.computed_opacity()
+            );
+        }
+    }
+}
+
 /// The wait begun with the page open: said once as it begins, focus
 /// where it was.
 #[test]

@@ -6136,6 +6136,11 @@ fn another_change_awaited_is_the_add_pages_waiting_other() {
     assert!(!m.peers().add_waiting_other(), "no page open");
     let _ = input(&mut m, PeersInput::OpenAdd);
     assert!(m.peers().add_waiting_other(), "page opened into a Remove");
+    assert_eq!(
+        m.peers().add_page_note(),
+        None,
+        "derived: no note slot kept"
+    );
     assert!(!m.peers().add_waiting());
     m.address_removed(&at(&a), answer(AddressOutcome::Removed, &[added(&x)]));
     assert!(!m.peers().add_waiting_other(), "the wait ended");
@@ -6152,6 +6157,11 @@ fn another_change_awaited_is_the_add_pages_waiting_other() {
         "the Undo sent with the page open"
     );
     assert!(m.peers().add_waiting_other(), "an Undo out");
+    assert_eq!(
+        m.peers().add_page_note(),
+        None,
+        "derived: no note slot kept"
+    );
     m.addresses_added(
         &[at(&a)],
         answer(
@@ -6174,6 +6184,11 @@ fn another_change_awaited_is_the_add_pages_waiting_other() {
     );
     let _ = input(&mut m, PeersInput::OpenAdd);
     assert!(m.peers().add_waiting_other(), "its read back is owed");
+    assert_eq!(
+        m.peers().add_page_note(),
+        None,
+        "derived: no note slot kept"
+    );
     assert_eq!(m.peers_turn(), Some(Intent::ReadAddresses));
     assert!(m.peers().add_waiting_other());
     m.addresses_read(Ok(list(&[added(&x)])));
@@ -6189,6 +6204,11 @@ fn another_change_awaited_is_the_add_pages_waiting_other() {
     let _ = input(&mut m, PeersInput::Close);
     let _ = input(&mut m, PeersInput::OpenAdd);
     assert!(m.peers().add_waiting_other(), "another page's add left out");
+    assert_eq!(
+        m.peers().add_page_note(),
+        None,
+        "derived: no note slot kept"
+    );
     assert!(!m.peers().add_waiting());
     m.addresses_added(
         &[at(&t)],
