@@ -230,6 +230,7 @@ fn apply(model: &mut UiModel, event: ViewEvent) {
             Intent::ShareCard(key) => drop(model.share_started(&key, false)),
             Intent::ShareCardWithoutPhoto(key) => drop(model.share_started(&key, true)),
             Intent::ShareSheetLeft => model.share_sheet_left(),
+            Intent::ShareSheetOpened(key) => model.share_sheet_opened(&key),
             Intent::AcknowledgeMigrated => {
                 model.migrated_notice(model.migrated().acknowledged());
             }

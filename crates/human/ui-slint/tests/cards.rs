@@ -131,6 +131,10 @@ fn intents(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                             model.share_sheet_left();
                             continue;
                         }
+                        Intent::ShareSheetOpened(key) => {
+                            model.share_sheet_opened(key);
+                            continue;
+                        }
                         _ => {}
                     }
                     out.push(intent);
@@ -2896,6 +2900,177 @@ fn a_model_made_again_without_the_running_share_closes_the_sheet() {
     assert!(!view.window().get_share_running());
     assert_eq!(view.window().get_share_not_sent(), "", "no line");
     assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
+}
+
+/// The sheet opened from the overflow of the conversation with `p`, its
+/// first focus taken, as [`sheet_from_the_overflow`] opens P's.
+fn sheet_over(view: &mut View, model: &mut UiModel, p: &str) {
+    let _ = shown(view, model, p);
+    press(view, text(UiText::MoreOptions));
+    press_overflow_share(view);
+    let _ = intents(view, model);
+    settle();
+    let _ = intents(view, model);
+    assert!(view.window().get_share_open(), "the sheet is up");
+}
+
+/// Item 31 (l), the view's part: contact-cards §5.3, "One Share at a
+/// time in an identity", the sheet opened over the conversation whose
+/// Share still runs after its earlier sheet closed (a window made again,
+/// whose model was told of the Share: `UiModel::share_carried`; §9's
+/// acceptance row for it). The sheet shows that Share as "While Share
+/// runs" says: its form drawn, held -- Escape and Back leave it up --
+/// with focus on Share, which Enter cannot activate again; the model is
+/// told the sheet shows it, so it holds what the app changes on its own;
+/// and its ending is told there, as for any Share: made, the sheet
+/// closes to its opener; not sent, the line, focused.
+///
+/// The form is the one drawn over the conversation before the sheet
+/// opened: `render_share` draws it at every render while no Share is
+/// followed, so a Share found under way needs no draw of its own.
+///
+/// Mutations (as run): `take_share_left_owed` not owing
+/// `ShareSheetOpened` -- fails on "the model knows the sheet shows it";
+/// the share-confirm button's `focus-wanted` removed from app.slint --
+/// fails on "focus on Share". Not load-bearing here, as run: the focus
+/// request of `render_share_run` and the opening timer's share-confirm
+/// branch in app.slint, each dropped alone and both dropped, all pass --
+/// with no request for Share, the timer asks for Cancel, which is
+/// disabled while held and unfocused, and focus goes on to Share. They
+/// stay so that focus on Share does not rest on that.
+#[test]
+fn a_sheet_opened_over_a_running_share_shows_it_held_with_focus_on_share() {
+    use slint::platform::Key;
+    for made in [true, false] {
+        let mut view = view();
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        model.share_carried(&direct(P), false);
+        sheet_over(&mut view, &mut model, P);
+        assert!(view.window().get_share_running(), "made {made}: held");
+        assert!(
+            model.share_state().shown_running(),
+            "made {made}: the model knows the sheet shows it"
+        );
+        assert_eq!(
+            view.window().get_share_action(),
+            text(UiText::ShareCardAction),
+            "made {made}: its form drawn"
+        );
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-confirm",
+            "made {made}: focus on Share"
+        );
+        key(&view, Key::Return);
+        assert!(
+            intents(&mut view, &mut model).is_empty(),
+            "made {made}: Enter sends nothing more"
+        );
+        key(&view, Key::Escape);
+        let _ = intents(&mut view, &mut model);
+        assert!(view.back(), "Back is taken");
+        let _ = intents(&mut view, &mut model);
+        assert!(view.window().get_share_open(), "made {made}: Escape, Back");
+        share_ends(&mut view, &mut model, made);
+        if made {
+            assert!(!view.window().get_share_open(), "made: closed");
+            assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
+        } else {
+            assert!(view.window().get_share_open(), "not sent: still up");
+            assert_eq!(
+                view.window().get_share_not_sent(),
+                text(UiText::ShareCardNotSent)
+            );
+            assert_eq!(view.window().get_focus_id(), "share-not-sent");
+        }
+    }
+}
+
+/// Item 31 (l), the view's part: contact-cards §5.3, "One Share at a
+/// time in an identity", a sheet opened over Q's conversation while the
+/// identity's Share in P's runs. It shows its form as usual, with no
+/// line and focus on Cancel; Share chosen there sends nothing and ends
+/// at once as a Share that sent nothing: the sheet stays, with
+/// `ShareCardNotSent` focused. P's Share ending changes nothing on Q's
+/// sheet, and Share chosen on it after that runs as any Share does.
+///
+/// Mutations (as run): `render_share_run`'s arm for a line beside a
+/// running Share removed -- fails on "the sheet stays" (the sheet closes
+/// as Cancel closes it, as #941's head did); the line read from the
+/// Share's own state alone (`ShareState::not_sent_line`) -- fails on
+/// "the line".
+#[test]
+fn a_share_chosen_over_another_conversation_while_one_runs_shows_the_line() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.share_carried(&direct(P), false);
+    sheet_over(&mut view, &mut model, Q);
+    assert!(!view.window().get_share_running(), "Q's sheet is not held");
+    assert_eq!(view.window().get_share_not_sent(), "", "no line");
+    assert_eq!(view.window().get_focus_id(), "share-cancel");
+    press(&view, text(UiText::ShareCardAction));
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "nothing sent while P's Share runs"
+    );
+    settle();
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "the sheet stays");
+    assert_eq!(
+        view.window().get_share_not_sent(),
+        text(UiText::ShareCardNotSent),
+        "the line"
+    );
+    assert_eq!(view.window().get_focus_id(), "share-not-sent");
+    assert!(model.share_state().running_in(&direct(P)), "P's goes on");
+
+    model.share_ended(true);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    let _ = intents(&mut view, &mut model);
+    assert!(
+        view.window().get_share_open(),
+        "nothing changes on Q's sheet"
+    );
+    assert_eq!(
+        view.window().get_share_not_sent(),
+        text(UiText::ShareCardNotSent)
+    );
+    press(&view, text(UiText::ShareCardAction));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::ShareCard(direct(Q))],
+        "then Share runs"
+    );
+    settle();
+    assert!(view.window().get_share_running());
+    share_ends(&mut view, &mut model, true);
+    assert!(!view.window().get_share_open(), "and closes once made");
+}
+
+/// Item 31 (l), the view's part: contact-cards §5.3, "A Share's ending
+/// is told only on a sheet that showed that Share running". P's Share
+/// ends as one that sent nothing while no sheet shows it; a sheet opened
+/// over P afterwards shows its form with no line and focus on Cancel.
+/// Two rules each hold it alone, so this view test is not the proof of
+/// either: `UiModel::share_ended` ending an unshown Share with nothing to
+/// tell (its own mutation fails ui-model's
+/// `a_share_chosen_over_another_conversation_while_one_runs_sends_nothing_beside_it`),
+/// and `take_share_left_owed` letting go of an ending while no sheet is
+/// up. Mutation (as run): the first alone dropped -- passes here.
+#[test]
+fn a_share_that_ended_while_no_sheet_showed_it_leaves_no_line() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.share_carried(&direct(P), false);
+    model.share_ended(false);
+    sheet_over(&mut view, &mut model, P);
+    assert!(!view.window().get_share_running());
+    assert_eq!(view.window().get_share_not_sent(), "", "no line");
+    assert_eq!(view.window().get_focus_id(), "share-cancel");
 }
 
 /// Section 5.3: the sheet is never shown over another identity's screen

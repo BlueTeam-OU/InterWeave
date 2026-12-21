@@ -14590,10 +14590,16 @@ export component AppWindow inherits Window {
                     // `return_from_cards`). Else Open your card, when the
                     // key cannot be used (identity-key section 8); Add your
                     // name when the card has no name; else Cancel, since a
-                    // disclosure has no undo.
+                    // disclosure has no undo. Over a Share that still runs,
+                    // Share itself, which cannot be activated again (section
+                    // 5.3, "One Share at a time in an identity"; cards.rs
+                    // `render_share_run` asks the same when it renders after
+                    // this).
                     let back = root.share-focus-back;
                     root.share-focus-back = "";
-                    if (back != "" && share.drawn(back)) {
+                    if (root.share-running && root.share-action != "" && share.named) {
+                        root.focus-target = "share-confirm";
+                    } else if (back != "" && share.drawn(back)) {
                         root.focus-target = back;
                     } else if (share.keyed) {
                         root.focus-target = "share-open-card";
@@ -14901,8 +14907,13 @@ export component AppWindow inherits Window {
                                     wraps: true;
                                     target: 48px;
                                     focus-key: "share-confirm";
-                                    // No focus request: no opening or return of the
-                                    // sheet puts focus on a control that sends.
+                                    // Asked for only while it is held: a sheet opened
+                                    // over a Share that still runs, which it cannot
+                                    // activate again (section 5.3, "One Share at a
+                                    // time in an identity"). No opening or return of
+                                    // the sheet puts focus on it while it sends.
+                                    focus-seq: root.focus-seq;
+                                    focus-wanted: root.share-held && root.focus-target == "share-confirm";
                                     pressed => {
                                         if (!root.share-held) {
                                             root.share-pressed = true;

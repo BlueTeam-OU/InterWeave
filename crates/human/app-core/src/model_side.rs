@@ -3108,8 +3108,10 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 return None;
             }
             // The sheet is held until the Share's ending says how it went
-            // (`share_told`); a second Share while one runs asks nothing
-            // (contact-cards design 5.3, "While Share runs").
+            // (`share_told`); a second Share while one runs asks nothing,
+            // in its conversation or another of the identity's, where it
+            // ends at once with its line (contact-cards design 5.3, "While
+            // Share runs", "One Share at a time in an identity").
             Intent::ShareCard(key) => {
                 if !self.model.share_started(&key, false) {
                     return None;

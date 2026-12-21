@@ -396,6 +396,11 @@ const SHARE_CANCEL_FOCUS: &str = "share-cancel";
 /// The line above the sheet's actions after a Share that sent nothing
 /// (app.slint's `share-not-sent`), as it reports focus.
 const SHARE_NOT_SENT_FOCUS: &str = "share-not-sent";
+/// The share sheet's primary that sends, Share or Share without the
+/// photo: focused only on a sheet opened over a Share already running,
+/// which it cannot activate again (design 5.3, "One Share at a time in
+/// an identity").
+const SHARE_CONFIRM_FOCUS: &str = "share-confirm";
 
 /// How long a Share runs before its primary shows its progress
 /// (contact-cards design 5.3, "While Share runs": 400 ms, a hypothesis
@@ -3451,8 +3456,30 @@ impl View {
     /// nothing of its Share once it is gone
     /// (design 5.3, "When something other than the person's action on the
     /// sheet closes the sheet"). Asked at each take, so a close by Cancel
-    /// in the window is seen at the take after it.
+    /// in the window is seen at the take after it. A sheet that closed
+    /// while its Share ran lets that Share go unshown, so it holds nothing
+    /// more of what the app changes on its own (design 5.3: "A change
+    /// waits only while the sheet that shows the running Share is up").
+    ///
+    /// An open sheet over the conversation whose Share runs unshown -- one
+    /// a window made again was told of -- owes
+    /// [`Intent::ShareSheetOpened`]: from then on that Share holds what
+    /// the app changes on its own, and its ending is told on this sheet
+    /// (design 5.3, "One Share at a time in an identity").
     pub(crate) fn take_share_left_owed(&self, model: &UiModel) -> Vec<ViewEvent> {
+        if self.window.get_share_open() {
+            return match (model.share_state(), self.cards.share_key.as_ref()) {
+                (
+                    ShareState::Running {
+                        key, shown: false, ..
+                    },
+                    Some(sheet),
+                ) if key == sheet => {
+                    vec![ViewEvent::Intent(Intent::ShareSheetOpened(key.clone()))]
+                }
+                _ => Vec::new(),
+            };
+        }
         // A card page the sheet's own control opened is a way back, held
         // once its input is taken: one still queued counts as held.
         let opening = self
@@ -3461,13 +3488,7 @@ impl View {
             .inputs
             .iter()
             .any(|input| matches!(input, Input::Cards(CardsInput::OpenCardFromShare { .. })));
-        let left = !self.window.get_share_open()
-            && self.cards.return_to_share.is_none()
-            && !opening
-            && !matches!(
-                model.share_state(),
-                ShareState::Idle | ShareState::Running { .. }
-            );
+        let left = self.cards.return_to_share.is_none() && !opening && model.share_sheet_holds();
         if !left {
             return Vec::new();
         }
@@ -3489,10 +3510,28 @@ impl View {
     /// Not judged in a render the take makes before the model has the
     /// Share ([`CardScreens::rendering_in_take`]). Returns whether the
     /// sheet is held for it.
+    ///
+    /// A sheet opened over the conversation whose Share still runs -- the
+    /// identity's one Share, which its model holds while no sheet shows it
+    /// -- shows that Share as "While Share runs" says, held, with focus on
+    /// Share, which cannot be activated again (design 5.3, "One Share at a
+    /// time in an identity"; tests/cards.rs
+    /// `a_sheet_opened_over_a_running_share_shows_it_held_with_focus_on_share`).
+    /// A Share chosen on a sheet over another conversation while it runs
+    /// sends nothing: the line shows, focused, and the sheet stays
+    /// (`a_share_chosen_over_another_conversation_while_one_runs_shows_the_line`).
     fn render_share_run(&mut self, model: &UiModel, window: &AppWindow) -> bool {
         let state = model.share_state();
         let sheet = self.cards.share_key.clone();
         if sheet.as_ref().is_some_and(|k| state.running_in(k)) {
+            // Found under way, not pressed here: a press follows it from
+            // its take (`take_cards`).
+            if self.cards.share_following == SheetShare::Idle {
+                self.focus_new_control(SHARE_CONFIRM_FOCUS.to_owned(), true);
+                // The take that tells the model this sheet shows it
+                // (`take_share_left_owed`) runs at the wake.
+                self.wake_after(std::time::Duration::ZERO);
+            }
             self.cards.share_following = SheetShare::Following;
         } else if self.cards.share_following == SheetShare::Following
             && !self.cards.rendering_in_take
@@ -3513,6 +3552,15 @@ impl View {
                 // again until it lands (`View::focus_new_control`, as for
                 // the editor's line, d8106b709).
                 ShareState::NotSent { key, .. } if sheet.as_ref() == Some(key) => {
+                    self.focus_new_control(SHARE_NOT_SENT_FOCUS.to_owned(), true);
+                }
+                // Chosen while the identity's Share of another conversation
+                // runs: this one sent nothing, and its line, kept beside
+                // that Share, is focused as any such line is.
+                _ if sheet
+                    .as_ref()
+                    .is_some_and(|k| model.share_not_sent_line(k).is_some()) =>
+                {
                     self.focus_new_control(SHARE_NOT_SENT_FOCUS.to_owned(), true);
                 }
                 // A model made again holding no Share: closed as Cancel
@@ -3554,7 +3602,7 @@ impl View {
         let line = sheet
             .as_ref()
             .filter(|_| !running)
-            .and_then(|k| state.not_sent_line(k));
+            .and_then(|k| model.share_not_sent_line(k));
         window.set_share_not_sent(line.map_or("", text).into());
         running
     }
