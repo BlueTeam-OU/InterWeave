@@ -4867,6 +4867,71 @@ mod tests {
         assert!(!again.switch_owed(), "a view that told the hub ignores it");
     }
 
+    /// Contact-cards design 5.3, the sub-bullets on the identity in front
+    /// leaving and on a window made again, together: the switch waits and
+    /// the hub was told so; then the held list comes without the front,
+    /// and the model side carries the switch out inside that listing's
+    /// apply (`ModelSide::drop_departed`). The very next report -- the
+    /// Activity's root asks it in the same pump that applied the listing,
+    /// before the window can be destroyed (apps/human-android activity.rs
+    /// `Root::pump`) -- tells the hub that none waits, so a window made
+    /// again after it carries out nothing and shows no second
+    /// `KeyReplaced`. A window destroyed before it applied the listing
+    /// carried nothing out, and the window after it carries the switch out
+    /// once, which `a_window_made_again_while_the_switch_waits_carries_it_out`
+    /// pins.
+    ///
+    /// Mutation (as run): `drop_departed` cloning the switch it carries out
+    /// instead of taking it -- fails on "none waits once carried out".
+    #[test]
+    fn a_switch_carried_out_by_the_front_leaving_is_told_spent_at_once() {
+        let hub = crate::Hub::new();
+        let (commands, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let generation = hub.started(commands, three());
+        hub.identities(generation, three_rows());
+        let (mut first, _pushed) = switch_waiting_behind_a_share();
+        for message in listing_with_counts(&[me(), other(), third()]) {
+            first.apply(message).expect("applied");
+        }
+        let _ = first.take_identity_acts(5, |_| Ok(0));
+        let told = first.take_replaced_report().expect("told once listed");
+        assert!(told.is_some(), "control: the hub told the switch waits");
+        hub.replaced_waits(told);
+
+        // The front leaves: the switch is carried out with the leaving.
+        first
+            .apply(ToView::Identities(rows(&[
+                (other(), "work"),
+                (third(), "new"),
+            ])))
+            .expect("applied");
+        assert!(
+            key_replaced(&first),
+            "control: carried out with the leaving"
+        );
+        let report = first.take_replaced_report();
+        assert_eq!(report, Some(None), "none waits once carried out");
+        hub.replaced_waits(report.flatten());
+
+        // The window made again, after that pump.
+        let (mut again, _pushed) = pressable();
+        let mut link = attached(&hub);
+        drain(&mut again, &mut link);
+        let relists = hub.wants_listing(generation).expect("a listing owed");
+        hub.listed(
+            generation,
+            relists,
+            listing_with_counts(&[other(), third()]),
+        );
+        drain(&mut again, &mut link);
+        let _ = again.take_identity_acts(10, |_| Ok(0));
+        assert!(!again.switch_owed(), "no switch handed to it");
+        assert!(
+            !key_replaced(&again),
+            "the window made again shows no second KeyReplaced"
+        );
+    }
+
     /// Contact-cards design 5.3, "The network service stopping or starting
     /// under the sheet", and item 31 (i), as far as the models go: a Share
     /// running at a stop is never told as one that sent nothing -- the
