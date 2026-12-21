@@ -1,36 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! Screen-reader actions beneath an open overlay: while a dialog, a sheet,
-//! a menu or the identity switcher is open over its scrim, no accessible
-//! action on an element beneath it acts, and the overlay's own controls
-//! still do (identities.slint `Layers`, app.slint `overlay-open`).
+//! Screen-reader actions and keys beneath what covers them: while a
+//! dialog, a sheet, a menu or the identity switcher is open over its
+//! scrim (layer 1), or a screen is drawn over everything (layer 2: the
+//! identity screen, the viewfinder), no accessible action and no key on
+//! an element beneath acts, and the top layer's own controls still do
+//! (identities.slint `Layers`, app.slint `overlay-open` and `top-layer`).
 //!
 //! The scrim stops the pointer and each overlay traps Tab, Escape and
-//! Back, but Slint keeps what lies under a translucent scrim in the
-//! accessibility tree, and an accessible action invoked there ran: a
-//! conversation row's default action opened another conversation under
-//! the share sheet, and a `TextInput`'s built-in set-value wrote the
-//! composer under it -- and any read-only field at any time.
+//! Back, but Slint keeps what lies beneath in the accessibility tree, and
+//! an accessible action invoked there ran: a conversation row's default
+//! action opened another conversation under the share sheet, and a
+//! `TextInput`'s built-in set-value wrote the composer under it -- and any
+//! read-only field at any time. AT-SPI's Focus action can also put focus
+//! beneath, where Return or Space reached the control's own key handler.
 //!
-//! Each overlay's test collects every element of the window before the
-//! overlay opens, opens it as a person does, then invokes every
-//! collected element still in the tree: its default, increment,
-//! decrement and expand actions, and a set-value on each text field.
-//! Then nothing is handed to the root, the overlay is still open, focus
-//! has not moved, no other overlay opened or closed, and every field
-//! holds its text. The control, `with_no_overlay_the_walk_acts`, runs
-//! the same walk with none open and sees both rows choose.
-//! Each test then presses the overlay's own controls by their default
-//! action, which catches one left without its `on-overlay`.
+//! Each walk collects every element of the window before the cover
+//! opens, opens it as a person does, then invokes every collected element
+//! still in the tree: its default, increment, decrement and expand
+//! actions, and a set-value on each text field. Then nothing is handed to
+//! the root, the cover is still up, focus has not moved, no layer opened
+//! or closed, and every field holds its text. The control,
+//! `with_no_overlay_the_walk_acts`, runs the same walk with nothing open
+//! and sees both rows choose. Each test then presses the top layer's own
+//! controls by their default action, which catches one left on the wrong
+//! `layer`. `no_key_acts_beneath_an_overlay` moves focus beneath by a
+//! focus request, the route the testing backend gives to what AT-SPI's
+//! Focus does, and sends Return, Space and typing.
 //!
 //! Mutations, each run alone and restored after (as run, 2026-12-21; the
-//! failing tests and the assert they failed on):
-//! - `wire_layers` not called in `View::new`: all 16 walks of the first
-//!   run fail on "handed to the root" (the unset pure callback answers
-//!   false); the control and the read-only test pass.
-//! - `Layers.acts` ignoring `on-overlay` (`!root.covered()` alone): 17
-//!   fail, on each overlay's own controls ("Cancel closes it", "Details
-//!   opens", "OK closes it", "a row chosen closes it", ...).
+//! failing tests and the assert they failed on). Before the layer number
+//! (a bool `on-overlay`, `Layers.covered`):
 //! - The Chats row's guard dropped: 16 walks, "handed to the root"
 //!   (`MarkRead`).
 //! - A message row's guard (its menu) dropped: the 4 walks over an open
@@ -51,22 +51,39 @@
 //!   dropped: `a_read_only_field_refuses_a_set_value`, "the `PeerId` kept".
 //!   The same mutation on `NameField` passes: an inert name field is also
 //!   disabled, which the set-value refuses as well.
-//! - `on-overlay: true` taken off the share sheet's Cancel: "Cancel
-//!   closes the sheet"; off the Chats menu's Trust: the chats menu and
-//!   trust tests; the Join field's set-value asked as not on the overlay:
-//!   "the field takes a screen reader's value"; `IdSwitcherRow`'s
-//!   default made false: "a row chosen closes it".
+//! - Layer 1 taken off the share sheet's Cancel: "Cancel closes the
+//!   sheet"; off the Chats menu's Trust: the chats menu and trust tests;
+//!   the Join field's set-value asked on layer 0: "the field takes a
+//!   screen reader's value"; `IdSwitcherRow`'s default made 0: "a row
+//!   chosen closes it". `acts` ignoring the control's layer: 17 fail, on
+//!   each overlay's own controls.
 //! - `share-open` or `id-switcher.open` taken out of `overlay-open`: the
-//!   share or switcher walk, on its control "overlay-open says so".
+//!   share or switcher walk, on its control that a layer covers the panes.
 //!
-//! `IdentityPrimary`'s and `IdentityStop`'s guards ask `Layers.acts` as
-//! every action does and change nothing: they are drawn on the identity
-//! screen alone, and `overlay-open` is false while it shows.
+//! With the layer number:
+//! - `wire_layers` not called in `View::new`: 22 fail, every walk on
+//!   "handed to the root" and the key test on "Chats row under the sheet"
+//!   (the unset pure callback answers 0).
+//! - `top-layer` without its full-window term: the identity screen and
+//!   viewfinder walks on their control "layer 2 on top", and the walk of
+//!   the share sheet under the identity screen on "handed to the root"
+//!   (`OwnCard`, from the sheet's Edit your card).
+//! - `acts` as the bool was (`layer >= 1 || top == 0`): that last walk,
+//!   on the same.
+//! - `IdentityPrimary` on layer 1: "its own Continue acts".
+//! - Layer 2 taken off the viewfinder's Close: "Close closes it".
+//! - The Chats row's key guard dropped: "Chats row under the sheet";
+//!   `ActionButton`'s: "Remove trust under the dialog"; the composer's
+//!   `read-only` while covered dropped: "the composer is read-only while
+//!   covered".
 //!
 //! NOT proved here: a platform's screen reader through AT-SPI or
 //! `TalkBack` (the testing backend invokes the actions Slint declares);
-//! AT-SPI's Focus action, which the testing backend cannot invoke; the
-//! narrow Join page, a page and not an overlay.
+//! AT-SPI's Focus action itself, which the testing backend cannot invoke,
+//! and that focus is sent back up when it lands beneath (it is not); the
+//! transition to another identity (`IdentityTransition`) under a walk,
+//! which holds no control; the narrow Join page, a page and not an
+//! overlay.
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 

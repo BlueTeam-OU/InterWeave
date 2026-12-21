@@ -45,8 +45,10 @@ export global Touch {
 // focus there too, where a key then reaches the control's own handler.
 // So every declared accessible action, every TextInput's set-value and
 // Return, and every key handler that acts asks `acts` with the layer it
-// is drawn on, given by each control's `layer` (tests/covered.rs;
-// tests/compile.rs `every_accessible_action_asks_whether_it_acts`).
+// is drawn on, given by each control's `layer`, and an editable field is
+// read-only while covered (tests/covered.rs; tests/compile.rs
+// `every_accessible_action_asks_whether_it_acts` and
+// `every_key_that_acts_asks_whether_it_acts`).
 //
 // `top` is AppWindow's `top-layer`, given by Rust in `View::new`
 // (`wire_layers`). A global's property takes no binding from a component,
