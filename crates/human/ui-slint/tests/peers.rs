@@ -5033,6 +5033,53 @@ fn failed_removals_snackbar_taken(elsewhere: bool) {
     assert_eq!(view.window().get_focus_id().as_str(), wanted, "{case}");
 }
 
+/// Focus on an earlier snackbar's held Undo while a removal from a row's
+/// menu awaits its answer, and that answer's snackbar has no action
+/// (`RemoveSuperseded`): the Undo goes, and focus follows the answer to
+/// the row's menu button as from the removal's place, never left on the
+/// window (design sections 5.2 and 8).
+#[test]
+fn focus_on_an_earlier_snackbars_action_follows_an_answer_with_none() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    // Added rows show newest first: C, B, A.
+    open_peers(
+        &mut view,
+        &mut model,
+        &me,
+        &[],
+        &[added(&a), added(&b), added(&c)],
+    );
+    let c_menu = format!("row-menu:{}", row_handle(&view, &at(&c)));
+    focus_on(&mut view, &mut model, &c_menu);
+    let _ = model.peers_input(PeersInput::Remove(at(&c)));
+    model.address_removed(
+        &at(&c),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList {
+                addresses: vec![added(&a), added(&b)],
+            }),
+        }),
+    );
+    settle_view(&mut view, &mut model);
+    assert!(
+        view.window().get_peers_snack_action_shown(),
+        "control: Undo"
+    );
+    let b_menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    focus_on(&mut view, &mut model, &b_menu);
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    focus_on(&mut view, &mut model, "peers-snack-action");
+    assert_eq!(view.window().get_focus_id().as_str(), "peers-snack-action");
+    model.address_removed(&at(&b), superseded(&[added(&a), added(&b)]));
+    settle_view(&mut view, &mut model);
+    assert!(!view.window().get_peers_snack_action_shown(), "no action");
+    let b_menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    assert_eq!(view.window().get_focus_id().as_str(), b_menu);
+}
+
 /// Focus on the Try again of a `RemoveFailed` snackbar when a read
 /// fails: Peers shows no list, the snackbar goes with it, focus goes to
 /// the problem line, and no row-gone text is said (design sections 5.7

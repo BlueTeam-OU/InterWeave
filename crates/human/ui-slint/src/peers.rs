@@ -746,8 +746,15 @@ impl View {
         self.peer_lists.read_back_seen = self.peer_lists.read_back_seen.max(backs);
         let mut carried = false;
         let back_row = back.map(|back| {
-            let on_place =
-                held_row.as_deref() == Some(back.row.as_str()) || (back.snack && held_snack);
+            // Focus on a snackbar action this answer's snackbar no longer
+            // has cannot stay where it is: the control goes, and focus
+            // with it to the window. It follows the read back as from the
+            // removal's place
+            // (`focus_on_an_earlier_snackbars_action_follows_an_answer_with_none`).
+            let action_gone = held_snack && peers.snack().0.and_then(snack_action).is_none();
+            let on_place = held_row.as_deref() == Some(back.row.as_str())
+                || (back.snack && held_snack)
+                || action_gone;
             if free && on_place {
                 carried = true;
                 if peers.read_back_row_gone() {
@@ -1422,14 +1429,7 @@ impl View {
         let said_snack = snack.map(snack_text);
         if let Some(s) = snack {
             window.set_peers_snack_text(snack_text(s).into());
-            let action = match s {
-                PeersSnack::Removed { undo: true, .. } => Some(UiText::Undo),
-                PeersSnack::RemoveFailed { .. }
-                | PeersSnack::RemoveUnknown { .. }
-                | PeersSnack::UndoFailed { .. }
-                | PeersSnack::UndoUnknown { .. } => Some(UiText::TryAgain),
-                _ => None,
-            };
+            let action = snack_action(s);
             window.set_peers_snack_action_shown(action.is_some());
             window.set_peers_snack_action(action.map(text).unwrap_or_default().into());
             if self.peer_lists.snack_timed != snacks {
@@ -1896,5 +1896,17 @@ mod show_guard_tests {
             !g.drawable(),
             "a confirmation beyond the asks counts for none"
         );
+    }
+}
+
+/// The action a Peers snackbar offers, if any: what its button reads.
+fn snack_action(snack: &PeersSnack) -> Option<UiText> {
+    match snack {
+        PeersSnack::Removed { undo: true, .. } => Some(UiText::Undo),
+        PeersSnack::RemoveFailed { .. }
+        | PeersSnack::RemoveUnknown { .. }
+        | PeersSnack::UndoFailed { .. }
+        | PeersSnack::UndoUnknown { .. } => Some(UiText::TryAgain),
+        _ => None,
     }
 }
