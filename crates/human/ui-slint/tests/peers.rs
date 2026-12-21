@@ -5670,6 +5670,12 @@ fn announcements(view: &View) -> [String; 2] {
     ]
 }
 
+fn address_field(view: &View) -> ElementHandle {
+    ElementHandle::find_by_element_id(view.window(), "AppWindow::address-input")
+        .next()
+        .expect("the address field")
+}
+
 fn wait_mark(view: &View) -> bool {
     ElementHandle::find_by_element_id(view.window(), "AppWindow::add-wait-mark")
         .next()
@@ -5710,6 +5716,11 @@ fn a_page_opened_during_another_change_says_its_wait_once() {
     );
     settle_view(&mut view, &mut model);
     assert_eq!(announcements(&view), said, "said once");
+    assert_eq!(
+        address_field(&view).accessible_read_only(),
+        Some(true),
+        "the field is read-only during the wait"
+    );
 
     // Held: unavailable, labelled as ever, pressing nothing.
     for label in [
@@ -5732,6 +5743,11 @@ fn a_page_opened_during_another_change_says_its_wait_once() {
     settle_view(&mut view, &mut model);
     assert!(!view.window().get_add_waiting_other());
     assert!(labelled(&view, other).is_empty(), "the line went");
+    assert_eq!(
+        address_field(&view).accessible_read_only(),
+        Some(false),
+        "the field is free again"
+    );
     // The removal's own answer is said as ever; the wait's end adds none.
     assert!(
         !announcements(&view).iter().any(|s| s.contains(other)),
