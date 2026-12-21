@@ -1567,6 +1567,25 @@ fn adopt_of_a_key_beside_an_authored_alias_of_another_id_changes_nothing() {
     assert_eq!(std::fs::read(home.overlay_path()).expect("overlay"), before);
 }
 
+/// adopt beside a config.yaml that does not load -- a profile still on
+/// labels -- adopts, and says the alias was not checked against it, as
+/// init does in that state. Fails if adopt reads the load error as an
+/// absent config.yaml in silence.
+#[test]
+fn adopt_beside_a_configuration_that_does_not_load_says_so() {
+    let home = Home::new();
+    home.write_config("    - { id: claude, enabled: true, advertise: false }");
+    let (secret, public) = test_key(30);
+    home.plant_legacy("claude", &record(1, b"claude", &public, &secret));
+    let out = home.run(&["endpoint", "adopt", "--alias", "claude"]);
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        said.contains("the alias was not checked against") && said.contains("which does not load"),
+        "{said}"
+    );
+}
+
 /// Every carry rereads the overlay, whichever command ran it and whether
 /// or not config.yaml loads: with no config.yaml, the overlay `added` a
 /// `human` endpoint and both labels hold a member. `adopt` of a legacy

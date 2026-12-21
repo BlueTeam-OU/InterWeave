@@ -609,8 +609,20 @@ fn adopt(name: &str, alias: &EndpointAlias, json: bool) -> Result<String, Failur
     // The entry the configuration gives the alias, authored or added, is
     // where the label's members belong: a key of another id would take
     // them onto an id the next load drops. config.yaml that is absent or
-    // does not load has no authored entry to judge.
-    let config = ProfileConfig::load_document(&paths).ok();
+    // does not load has no authored entry to judge, and the second is
+    // said on stderr as init says it: the check above and carry's reread
+    // then run without config.yaml's entries.
+    let config = match ProfileConfig::load_document(&paths) {
+        Ok(config) => Some(config),
+        Err(LoadError::Read(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!(
+                "transportctl: note: the alias was not checked against {}, which does not load: {e}",
+                paths.config_file().display()
+            );
+            None
+        }
+    };
     if let Some(authored) = config.as_ref().and_then(|c| {
         c.endpoints
             .entries
