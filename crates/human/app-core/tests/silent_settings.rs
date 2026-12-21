@@ -840,3 +840,172 @@ fn through_the_roster_a_held_act_is_told_to_its_own_identity() {
         );
     });
 }
+
+/// A hold file of this process's own, made or not by the test.
+fn peers_hold_file(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "interweave-peers-hold-{}-{name}",
+        std::process::id()
+    ))
+}
+
+/// What of `updates` is the settings answers and every `Done`, in order.
+fn change_told(updates: &[Update]) -> Vec<Update> {
+    updates
+        .iter()
+        .filter(|u| {
+            matches!(
+                u,
+                Update::AddressesRead(_)
+                    | Update::OwnAddressesRead(_)
+                    | Update::AddressesAdded { .. }
+                    | Update::AddressRemoved { .. }
+                    | Update::Done(_)
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+/// A side over an answering daemon, holding address answers while
+/// `file` exists.
+fn holding_side(file: &std::path::Path) -> (Daemon, FacadeSide<FakeNode, Daemon>) {
+    let (node, daemon) = stopped(&[human()], &[]);
+    let mut side = side(&node, &daemon);
+    let _ = side.start().expect("a start");
+    side.hold_peers_answers_while(Some(file.to_path_buf()));
+    (daemon, side)
+}
+
+/// The run both change cases share: with the file there, `change` is sent
+/// and answered by the daemon but told nothing, nor its `Done`, by its
+/// execute or any turn; a read behind it is not started (no connection
+/// opens for it, nothing told); once the file is gone the next turn tells
+/// the change's answer then its `Done`, then the read's, in that turn.
+async fn a_held_change_waits_for_its_file(
+    name: &str,
+    change: Command,
+    held_is: fn(&Update) -> bool,
+) {
+    let file = peers_hold_file(name);
+    std::fs::write(&file, b"").expect("a hold file");
+    let (daemon, mut side) = holding_side(&file);
+    let executed = side.execute(change.clone(), ASKED).await;
+    assert_eq!(change_told(&executed), [], "held at execute: {executed:?}");
+    let opened = daemon.opened();
+    assert_eq!(opened, 1, "the write was sent on one connection");
+    let read = side.execute(Command::ReadAddresses, ASKED).await;
+    assert_eq!(change_told(&read), [], "the read waits behind: {read:?}");
+    assert_eq!(daemon.opened(), opened, "the read is not started");
+    for at in [ASKED + 1, ASKED + ADD_WAIT_MS - 2] {
+        let turned = side.turn(at).await;
+        assert_eq!(change_told(&turned), [], "held at {at}: {turned:?}");
+    }
+    assert_eq!(side.settings_acts_held(), 2);
+    std::fs::remove_file(&file).expect("the file removed");
+    let turned = side.turn(ASKED + ADD_WAIT_MS - 1).await;
+    let told = change_told(&turned);
+    assert_eq!(told.len(), 4, "{told:?}");
+    assert!(held_is(&told[0]), "{told:?}");
+    assert_eq!(told[1], Update::Done(change), "{told:?}");
+    assert!(matches!(told[2], Update::AddressesRead(Ok(_))), "{told:?}");
+    assert_eq!(told[3], Update::Done(Command::ReadAddresses), "{told:?}");
+    assert_eq!(side.settings_acts_held(), 0);
+    assert_eq!(daemon.opened(), daemon.dropped(), "every connection closed");
+}
+
+/// A Remove's answer is held while the hook's file exists, its write sent
+/// once and a read queued behind it not started; the file removed, the
+/// answer, its `Done` and the read are told. Mutations: the hold never
+/// released; the hold ignoring the file; the Remove arm left out.
+#[test]
+fn a_held_remove_tells_nothing_and_blocks_what_is_behind_until_the_file_goes() {
+    within(|| async {
+        a_held_change_waits_for_its_file(
+            "remove",
+            Command::RemoveAddress("/ip4/192.168.1.20/tcp/4001".to_owned()),
+            |u| matches!(u, Update::AddressRemoved { .. }),
+        )
+        .await;
+    });
+}
+
+/// The same for an add. Mutation: the Add arm left out of the hold.
+#[test]
+fn a_held_add_tells_nothing_and_blocks_what_is_behind_until_the_file_goes() {
+    within(|| async {
+        a_held_change_waits_for_its_file(
+            "add",
+            Command::AddAddresses(vec!["/ip4/192.168.1.20/tcp/4001".to_owned()]),
+            |u| matches!(u, Update::AddressesAdded { .. }),
+        )
+        .await;
+    });
+}
+
+/// A read is never held: answered by its execute with the file there.
+/// Mutation: the hold applied to every settings act.
+#[test]
+fn a_read_is_answered_at_once_with_the_hold_file_there() {
+    within(|| async {
+        let file = peers_hold_file("read");
+        std::fs::write(&file, b"").expect("a hold file");
+        let (_daemon, mut side) = holding_side(&file);
+        for command in [
+            Command::ReadAddresses,
+            Command::ReadOwnAddresses,
+            Command::ReadTrust,
+        ] {
+            let executed = side.execute(command.clone(), ASKED).await;
+            assert_eq!(
+                executed.last(),
+                Some(&Update::Done(command)),
+                "{executed:?}"
+            );
+        }
+        std::fs::remove_file(&file).expect("the file removed");
+    });
+}
+
+/// No file there, or none named: a change is told at once, as without
+/// the hook. Mutation: a named file's absence counted as held.
+#[test]
+fn with_no_hold_file_present_an_address_change_is_answered_at_once() {
+    within(|| async {
+        let address = "/ip4/192.168.1.20/tcp/4001".to_owned();
+        let absent = peers_hold_file("absent");
+        let (_daemon, mut side) = holding_side(&absent);
+        let add = Command::AddAddresses(vec![address.clone()]);
+        let executed = side.execute(add.clone(), ASKED).await;
+        assert_eq!(executed.last(), Some(&Update::Done(add)));
+        side.hold_peers_answers_while(None);
+        let remove = Command::RemoveAddress(address);
+        let removed = side.execute(remove.clone(), ASKED).await;
+        assert_eq!(removed.last(), Some(&Update::Done(remove)));
+    });
+}
+
+/// Past `PEERS_ANSWER_HOLD_LIMIT` from the answer, the file still there,
+/// the next turn releases the answer and `Done`. Mutation: the limit
+/// ignored (held on forever).
+#[test]
+fn a_held_answer_is_released_past_the_limit_with_the_file_still_there() {
+    within(|| async {
+        let file = peers_hold_file("limit");
+        std::fs::write(&file, b"").expect("a hold file");
+        let (_daemon, mut side) = holding_side(&file);
+        let command = Command::AddAddresses(vec!["/ip4/192.168.1.20/tcp/4001".to_owned()]);
+        let _ = side.execute(command.clone(), ASKED).await;
+        let limit = u64::try_from(
+            interweave_human_app_core::test_hooks::PEERS_ANSWER_HOLD_LIMIT.as_millis(),
+        )
+        .expect("fits");
+        let early = side.turn(ASKED + limit - 1).await;
+        assert_eq!(change_told(&early), [], "{early:?}");
+        let turned = side.turn(ASKED + limit).await;
+        let told = change_told(&turned);
+        assert!(matches!(told[0], Update::AddressesAdded { .. }), "{told:?}");
+        assert_eq!(told[1], Update::Done(command));
+        std::fs::remove_file(&file).expect("the file removed");
+    });
+}
