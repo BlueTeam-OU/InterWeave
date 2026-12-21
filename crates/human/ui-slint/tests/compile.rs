@@ -897,15 +897,15 @@ fn action_scan(lines: &[&str]) -> (usize, usize, Vec<String>) {
 fn the_action_scan_refuses_an_action_that_does_not_ask() {
     let passing = [
         "component B inherits FocusScope {",
-        "    accessible-action-default => { if (Layers.acts(root.on-overlay)) { root.pressed(); } }",
+        "    accessible-action-default => { if (Layers.acts(root.layer)) { root.pressed(); } }",
         "    accessible-action-increment => {",
-        "        if (Layers.acts(false)) {",
+        "        if (Layers.acts(0)) {",
         "            root.up();",
         "        }",
         "    }",
         "    input := TextInput {",
         "        accessible-action-set-value(value) => {",
-        "            if (!self.read-only && Layers.acts(false)) { self.text = value; }",
+        "            if (!self.read-only && Layers.acts(0)) { self.text = value; }",
         "        }",
         "    }",
         "}",
@@ -925,13 +925,13 @@ fn the_action_scan_refuses_an_action_that_does_not_ask() {
         "    accessible-action-expand => {",
         "        root.open();",
         "    }",
-        "    accessible-action-default => { if (Layers.acts(false)) { root.go(); } }",
+        "    accessible-action-default => { if (Layers.acts(0)) { root.go(); } }",
         "}",
     ];
     assert_eq!(action_scan(&multi).2.len(), 1);
     let commented = [
         "B {",
-        "    accessible-action-default => { root.go(); } // Layers.acts(false)",
+        "    accessible-action-default => { root.go(); } // Layers.acts(0)",
         "}",
     ];
     assert_eq!(action_scan(&commented).2.len(), 1);
@@ -947,9 +947,134 @@ fn the_action_scan_refuses_an_action_that_does_not_ask() {
     let childs = [
         "TextInput {",
         "    Rectangle {",
-        "        accessible-action-set-value(v) => { if (Layers.acts(false)) { } }",
+        "        accessible-action-set-value(v) => { if (Layers.acts(0)) { } }",
         "    }",
         "}",
     ];
     assert_eq!(action_scan(&childs).2.len(), 1);
+}
+
+/// Every key handler that acts, and every field's Return (`accepted`),
+/// asks `Layers.acts` too. AT-SPI's Focus action can put focus on a
+/// control beneath an overlay's scrim or a full-window screen, and a key
+/// then reaches that control's own handler, and the handlers of the
+/// elements around it, all beneath. A handler that touches neither
+/// `root.` nor `self.` -- `KeyboardScope`'s, which only marks keyboard
+/// mode -- acts on nothing and is left out. `RefusalWindow` is its own
+/// window with no overlay of `Layers`' (its dialog guards its own keys)
+/// and is not scanned. What the guard does is tests/covered.rs'
+/// (`no_key_acts_beneath_an_overlay`). Mutation: `Layers.acts(...)` taken
+/// out of any one key handler or `accepted`.
+#[test]
+fn every_key_that_acts_asks_whether_it_acts() {
+    let mut handlers = 0_usize;
+    for file in ["ui/app.slint", "ui/identities.slint"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let source = std::fs::read_to_string(&path).expect("a view");
+        let lines: Vec<&str> = source
+            .lines()
+            .take_while(|l| !l.starts_with("export component RefusalWindow"))
+            .collect();
+        let (found, refused) = key_scan(&lines);
+        assert!(
+            refused.is_empty(),
+            "{file}: a key handler that does not ask `Layers.acts`:\n{}",
+            refused.join("\n")
+        );
+        handlers += found;
+    }
+    // A floor, the count when this was written (36 key handlers and 2
+    // `accepted`): a scan that stops finding them fails rather than checks
+    // nothing.
+    assert!(
+        handlers >= 38,
+        "the scan found only {handlers} key handlers"
+    );
+}
+
+/// The key handlers and `accepted` handlers that act, and each not asking
+/// `Layers.acts`, by line.
+fn key_scan(lines: &[&str]) -> (usize, Vec<String>) {
+    let mut handlers = 0_usize;
+    let mut refused = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let code = code_of(line);
+        let trimmed = code.trim_start();
+        let is_key = (trimmed.starts_with("key-pressed(")
+            || trimmed.starts_with("capture-key-pressed(")
+            || trimmed.starts_with("key-released(")
+            || trimmed.starts_with("capture-key-released(")
+            || trimmed.starts_with("accepted"))
+            && code.contains("=>");
+        // A field's Return: `accepted` bound on a TextInput, not a
+        // component's callback of that name, which the field's calls.
+        if !is_key
+            || (trimmed.starts_with("accepted")
+                && element_start(lines, at).and_then(|open| element_name(lines[open]))
+                    != Some("TextInput"))
+        {
+            continue;
+        }
+        let mut body = String::new();
+        let mut depth = 0_i32;
+        for next in &lines[at..] {
+            let next = code_of(next);
+            depth += braces(&next, '{') - braces(&next, '}');
+            body.push_str(&next);
+            if depth <= 0 {
+                break;
+            }
+        }
+        if !body.contains("root.") && !body.contains("self.") {
+            continue;
+        }
+        handlers += 1;
+        if !body.contains("Layers.acts(") {
+            refused.push(format!("{}: {}", at + 1, line.trim()));
+        }
+    }
+    (handlers, refused)
+}
+
+/// The key scan passes a guarded key handler and `accepted`, leaves out a
+/// handler that acts on nothing, and refuses an unguarded key handler, a
+/// capture handler, a release handler and an `accepted`.
+#[test]
+fn the_key_scan_refuses_a_key_that_does_not_ask() {
+    let passing = [
+        "component B inherits FocusScope {",
+        "    key-pressed(event) => {",
+        "        if (!Layers.acts(root.layer)) { return reject; }",
+        "        if (event.text == Key.Return) { root.pressed(); }",
+        "        reject",
+        "    }",
+        "    capture-key-pressed(event) => {",
+        "        if (FocusMode.navigates(event)) { FocusMode.keyboard = true; }",
+        "        reject",
+        "    }",
+        "    TextInput {",
+        "        accepted => { if (Layers.acts(0)) { root.go(); } }",
+        "    }",
+        "    NameField {",
+        "        accepted => { root.save(); }",
+        "    }",
+        "}",
+    ];
+    assert_eq!(key_scan(&passing), (2, Vec::new()));
+    for opening in [
+        "key-pressed(event) => {",
+        "capture-key-pressed(event) => {",
+        "key-released(event) => {",
+        "accepted => {",
+    ] {
+        let bare = [
+            "TextInput {".to_owned(),
+            format!("    {opening}"),
+            "        root.pressed();".to_owned(),
+            "    }".to_owned(),
+            "}".to_owned(),
+        ];
+        let bare: Vec<&str> = bare.iter().map(String::as_str).collect();
+        assert_eq!(key_scan(&bare).1.len(), 1, "{opening}");
+    }
 }

@@ -5826,15 +5826,15 @@ const fn hue_index(hue: AvatarHue) -> i32 {
     }
 }
 
-/// `Layers.covered` (identities.slint) as `AppWindow`'s `overlay-open`, read
-/// when an accessible action asks it rather than copied into the global,
-/// so no action runs between an overlay opening and a copy catching up.
-/// Unset, the callback answers false and every action beneath an overlay
-/// acts: tests/covered.rs' walks fail then.
+/// `Layers.top` (identities.slint) as `AppWindow`'s `top-layer`, read when
+/// an action or a key asks it rather than copied into the global, so
+/// nothing runs between a layer opening and a copy catching up. Unset,
+/// the callback answers 0 and every control beneath an overlay or a
+/// full-window screen acts: tests/covered.rs' walks fail then.
 fn wire_layers(window: &AppWindow) {
     let weak = slint::ComponentHandle::as_weak(window);
     slint::ComponentHandle::global::<generated::Layers<'_>>(window)
-        .on_covered(move || weak.upgrade().is_some_and(|w| w.get_overlay_open()));
+        .on_top(move || weak.upgrade().map_or(0, |w| w.get_top_layer()));
 }
 
 /// Gives a window's `Drawn` global its functions. Every window built

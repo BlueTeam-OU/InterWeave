@@ -1202,17 +1202,19 @@ component ActionButton inherits FocusScope {
     accessible-role: button;
     accessible-label: Drawn.spoken(root.name != "" ? root.name : root.text);
     accessible-description: Drawn.spoken(detail);
-    // Drawn on an overlay, so it acts while one is open (`Layers`).
-    in property <bool> on-overlay;
+    // The layer it is drawn on (`Layers`): 1 on an overlay, 2 on a
+    // screen over everything.
+    in property <int> layer;
     accessible-enabled: root.enabled-action;
     accessible-action-default => {
-        if (root.enabled-action && Layers.acts(root.on-overlay)) {
+        if (root.enabled-action && Layers.acts(root.layer)) {
             root.by-tap = false;
             root.by-key = false;
             root.pressed();
         }
     }
     key-pressed(event) => {
+        if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             if (root.enabled-action) {
                 root.by-tap = false;
@@ -1854,9 +1856,10 @@ component LinkButton inherits FocusScope {
     callback focused(string);
     accessible-role: button;
     accessible-label: Drawn.spoken(text);
-    // In a message's body: never on an overlay (`Layers`).
-    accessible-action-default => { if (Layers.acts(false)) { root.pressed(); } }
+    // In a message's body: layer 0 (`Layers`).
+    accessible-action-default => { if (Layers.acts(0)) { root.pressed(); } }
     key-pressed(event) => {
+        if (!Layers.acts(0)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.pressed();
             return accept;
@@ -2149,14 +2152,16 @@ component IconButton inherits FocusScope {
     accessible-role: button;
     accessible-label: Drawn.spoken(root.label);
     accessible-description: Drawn.spoken(root.description);
-    // Drawn on an overlay, so it acts while one is open (`Layers`).
-    in property <bool> on-overlay;
+    // The layer it is drawn on (`Layers`): 1 on an overlay, 2 on a
+    // screen over everything.
+    in property <int> layer;
     accessible-enabled: root.active;
-    accessible-action-default => { if (Layers.acts(root.on-overlay)) { root.press(); } }
+    accessible-action-default => { if (Layers.acts(root.layer)) { root.press(); } }
     function press() {
         if (root.active) { root.pressed(); }
     }
     key-pressed(event) => {
+        if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.press();
             return accept;
@@ -2411,15 +2416,16 @@ component MenuItem inherits FocusScope {
     accessible-role: button;
     accessible-label: Drawn.spoken(root.text);
     accessible-description: Drawn.spoken(root.detail);
-    // Drawn on an overlay, a menu over a scrim, so it acts while one is
-    // open (`Layers`). Not by default: Peers' and a route's menus open in
-    // place in their list, beneath any overlay.
-    in property <bool> on-overlay;
+    // The layer it is drawn on (`Layers`): 1 in a menu over a scrim. Not
+    // by default: Peers' and a route's menus open in place in their list,
+    // on layer 0.
+    in property <int> layer;
     accessible-enabled: root.enabled-action;
     accessible-action-default => {
-        if (root.enabled-action && Layers.acts(root.on-overlay)) { root.pressed(); }
+        if (root.enabled-action && Layers.acts(root.layer)) { root.pressed(); }
     }
     key-pressed(event) => {
+        if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             if (root.enabled-action) { root.pressed(); }
             return accept;
@@ -2617,10 +2623,10 @@ component IdentityPrimary inherits FocusScope {
     accessible-role: button;
     accessible-label: Drawn.spoken(root.text);
     accessible-enabled: root.enabled-action;
-    // On the identity screen, over the overlays, which `overlay-open`
-    // leaves out while it shows (`Layers`).
-    accessible-action-default => { if (root.enabled-action && Layers.acts(false)) { root.pressed(); } }
+    // On the identity screen alone: layer 2 (`Layers`).
+    accessible-action-default => { if (root.enabled-action && Layers.acts(2)) { root.pressed(); } }
     key-pressed(event) => {
+        if (!Layers.acts(2)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             if (root.enabled-action) { root.pressed(); }
             return accept;
@@ -2690,15 +2696,15 @@ component IdentityStop inherits FocusScope {
     accessible-role: button;
     accessible-label: Drawn.spoken(root.label);
     accessible-enabled: root.enabled-action;
-    // On the identity screen, over the overlays, which `overlay-open`
-    // leaves out while it shows (`Layers`).
+    // On the identity screen alone: layer 2 (`Layers`).
     accessible-action-default => {
-        if (root.enabled-action && Layers.acts(false)) {
+        if (root.enabled-action && Layers.acts(2)) {
             root.by-tap = false;
             root.pressed();
         }
     }
     key-pressed(event) => {
+        if (!Layers.acts(2)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             if (root.enabled-action) {
                 root.by-tap = false;
@@ -3441,6 +3447,7 @@ component IdentityScreen inherits FocusScope {
             && (root.page.chips.length == 1 || root.page.chips[0] == root.page.typed);
     }
     capture-key-pressed(event) => {
+        if (!Layers.acts(2)) { return reject; }
         // Typing is the keypad's: on a screen without one (R1 after Back
         // from R2, typing still) Enter presses the focused control.
         if (!root.typing || !root.page.picker || root.page.dialog || root.page.review) { return reject; }
@@ -3456,6 +3463,7 @@ component IdentityScreen inherits FocusScope {
     // A hardware keyboard enters letters (acceptance item 15); Escape is
     // Back.
     key-pressed(event) => {
+        if (!Layers.acts(2)) { return reject; }
         if (event.text == Key.Escape) {
             root.back();
             return accept;
@@ -3518,6 +3526,7 @@ component IdentityScreen inherits FocusScope {
             min-height: id-bar.min-height;
             preferred-height: id-bar.preferred-height;
             if root.page.back-arrow: IconButton {
+                layer: 2;
                 x: root.rtl ? parent.width - self.width : 0px;
                 y: (parent.height - self.height) / 2;
                 glyph: Glyph.back;
@@ -3635,6 +3644,7 @@ component IdentityScreen inherits FocusScope {
                         if root.page.notice-action != "": HorizontalLayout {
                             alignment: start;
                             ActionButton {
+                                layer: 2;
                                 text: root.page.notice-action;
                                 text-button: true;
                                 target: 48px;
@@ -3795,6 +3805,7 @@ component IdentityScreen inherits FocusScope {
                     if root.page.copy-label != "": HorizontalLayout {
                         alignment: start;
                         ActionButton {
+                            layer: 2;
                             text: root.page.copy-label;
                             text-button: true;
                             target: 48px;
@@ -3847,6 +3858,7 @@ component IdentityScreen inherits FocusScope {
                 // Over 130 % the grid gives its place to a button that
                 // opens it as a full list (section 4.4).
                 if root.page.grid.length > 0 && root.large-text: ActionButton {
+                    layer: 2;
                     text: root.page.review-label;
                     target: 48px;
                     enabled-action: !root.page.held;
@@ -4054,6 +4066,7 @@ component IdentityScreen inherits FocusScope {
                 spacing: 8px;
                 alignment: end;
                 ActionButton {
+                    layer: 2;
                     text: root.page.key-delete-label;
                     target: 48px;
                     enabled-action: !root.page.held;
@@ -4071,6 +4084,7 @@ component IdentityScreen inherits FocusScope {
                     focused(k) => { root.took(k, 4, 0); }
                 }
                 ActionButton {
+                    layer: 2;
                     text: root.page.key-clear-label;
                     target: 48px;
                     enabled-action: !root.page.held;
@@ -4156,6 +4170,7 @@ component IdentityScreen inherits FocusScope {
         if root.page.secondary != "": HorizontalLayout {
             alignment: center;
             ActionButton {
+                layer: 2;
                 text: root.page.secondary;
                 text-button: !root.page.secondary-danger;
                 danger: root.page.secondary-danger;
@@ -4178,6 +4193,7 @@ component IdentityScreen inherits FocusScope {
         if root.page.tertiary != "": HorizontalLayout {
             alignment: center;
             ActionButton {
+                layer: 2;
                 text: root.page.tertiary;
                 text-button: true;
                 target: 48px;
@@ -4224,6 +4240,7 @@ component IdentityScreen inherits FocusScope {
                 min-height: max(64px, review-row.min-height);
                 preferred-height: max(64px, review-row.preferred-height);
                 IconButton {
+                    layer: 2;
                     x: root.rtl ? parent.width - self.width : 0px;
                     y: (parent.height - self.height) / 2;
                     glyph: Glyph.back;
@@ -4402,6 +4419,7 @@ component IdentityScreen inherits FocusScope {
                     spacing: 8px;
                     alignment: end;
                     ActionButton {
+                        layer: 2;
                         text: root.page.dialog-delete;
                         text-button: !root.page.dialog-danger;
                         filled: root.page.dialog-danger;
@@ -4421,6 +4439,7 @@ component IdentityScreen inherits FocusScope {
                         focused(k) => { root.took(k, 9, 0); }
                     }
                     ActionButton {
+                        layer: 2;
                         text: root.page.dialog-keep;
                         text-button: true;
                         target: 48px;
@@ -4481,11 +4500,12 @@ component NameField inherits VerticalLayout {
         input := TextInput {
             // A screen reader's set-value. Slint's own sets the text and calls
             // `edited` whatever `read-only` and `enabled` say, and beneath an
-            // open overlay too; this one writes only an editable field that no
-            // overlay covers (`Layers`), and every TextInput here declares it
+            // open overlay too; this one writes only an editable field on the
+            // layer on top (`Layers`), and every TextInput here declares it
             // (tests/compile.rs `every_accessible_action_asks_whether_it_acts`).
+            // While covered it is read-only too, so no key types into it.
             accessible-action-set-value(value) => {
-                if (!self.read-only && self.enabled && Layers.acts(false)) {
+                if (!self.read-only && self.enabled && Layers.acts(0)) {
                     self.text = value;
                     self.edited();
                 }
@@ -4498,7 +4518,7 @@ component NameField inherits VerticalLayout {
             color: Palette.on-surface;
             vertical-alignment: center;
             single-line: true;
-            read-only: root.read-only || root.inert;
+            read-only: root.read-only || root.inert || !Layers.acts(0);
             // Kept enabled while it holds focus (see the own card's
             // `own-saving`): a disabled FocusScope ignores its FocusOut.
             enabled: !root.inert || self.has-focus;
@@ -4508,7 +4528,7 @@ component NameField inherits VerticalLayout {
             edited => {
                 if (Drawn.drawable(self.text) != self.text) { self.text = Drawn.drawable(self.text); }
             }
-            accepted => { root.accepted(); }
+            accepted => { if (Layers.acts(0)) { root.accepted(); } }
             changed has-focus => {
                 if (self.has-focus) { root.focused(root.focus-key); }
             }
@@ -4593,11 +4613,13 @@ component CreateButton inherits FocusScope {
     out property <bool> progress: root.running || (root.waiting && root.late);
     accessible-role: button;
     accessible-label: Drawn.spoken(root.name != "" ? root.name : root.text);
-    // Drawn on an overlay, so it acts while one is open (`Layers`).
-    in property <bool> on-overlay;
+    // The layer it is drawn on (`Layers`): 1 on an overlay, 2 on a
+    // screen over everything.
+    in property <int> layer;
     accessible-enabled: !root.inactive;
-    accessible-action-default => { if (Layers.acts(root.on-overlay)) { root.press(); } }
+    accessible-action-default => { if (Layers.acts(root.layer)) { root.press(); } }
     key-pressed(event) => {
+        if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.press();
             return accept;
@@ -4771,7 +4793,7 @@ component PathField {
             input := TextInput {
                 // Set-value as the first TextInput here says (`NameField`).
                 accessible-action-set-value(value) => {
-                    if (!self.read-only && self.enabled && Layers.acts(false)) {
+                    if (!self.read-only && self.enabled && Layers.acts(0)) {
                         self.text = value;
                         self.edited();
                     }
@@ -4919,6 +4941,7 @@ component ProposalCard inherits Rectangle {
     focus-on-click: false;
     focus-on-tab-navigation: false;
     key-pressed(event) => {
+        if (!Layers.acts(0)) { return reject; }
         if (!root.card.answered
             && (event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift))) {
             root.menu(false, true);
@@ -5207,11 +5230,13 @@ component OpenRow inherits FocusScope {
     callback pressed();
     callback focused(string);
     accessible-role: button;
-    // Drawn on an overlay, so it acts while one is open (`Layers`).
-    in property <bool> on-overlay;
+    // The layer it is drawn on (`Layers`): 1 on an overlay, 2 on a
+    // screen over everything.
+    in property <int> layer;
     accessible-label: Drawn.spoken(root.detail == "" ? root.text : root.text + ", " + root.detail);
-    accessible-action-default => { if (Layers.acts(root.on-overlay)) { root.pressed(); } }
+    accessible-action-default => { if (Layers.acts(root.layer)) { root.pressed(); } }
     key-pressed(event) => {
+        if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.pressed();
             return accept;
@@ -7272,27 +7297,28 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Whether a modal overlay is open: the one list of them, which
-    // `Layers.covered` reads (identities.slint) and every accessible
-    // action beneath asks, so a new overlay is added here and nowhere
-    // else. Each is drawn over a scrim -- the menus' is transparent -- that
-    // stops the pointer, while what lies under it stays in the
-    // accessibility tree (tests/covered.rs). The wide Join page alone:
-    // a narrow one is a page in the pane's place. Left out while a
-    // screen drawn over the overlays shows, the identity screen, the
-    // transition to another identity or the viewfinder, whose own
-    // controls ask the same and must act.
-    out property <bool> overlay-open: !root.identity-active && !root.id-transition.shown
-        && !root.viewfinder-open
-        && (root.menu-open || root.details-open || root.chats-menu-open || root.share-open
-            || (root.own-menu-open && root.own-overflow-shown)
-            || (root.contact-menu-open && root.cards-page == CardsPage.contact)
-            || root.row-menu >= 0 || root.card-menu >= 0
-            || root.id-remove.open || root.id-replace.open || root.id-switcher.open
-            || (root.trust-page && root.has-pending)
-            || (root.join-page.open && !root.narrow)
-            || root.move-dialog.open || root.leave-dialog.open
-            || root.own-discard-open || root.migrated-open);
+    // Whether a modal overlay, layer 1, is open: the one list of them, so
+    // a new overlay is added here and nowhere else. Each is drawn over a
+    // scrim -- the menus' is transparent -- that stops the pointer, while
+    // what lies under it stays in the accessibility tree
+    // (tests/covered.rs). The wide Join page alone: a narrow one is a page
+    // in the pane's place.
+    out property <bool> overlay-open: root.menu-open || root.details-open || root.chats-menu-open
+        || root.share-open
+        || (root.own-menu-open && root.own-overflow-shown)
+        || (root.contact-menu-open && root.cards-page == CardsPage.contact)
+        || root.row-menu >= 0 || root.card-menu >= 0
+        || root.id-remove.open || root.id-replace.open || root.id-switcher.open
+        || (root.trust-page && root.has-pending)
+        || (root.join-page.open && !root.narrow)
+        || root.move-dialog.open || root.leave-dialog.open
+        || root.own-discard-open || root.migrated-open;
+    // The layer on top, which `Layers.top` reads (identities.slint): 2
+    // while a screen drawn over everything shows -- the identity screen,
+    // the transition to another identity, the viewfinder, each after the
+    // overlays below -- else 1 while an overlay is open, else 0, the panes.
+    out property <int> top-layer: root.identity-active || root.id-transition.shown
+        || root.viewfinder-open ? 2 : root.overlay-open ? 1 : 0;
     // The window's content: a Tab anywhere in it is keyboard use
     // (KeyboardScope). A press on no control focuses nothing, as before.
     KeyboardScope {
@@ -7308,7 +7334,7 @@ export component AppWindow inherits Window {
         peers-copy := TextInput {
             // Set-value as the first TextInput here says (`NameField`).
             accessible-action-set-value(value) => {
-                if (!self.read-only && self.enabled && Layers.acts(false)) {
+                if (!self.read-only && self.enabled && Layers.acts(0)) {
                     self.text = value;
                     self.edited();
                 }
@@ -7650,8 +7676,9 @@ export component AppWindow inherits Window {
                     accessible-description: Drawn.spoken(row.description);
                     accessible-item-selectable: true;
                     accessible-item-selected: self.shown-selected;
-                    accessible-action-default => { if (Layers.acts(false)) { root.choose(row.handle); } }
+                    accessible-action-default => { if (Layers.acts(0)) { root.choose(row.handle); } }
                     key-pressed(event) => {
+                        if (!Layers.acts(0)) { return reject; }
                         if (event.text == Key.Return || event.text == " ") {
                             root.choose(row.handle);
                             return accept;
@@ -7999,7 +8026,7 @@ export component AppWindow inherits Window {
                     own-id-input := TextInput {
                         // Set-value as the first TextInput here says (`NameField`).
                         accessible-action-set-value(value) => {
-                            if (!self.read-only && self.enabled && Layers.acts(false)) {
+                            if (!self.read-only && self.enabled && Layers.acts(0)) {
                                 self.text = value;
                                 self.edited();
                             }
@@ -8088,11 +8115,12 @@ export component AppWindow inherits Window {
                         entry := TextInput {
                             // Set-value as the first TextInput here says (`NameField`).
                             accessible-action-set-value(value) => {
-                                if (!self.read-only && self.enabled && Layers.acts(false)) {
+                                if (!self.read-only && self.enabled && Layers.acts(0)) {
                                     self.text = value;
                                     self.edited();
                                 }
                             }
+                            read-only: !Layers.acts(0);
                             x: 16px;
                             width: parent.width - 32px;
                             height: self.preferred-height;
@@ -8201,7 +8229,7 @@ export component AppWindow inherits Window {
                             peer-input := TextInput {
                                 // Set-value as the first TextInput here says (`NameField`).
                                 accessible-action-set-value(value) => {
-                                    if (!self.read-only && self.enabled && Layers.acts(false)) {
+                                    if (!self.read-only && self.enabled && Layers.acts(0)) {
                                         self.text = value;
                                         self.edited();
                                     }
@@ -8260,6 +8288,7 @@ export component AppWindow inherits Window {
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
                 key-pressed(event) => {
+                    if (!Layers.acts(0)) { return reject; }
                     if (event.text == Key.Escape && root.peers-add-open) {
                         root.peers-add-closed();
                         return accept;
@@ -8392,7 +8421,7 @@ export component AppWindow inherits Window {
                         if root.peers-show-open && root.show-code-shown: TextInput {
                             // Set-value as the first TextInput here says (`NameField`).
                             accessible-action-set-value(value) => {
-                                if (!self.read-only && self.enabled && Layers.acts(false)) {
+                                if (!self.read-only && self.enabled && Layers.acts(0)) {
                                     self.text = value;
                                     self.edited();
                                 }
@@ -8769,7 +8798,7 @@ export component AppWindow inherits Window {
                             address-input := TextInput {
                                 // Set-value as the first TextInput here says (`NameField`).
                                 accessible-action-set-value(value) => {
-                                    if (!self.read-only && self.enabled && Layers.acts(false)) {
+                                    if (!self.read-only && self.enabled && Layers.acts(0)) {
                                         self.text = value;
                                         self.edited();
                                     }
@@ -8788,7 +8817,7 @@ export component AppWindow inherits Window {
                                 text <=> root.address-text;
                                 // Held while its add is on its way (the model
                                 // takes no edit then either).
-                                read-only: root.peers-add-busy;
+                                read-only: root.peers-add-busy || !Layers.acts(0);
                                 accessible-label: Drawn.spoken(root.address-field-label);
                                 edited => {
                                     if (Drawn.drawable(self.text) != self.text) { self.text = Drawn.drawable(self.text); }
@@ -9091,6 +9120,7 @@ export component AppWindow inherits Window {
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
                 key-pressed(event) => {
+                    if (!Layers.acts(0)) { return reject; }
                     if (event.text == Key.Escape && root.handle-back()) {
                         return accept;
                     }
@@ -10974,8 +11004,9 @@ export component AppWindow inherits Window {
                                 bubble-column.absolute-position.x, bubble-column.absolute-position.y,
                                 bubble-column.width, bubble-column.height);
                         }
-                        accessible-action-default => { if (Layers.acts(false)) { self.open-menu(); } }
+                        accessible-action-default => { if (Layers.acts(0)) { self.open-menu(); } }
                         key-pressed(event) => {
+                            if (!Layers.acts(0)) { return reject; }
                             if (row.has-menu && (event.text == Key.Return || event.text == Key.Menu
                                 || (event.text == Key.F10 && event.modifiers.shift))) {
                                 self.open-menu();
@@ -11785,11 +11816,12 @@ export component AppWindow inherits Window {
                                 input := TextInput {
                                     // Set-value as the first TextInput here says (`NameField`).
                                     accessible-action-set-value(value) => {
-                                        if (!self.read-only && self.enabled && Layers.acts(false)) {
+                                        if (!self.read-only && self.enabled && Layers.acts(0)) {
                                             self.text = value;
                                             self.edited();
                                         }
                                     }
+                                    read-only: !Layers.acts(0);
                                     width: parent.width;
                                     height: self.preferred-height;
                                     vertical-alignment: center;
@@ -11863,6 +11895,7 @@ export component AppWindow inherits Window {
                     focus-on-click: false;
                     focus-on-tab-navigation: false;
                     key-pressed(event) => {
+                        if (!Layers.acts(0)) { return reject; }
                         if (event.text == Key.Escape) {
                             root.reader-close();
                             return accept;
@@ -12068,6 +12101,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             key-pressed(event) => {
+                                if (!Layers.acts(0)) { return reject; }
                                 if (FocusMode.navigates(event)) {
                                     let back = event.text == Key.Backtab || event.modifiers.shift;
                                     if (self.has-focus) {
@@ -12320,6 +12354,7 @@ export component AppWindow inherits Window {
             focus-on-tab-navigation: false;
             // Escape is Back: Not now.
             key-pressed(event) => {
+                if (!Layers.acts(0)) { return reject; }
                 if (event.text == Key.Escape) {
                     root.connect-leave();
                     return accept;
@@ -12526,7 +12561,7 @@ export component AppWindow inherits Window {
                 // the one item that adds a row to the list the menu sits
                 // over (channel join section 4). Its page takes focus.
                 MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.join-channel-label;
                     focus-key: "app-join";
                     first: true;
@@ -12539,7 +12574,7 @@ export component AppWindow inherits Window {
                     focused(k) => { root.focus-id = k; }
                 }
                 MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.trust-heading;
                     focus-key: "app-trust";
                     rtl: root.rtl;
@@ -12553,7 +12588,7 @@ export component AppWindow inherits Window {
                 // After Trust (section 4): the addresses are their own
                 // decision, apart from trust.
                 MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.peers-title;
                     focus-key: "app-peers";
                     rtl: root.rtl;
@@ -12566,7 +12601,7 @@ export component AppWindow inherits Window {
                 }
                 // After Peers (design section 4): the contacts, then the card.
                 MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.contacts-title;
                     focus-key: "app-contacts";
                     rtl: root.rtl;
@@ -12581,7 +12616,7 @@ export component AppWindow inherits Window {
                 // identities, whose row of the identity in front is its
                 // card (cards section 4).
                 MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.id-listed ? root.identities-title : root.own-card-title;
                     focus-key: "app-own-card";
                     rtl: root.rtl;
@@ -12637,7 +12672,7 @@ export component AppWindow inherits Window {
                 // One item a line, in the model's order; a disabled one
                 // dimmed, a stop that chooses nothing.
                 for item[i] in root.own-overflow: MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: item.text;
                     focus-key: "own-" + item.key;
                     enabled-action: item.enabled;
@@ -12694,7 +12729,7 @@ export component AppWindow inherits Window {
                 padding-top: 8px;
                 padding-bottom: 8px;
                 MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.delete-contact-label;
                     focus-key: "contact-delete";
                     first: true;
@@ -12738,6 +12773,7 @@ export component AppWindow inherits Window {
             height: min(remove-lines.preferred-height + remove-buttons.preferred-height + 64px,
                 root.height - 48px);
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     if (!root.id-remove.running) { root.id-remove-cancel(); }
                     return accept;
@@ -12833,7 +12869,7 @@ export component AppWindow inherits Window {
                     remove-buttons := VerticalLayout {
                         spacing: 8px;
                         ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             // Out of the Tab order while Remove runs (F29).
                             enabled: !root.id-remove.running;
                             enabled-action: !root.id-remove.running;
@@ -12848,7 +12884,7 @@ export component AppWindow inherits Window {
                             focused(k) => { root.focus-id = k; }
                         }
                         remove-confirm := CreateButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.id-remove.remove;
                             name: root.id-remove.remove-name;
                             danger: true;
@@ -12890,6 +12926,7 @@ export component AppWindow inherits Window {
             height: min(replace-lines.preferred-height + replace-buttons.preferred-height + 64px,
                 root.height - 48px);
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     root.id-replace-cancel();
                     return accept;
@@ -12958,7 +12995,7 @@ export component AppWindow inherits Window {
                     replace-buttons := VerticalLayout {
                         spacing: 8px;
                         ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.id-replace.cancel;
                             text-button: true;
                             wraps: true;
@@ -12970,7 +13007,7 @@ export component AppWindow inherits Window {
                             focused(k) => { root.focus-id = k; }
                         }
                         replace-confirm := CreateButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.id-replace.confirm;
                             danger: root.id-replace.danger;
                             reduced-motion: root.reduced-motion;
@@ -13031,7 +13068,7 @@ export component AppWindow inherits Window {
                 padding-top: 8px;
                 padding-bottom: 8px;
                 if root.hide-conversation-shown: MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.hide-conversation-label;
                     detail: root.header-title;
                     focus-key: "hide-conversation";
@@ -13048,7 +13085,7 @@ export component AppWindow inherits Window {
                 // Above Details (design section 4), in a direct conversation
                 // only.
                 if root.share-offered: MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.share-label;
                     focus-key: "share-card";
                     first: !root.hide-conversation-shown;
@@ -13062,7 +13099,7 @@ export component AppWindow inherits Window {
                     focused(k) => { root.focus-id = k; }
                 }
                 MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.details-label;
                     focus-key: "details";
                     first: !root.hide-conversation-shown && !root.share-offered;
@@ -13078,7 +13115,7 @@ export component AppWindow inherits Window {
                 // where no stored join stands for the channel (channel join
                 // section 7.1). Its dialog takes focus once counted.
                 if root.leave-offered: MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.leave-label;
                     detail: root.header-title;
                     focus-key: "leave-channel";
@@ -13126,7 +13163,7 @@ export component AppWindow inherits Window {
                 padding-top: 8px;
                 padding-bottom: 8px;
                 for action in root.row-menu-actions: MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: action.text;
                     detail: root.row-menu-detail;
                     iconed: true;
@@ -13150,7 +13187,7 @@ export component AppWindow inherits Window {
                 // row has none of the three: it has no markdown source
                 // (contact-cards 5.5), so its menu passes none.
                 if root.row-menu-cut: MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.open-whole-label;
                     detail: root.row-menu-detail;
                     iconed: true;
@@ -13167,7 +13204,7 @@ export component AppWindow inherits Window {
                     focused(k) => { root.focus-id = k; }
                 }
                 if root.row-menu-source != "": MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.copy-message-label;
                     detail: root.row-menu-detail;
                     iconed: true;
@@ -13186,7 +13223,7 @@ export component AppWindow inherits Window {
                     focused(k) => { root.focus-id = k; }
                 }
                 if root.row-menu-source != "": MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.row-menu-source;
                     detail: root.row-menu-detail;
                     iconed: true;
@@ -13235,7 +13272,7 @@ export component AppWindow inherits Window {
                 padding-top: 8px;
                 padding-bottom: 8px;
                 if !root.card-menu-row.closes && root.card-menu-row.accept-offered: MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.card-menu-row.accept;
                     detail: root.card-menu-row.full-name;
                     iconed: true;
@@ -13253,7 +13290,7 @@ export component AppWindow inherits Window {
                 }
                 // Close, in case S, is Decline's answer under Accept's label.
                 MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.card-menu-row.closes ? root.card-menu-row.accept : root.card-menu-row.decline;
                     detail: root.card-menu-row.full-name;
                     iconed: true;
@@ -13270,7 +13307,7 @@ export component AppWindow inherits Window {
                     focused(k) => { root.focus-id = k; }
                 }
                 MenuItem {
-                    on-overlay: true;
+                    layer: 1;
                     text: root.card-menu-row.copy;
                     detail: root.card-menu-row.peer;
                     iconed: true;
@@ -13313,6 +13350,7 @@ export component AppWindow inherits Window {
             width: min(root.width - 48px, 560px);
             height: pending-box.preferred-height;
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     root.trust-cancel();
                     return accept;
@@ -13355,7 +13393,7 @@ export component AppWindow inherits Window {
                     Rectangle {
                         height: max(trust-cancel-button.min-height, trust-confirm-button.min-height);
                         trust-cancel-button := ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             x: root.rtl ? trust-confirm-button.width + 8px : parent.width - trust-confirm-button.width - 8px - self.width;
                             y: 0px;
                             width: self.min-width;
@@ -13372,7 +13410,7 @@ export component AppWindow inherits Window {
                             init => { self.focus(); }
                         }
                         trust-confirm-button := ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             x: root.rtl ? 0px : parent.width - self.width;
                             y: 0px;
                             width: self.min-width;
@@ -13421,6 +13459,7 @@ export component AppWindow inherits Window {
             // The last stop: Join, or JoinLimit in its place.
             property <string> last-stop: root.join-page.limit != "" ? "join-limit" : "join-action";
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     if (root.join-page.closes) { root.join-close(); }
                     return accept;
@@ -13460,7 +13499,7 @@ export component AppWindow inherits Window {
                         min-height: max(64px, join-row.min-height);
                         preferred-height: max(64px, join-row.preferred-height);
                         IconButton {
-                            on-overlay: true;
+                            layer: 1;
                             x: root.rtl ? parent.width - self.width : 0px;
                             y: (parent.height - self.height) / 2;
                             glyph: Glyph.back;
@@ -13551,9 +13590,9 @@ export component AppWindow inherits Window {
                                         : join-input.has-focus ? Palette.primary : Palette.outline;
                                     border-radius: 4px;
                                     join-input := TextInput {
-                                        // Set-value as `NameField` says; on the Join page, an overlay.
+                                        // Set-value as `NameField` says; on the Join page, layer 1.
                                         accessible-action-set-value(value) => {
-                                            if (!self.read-only && self.enabled && Layers.acts(true)) {
+                                            if (!self.read-only && self.enabled && Layers.acts(1)) {
                                                 self.text = value;
                                                 self.edited();
                                             }
@@ -13568,7 +13607,7 @@ export component AppWindow inherits Window {
                                         color: Palette.on-surface;
                                         vertical-alignment: center;
                                         text <=> root.join-field;
-                                        read-only: root.join-page.read-only;
+                                        read-only: root.join-page.read-only || !Layers.acts(1);
                                         accessible-label: Drawn.spoken(root.join-page.field-label);
                                         accessible-description: Drawn.spoken(root.join-page.needed != "" ? root.join-page.needed : root.join-page.refusal);
                                         edited => {
@@ -13576,7 +13615,7 @@ export component AppWindow inherits Window {
                                             root.join-edited(self.text);
                                         }
                                         // Enter presses Join (section 5).
-                                        accepted => { root.join-pressed(); }
+                                        accepted => { if (Layers.acts(1)) { root.join-pressed(); } }
                                         changed has-focus => {
                                             if (self.has-focus) {
                                                 root.focus-id = "join-field";
@@ -13653,7 +13692,7 @@ export component AppWindow inherits Window {
                             if root.join-page.limit == "": HorizontalLayout {
                                 alignment: end;
                                 CreateButton {
-                                    on-overlay: true;
+                                    layer: 1;
                                     text: root.join-page.join;
                                     name: root.join-page.join-name;
                                     running: root.join-page.running;
@@ -13717,6 +13756,7 @@ export component AppWindow inherits Window {
                 }
             }
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     root.move-cancel(root.move-dialog.id);
                     return accept;
@@ -13782,7 +13822,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             for row[i] in root.move-dialog.rows: OpenRow {
-                                on-overlay: true;
+                                layer: 1;
                                 text: row.title;
                                 detail: row.routes;
                                 has-photo: row.has-photo;
@@ -13804,7 +13844,7 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         alignment: end;
                         move-picker-cancel := ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.move-dialog.cancel;
                             text-button: true;
                             target: 48px;
@@ -13839,6 +13879,7 @@ export component AppWindow inherits Window {
                 }
             }
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     if (!root.move-dialog.pressed) { root.move-cancel(root.move-dialog.id); }
                     return accept;
@@ -13926,7 +13967,7 @@ export component AppWindow inherits Window {
                     move-confirm-buttons := VerticalLayout {
                         spacing: 8px;
                         ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             enabled: !root.move-dialog.pressed;
                             enabled-action: !root.move-dialog.pressed;
                             text: root.move-dialog.cancel;
@@ -13940,7 +13981,7 @@ export component AppWindow inherits Window {
                             focused(k) => { root.focus-id = k; }
                         }
                         move-confirm-button := CreateButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.move-dialog.move-label;
                             running: root.move-dialog.pressed;
                             inactive: root.move-dialog.pressed;
@@ -13983,6 +14024,7 @@ export component AppWindow inherits Window {
             height: min(leave-lines.preferred-height + leave-buttons.preferred-height + 64px,
                 root.height - 48px);
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     if (!root.leave-dialog.running) { root.leave-cancel(); }
                     return accept;
@@ -14055,7 +14097,7 @@ export component AppWindow inherits Window {
                     leave-buttons := VerticalLayout {
                         spacing: 8px;
                         ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             // Out of the Tab order while Leave runs (F12).
                             enabled: !root.leave-dialog.running;
                             enabled-action: !root.leave-dialog.running;
@@ -14070,7 +14112,7 @@ export component AppWindow inherits Window {
                             focused(k) => { root.focus-id = k; }
                         }
                         leave-confirm := CreateButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.leave-dialog.leave;
                             name: root.leave-dialog.leave-name;
                             danger: true;
@@ -14101,6 +14143,7 @@ export component AppWindow inherits Window {
             width: min(root.width - 48px, 560px);
             height: details-box.preferred-height;
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     root.close-menu();
                     return accept;
@@ -14132,7 +14175,7 @@ export component AppWindow inherits Window {
             copy-source := TextInput {
                 // Set-value as the first TextInput here says (`NameField`).
                 accessible-action-set-value(value) => {
-                    if (!self.read-only && self.enabled && Layers.acts(false)) {
+                    if (!self.read-only && self.enabled && Layers.acts(0)) {
                         self.text = value;
                         self.edited();
                     }
@@ -14216,7 +14259,7 @@ export component AppWindow inherits Window {
                         alignment: end;
                         spacing: 8px;
                         details-close := ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.close-label;
                             text-button: true;
                             target: 48px;
@@ -14225,7 +14268,7 @@ export component AppWindow inherits Window {
                             focused(k) => { root.focus-id = k; }
                         }
                         details-copy := ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.details-copy-label;
                             text-button: true;
                             target: 48px;
@@ -14269,6 +14312,7 @@ export component AppWindow inherits Window {
             width: min(root.width - 48px, 560px);
             height: discard-box.preferred-height;
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     root.keep-editing();
                     return accept;
@@ -14317,7 +14361,7 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         spacing: 8px;
                         discard-confirm := ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.discard-label;
                             detail: root.discard-title;
                             text-button: true;
@@ -14328,7 +14372,7 @@ export component AppWindow inherits Window {
                             focused(k) => { root.focus-id = k; }
                         }
                         discard-keep := ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.keep-editing-label;
                             filled: true;
                             wraps: true;
@@ -14371,6 +14415,7 @@ export component AppWindow inherits Window {
             width: min(root.width - 32px, 560px);
             height: min(root.height - 32px, migrated-box.preferred-height);
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     root.close-migrated();
                     return accept;
@@ -14457,7 +14502,7 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         alignment: end;
                         migrated-ok := ActionButton {
-                            on-overlay: true;
+                            layer: 1;
                             text: root.migrated-ok-label;
                             text-button: true;
                             target: 48px;
@@ -14494,6 +14539,7 @@ export component AppWindow inherits Window {
             height: min(share-body.preferred-height + 48px - 2 * FocusMode.ring-reach,
                 root.height - 48px);
             key-pressed(event) => {
+                if (!Layers.acts(1)) { return reject; }
                 if (event.text == Key.Escape) {
                     root.close-share();
                     return accept;
@@ -14770,7 +14816,7 @@ export component AppWindow inherits Window {
                             share-actions := VerticalLayout {
                                 spacing: 8px;
                                 share-cancel := ActionButton {
-                                    on-overlay: true;
+                                    layer: 1;
                                     text: root.cards-cancel-label;
                                     text-button: true;
                                     wraps: true;
@@ -14787,7 +14833,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 if share.named: ActionButton {
-                                    on-overlay: true;
+                                    layer: 1;
                                     text: root.share-edit-label;
                                     text-button: true;
                                     wraps: true;
@@ -14807,7 +14853,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 if share.keyed: share-open-card := ActionButton {
-                                    on-overlay: true;
+                                    layer: 1;
                                     text: root.share-open-card-label;
                                     filled: true;
                                     wraps: true;
@@ -14825,7 +14871,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 if share.nameless: ActionButton {
-                                    on-overlay: true;
+                                    layer: 1;
                                     text: root.share-create-label;
                                     filled: true;
                                     wraps: true;
@@ -14846,7 +14892,7 @@ export component AppWindow inherits Window {
                                 // (`share-made`); while the Share runs a press
                                 // asks nothing, which Rust refuses as well.
                                 if share.named && root.share-action != "": ActionButton {
-                                    on-overlay: true;
+                                    layer: 1;
                                     text: root.share-action;
                                     name: share.late ? root.share-sending-label : "";
                                     progress: share.late;
@@ -14880,7 +14926,7 @@ export component AppWindow inherits Window {
         proposal-copy := TextInput {
             // Set-value as the first TextInput here says (`NameField`).
             accessible-action-set-value(value) => {
-                if (!self.read-only && self.enabled && Layers.acts(false)) {
+                if (!self.read-only && self.enabled && Layers.acts(0)) {
                     self.text = value;
                     self.edited();
                 }
@@ -14902,6 +14948,7 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
             key-pressed(event) => {
+                if (!Layers.acts(2)) { return reject; }
                 if (event.text == Key.Escape) {
                     root.peers-scanner-closed();
                     return accept;
@@ -14944,6 +14991,7 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     alignment: end;
                     close-scanner := IconButton {
+                        layer: 2;
                         glyph: Glyph.cancel;
                         label: root.close-scanner-label;
                         ink: #ffffff;
@@ -15222,7 +15270,7 @@ export component RefusalWindow inherits Window {
                             path-input := TextInput {
                                 // Set-value as the first TextInput here says (`NameField`).
                                 accessible-action-set-value(value) => {
-                                    if (!self.read-only && self.enabled && Layers.acts(false)) {
+                                    if (!self.read-only && self.enabled && Layers.acts(0)) {
                                         self.text = value;
                                         self.edited();
                                     }

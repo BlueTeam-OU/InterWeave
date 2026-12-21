@@ -77,7 +77,7 @@ use std::time::Duration;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use interweave_human_chat_protocol::{Card, HumanChatV2, MessageKind};
 use interweave_human_client_api::{
-    ClientEvent, Origin, Received, SessionState, TrustList, TrustRow,
+    AddressList, ClientEvent, Origin, Received, SessionState, TrustList, TrustRow,
 };
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
@@ -86,7 +86,7 @@ use interweave_human_ui_model::{
     Proposal, ProposalContext, RouteView, RuntimeHost, UiModel, UiText, ValueChanges, isolated,
     placeholder_en,
 };
-use interweave_human_ui_slint::{CardsPage, View, ViewEvent};
+use interweave_human_ui_slint::{CardsPage, IdentityInput, IdentityPage, View, ViewEvent};
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 use slint::platform::PointerEventButton;
@@ -297,7 +297,10 @@ fn focus(view: &View) -> String {
 fn layers(view: &View) -> Vec<(&'static str, String)> {
     let w = view.window();
     vec![
+        ("top-layer", w.get_top_layer().to_string()),
         ("overlay-open", w.get_overlay_open().to_string()),
+        ("identity-active", w.get_identity_active().to_string()),
+        ("viewfinder-open", w.get_viewfinder_open().to_string()),
         ("menu-open", w.get_menu_open().to_string()),
         ("details-open", w.get_details_open().to_string()),
         ("chats-menu-open", w.get_chats_menu_open().to_string()),
@@ -376,8 +379,8 @@ fn assert_inert_beneath(
     let _ = drain(view, model);
     assert!(open(view), "{what}: control: the overlay is open");
     assert!(
-        view.window().get_overlay_open(),
-        "{what}: control: overlay-open says so"
+        view.window().get_top_layer() > 0,
+        "{what}: control: top-layer says a layer covers the panes"
     );
     assert!(
         holds_a_chats_row(view, under),
@@ -462,7 +465,7 @@ fn with_no_overlay_the_walk_acts() {
         reached += 1;
         walk(std::slice::from_ref(e));
         for _ in 0..4 {
-            if view.window().get_overlay_open() {
+            if view.window().get_top_layer() > 0 {
                 let _ = view.back();
                 slint::platform::update_timers_and_animations();
             }
@@ -1326,5 +1329,312 @@ fn an_inert_name_field_refuses_a_set_value() {
         view.window().get_own_given(),
         "Bianca",
         "control: an editable field takes it"
+    );
+}
+
+// --- the screens drawn over everything ------------------------------------
+
+/// Every identity-page input the view hands the root, recorded.
+fn record_identity(view: &View) -> std::rc::Rc<std::cell::RefCell<Vec<IdentityInput>>> {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = std::rc::Rc::clone(&seen);
+    view.on_identity(move |input| log.borrow_mut().push(input));
+    seen
+}
+
+/// An identity page with an enabled primary, Continue.
+fn identity_page_shown() -> IdentityPage {
+    IdentityPage {
+        primary: "Continue".into(),
+        primary_enabled: true,
+        ..IdentityPage::default()
+    }
+}
+
+/// The identity screen over the panes, nothing else open: no Chats row
+/// or pane control acts beneath it, and its own Continue does.
+#[test]
+fn nothing_acts_beneath_the_identity_screen() {
+    let mut view = view();
+    let mut model = populated();
+    let inputs = record_identity(&view);
+    let _ = drain(&mut view, &mut model);
+    let under = everything(&view);
+    view.show_identity(Some(identity_page_shown()));
+    settle();
+    let open = |v: &View| v.window().get_identity_active();
+    assert_eq!(view.window().get_top_layer(), 2, "control: layer 2 on top");
+    assert_inert_beneath(&mut view, &mut model, &under, open, "identity screen");
+    assert!(inputs.borrow().is_empty(), "no identity input beneath");
+
+    press(&view, "Continue");
+    assert_eq!(
+        *inputs.borrow(),
+        [IdentityInput::Primary],
+        "its own Continue acts"
+    );
+}
+
+/// The identity screen coming up over an open share sheet: the sheet's
+/// own controls, beneath it now, do nothing, nor does anything under the
+/// sheet.
+#[test]
+fn nothing_acts_on_an_overlay_beneath_the_identity_screen() {
+    let mut view = view();
+    let mut model = populated();
+    let inputs = record_identity(&view);
+    open_conversation(&mut view, &mut model, P);
+    press(&view, text(UiText::MoreOptions));
+    ElementHandle::find_by_accessible_label(view.window(), text(UiText::ShareCard))
+        .find(|e| e.type_name().as_deref() == Some("MenuItem"))
+        .expect("the overflow's Share a card")
+        .invoke_accessible_default_action();
+    let _ = drain(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "control: the sheet is up");
+    let under = everything(&view);
+    assert!(
+        under
+            .iter()
+            .any(|e| e.accessible_label().as_deref() == Some(text(UiText::ShareCardAction))),
+        "control: the sheet's Share is in the walk"
+    );
+    view.show_identity(Some(identity_page_shown()));
+    settle();
+    let open = |v: &View| v.window().get_identity_active() && v.window().get_share_open();
+    assert_inert_beneath(
+        &mut view,
+        &mut model,
+        &under,
+        open,
+        "share sheet under the identity screen",
+    );
+    assert!(inputs.borrow().is_empty(), "no identity input beneath");
+}
+
+/// The viewfinder over Peers' add page: nothing beneath acts, and its
+/// Close does.
+#[test]
+fn nothing_acts_beneath_the_viewfinder() {
+    let mut view = view();
+    view.camera_hook(|_| {});
+    let mut model = populated();
+    let _ = drain(&mut view, &mut model);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::PeersTitle));
+    let _ = drain(&mut view, &mut model);
+    model.trust_settings_mut().read(Ok(TrustList {
+        local_peer: Some(peer(R)),
+        allowed: vec![TrustRow::configured(peer(P))],
+    }));
+    model.addresses_read(Ok(AddressList::default()));
+    view.render(&model);
+    settle();
+    press(&view, text(UiText::AddAddress));
+    let _ = drain(&mut view, &mut model);
+    view.offer_scans(true, false, false);
+    view.render(&model);
+    settle();
+    let under = everything(&view);
+    press(&view, text(UiText::ScanCode));
+    let _ = drain(&mut view, &mut model);
+    let open = |v: &View| v.window().get_viewfinder_open();
+    assert_eq!(view.window().get_top_layer(), 2, "control: layer 2 on top");
+    assert_inert_beneath(&mut view, &mut model, &under, open, "viewfinder");
+
+    press(&view, text(UiText::CloseScanner));
+    let _ = drain(&mut view, &mut model);
+    assert!(!open(&view), "Close closes it");
+}
+
+// --- keys after a focus beneath -----------------------------------------------
+
+/// Focus moved to `key` as a focus request moves it -- the route the
+/// testing backend allows to AT-SPI's Focus action, which can put focus
+/// beneath a scrim -- then Return and Space through the window.
+fn focus_and_press(view: &View, key: &str) {
+    let w = view.window();
+    w.set_focus_target(key.into());
+    w.set_focus_seq(w.get_focus_seq() + 1);
+    slint::platform::update_timers_and_animations();
+    for k in [
+        slint::platform::Key::Return.into(),
+        slint::SharedString::from(" "),
+    ] {
+        w.window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: k.clone() });
+        w.window()
+            .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: k });
+    }
+    slint::platform::update_timers_and_animations();
+}
+
+/// Text typed into whatever holds focus, a key at a time, then Return.
+fn type_into_focus(view: &View, typed: &str) {
+    let w = view.window().window();
+    for c in typed.chars() {
+        let k: slint::SharedString = c.to_string().into();
+        w.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: k.clone() });
+        w.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: k });
+    }
+    let k: slint::SharedString = slint::platform::Key::Return.into();
+    w.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: k.clone() });
+    w.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: k });
+    slint::platform::update_timers_and_animations();
+}
+
+/// Everything handed to the root since the last take, as debug text.
+fn handed(view: &mut View, model: &UiModel) -> Vec<String> {
+    settle();
+    let mut out: Vec<String> = view
+        .take_events(model)
+        .iter()
+        .map(|e| format!("{e:?}"))
+        .collect();
+    out.extend(
+        view.take_identity_intents()
+            .iter()
+            .map(|e| format!("{e:?}")),
+    );
+    out
+}
+
+/// With focus beneath an open overlay, Return and Space on a Chats row, a
+/// trust row's Remove trust and the composer, and letters typed into the
+/// composer, reach nothing: each control's own key handler and a field's
+/// typing ask `Layers.acts` as its accessible action does. The control is
+/// the same keys with no overlay open, which choose the row and remove.
+/// Mutations (as run): the Chats row's key guard dropped fails "Chats
+/// row under the sheet"; `ActionButton`'s fails "Remove trust under the
+/// dialog"; the composer's `read-only` while covered dropped fails "the
+/// composer keeps its text".
+#[test]
+fn no_key_acts_beneath_an_overlay() {
+    // The control: no overlay, the row's keys choose it.
+    let mut view = view();
+    let mut model = populated();
+    let _ = drain(&mut view, &mut model);
+    let row = |view: &View, n: usize| {
+        view.window()
+            .get_conversations()
+            .row_data(n)
+            .expect("a row")
+            .handle
+    };
+    let q = row(&view, 1);
+    focus_and_press(&view, &format!("c:{q}"));
+    let got = handed(&mut view, &model);
+    assert!(
+        got.iter().any(|h| h.contains("MarkRead")),
+        "control: Return on a row with nothing open chooses it: {got:?}"
+    );
+
+    // The share sheet over P's conversation.
+    let mut view = crate::view();
+    let mut model = populated();
+    open_conversation(&mut view, &mut model, P);
+    let composer = ElementQuery::from_root(view.window())
+        .match_accessible_role(AccessibleRole::TextInput)
+        .find_all()
+        .into_iter()
+        .find(|e| e.accessible_read_only() == Some(false))
+        .expect("the composer");
+    press(&view, text(UiText::MoreOptions));
+    ElementHandle::find_by_accessible_label(view.window(), text(UiText::ShareCard))
+        .find(|e| e.type_name().as_deref() == Some("MenuItem"))
+        .expect("the overflow's Share a card")
+        .invoke_accessible_default_action();
+    let _ = drain(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "control: the sheet is up");
+    let header = view.window().get_header_title();
+    let rows = view.window().get_conversations();
+    let other = (0..rows.row_count())
+        .filter_map(|n| rows.row_data(n))
+        .find(|r| !r.selected)
+        .expect("the row not open")
+        .handle;
+    focus_and_press(&view, &format!("c:{other}"));
+    assert_eq!(
+        view.window().get_focus_id(),
+        format!("conversation:{other}"),
+        "the premise: focus beneath"
+    );
+    assert!(
+        handed(&mut view, &model).is_empty(),
+        "Chats row under the sheet"
+    );
+    assert_eq!(
+        view.window().get_header_title(),
+        header,
+        "no other conversation"
+    );
+    assert!(view.window().get_share_open(), "the sheet stays");
+
+    assert_eq!(
+        composer.accessible_read_only(),
+        Some(true),
+        "the composer is read-only while covered"
+    );
+    focus_and_press(&view, "composer");
+    assert_eq!(
+        view.window().get_focus_id(),
+        "composer",
+        "the premise: focus beneath"
+    );
+    type_into_focus(&view, "x");
+    assert_eq!(
+        composer.accessible_value().unwrap_or_default().as_str(),
+        "",
+        "the composer keeps its text"
+    );
+    assert!(
+        handed(&mut view, &model).is_empty(),
+        "the composer under the sheet"
+    );
+
+    // The trust dialog over the trust page: Remove trust beneath.
+    let mut view = crate::view();
+    let mut model = populated();
+    let _ = drain(&mut view, &mut model);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::TrustHeading));
+    let _ = drain(&mut view, &mut model);
+    model.trust_settings_mut().read(Ok(TrustList {
+        local_peer: Some(peer(R)),
+        allowed: vec![TrustRow::configured(peer(P)), TrustRow::configured(peer(Q))],
+    }));
+    view.render(&model);
+    settle();
+    let trusted = view.window().get_trusted();
+    let handle_of = |p: &str| {
+        (0..trusted.row_count())
+            .filter_map(|i| trusted.row_data(i))
+            .find(|r| r.peer.as_str() == p)
+            .expect("listed")
+            .handle
+    };
+    let (hp, hq) = (handle_of(P), handle_of(Q));
+    focus_and_press(&view, &format!("remove:{hp}"));
+    let _ = drain(&mut view, &mut model);
+    assert!(
+        view.window().get_has_pending(),
+        "control: Return on Remove trust with nothing open asks"
+    );
+    focus_and_press(&view, &format!("remove:{hq}"));
+    assert_eq!(
+        view.window().get_focus_id(),
+        format!("remove:{hq}"),
+        "the premise: focus beneath"
+    );
+    assert!(
+        handed(&mut view, &model).is_empty(),
+        "Remove trust under the dialog"
+    );
+    assert_eq!(
+        model
+            .trust_settings()
+            .pending()
+            .map(|c| c.peer.as_str().to_owned()),
+        Some(P.to_owned()),
+        "P's change still the one asked"
     );
 }
