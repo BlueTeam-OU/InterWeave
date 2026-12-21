@@ -3468,7 +3468,12 @@ impl View {
     /// a window made again was told of -- owes
     /// [`Intent::ShareSheetOpened`]: from then on that Share holds what
     /// the app changes on its own, and its ending is told on this sheet
-    /// (design 5.3, "One Share at a time in an identity").
+    /// (design 5.3, "One Share at a time in an identity"). So does a sheet
+    /// that found that Share running at a render and whose Share was
+    /// answered before this take told the model: it showed the Share
+    /// running, and the model tells it its ending
+    /// ([`UiModel::share_ended_unshown_in`]; tests/cards.rs
+    /// `a_share_answered_before_the_sheet_over_it_is_told_is_told_its_ending`).
     pub(crate) fn take_share_left_owed(&self, model: &UiModel) -> Vec<ViewEvent> {
         if self.window.get_share_open() {
             return match (model.share_state(), self.cards.share_key.as_ref()) {
@@ -3479,6 +3484,12 @@ impl View {
                     Some(sheet),
                 ) if key == sheet => {
                     vec![ViewEvent::Intent(Intent::ShareSheetOpened(key.clone()))]
+                }
+                (_, Some(sheet))
+                    if self.cards.share_following == SheetShare::Found
+                        && model.share_ended_unshown_in(sheet) =>
+                {
+                    vec![ViewEvent::Intent(Intent::ShareSheetOpened(sheet.clone()))]
                 }
                 _ => Vec::new(),
             };
@@ -3536,6 +3547,16 @@ impl View {
                 // (`take_share_left_owed`) runs at the wake.
                 self.wake_after(std::time::Duration::ZERO);
             }
+        } else if self.cards.share_following == SheetShare::Found
+            && sheet
+                .as_ref()
+                .is_some_and(|k| model.share_ended_unshown_in(k))
+        {
+            // Found running, and answered before the take told the model
+            // this sheet shows it: held as it was until that take, which
+            // has the model tell its ending here
+            // (`take_share_left_owed`), rather than closed as Cancel
+            // closes it. The wake asked at the finding runs that take.
         } else if self.cards.share_following != SheetShare::Idle && !self.cards.rendering_in_take {
             self.cards.share_following = SheetShare::Idle;
             match state {

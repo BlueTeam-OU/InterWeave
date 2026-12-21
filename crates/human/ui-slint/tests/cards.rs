@@ -2987,6 +2987,79 @@ fn a_sheet_opened_over_a_running_share_shows_it_held_with_focus_on_share() {
     }
 }
 
+/// Contact-cards §5.3, "One Share at a time in an identity", with the
+/// Share's answer applied between the render that finds the sheet over
+/// it and the take that tells the model the sheet shows it
+/// (`ShareSheetOpened`, asked at a zero-delay wake): the sheet showed the
+/// Share running, so its ending is told there as for any Share -- made,
+/// the sheet closes to its opener; not sent, it stays with the line
+/// focused -- and not closed as Cancel closes it. As #954's head did:
+/// the model, not yet told, ended the Share with nothing to tell, and the
+/// next render closed the sheet as Cancel closes it.
+///
+/// Mutations (as run, 2026-12-21): `take_share_left_owed` not owing
+/// `ShareSheetOpened` for an ending kept unshown -- fails on "made:
+/// closed"; `render_share_run` not holding a found sheet until that take
+/// -- fails on "not sent: still up"; the opening timer's branch for the
+/// line dropped from app.slint -- fails on focus, `share-cancel` for
+/// `share-not-sent` (the line was drawn before the sheet's first focus
+/// was taken, which then asked for Cancel).
+#[test]
+fn a_share_answered_before_the_sheet_over_it_is_told_is_told_its_ending() {
+    for made in [true, false] {
+        let mut view = view();
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        model.share_carried(&direct(P), false);
+        let _ = shown(&mut view, &mut model, P);
+        press(&view, text(UiText::MoreOptions));
+        press_overflow_share(&view);
+        // The root's turn: its take, with no sheet rendered yet to owe
+        // anything, then the render that finds the Share under way.
+        assert!(
+            view.take_events(&model).is_empty(),
+            "made {made}: the take before the opening render owes nothing"
+        );
+        view.render(&model);
+        assert!(
+            view.window().get_share_open(),
+            "made {made}: the sheet is up"
+        );
+        assert!(
+            view.window().get_share_running(),
+            "made {made}: control: the sheet shows the Share running"
+        );
+        assert!(
+            !model.share_state().shown_running(),
+            "made {made}: control: the model not yet told"
+        );
+        // The answer, applied before the wake's take.
+        model.share_ended(made);
+        view.render(&model);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        let _ = intents(&mut view, &mut model);
+        settle();
+        let _ = intents(&mut view, &mut model);
+        if made {
+            assert!(!view.window().get_share_open(), "made: closed");
+            assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
+            assert!(
+                !model.share_sheet_holds(),
+                "made: the ending let go of with the sheet"
+            );
+        } else {
+            assert!(view.window().get_share_open(), "not sent: still up");
+            assert_eq!(
+                view.window().get_share_not_sent(),
+                text(UiText::ShareCardNotSent),
+                "not sent: the line"
+            );
+            assert_eq!(view.window().get_focus_id(), "share-not-sent");
+        }
+    }
+}
+
 /// Item 31 (l), the view's part: contact-cards §5.3, "One Share at a
 /// time in an identity", a sheet opened over Q's conversation while the
 /// identity's Share in P's runs. It shows its form as usual, with no

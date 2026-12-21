@@ -14614,6 +14614,12 @@ export component AppWindow inherits Window {
                         root.focus-target = "share-confirm";
                     } else if (back != "" && share.drawn(back)) {
                         root.focus-target = back;
+                    } else if (root.share-not-sent != "") {
+                        // The line of a Share answered before this first
+                        // focus was taken, which the render that drew it
+                        // asked for already (tests/cards.rs
+                        // `a_share_answered_before_the_sheet_over_it_is_told_is_told_its_ending`).
+                        root.focus-target = "share-not-sent";
                     } else if (share.keyed) {
                         root.focus-target = "share-open-card";
                     } else if (share.nameless) {

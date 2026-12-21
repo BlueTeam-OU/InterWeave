@@ -921,6 +921,15 @@ pub(super) struct Cards {
     /// the Share ends (design 5.3, "A notification opened while Share
     /// runs").
     share_opening: Option<HeldOpening>,
+    /// How a Share no sheet was known to show ended -- `Made`, `Lost` or
+    /// `NotSent` -- while `share` went to `Idle`: kept so a sheet that
+    /// had already rendered it running, and had not yet told the model so
+    /// ([`UiModel::share_sheet_opened`] at the next take), is told its
+    /// ending all the same ([`UiModel::share_ended_unshown_in`]). At most
+    /// one, the last Share's: read only while `share` is `Idle`, so a
+    /// Share run since hides it until its own ending replaces it; gone
+    /// with the sheet's leaving, or once a sheet took it.
+    share_unshown_end: Option<ShareState>,
 }
 
 /// A notification's opening held behind a running Share
@@ -1936,17 +1945,44 @@ impl UiModel {
     /// A share sheet over `key`'s conversation shows its running Share,
     /// one the sheet did not start: from here it holds what the app
     /// changes on its own, and its ending is told on this sheet (design
-    /// 5.3). With no Share of `key` under way it changes nothing.
+    /// 5.3). With no Share of `key` under way it changes nothing, but for
+    /// one that ended after the sheet rendered it running and before this
+    /// was told ([`Self::share_ended_unshown_in`]): that sheet showed it
+    /// running, so its ending is the sheet's to tell, as if it had been
+    /// shown when it ended (`tests/cards.rs`
+    /// `a_share_answered_before_the_sheet_over_it_is_told_is_told_its_ending`).
     pub fn share_sheet_opened(&mut self, key: &ConversationKey) {
         if let ShareState::Running {
             key: running,
             shown,
             ..
         } = &mut self.cards.share
-            && running == key
         {
-            *shown = true;
+            if running == key {
+                *shown = true;
+            }
+            return;
         }
+        if self.share_ended_unshown_in(key) {
+            self.cards.share = self.cards.share_unshown_end.take().unwrap_or_default();
+        }
+    }
+
+    /// Whether the last Share, of `key`'s conversation, ended while no
+    /// sheet was known to show it, and nothing has run since: what a sheet
+    /// that found it running before the model was told asks the model to
+    /// tell ([`Self::share_sheet_opened`]).
+    #[must_use]
+    pub fn share_ended_unshown_in(&self, key: &ConversationKey) -> bool {
+        matches!(self.cards.share, ShareState::Idle)
+            && matches!(
+                &self.cards.share_unshown_end,
+                Some(
+                    ShareState::Made { key: k }
+                        | ShareState::Lost { key: k }
+                        | ShareState::NotSent { key: k, .. }
+                ) if k == key
+            )
     }
 
     /// The Share under way ended: `made`, its row exists, and the sheet
@@ -1963,17 +1999,20 @@ impl UiModel {
         let ShareState::Running { key, chosen, shown } = &self.cards.share else {
             return;
         };
-        if !*shown {
-            self.cards.share = ShareState::Idle;
-            return;
-        }
+        let shown = *shown;
         let key = key.clone();
-        self.cards.share = if made {
+        let ending = if made {
             ShareState::Made { key }
         } else {
             let changed = self.share_shown() != *chosen;
             ShareState::NotSent { key, changed }
         };
+        if !shown {
+            self.cards.share = ShareState::Idle;
+            self.cards.share_unshown_end = Some(ending);
+            return;
+        }
+        self.cards.share = ending;
         // An opening held behind it goes on once the row is made, and is
         // dropped when nothing was sent: the line is the only place the
         // person learns that, and an opening would close the sheet with it
@@ -1999,11 +2038,13 @@ impl UiModel {
     /// -- the root takes it from here and carries it where openings wait.
     pub fn share_lost(&mut self) {
         if let ShareState::Running { key, shown, .. } = &self.cards.share {
-            self.cards.share = if *shown {
-                ShareState::Lost { key: key.clone() }
+            let ending = ShareState::Lost { key: key.clone() };
+            if *shown {
+                self.cards.share = ending;
             } else {
-                ShareState::Idle
-            };
+                self.cards.share = ShareState::Idle;
+                self.cards.share_unshown_end = Some(ending);
+            }
             if let Some(HeldOpening::Waiting(opened)) = self.cards.share_opening.take() {
                 self.cards.share_opening = Some(HeldOpening::Due(opened));
             }
@@ -2068,6 +2109,7 @@ impl UiModel {
     /// sheet closes the sheet"; `a_sheet_left_while_its_share_runs_lets_go_of_what_it_held`).
     pub fn share_sheet_left(&mut self) {
         self.cards.share_beside = None;
+        self.cards.share_unshown_end = None;
         if let ShareState::Running { shown, .. } = &mut self.cards.share {
             *shown = false;
             if let Some(HeldOpening::Waiting(opened)) = self.cards.share_opening.take() {
@@ -3153,6 +3195,79 @@ mod tests {
         );
         assert!(model.share_state().running_in(&p), "P's Share still runs");
         assert!(!model.share_sheet_holds(), "nothing left to let go of");
+    }
+
+    /// Design 5.3: a Share that ends while no sheet is known to show it
+    /// tells nothing -- no line, nothing held -- but its ending is kept
+    /// for a sheet that had already shown it running when the model is
+    /// told so after the answer (`share_sheet_opened`): made, the sheet's
+    /// close; not sent, the line; lost, the close as Cancel. Only over its
+    /// own conversation, never while a later Share runs, and never after
+    /// the sheet was left. The view asks it only of a sheet that found the
+    /// Share running (ui-slint tests/cards.rs
+    /// `a_share_answered_before_the_sheet_over_it_is_told_is_told_its_ending`).
+    ///
+    /// Mutations (as run): `share_sheet_opened` not taking the kept ending
+    /// -- fails on "told once the sheet that showed it says so";
+    /// `share_sheet_left` not dropping it -- fails on "gone with the
+    /// sheet"; `share_ended_unshown_in` not asking for `Idle` -- fails on
+    /// "not while the next Share runs".
+    #[test]
+    fn a_share_ended_unshown_is_told_to_the_sheet_that_showed_it() {
+        let p = direct(P, "human");
+        let q = direct(Q, "human");
+        for ending in ["made", "not sent", "lost"] {
+            let mut model = UiModel::new();
+            model.identity_shown(sharing(false));
+            model.share_carried(&p, false);
+            match ending {
+                "made" => model.share_ended(true),
+                "not sent" => model.share_ended(false),
+                _ => model.share_lost(),
+            }
+            assert_eq!(model.share_state(), &ShareState::Idle, "{ending}");
+            assert_eq!(model.share_not_sent_line(&p), None, "{ending}: no line");
+            assert!(!model.share_sheet_holds(), "{ending}: nothing held");
+            assert!(model.share_ended_unshown_in(&p), "{ending}: kept");
+            assert!(!model.share_ended_unshown_in(&q), "{ending}: P's alone");
+            model.share_sheet_opened(&q);
+            assert_eq!(model.share_state(), &ShareState::Idle, "{ending}: not Q's");
+            model.share_sheet_opened(&p);
+            let told = match ending {
+                "made" => ShareState::Made { key: p.clone() },
+                "not sent" => ShareState::NotSent {
+                    key: p.clone(),
+                    changed: false,
+                },
+                _ => ShareState::Lost { key: p.clone() },
+            };
+            assert_eq!(
+                model.share_state(),
+                &told,
+                "{ending}: told once the sheet that showed it says so"
+            );
+            assert!(!model.share_ended_unshown_in(&p), "{ending}: once");
+        }
+        let mut model = UiModel::new();
+        model.identity_shown(sharing(false));
+        model.share_carried(&p, false);
+        model.share_ended(false);
+        model.share_carried(&q, false);
+        assert!(
+            !model.share_ended_unshown_in(&p),
+            "not while the next Share runs"
+        );
+        model.share_lost();
+        assert!(
+            !model.share_ended_unshown_in(&p) && model.share_ended_unshown_in(&q),
+            "the last Share's alone"
+        );
+        let mut model = UiModel::new();
+        model.identity_shown(sharing(false));
+        model.share_carried(&p, false);
+        model.share_ended(false);
+        model.share_sheet_left();
+        assert!(!model.share_ended_unshown_in(&p), "gone with the sheet");
     }
 
     /// Item 31 (l), in the model: design 5.3, "One Share at a time in an
