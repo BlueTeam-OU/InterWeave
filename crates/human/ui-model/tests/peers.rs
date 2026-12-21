@@ -3432,8 +3432,8 @@ fn snack_with_its_row(superseded_kind: bool, dropped: bool) {
 /// and 8).
 #[test]
 fn a_failed_read_takes_a_failed_removals_snackbar_away() {
-    for superseded_kind in [false, true] {
-        let case = format!("superseded {superseded_kind}");
+    for (superseded_kind, reopened) in [(false, false), (true, false), (false, true)] {
+        let case = format!("superseded {superseded_kind}, reopened {reopened}");
         let (me, a, b, c) = (peer(), peer(), peer(), peer());
         let rows = [added(&a), added(&b), added(&c)];
         let mut m = opened(&me, &[], &rows);
@@ -3447,6 +3447,12 @@ fn a_failed_read_takes_a_failed_removals_snackbar_away() {
             );
         }
         assert!(m.peers().snack().0.is_some(), "{case}: on show");
+        // Peers opened again: its read asks no focus of its own when it
+        // fails, focus on the title staying -- but not on a Try again
+        // its failure takes away.
+        if reopened {
+            let _ = input(&mut m, PeersInput::Opened);
+        }
         let asked = m.peers().focus().1;
         m.addresses_read(Err(AddressProblem::Unavailable));
         assert_eq!(m.peers().snack().0, None, "{case}: taken away");

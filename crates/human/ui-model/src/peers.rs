@@ -2093,8 +2093,12 @@ impl Peers {
                 self.restored = None;
                 self.list_problem = Some(list_problem(problem));
                 // No list on show: a snackbar saying its row stays goes,
-                // focus on its Try again to the line above (§5.7, §8).
-                self.take_snack_without_row();
+                // focus on its Try again to the line above wherever focus
+                // was on Peers, an opening read's included (§5.7, §8;
+                // `a_failed_read_takes_a_failed_removals_snackbar_away`).
+                if self.take_snack_without_row() {
+                    self.ask_focus(PeersFocus::ListProblem);
+                }
             }
         }
     }
@@ -3154,13 +3158,15 @@ impl Peers {
     /// (`a_failed_removals_snackbar_goes_with_its_row`,
     /// `a_superseded_removals_snackbar_goes_with_its_row`,
     /// `a_failed_read_takes_a_failed_removals_snackbar_away`).
-    fn take_snack_without_row(&mut self) {
-        if let Some(gone) = self.snack.as_ref().and_then(|s| self.no_room_for(s)) {
-            self.snack = None;
-            if let NoRoom::RowGone(row) = gone {
-                self.mark_taken(row);
-            }
+    fn take_snack_without_row(&mut self) -> bool {
+        let Some(gone) = self.snack.as_ref().and_then(|s| self.no_room_for(s)) else {
+            return false;
+        };
+        self.snack = None;
+        if let NoRoom::RowGone(row) = gone {
+            self.mark_taken(row);
         }
+        true
     }
 
     fn mark_taken(&mut self, row: String) {
