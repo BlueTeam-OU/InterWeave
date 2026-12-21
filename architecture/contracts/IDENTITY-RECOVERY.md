@@ -113,7 +113,7 @@ A future `transportctl identity restore`-equivalent operation must:
     - the `identity-keys/` a release before Stage 22's wrote holds a key when it is a directory with an entry this build's adoption reads: on Android `identity-keys/human.key`, the first identity's, which the first start and Restore re-seal under its derived id, and no other entry; on the desktop any `identity-keys/<label>.key` whose label is an endpoint alias, which `transportctl endpoint adopt` brings over (ADR-0067 decision 4);
     - a directory of either name that holds no such entry holds no key, an empty one included; a file or a link standing where the directory would be holds none either, a link to a directory included, since no key read follows one;
     - an entry of such a name counts whatever it then proves to be — a sound record, one the open refuses, or no record at all — because its state is its identity's own, said where that identity is shown (ADR-0063 decisions 1 and 2), and a statement made before the phrase is taken asks for no key and no unlock;
-    - a directory that cannot be listed is not fresh state: what it holds is unknown, and the statement is never made on an unknown.
+    - a path of either name whose state cannot be determined is not fresh state: one that cannot be looked at (the look fails other than by finding nothing there, as under a state root that cannot be searched) and a directory that cannot be listed. What it holds is unknown, and the statement is never made on an unknown.
 
 A checksum-valid phrase that derives a different PeerId from the expected record is a hard failure. There is no "close enough" or silent new-identity fallback.
 

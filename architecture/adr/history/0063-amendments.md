@@ -460,7 +460,14 @@ open would refuse is its identity's own state under decisions 1 and
 person that every identity is replaced. A file or a link in a
 directory's place holds no key because no key read follows one. A
 directory that cannot be listed is not fresh state, because the
-statement is not made on an unknown.
+statement is not made on an unknown. The same holds one step
+earlier, for a path that cannot be looked at: a look that
+fails other than by finding nothing there, as under a state root that
+cannot be searched, leaves what stands there as unknown as an
+unlistable directory does (rust-ui-dev's note of 2026-12-21 on
+building the test, which found the first text named only the
+listing). Item 12 therefore states the condition, a path whose
+state cannot be determined, and not one way of meeting it.
 
 Rejected: counting either directory's existence as held (what #948
 built, and the reading of the earlier text). Android's re-seal removes
