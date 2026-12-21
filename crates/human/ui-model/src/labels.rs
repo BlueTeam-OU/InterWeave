@@ -1713,13 +1713,13 @@ ui_texts! {
     AddSupersededOther => "This attempt to add the addresses saved nothing. Another program or window on this device might have changed one or more of these addresses at about the same time. Check the list of addresses before you add them again.",
     /// The snackbar, with no action, after a removal refused `superseded`
     /// whose list read back still lists the address, taken away by a
-    /// read that drops it (§5.7).
+    /// read that drops it or that fails (§5.7).
     RemoveSuperseded => "The address was not removed. Another program or window on this device might have changed this address at about the same time. The address is still in the list.",
     /// The snackbar, with no action, after an Undo refused `superseded`
     /// whose list read back does not list the address (§5.7).
     UndoSuperseded => "The address was not added back. Another program or window on this device might have changed this address at about the same time. The address is not in the list.",
     /// The snackbar after a removal not made, with Try again, taken away
-    /// by a read that drops its row (§5.7).
+    /// by a read that drops its row or that fails (§5.7).
     RemoveFailed => "The address could not be removed. It is still in the list.",
     /// The snackbar after a removal whose answer was lost and whose list
     /// could not be read back, with Try again: says neither.

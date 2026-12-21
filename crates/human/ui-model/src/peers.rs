@@ -2077,6 +2077,9 @@ impl Peers {
                 // its Try again succeeding goes as on opening (§8).
                 self.restored = None;
                 self.list_problem = Some(list_problem(problem));
+                // No list on show: a snackbar saying its row stays goes,
+                // focus on its Try again to the line above (§5.7, §8).
+                self.take_snack_without_row();
             }
         }
     }
@@ -3087,9 +3090,11 @@ impl Peers {
         // that lacks it, and nothing takes its place (§5.7)
         // (`a_failed_removal_with_its_row_dropped_before_any_render_shows_no_snackbar`,
         // `a_superseded_removal_with_its_row_dropped_before_any_render_shows_no_snackbar`).
-        if let Some(row) = self.row_gone_under(&snack) {
+        if let Some(gone) = self.no_room_for(&snack) {
             self.snack = None;
-            self.mark_taken(row);
+            if let Some(row) = gone {
+                self.mark_taken(row);
+            }
             return;
         }
         self.snack = Some(snack);
@@ -3097,28 +3102,38 @@ impl Peers {
         self.snack_taken = None;
     }
 
-    /// The row a `RemoveFailed` or `RemoveSuperseded` says stays in the
-    /// list, where a list on show no longer has it. A list unread or
-    /// unreadable is no read that dropped the row.
-    fn row_gone_under(&self, snack: &PeersSnack) -> Option<String> {
+    /// Whether a `RemoveFailed` or `RemoveSuperseded`, which says its row
+    /// stays in the list, has no list on show with that row (§5.7):
+    /// `Some(Some(row))` where a read listed the addresses without it,
+    /// focus on its Try again then going as §8's row-gone row for it;
+    /// `Some(None)` where Peers is unreadable and shows no list, focus
+    /// going to the problem line with no row-gone text
+    /// (`a_failed_read_takes_a_failed_removals_snackbar_away`). `None`
+    /// for any other snackbar, or a list that has the row.
+    fn no_room_for(&self, snack: &PeersSnack) -> Option<Option<String>> {
         let (PeersSnack::RemoveFailed { address } | PeersSnack::RemoveSuperseded { address }) =
             snack
         else {
             return None;
         };
-        let list = self.list.as_ref()?;
-        (!listed(list, address)).then(|| address.clone())
+        match self.list.as_ref() {
+            None => Some(None),
+            Some(list) => (!listed(list, address)).then(|| Some(address.clone())),
+        }
     }
 
-    /// A read dropped the row the snackbar on show says stays: the
-    /// snackbar goes, with no new mark, so the view hides it and says
-    /// nothing for it (§5.7)
+    /// A read dropped the row the snackbar on show says stays, or failed
+    /// and left no list on show: the snackbar goes, with no new mark, so
+    /// the view hides it, and nothing takes its place (§5.7)
     /// (`a_failed_removals_snackbar_goes_with_its_row`,
-    /// `a_superseded_removals_snackbar_goes_with_its_row`).
+    /// `a_superseded_removals_snackbar_goes_with_its_row`,
+    /// `a_failed_read_takes_a_failed_removals_snackbar_away`).
     fn take_snack_without_row(&mut self) {
-        if let Some(row) = self.snack.as_ref().and_then(|s| self.row_gone_under(s)) {
+        if let Some(gone) = self.snack.as_ref().and_then(|s| self.no_room_for(s)) {
             self.snack = None;
-            self.mark_taken(row);
+            if let Some(row) = gone {
+                self.mark_taken(row);
+            }
         }
     }
 

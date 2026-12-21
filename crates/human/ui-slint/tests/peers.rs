@@ -4972,6 +4972,48 @@ fn failed_removals_snackbar_taken(elsewhere: bool) {
     assert_eq!(view.window().get_focus_id().as_str(), wanted, "{case}");
 }
 
+/// Focus on the Try again of a `RemoveFailed` snackbar when a read
+/// fails: Peers shows no list, the snackbar goes with it, focus goes to
+/// the problem line, and no row-gone text is said (design sections 5.7
+/// and 8).
+#[test]
+fn a_failed_read_sends_focus_on_try_again_to_the_problem_line() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    open_peers(
+        &mut view,
+        &mut model,
+        &me,
+        &[],
+        &[added(&a), added(&b), added(&c)],
+    );
+    let b_handle = row_handle(&view, &at(&b));
+    focus_on(&mut view, &mut model, &format!("row-menu:{b_handle}"));
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    settle_view(&mut view, &mut model);
+    assert!(view.window().get_peers_snack_shown(), "on show");
+    focus_on(&mut view, &mut model, "peers-snack-action");
+    model.addresses_read(Err(AddressProblem::Unavailable));
+    view.render(&model);
+    assert!(!view.window().get_peers_snack_shown(), "taken");
+    let slots = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    for gone in [UiText::PeerRowGoneAfterAct, UiText::PeerRowGone] {
+        let gone = text(gone);
+        assert!(!slots.iter().any(|s| s.contains(gone)), "{slots:?}");
+    }
+    settle_view(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id().as_str(), "peers-problem");
+}
+
 /// Focus on another control of a row -- its Trust -- as a `RemoveFailed`
 /// sends it to the row's menu, and a read dropping the row before that
 /// move lands: section 8's first row-gone row, `PeerRowGoneAfterAct`,

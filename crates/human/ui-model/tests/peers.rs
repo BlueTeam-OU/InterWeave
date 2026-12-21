@@ -3426,6 +3426,51 @@ fn snack_with_its_row(superseded_kind: bool, dropped: bool) {
     }
 }
 
+/// A read that fails shows no list, so no list on show has the row: a
+/// `RemoveFailed` or `RemoveSuperseded` snackbar goes, focus to Peers'
+/// problem line, and no row is named for row-gone text (sections 5.7
+/// and 8).
+#[test]
+fn a_failed_read_takes_a_failed_removals_snackbar_away() {
+    for superseded_kind in [false, true] {
+        let case = format!("superseded {superseded_kind}");
+        let (me, a, b, c) = (peer(), peer(), peer(), peer());
+        let rows = [added(&a), added(&b), added(&c)];
+        let mut m = opened(&me, &[], &rows);
+        let _ = input(&mut m, PeersInput::Remove(at(&b)));
+        if superseded_kind {
+            m.address_removed(&at(&b), superseded(None, Ok(list(&rows))));
+        } else {
+            m.address_removed(
+                &at(&b),
+                Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+            );
+        }
+        assert!(m.peers().snack().0.is_some(), "{case}: on show");
+        let asked = m.peers().focus().1;
+        m.addresses_read(Err(AddressProblem::Unavailable));
+        assert_eq!(m.peers().snack().0, None, "{case}: taken away");
+        assert_eq!(m.peers().snack_taken().0, None, "{case}: no row gone");
+        assert_eq!(focus(&m), Some(PeersFocus::ListProblem), "{case}");
+        assert!(m.peers().focus().1 > asked, "{case}: asked anew");
+    }
+}
+
+/// The control: a read that fails keeps any other snackbar, as before.
+#[test]
+fn a_failed_read_keeps_a_remove_dones_snackbar() {
+    let (me, a, b) = (peer(), peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a), added(&b)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&b)));
+    m.address_removed(&at(&b), answer(AddressOutcome::Removed, &[added(&a)]));
+    let shown = m.peers().snack();
+    assert!(shown.0.is_some());
+    let shown = (shown.0.cloned(), shown.1);
+    m.addresses_read(Err(AddressProblem::Unavailable));
+    let after = m.peers().snack();
+    assert_eq!((after.0.cloned(), after.1), shown);
+}
+
 /// The outcome and the dropping read both reach the model before the
 /// view draws: the snackbar never shows (section 5.7) -- for an answer
 /// whose own list lacks the row, and for a read landing after the
@@ -5087,11 +5132,13 @@ fn a_block_of_several_decided_by_an_unasked_read_sends_its_buttons_focus_on() {
     }
 }
 
-/// A removal not made, then a read that fails, then its snackbar's Try
-/// again: the retry is told against the list its removal was sent
+/// A removal left unknown, then a read that fails, then its snackbar's
+/// Try again: the retry is told against the list its removal was sent
 /// against, the only one known, as the first answer would have been --
 /// a row the configuration turns off offers no Undo (§5.2), and focus
-/// goes to the row after it (§8).
+/// goes to the row after it (§8). A removal not made has no Try again
+/// after a read that fails: its snackbar goes with the list
+/// (`a_failed_read_takes_a_failed_removals_snackbar_away`).
 #[test]
 fn a_removal_try_again_after_a_failed_read_is_told_against_its_removals_list() {
     let (me, a, b) = (peer(), peer(), peer());
@@ -5104,14 +5151,16 @@ fn a_removal_try_again_after_a_failed_read_is_told_against_its_removals_list() {
     let _ = input(&mut m, PeersInput::Remove(at(&b)));
     m.address_removed(
         &at(&b),
-        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
     );
+    let _ = m.peers_turn();
+    m.addresses_read(Err(AddressProblem::Unavailable));
     assert_eq!(
         m.peers().snack().0,
-        Some(&PeersSnack::RemoveFailed { address: at(&b) })
+        Some(&PeersSnack::RemoveUnknown { address: at(&b) })
     );
-    let _ = input(&mut m, PeersInput::Opened);
-    m.addresses_read(Err(AddressProblem::Unavailable));
     assert_eq!(
         input(&mut m, PeersInput::TryAgain),
         vec![Intent::RemoveAddress(at(&b))]
