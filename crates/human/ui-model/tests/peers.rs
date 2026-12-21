@@ -3545,6 +3545,49 @@ fn a_snackbar_taken_with_its_row_leaves_no_room_for_an_older_verdict() {
     assert_eq!(m.peers().snack().0, None);
 }
 
+/// The same, where nothing since the unknown mark counts as a later act:
+/// an add left unknown on the add page marks again after the
+/// `RemoveFailed`. A read dropping B then takes its snackbar away after
+/// deciding nothing aloud for C, whose line is not on show: taken first,
+/// the empty snackbar would read as one closed by itself, and C's verdict
+/// would be said in its place (section 5.7).
+#[test]
+fn a_snackbar_taken_with_its_row_is_taken_after_the_older_verdict_is_weighed() {
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    let new_peer = peer();
+    let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
+    removal_unknown(&mut m, &c);
+    let _ = input(&mut m, PeersInput::Remove(at(&b)));
+    m.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    let _ = input(&mut m, PeersInput::FieldChanged(at(&new_peer)));
+    let _ = input(&mut m, PeersInput::Add);
+    m.addresses_added(
+        &[at(&new_peer)],
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    let _ = m.peers_turn();
+    m.addresses_read(Err(AddressProblem::Unavailable));
+    assert_eq!(
+        m.peers().add_page_note(),
+        Some(&AddNote::Unknown { lines: 1 }),
+        "control: the add left unknown"
+    );
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveFailed { address: at(&b) }),
+        "control: B's snackbar kept"
+    );
+    // C still listed, B not: C's verdict would be RemoveFailed.
+    m.addresses_read(Ok(list(&[added(&a), added(&c)])));
+    assert_eq!(m.peers().snack().0, None, "nothing in its place");
+}
+
 /// Remove done aims at the next row, which the person did not act on: a
 /// read dropping that row is no row gone after an act (section 8's
 /// third row-gone row), the target moving on to its own neighbour.
