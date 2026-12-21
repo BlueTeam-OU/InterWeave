@@ -408,6 +408,19 @@ async fn endpoint_trust_is_the_endpoints_own() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn endpoint_trust_on_the_local_peer_refuses_an_allow_not_a_revoke() {
+    let pair = IpcPair::start().await;
+    let (a, _b) = pair.bindings();
+    suite::endpoint_trust_on_the_local_peer_refuses_an_allow_not_a_revoke(
+        &a,
+        &pair.a_peer,
+        &human(),
+    )
+    .await;
+    pair.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bootstrap_addresses_answer_alike_at_every_binding() {
     let pair = IpcPair::start().await;
     let (a, _) = pair.bindings();

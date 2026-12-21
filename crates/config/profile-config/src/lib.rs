@@ -2683,8 +2683,9 @@ pub enum ConfigError {
         endpoint: String,
     },
     /// An embedded-android START on a profile with no identity yet: no
-    /// `runtime.android.endpoint`, or no enabled endpoint once the
-    /// endpoint overlay is composed over `config.yaml`'s. Never a load's
+    /// `runtime.android.endpoint`, or no enabled identity -- the named
+    /// entry or one the endpoint overlay added -- once the overlay is
+    /// composed over `config.yaml`'s. Never a load's
     /// refusal -- the first-run document loads without one -- but the
     /// start's ([`runtime::RuntimeConfig::require_android_identity`]).
     AndroidNoIdentity,

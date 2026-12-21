@@ -976,7 +976,12 @@ impl UiModel {
             }
             Awaiting::Card(row) => {
                 // The answer stands, as the snackbar said; what its Undo
-                // needed is let go.
+                // needed is let go. For a Decline that is the card itself:
+                // the Undo press itself closed the snackbar (`undo` takes
+                // `swipe.open`; message-swipe §7), the refusal only lets the
+                // card go, and a declined card whose Undo window has closed does not
+                // come back -- the peer can send it again (contact-cards
+                // §5.4.3; cards.rs `a_refused_undo_of_a_decline_lets_the_card_go`).
                 self.swipe.released.cards.push(row);
                 let focus = self.swipe.card_focus.take().map(|focus| *focus);
                 self.set_outcome(None, focus, None);

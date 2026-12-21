@@ -1339,7 +1339,7 @@ fn connectivity_log() -> String {
 /// operator's: the admission set, not the operator's list, decides whose
 /// connection is `Connected` in `admin.peers.list`, and whether the
 /// connectivity line names the peer or calls it `unlisted` (the readers
-/// `outcomes.record` and `Who::of` take `Driver::admitted()`). The
+/// `outcomes.record` and `Who::of` take the driver's cached `admitted`). The
 /// control is a peer on the operator's list, which reads the same way.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_peer_only_an_identitys_set_trusts_has_its_outcome_recorded() {

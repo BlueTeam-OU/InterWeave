@@ -3421,9 +3421,23 @@ impl View {
     /// What the model still holds of the sheet's last Share is let go of
     /// at the next take ([`Self::take_share_left_owed`]), so no model shown
     /// after the stop opens the sheet or draws its line again.
-    pub fn close_share_at_stop(&self) {
+    ///
+    /// A sheet behind the card page its own control opened closes too: the
+    /// way back to it goes, and so does the way back of an opening still
+    /// queued, whose page then opens as the app options open it. Leaving
+    /// the page shows what the window then shows, without the sheet, focus
+    /// where the window puts it (contact-cards design 5.3, ux-designer's
+    /// ruling of 2026-12-20 on "closes at every stop";
+    /// `a_stop_behind_the_card_page_lets_the_sheet_go`).
+    pub fn close_share_at_stop(&mut self) {
         if self.window.get_share_open() {
             self.window.invoke_close_share_unasked();
+        }
+        self.cards.return_to_share = None;
+        for input in &mut self.shared.borrow_mut().inputs {
+            if matches!(input, Input::Cards(CardsInput::OpenCardFromShare { .. })) {
+                *input = Input::Cards(CardsInput::Open(Opened::OwnCard));
+            }
         }
     }
 
@@ -3520,8 +3534,12 @@ impl View {
         // The press's hold (app.slint `share-pressed`) passes to `running`
         // once the take has the Share; while its input still waits in the
         // queue -- a root renders before it takes -- it stays, and with
-        // none queued (taken, or never queued) it goes, so a sheet whose
-        // Share the take refused or a render closed is never left held.
+        // none queued (taken, or never queued) it goes. A sheet closed
+        // before the take drops its hold in app.slint's `close-share-to`
+        // and a take that refuses drops it in `take_cards`; this line ends
+        // the hold of a Share that was taken, and
+        // `the_sheet_is_held_from_the_press_before_the_take` fails on its
+        // "closable once it ended" if it stops doing so.
         let queued = self
             .shared
             .borrow()

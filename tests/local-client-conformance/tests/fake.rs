@@ -1017,6 +1017,17 @@ async fn endpoint_trust_is_the_endpoints_own() {
 }
 
 #[tokio::test]
+async fn endpoint_trust_on_the_local_peer_refuses_an_allow_not_a_revoke() {
+    let p = pair();
+    suite::endpoint_trust_on_the_local_peer_refuses_an_allow_not_a_revoke(
+        &p.a,
+        &p.a_peer,
+        &human(),
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn peer_rows_answer_under_admin_status() {
     let p = pair();
     suite::peer_rows_answer_under_admin_status(&p.a, &p.a_peer, &p.b_peer).await;

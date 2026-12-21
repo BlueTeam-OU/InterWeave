@@ -2557,6 +2557,75 @@ fn the_sheet_is_held_from_the_press_before_the_take() {
     );
 }
 
+/// Section 5.3, "The network service stopping or starting under the
+/// sheet", as ux-designer ruled on 2026-12-20: "closes at every stop"
+/// covers a sheet behind the card page its own control opened. After a
+/// stop -- the lock's, whose set-aside model shows the conversation
+/// again, included -- Back from that page shows the conversation without
+/// the sheet, focus never on the composer; and an opening the stop finds
+/// still queued opens the page with no way back to the sheet. Mutations
+/// (as run): `close_share_at_stop` keeping `return_to_share` -- fails on
+/// "page open: no sheet after Back"; keeping a queued opening as it was
+/// -- fails on "queued: no sheet after Back".
+#[test]
+fn a_stop_behind_the_card_page_lets_the_sheet_go() {
+    for queued in [false, true] {
+        for lock in [false, true] {
+            let case = format!(
+                "{}{}",
+                if queued { "queued" } else { "page open" },
+                if lock { ", lock" } else { "" }
+            );
+            let mut view = view();
+            view.window()
+                .window()
+                .set_size(slint::PhysicalSize::new(900, 1600));
+            let mut model = UiModel::new();
+            model.identity_shown(nameless());
+            sheet_from_the_overflow(&mut view, &mut model);
+            press(&view, text(UiText::CreateCard));
+            if !queued {
+                let _ = intents(&mut view, &mut model);
+                settle();
+                assert_eq!(
+                    view.window().get_cards_page(),
+                    interweave_human_ui_slint::CardsPage::OwnCard,
+                    "{case}: control: the card page"
+                );
+            }
+            view.close_share_at_stop();
+            let mut stopped = UiModel::new();
+            stopped.identity_shown(nameless());
+            let shown = if lock { &mut model } else { &mut stopped };
+            let _ = intents(&mut view, shown);
+            settle();
+            assert_eq!(
+                view.window().get_cards_page(),
+                interweave_human_ui_slint::CardsPage::OwnCard,
+                "{case}: the card page"
+            );
+            press(&view, text(UiText::BackToConversations));
+            let _ = intents(&mut view, shown);
+            settle();
+            let _ = intents(&mut view, shown);
+            assert!(
+                !view.window().get_share_open(),
+                "{case}: no sheet after Back"
+            );
+            assert_eq!(
+                view.window().get_cards_page(),
+                interweave_human_ui_slint::CardsPage::None,
+                "{case}: the page left"
+            );
+            assert_ne!(
+                view.window().get_focus_id(),
+                "composer",
+                "{case}: never the composer"
+            );
+        }
+    }
+}
+
 /// Section 5.3: from 400 ms after Share is chosen, and not before, the
 /// primary shows its progress and is read as `ShareCardSending`, until the
 /// Share ends; an ending sooner shows none. Mutations (as run): the

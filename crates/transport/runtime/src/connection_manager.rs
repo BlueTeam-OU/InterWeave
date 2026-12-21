@@ -1806,7 +1806,8 @@ impl ConnectionManager {
 
     /// A direct connection to `relay` is established: every route held
     /// on it is admitted again, and every retry that waits on it is due
-    /// now, or at the end of a peer backoff still running -- the one whose last hop failure named `relay`
+    /// no later than `peer_backoff_lapses_at` -- now, or the end of a peer
+    /// backoff still running -- the one whose last hop failure named `relay`
     /// ([`Self::record_relay_hop_unreached`]), and the one with ANY held
     /// circuit through `relay`, whichever relay its last failure named:
     /// that circuit is a candidate admitted again (ADR-0011 A 2026-11-14,
@@ -1824,7 +1825,7 @@ impl ConnectionManager {
         for (peer, entry) in &mut self.retries {
             if !entry.claimed && (entry.waits_on.as_ref() == Some(relay) || lifted.contains(peer)) {
                 // On either arm: a hop failure neither sets nor clears the
-                // backoff a direct route's failure left (#685 review F1).
+                // backoff any route's failure left (#685 review F1).
                 entry.set_due(entry.due_at_ms.min(peer_backoff_lapses_at(
                     &self.policy,
                     peer,

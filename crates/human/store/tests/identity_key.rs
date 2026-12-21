@@ -746,7 +746,6 @@ fn every_open_refusal_has_its_kind() {
     assert_eq!(IdentityKeyFileError::Missing.unusable(), Some(K::Missing));
     for not_an_open in [
         IdentityKeyFileError::Exists,
-        IdentityKeyFileError::KeyIsTheIdentity,
         IdentityKeyFileError::NotALabel,
     ] {
         assert_eq!(not_an_open.unusable(), None, "{not_an_open:?}");

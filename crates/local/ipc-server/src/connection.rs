@@ -1281,4 +1281,40 @@ mod tests {
         });
         assert_eq!(left_unwritten(panicked.await, 7), 0, "nothing to count");
     }
+
+    /// `numbered`'s order, which no server test reaches while every type
+    /// is a 3.0 one: a type above the connection's version is skipped
+    /// WITHOUT a number, a refused one of such a type too (#184 review
+    /// F4), while at a version that has the type a refused one takes its
+    /// number and a written one the next.
+    #[test]
+    fn a_type_above_the_version_takes_no_number_even_refused() {
+        use interweave_local_client_api::LocalSessionEvent;
+        let event = |reason_class: &str| {
+            SessionEvent::Local(LocalSessionEvent::PeerDisconnected {
+                peer: crate::fake::peer(),
+                reason_class: reason_class.into(),
+            })
+        };
+        let below = IpcVersion {
+            major: 2,
+            minor: 13,
+        };
+        let has_it = IpcVersion { major: 3, minor: 0 };
+        let mut sequence = 7;
+        assert!(numbered(&mut sequence, below, event("policy")).is_none());
+        assert!(numbered(&mut sequence, below, event("")).is_none());
+        assert_eq!(sequence, 7, "neither skipped event took a number");
+        // The control: at 3.0 the refused one takes 7, the written one 8.
+        assert!(numbered(&mut sequence, has_it, event("")).is_none());
+        assert_eq!(
+            sequence, 8,
+            "a refused event the version has leaves its gap"
+        );
+        match numbered(&mut sequence, has_it, event("policy")) {
+            Some(Frame::Event(frame)) => assert_eq!(frame.sequence, 8),
+            other => panic!("written as an event: {other:?}"),
+        }
+        assert_eq!(sequence, 9);
+    }
 }

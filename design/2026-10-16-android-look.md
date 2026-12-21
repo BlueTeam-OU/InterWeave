@@ -639,10 +639,11 @@ From the top:
   heading from the person who enlarged the text to read it (WCAG 1.4.4).
   Until 2026-12-18, this item said that every app bar's title was cut,
   Chats' included. From 2026-11-23, that was not true with two or more
-  identities. With one identity, the build of 2026-12-18 still cuts the
-  title. Chats' connectivity subtitle takes one line, and its short
-  texts fit on that line without an ellipsis (Android review F7). Every
-  control keeps its 48 dp target.
+  identities. With one identity, the build on main cut the title until
+  rust-ui-dev-02's #941 (13cacca0d) merged on 2026-12-20. Chats'
+  connectivity subtitle takes one line, and its short texts fit on that
+  line without an ellipsis (Android review F7). Every control keeps its
+  48 dp target.
 - **A very long message.** The bubble wraps. It never widens the list.
 - **A message with no text** (only a part this client cannot show). The
   bubble shows the existing placeholder text, in `on-surface-variant`.
@@ -999,10 +1000,15 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     shown, on one line or wrapped (inside the word when the word is
     wider than its line), never cut with an ellipsis, and the ⋮ keeps
     its 48 dp target beside it (§8). With two or more identities, the identities
-    note's acceptance 26 is the check. The check with one identity held
-    is not met on main at 72ba0f428: when the bar has no switch, the
-    bar keeps the title on one line and cuts it
-    (`crates/human/ui-slint/ui/app.slint`, the Chats bar).
+    note's acceptance 26 is the check. With one identity held, on main
+    at 13cacca0d (rust-ui-dev-02's #941), the view test
+    `with_one_identity_at_twice_the_text_the_title_wraps_never_cut`
+    (`crates/human/ui-slint/tests/identities.rs`) checks the one-identity
+    case at 200 % in the 280 px list pane and at 360 px, left to right
+    and right to left, on the desktop's renderer and fonts. Before #941,
+    the bar with no switch kept the title on one line and cut it. The
+    view test is not the phone run, and the one-identity check is not
+    met until the run on the phone is made.
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
 18. Under "Remove animations" no ripple plays.

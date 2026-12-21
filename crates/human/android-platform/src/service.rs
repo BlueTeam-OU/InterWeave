@@ -982,7 +982,8 @@ impl ServiceHost {
             }
         };
         // The endpoint the Android profile names for its service
-        // (`runtime.android.endpoint`, `human` by default), which must be
+        // (`runtime.android.endpoint`, which has no default: absent, there is
+        // none, and the start is refused with `NoHumanEndpoint`), which must be
         // an enabled entry open to this client's kind.
         let Some(endpoint) = human_endpoint(&config) else {
             return refuse(host, StartRefused::NoHumanEndpoint);
@@ -1395,7 +1396,8 @@ pub fn profile_log_level(app_data_dir: &std::path::Path, profile: &str) -> Optio
 }
 
 /// The endpoint the Android profile names for its service
-/// (`runtime.android.endpoint`, `human` by default), if it is an enabled
+/// (`runtime.android.endpoint`, which has no default: absent, this is
+/// `None`), if it is an enabled
 /// entry open to this client's kind.
 fn human_endpoint(config: &ProfileConfig) -> Option<interweave_transport_api::EndpointId> {
     config.runtime.android.endpoint().filter(|id| {

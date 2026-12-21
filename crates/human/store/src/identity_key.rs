@@ -10,10 +10,12 @@
 //! identities, and the same identity can later live on a second node
 //! (ADR-0064). Its `EndpointId` is DERIVED from the public key
 //! ([`EndpointId::from_ed25519_public`]), so the key is the identity: a
-//! new key is a new `EndpointId` and another identity, and nothing here
-//! replaces a key under an id (ADR-0067 decision 5;
-//! [`IdentityKeyFileError::KeyIsTheIdentity`]). Its [`Fingerprint`] is
-//! what a person compares.
+//! new key is a new `EndpointId` and another identity (ADR-0067 decision
+//! 5). No function here takes an id and a different key: a key is written
+//! at the id it derives, and [`install`] refuses a file already standing
+//! there as [`IdentityKeyFileError::Exists`]
+//! (`install_over_an_existing_file_is_exists_and_leaves_it_openable`).
+//! Its [`Fingerprint`] is what a person compares.
 //!
 //! # Where it is kept, and where it never is
 //!
@@ -399,7 +401,9 @@ pub fn install(
 /// [`IdentityKey::from_record`] applies after it.
 ///
 /// # Errors
-/// A persistence refusal of the file, or the record's refusal.
+/// A persistence refusal of the file, [`KeyFileRead::DirUnsafe`] for a key
+/// directory that is a link, not a directory, another account's or not
+/// private (judged first), or the record's refusal.
 pub fn open(
     paths: &ProfilePaths,
     endpoint: &EndpointId,
@@ -593,7 +597,10 @@ pub fn remove_legacy(
 ///
 /// # Errors
 /// [`IdentityKeyFileError::Read`] for a directory that is a link, not a
-/// directory or another account's, or one that cannot be listed.
+/// directory or another account's, one this account owns with any
+/// permission for its group or for other users
+/// ([`KeyFileRead::DirUnsafe`], judged before the listing), or one that
+/// cannot be listed.
 pub fn sealed(paths: &ProfilePaths) -> Result<Vec<EndpointId>, IdentityKeyFileError> {
     keys_dir_is_safe(paths, ENDPOINT_KEYS_DIR)?;
     let io = |e: std::io::Error| IdentityKeyFileError::Read(KeyFileRead::Io(e.kind()));
@@ -729,10 +736,6 @@ pub enum IdentityKeyFileError {
     /// The file or its directory could not be written, read or removed,
     /// or is not private; the persistence layer's own message.
     Persist(String),
-    /// A new key under an identity's id was asked for: the key is the
-    /// identity, since its id derives from the public key, and is never
-    /// replaced; a new key is a new identity (ADR-0067 decision 5).
-    KeyIsTheIdentity,
     /// A legacy label outside the alias grammar, which could name no file
     /// of `identity-keys/`.
     NotALabel,
@@ -752,9 +755,6 @@ impl core::fmt::Display for IdentityKeyFileError {
             Self::Key(e) => e.fmt(f),
             Self::Read(r) => write!(f, "the identity's key file could not be read: {r:?}"),
             Self::Persist(e) => write!(f, "the identity's key file: {e}"),
-            Self::KeyIsTheIdentity => f.write_str(
-                "an identity's key is never replaced: its id is derived from the key, so a new key is a new identity",
-            ),
             Self::NotALabel => f.write_str("the label is not an endpoint alias"),
         }
     }
@@ -817,7 +817,7 @@ pub enum KeyUnusable {
 impl IdentityKeyFileError {
     /// The kind of refusal this is at open, or `None` for one that is not
     /// an open's (`Exists`; a write's or removal's `Persist`; `Random`;
-    /// `KeyIsTheIdentity`; `NotALabel`).
+    /// `NotALabel`).
     #[must_use]
     pub const fn unusable(&self) -> Option<KeyUnusable> {
         use std::io::ErrorKind;
@@ -852,7 +852,7 @@ impl IdentityKeyFileError {
                 | IdentityKeyError::Cipher(CipherFailure::Unauthentic) => KeyUnusable::Damaged,
                 IdentityKeyError::Random(_) => return None,
             },
-            Self::Exists | Self::Persist(_) | Self::KeyIsTheIdentity | Self::NotALabel => {
+            Self::Exists | Self::Persist(_) | Self::NotALabel => {
                 return None;
             }
         })

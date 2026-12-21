@@ -616,6 +616,45 @@ fn claude() -> interweave_profile_config::EndpointAlias {
     interweave_profile_config::EndpointAlias::parse("claude").expect("an alias")
 }
 
+/// `added_with_alias_within` finds the `added` entry holding an alias in
+/// an overlay `read_within` refuses for a label member of that alias,
+/// and leaves the file and the refusal as they were. Controls: an alias
+/// no added entry holds, and an absent file, find none.
+#[test]
+fn added_with_alias_within_reads_past_the_label_refusal() {
+    let config = config(Some("a"));
+    let added = id("claude");
+    let (_dir, path) = state();
+    put_raw(
+        &path,
+        &format!(
+            r#"{{"enabled":{{"claude":false}},"added":[{{"key":"{0}.key","alias":"claude","enabled":true,"advertise":false}}],"inbound":{{"{0}":[]}},"outbound":{{"{0}":[]}}}}"#,
+            added.as_str()
+        ),
+    );
+    let before = std::fs::read(&path).expect("read");
+    let boundary = TrustBoundary::root();
+    let err = EndpointOverlay::read_within(&path, &config, &boundary).expect_err("refused");
+    assert!(err.to_string().contains("'claude'"), "{err}");
+    let found = EndpointOverlay::added_with_alias_within(&path, &config, &boundary, &claude())
+        .expect("reads")
+        .expect("the added entry");
+    assert_eq!(found.id, added);
+    let none = interweave_profile_config::EndpointAlias::parse("nobody").expect("an alias");
+    assert!(
+        EndpointOverlay::added_with_alias_within(&path, &config, &boundary, &none)
+            .expect("reads")
+            .is_none()
+    );
+    assert_eq!(std::fs::read(&path).expect("read"), before, "not written");
+    let (_dir, absent) = state();
+    assert!(
+        EndpointOverlay::added_with_alias_within(&absent, &config, &boundary, &claude())
+            .expect("reads")
+            .is_none()
+    );
+}
+
 /// A label equal to a configured alias is REFUSED, by `load_within` and
 /// `read_within` alike, in `enabled` and in `default`, naming the label
 /// and the command; the file is left as it was -- a refusal that dropped
