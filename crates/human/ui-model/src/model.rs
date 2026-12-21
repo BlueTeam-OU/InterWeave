@@ -557,6 +557,11 @@ pub enum Intent {
     /// card page it opened: the line its last Share left goes
     /// ([`UiModel::share_sheet_left`]). The model's alone.
     ShareSheetLeft,
+    /// A share sheet over this conversation shows its identity's running
+    /// Share, which the sheet did not start: the model holds what the app
+    /// changes on its own behind it from here
+    /// ([`UiModel::share_sheet_opened`]). The model's alone.
+    ShareSheetOpened(ConversationKey),
     /// Open the identity in front's key once more
     /// (design/2026-10-24-identity-key.md section 6). No intent makes a
     /// new key: the key is the identity (ADR-0067 decision 5).

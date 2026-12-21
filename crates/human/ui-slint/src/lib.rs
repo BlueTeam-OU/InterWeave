@@ -1748,6 +1748,7 @@ impl View {
         wire_drawn(&slint::ComponentHandle::global::<generated::Drawn<'_>>(
             &window,
         ));
+        wire_layers(&window);
         let shared = Rc::new(RefCell::new(Shared {
             window: slint::ComponentHandle::as_weak(&window),
             ..Shared::default()
@@ -5825,6 +5826,17 @@ const fn hue_index(hue: AvatarHue) -> i32 {
     }
 }
 
+/// `Layers.top` (identities.slint) as `AppWindow`'s `top-layer`, read when
+/// an action or a key asks it rather than copied into the global, so
+/// nothing runs between a layer opening and a copy catching up. Unset,
+/// the callback answers 0 and every control beneath an overlay or a
+/// full-window screen acts: tests/covered.rs' walks fail then.
+fn wire_layers(window: &AppWindow) {
+    let weak = slint::ComponentHandle::as_weak(window);
+    slint::ComponentHandle::global::<generated::Layers<'_>>(window)
+        .on_top(move || weak.upgrade().map_or(0, |w| w.get_top_layer()));
+}
+
 /// Gives a window's `Drawn` global its functions. Every window built
 /// needs it: an unset pure callback answers an empty string, which would
 /// leave every accessible text of the window empty (`tests/refusal.rs`
@@ -6688,6 +6700,7 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         | Intent::ShareCardWithoutPhoto(_)
         // The sheet's closing raises it, never a control.
         | Intent::ShareSheetLeft
+        | Intent::ShareSheetOpened(_)
         | Intent::Send { .. }
         | Intent::OpenLink(_)
         | Intent::Restore(_)

@@ -369,8 +369,13 @@ fn a_rows_menu_has_open_the_whole_message_only_when_cut_and_copy_always() {
     let mut whole = actions(&drawn[0]);
     whole.extend([text(UiText::CopyMessage), text(UiText::ShowSource)].map(str::to_owned));
     assert_eq!(menu(&view, &drawn[0].label), whole);
-    key(&view, Key::Escape);
+    // Closed before the next row is asked: under an open menu a row's
+    // default action does nothing (tests/covered.rs). Escape would reach
+    // the menu only once its first item's focus request lands; Back is
+    // the menu's at once.
+    assert!(view.back(), "Back closes the menu");
     slint::platform::update_timers_and_animations();
+    assert_eq!(view.window().get_row_menu(), -1, "closed");
 
     let mut cut = actions(&drawn[1]);
     cut.extend(

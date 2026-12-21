@@ -826,13 +826,28 @@ impl Root {
         // desktop: a switch sends the old front's acts as its own ahead of
         // its crossing, and the turn below then asks as the new front.
         let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
+        // A replacement's switch carried over a stop or from the window
+        // before: a notification opened while it waited for the service is
+        // opened first, so the switch drops it as it is carried out, rather
+        // than carrying it out after the switch (contact-cards design 5.3,
+        // "An opening held with the switch"; ViewSide::switch_owed).
+        let switch_owed = self.side.switch_owed();
+        if switch_owed {
+            self.open_notice();
+        }
         if self
             .side
             .take_identity_acts(now, |crossing| hub.cross(crossing))
         {
             log("a command found no running network service");
         }
-        self.open_notice();
+        if !switch_owed {
+            self.open_notice();
+        }
+        // What switch waits here, for a window made again (Hub::replaced_waits).
+        if let Some(waits) = self.side.take_replaced_report() {
+            hub.replaced_waits(waits);
+        }
         #[cfg(feature = "ui-trace")]
         self.trace_front();
         // The front's commands, by name once the hub said what the facade
