@@ -106,7 +106,10 @@ impl Opening {
 /// The root.
 pub(crate) struct Session<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> {
     facade: FacadeSide<B, A>,
-    model: ModelSide<Script, NoOpener>,
+    /// Boxed: the model is some 16 KiB and grows with every screen's
+    /// state, and a session moved into a future (`close`, a test's
+    /// helper) would carry it whole, past clippy's `large_futures`.
+    model: Box<ModelSide<Script, NoOpener>>,
     state: Option<SessionState>,
     start: Instant,
     daemon: Box<dyn FnMut() -> Option<bool>>,
@@ -148,7 +151,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
         }
         Ok(Self {
             facade,
-            model,
+            model: Box::new(model),
             state: None,
             start: Instant::now(),
             daemon: Box::new(daemon),
