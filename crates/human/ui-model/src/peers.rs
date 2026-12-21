@@ -747,7 +747,9 @@ enum InFlight {
 /// Whose Try again a read on its way answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Again {
-    /// Peers opening: its read failing leaves focus on the title (§8).
+    /// Peers opening: its read failing leaves focus on the title (§8),
+    /// unless it takes a failed removal's snackbar away: then the problem
+    /// line, wherever focus was on Peers (§5.7).
     Open,
     List,
     Trust,
