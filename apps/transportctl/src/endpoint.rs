@@ -34,10 +34,10 @@ use ed25519_dalek::SigningKey;
 use interweave_profile_config::endpoint_key::{
     self, Custody, KeyHeader, LEGACY_IDENTITY_KEYS_DIR, MAX_RECORD_BYTES, RawRecord,
 };
-use interweave_profile_config::endpoint_overlay::{Carried, EndpointOverlay};
+use interweave_profile_config::endpoint_overlay::{Carried, EndpointOverlay, EndpointOverlayError};
 use interweave_profile_config::{
-    EndpointAlias, EndpointConfig, LoadError, PersistError, ProfileConfig, ProfilePaths, XdgRoots,
-    read_private_within,
+    DirectoryConfig, EndpointAlias, EndpointConfig, EndpointsConfig, LoadError, PersistError,
+    ProfileConfig, ProfilePaths, RegistrationPolicy, XdgRoots, read_private_within,
 };
 use interweave_transport_api::EndpointId;
 use zeroize::Zeroizing;
@@ -111,31 +111,149 @@ fn carry_for_entry(
     }
 }
 
+/// After a carry that moved members, say so when the overlay still does
+/// not load: the carry moved this alias's members only, and a member under
+/// another label would otherwise leave a run that succeeds silently beside
+/// an overlay the daemon refuses. The error's text names the command that
+/// carries that label. Read against `config.yaml`'s entries as they stand,
+/// or against none when it is absent or does not load (the overlay's
+/// `added` list still makes its aliases labels the loader refuses).
+fn recheck_overlay(paths: &ProfilePaths) {
+    let authored = ProfileConfig::load_document(paths)
+        .map_or_else(|_| no_authored_endpoints(), |config| config.endpoints);
+    if let Err(why) = EndpointOverlay::read_within(
+        &EndpointOverlay::path_for(paths),
+        &authored,
+        paths.boundary(),
+    ) {
+        eprintln!(
+            "transportctl: note: the endpoint overlay still does not load after the carry: {why}"
+        );
+    }
+}
+
+/// Every carry of a label's members goes through here, and one that moved
+/// members is followed by the overlay's reread ([`recheck_overlay`]): the
+/// one place that holds "a carry that leaves another label's member says
+/// so", whichever command ran it.
 fn carry(paths: &ProfilePaths, alias: &EndpointAlias, id: &EndpointId) -> Result<Carried, Failure> {
-    EndpointOverlay::carry_label_within(
+    let carried = EndpointOverlay::carry_label_within(
         &EndpointOverlay::path_for(paths),
         paths.boundary(),
         alias,
         id,
     )
-    .map_err(|e| refused("carrying the endpoint overlay", &e))
+    .map_err(|e| refused("carrying the endpoint overlay", &e))?;
+    if matches!(carried, Carried::Moved) {
+        recheck_overlay(paths);
+    }
+    Ok(carried)
+}
+
+/// The entry the overlay's `added` list gives `alias`, looked for whether
+/// or not `config.yaml` loads (`config` is `None` when it does not): a
+/// deployment migrating from labels is the one whose `config.yaml` does
+/// not load yet, and a carry would still put the label's members on an id
+/// the next load drops. Without `config.yaml` the list is read against no
+/// authored entry. An `added` list that does not read is the overlay's
+/// error, for where the label belongs is then unknown: `adopt` refuses on
+/// it (`adopt_refuses_beside_an_added_list_that_does_not_read`), and
+/// `init` says it and mints, as for an overlay that does not read.
+fn added_entry(
+    paths: &ProfilePaths,
+    config: Option<&ProfileConfig>,
+    alias: &EndpointAlias,
+) -> Result<Option<EndpointConfig>, EndpointOverlayError> {
+    let no_authored;
+    let authored = if let Some(config) = config {
+        &config.endpoints
+    } else {
+        no_authored = no_authored_endpoints();
+        &no_authored
+    };
+    EndpointOverlay::added_with_alias_within(
+        &EndpointOverlay::path_for(paths),
+        authored,
+        paths.boundary(),
+        alias,
+    )
+}
+
+/// The endpoint set of a profile whose `config.yaml` is absent or does
+/// not load: no authored entry, so the overlay is read against its own
+/// `added` list alone.
+fn no_authored_endpoints() -> EndpointsConfig {
+    EndpointsConfig {
+        registration_policy: RegistrationPolicy::default(),
+        default_direct_endpoint: None,
+        directory: DirectoryConfig::default(),
+        entries: Vec::new(),
+    }
 }
 
 /// The entry of the composed configuration carrying `alias`: `config.yaml`
 /// with the endpoint overlay applied, as `admin.rs` composes it, so an
 /// entry the overlay `added` is seen as well as an authored one. An overlay
-/// that does not read leaves `config.yaml`'s entries alone, with a note.
+/// that does not read leaves `config.yaml`'s entries alone, with a note --
+/// except one refused for a member under THIS alias's label while an
+/// entry AUTHORED in `config.yaml` carries that alias, which is the
+/// migration case the caller's carry then moves: `config.yaml`'s entries
+/// are what to look at, and a note would send the operator to the command
+/// they are running. When no authored entry carries the alias, an entry
+/// the overlay `added` may, and it is looked for past ANY label member's
+/// refusal, not only this alias's: the loader meets the members in label
+/// order, so another label sorting first would otherwise hide it, and the
+/// alias would be minted afresh beside the entry that holds it. Found by
+/// [`EndpointOverlay::added_with_alias_within`], that entry is returned,
+/// so the caller carries the label's members to its id and the alias
+/// counts as taken. Otherwise a member under another label keeps the
+/// note, which names the command that carries it.
+/// The loader reports the first member it meets, so another label may
+/// still be in the overlay when the note is withheld: the caller's carry
+/// rereads it ([`carry`]).
 fn entry_with_alias(
     paths: &ProfilePaths,
     config: &ProfileConfig,
     alias: &EndpointAlias,
 ) -> Option<EndpointConfig> {
-    let endpoints = match crate::admin::composed(paths) {
-        Ok((composed, overlay)) => overlay.apply(&composed.endpoints),
+    let endpoints = match EndpointOverlay::read_within(
+        &EndpointOverlay::path_for(paths),
+        &config.endpoints,
+        paths.boundary(),
+    ) {
+        Ok((overlay, _)) => overlay.apply(&config.endpoints),
         Err(why) => {
-            eprintln!(
-                "transportctl: note: the alias was not checked against the endpoint overlay: {why}"
+            let own_label = matches!(
+                &why,
+                EndpointOverlayError::LabelMember { label, .. } if label == alias.as_str()
             );
+            let authored = config
+                .endpoints
+                .entries
+                .iter()
+                .any(|e| e.alias.as_ref() == Some(alias));
+            let label_member = matches!(&why, EndpointOverlayError::LabelMember { .. });
+            if own_label && authored {
+                // The migration case: the caller's carry moves it.
+            } else if let Some(added) = (label_member && !authored)
+                .then(|| {
+                    EndpointOverlay::added_with_alias_within(
+                        &EndpointOverlay::path_for(paths),
+                        &config.endpoints,
+                        paths.boundary(),
+                        alias,
+                    )
+                    .ok()
+                    .flatten()
+                })
+                .flatten()
+            {
+                return Some(added);
+            } else {
+                eprintln!(
+                    "transportctl: note: the alias was not checked against the endpoint overlay: {why}"
+                );
+            }
             config.endpoints.clone()
         }
     };
@@ -152,10 +270,20 @@ fn entry_with_alias(
 /// refused before anything is minted -- when `config.yaml` is there and
 /// loads without its keys -- unless the overlay still holds members under
 /// that label, in which case the entry was written without the carry and
-/// this run carries them to the entry's id. A `config.yaml` that does not
+/// this run carries them to the entry's id, or a pending key a cut-short
+/// run left is that entry's key, in which case this run publishes it
+/// (`init_rerun_beside_the_written_entry_finishes_a_stranded_pending_key`).
+/// An entry only the overlay `added` carries the alias is the same: nothing
+/// is minted, and the label's members are carried to that entry's id
+/// (`init_carries_a_label_member_to_the_overlay_added_entry_and_mints_nothing`).
+/// The overlay is read again after every carry that moved members
+/// ([`carry`]), so that a member under another label, which still keeps it
+/// from loading, is said on stderr. A `config.yaml` that does not
 /// load is the case a deployment migrating from labels is in (its entries
-/// still carry `id`), so the mint goes on and stderr says the alias was
-/// not checked; the daemon's load refuses a duplicate alias by name.
+/// still carry `id`), so stderr says the alias was not checked against it
+/// and the mint goes on, unless the overlay's `added` list carries the
+/// alias, which is carried to as above ([`init_beside_the_added_entry`]);
+/// the daemon's load refuses a duplicate authored alias by name.
 ///
 /// With an alias, the key is minted into `endpoint-keys/.pending-<alias>.key`
 /// and published as `<id>.key` only after the overlay's members for the
@@ -170,7 +298,17 @@ fn init(name: &str, alias: Option<&EndpointAlias>, json: bool) -> Result<String,
     };
     match ProfileConfig::load_document(&paths) {
         Ok(config) => {
-            if let Some(taken) = entry_with_alias(&paths, &config, alias) {
+            let taken = entry_with_alias(&paths, &config, alias);
+            if let Some(taken) = taken {
+                // A key a cut-short or failed publish left, whose entry the
+                // operator has since written from the id said on stderr: the
+                // rerun that run promised finishes the publish. Only when the
+                // pending key IS the entry's; another key is the refusal.
+                // The id read here is the one published: a second read could
+                // find the file gone to a concurrent run and mint in its place.
+                if let Some(id) = pending_key_for(&paths, alias, &taken.id) {
+                    return publish(&paths, alias, &id, json);
+                }
                 let refusal = Failure::Refused(format!(
                     "the alias '{alias}' is taken: the entry with key {} carries it",
                     taken.key_file_name()
@@ -178,13 +316,79 @@ fn init(name: &str, alias: Option<&EndpointAlias>, json: bool) -> Result<String,
                 return carry_for_entry(&paths, alias, &taken.id, json, refusal);
             }
         }
-        Err(LoadError::Read(e)) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => eprintln!(
-            "transportctl: note: the alias was not checked against {}, which does not load: {e}",
-            paths.config_file().display()
-        ),
+        Err(LoadError::Read(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(answer) = init_beside_the_added_entry(&paths, alias, json) {
+                return answer;
+            }
+        }
+        Err(e) => {
+            eprintln!(
+                "transportctl: note: the alias was not checked against {}, which does not load: {e}",
+                paths.config_file().display()
+            );
+            if let Some(answer) = init_beside_the_added_entry(&paths, alias, json) {
+                return answer;
+            }
+        }
     }
     init_with_alias(&paths, alias, json)
+}
+
+/// `init --alias` without a `config.yaml` that loads: an entry the
+/// overlay `added` may still carry the alias, and minting beside it would
+/// carry the label's members to an id the next load drops. That entry
+/// takes the label's members, as when `config.yaml` loads, the overlay is
+/// read again against no authored entry, and the run ends there with the
+/// answer returned
+/// (`init_without_config_yaml_carries_to_the_overlay_added_entry`); a
+/// pending key that is that entry's key is published, as when
+/// `config.yaml` loads
+/// (`init_without_config_yaml_finishes_a_pending_key_the_added_entry_names`).
+/// `None` is no such entry, and the mint goes on.
+fn init_beside_the_added_entry(
+    paths: &ProfilePaths,
+    alias: &EndpointAlias,
+    json: bool,
+) -> Option<Result<String, Failure>> {
+    match added_entry(paths, None, alias) {
+        Ok(None) => None,
+        // As when config.yaml loads and the overlay does not read: said,
+        // and the mint goes on.
+        Err(why) => {
+            eprintln!(
+                "transportctl: note: the alias was not checked against the endpoint overlay: {why}"
+            );
+            None
+        }
+        Ok(Some(added)) => {
+            // As when config.yaml loads: a pending key a cut-short run left
+            // is this entry's key when the operator added the entry from the
+            // id said on stderr, and the rerun finishes its publish.
+            if let Some(id) = pending_key_for(paths, alias, &added.id) {
+                return Some(publish(paths, alias, &id, json));
+            }
+            let refusal = Failure::Refused(format!(
+                "the alias '{alias}' is taken: the endpoint overlay's added endpoint {} carries it",
+                added.id.as_str()
+            ));
+            Some(carry_for_entry(paths, alias, &added.id, json, refusal))
+        }
+    }
+}
+
+/// The id of the pending key `init --alias` left for `alias`, when it is
+/// there and derives `id`. One that is absent, unreadable or not a key
+/// this command minted is `None`: the caller's refusal stands.
+fn pending_key_for(
+    paths: &ProfilePaths,
+    alias: &EndpointAlias,
+    id: &EndpointId,
+) -> Option<EndpointId> {
+    let pending = endpoint_key::pending_key_path(paths, alias);
+    let line = read_private_within(&pending, paths.boundary(), MAX_RECORD_BYTES).ok()??;
+    pending_id(&Zeroizing::new(line), &pending.display().to_string())
+        .ok()
+        .filter(|p| p == id)
 }
 
 /// `init --alias`: the key, then the carry, then the key's name.
@@ -211,13 +415,29 @@ fn init_with_alias(
         None => endpoint_key::mint_filesystem_at(paths, |_| pending.clone())
             .map_err(|e| refused("minting the endpoint key", &e))?,
     };
-    carry(paths, alias, &id).map_err(|f| match f {
+    publish(paths, alias, &id, json)
+}
+
+/// The carry, then the key's name, for the key `id` already in the
+/// pending file: it takes an id and mints nothing, so a pending file a
+/// concurrent run published first is a refused rename, never a second key.
+/// The carry's note on an overlay that still does not load comes straight
+/// after the carry, before the line saying the id.
+fn publish(
+    paths: &ProfilePaths,
+    alias: &EndpointAlias,
+    id: &EndpointId,
+    json: bool,
+) -> Result<String, Failure> {
+    let pending = endpoint_key::pending_key_path(paths, alias);
+    let shown = pending.display().to_string();
+    carry(paths, alias, id).map_err(|f| match f {
         Failure::Refused(m) => Failure::Refused(format!(
             "{m}; the key is kept in {shown}, and a second run finishes"
         )),
         other @ Failure::Unreachable(_) => other,
     })?;
-    let new = endpoint_key::key_path(paths, &id);
+    let new = endpoint_key::key_path(paths, id);
     // Said BEFORE the rename: once the file has its id's name a rerun no
     // longer finds it by the alias, and a run cut short after the rename
     // would otherwise leave the overlay on an id nobody was told
@@ -279,7 +499,7 @@ fn init_with_alias(
             )));
         }
     }
-    Ok(entry(&id, Some(alias), json))
+    Ok(entry(id, Some(alias), json))
 }
 
 /// The id of the key in a pending file a run left: a filesystem-custody
@@ -324,7 +544,17 @@ fn legacy_path(paths: &ProfilePaths, alias: &EndpointAlias) -> PathBuf {
 /// judged; the new file is written by the exclusive create, which syncs
 /// the file and its directory; the new file is read back and must hold
 /// the same key; the overlay's members for the label are carried to the
-/// id; only then is the old file removed, and its directory synced.
+/// id and the overlay is read again against config.yaml as it stands (the
+/// entry is not written yet; with no config.yaml that loads, against no
+/// authored entry), saying when a member under another label
+/// still keeps it from loading; only then is the old file removed, and its
+/// directory synced. An entry that carries the alias under another id
+/// than this key's -- authored in a config.yaml that loads
+/// (`adopt_of_a_key_beside_an_authored_alias_of_another_id_changes_nothing`),
+/// or the overlay `added`, whether or not config.yaml loads -- is a
+/// refusal before anything is written: the carry would put the label's
+/// members on an id the load drops. An `added` list that does not
+/// read is a refusal too, before anything is written.
 /// Interrupted anywhere, both files or the old one alone are left, and a second run finishes from either: a new file already there
 /// is checked, never replaced, and nothing is minted.
 /// `tests/endpoint.rs`
@@ -376,6 +606,56 @@ fn adopt(name: &str, alias: &EndpointAlias, json: bool) -> Result<String, Failur
     )
     .map_err(|e| refused("the new record's header", &e))?;
     let record = endpoint_key::encode_record(&header, secret.as_slice());
+    // The entry the configuration gives the alias, authored or added, is
+    // where the label's members belong: a key of another id would take
+    // them onto an id the next load drops. config.yaml that is absent or
+    // does not load has no authored entry to judge, and the second is
+    // said on stderr as init says it: the check above and carry's reread
+    // then run without config.yaml's entries.
+    let config = match ProfileConfig::load_document(&paths) {
+        Ok(config) => Some(config),
+        Err(LoadError::Read(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!(
+                "transportctl: note: the alias was not checked against {}, which does not load: {e}",
+                paths.config_file().display()
+            );
+            None
+        }
+    };
+    if let Some(authored) = config.as_ref().and_then(|c| {
+        c.endpoints
+            .entries
+            .iter()
+            .find(|e| e.alias.as_ref() == Some(alias))
+    }) && authored.id != id
+    {
+        return Err(Failure::Refused(format!(
+            "config.yaml's entry with key {} carries the alias '{alias}', and {shown} holds the \
+             key of another id, {}; nothing was changed",
+            authored.key_file_name(),
+            id.as_str()
+        )));
+    }
+    let added = added_entry(&paths, config.as_ref(), alias).map_err(|e| {
+        Failure::Refused(format!(
+            "the endpoint overlay's added endpoints do not read, so where the label '{alias}' \
+             belongs is unknown: {e}; nothing was changed"
+        ))
+    })?;
+    if let Some(added) = added
+        && added.id != id
+    {
+        // The carry would move the label's members to an id the entry
+        // holding the alias does not have, and the load would then drop
+        // them: the operator's choice lost beside a key adopted for nothing.
+        return Err(Failure::Refused(format!(
+            "the endpoint overlay's added endpoint {} carries the alias '{alias}', and {shown} \
+             holds the key of another id, {}; nothing was changed",
+            added.id.as_str(),
+            id.as_str()
+        )));
+    }
     let new = endpoint_key::key_path(&paths, &id);
     let mut resumed = false;
     match interweave_profile_config::create_private_exclusive_within(
@@ -497,10 +777,11 @@ fn nothing_to_adopt(
     shown: &str,
     json: bool,
 ) -> Result<String, Failure> {
-    let configured = ProfileConfig::load_document(paths).ok().and_then(|config| {
-        entry_with_alias(paths, &config, alias).map(|e| (e.id.clone(), e.key_file_name()))
-    });
-    match configured {
+    let config = ProfileConfig::load_document(paths).ok();
+    let found = config
+        .as_ref()
+        .and_then(|config| entry_with_alias(paths, config, alias));
+    match found.map(|e| (e.id.clone(), e.key_file_name())) {
         Some((id, key)) => carry_for_entry(
             paths,
             alias,

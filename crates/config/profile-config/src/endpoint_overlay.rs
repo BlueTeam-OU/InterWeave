@@ -563,7 +563,8 @@ impl core::fmt::Display for EndpointOverlayError {
             Self::LabelMember { label, member } => write!(
                 f,
                 "the endpoint overlay names an endpoint by its label '{label}' in `{member}`, \
-                 and config.yaml has an entry with that alias; a release before Stage 22 wrote \
+                 and an endpoint of the configuration (config.yaml's, or one the overlay \
+                 added) has that alias; a release before Stage 22 wrote \
                  it, and the overlay is read by id. Run `transportctl endpoint adopt --profile \
                  <profile> --alias {label}` (or `transportctl endpoint init --profile <profile> \
                  --alias {label}` for an endpoint that had no sealed key), which moves it"
@@ -899,6 +900,37 @@ impl EndpointOverlay {
         let (mut overlay, mut changes) = Self::resolve(raw, config)?;
         changes.extend(overlay.normalise(config));
         Ok((overlay, changes))
+    }
+
+    /// The entry the overlay's `added` list gives `alias`, read WITHOUT
+    /// judging any member: no label refusal, no normalisation, no write.
+    /// For a caller that must find where a label's members belong while
+    /// the overlay does not load because of them
+    /// ([`EndpointOverlayError::LabelMember`]); [`Self::read_within`]
+    /// keeps its refusal, and this answers nothing the loader would
+    /// accept in its place. The list is read by the loader's own entry
+    /// rules, so an `added` list the loader refuses for itself (a repeated
+    /// id or alias, a trust member, too many entries) is refused here with
+    /// the same error. An absent file has no entry.
+    ///
+    /// # Errors
+    /// The read's, [`EndpointOverlayError::Parse`], and the `added`
+    /// list's own refusals.
+    pub fn added_with_alias_within(
+        path: &Path,
+        config: &EndpointsConfig,
+        boundary: &TrustBoundary,
+        alias: &EndpointAlias,
+    ) -> Result<Option<EndpointConfig>, EndpointOverlayError> {
+        let Some(text) =
+            private_read::read_private_within(path, boundary, MAX_ENDPOINT_OVERLAY_BYTES)?
+        else {
+            return Ok(None);
+        };
+        let raw: Raw = private_read::object_only(&text).map_err(EndpointOverlayError::Parse)?;
+        Ok(Self::resolve_added(raw.added, config)?
+            .into_values()
+            .find(|e| e.alias.as_ref() == Some(alias)))
     }
 
     /// Judge each member's text by the derived grammar: an id stays, a
