@@ -222,6 +222,17 @@ pub enum ToView {
     /// refused its delete (design 2026-11-19-stage22-migration-notice.md
     /// section 5).
     MigratedAcknowledged,
+    /// The Shares the facade that runs has taken and not yet answered,
+    /// each with the identity it runs as: at most one per identity, since
+    /// a model sends one Share of its identity at a time. Sent after every
+    /// listing, so a window made again while a Share runs knows it, and
+    /// the model of its identity runs it unshown until a sheet over its
+    /// conversation shows it (contact-cards design 5.3, "One Share at a
+    /// time in an identity": that state "must outlive a window made
+    /// again"; `a_view_attached_while_a_share_runs_is_told_it_after_its_listing`).
+    /// A Share answered before the listing is not in it, and one answered
+    /// after reaches the listed view as its update.
+    SharesRunning(Vec<(EndpointId, Command)>),
 }
 
 /// The unlock note's facts with the start they are from and whether its
@@ -380,6 +391,13 @@ struct Slot {
     /// applies that message's front only if no switch of its own came
     /// after it.
     switch_seq: u64,
+    /// The Shares the facade that runs took and has not answered, each
+    /// with its identity ([`ToView::SharesRunning`]): one entry per
+    /// identity, a later Share of an identity replacing its entry, and no
+    /// more entries than [`interweave_human_ui_model::IDENTITY_CAP`], the
+    /// oldest going past it (`the_shares_running_are_one_per_identity_and_go_with_their_answer`).
+    /// Cleared at every start and stop: a facade's queue is its own.
+    shares: Vec<(EndpointId, Command)>,
 }
 
 /// How many add tolds the hub keeps for a view not attached yet.
@@ -387,6 +405,22 @@ const ADD_TOLD_CAP: usize = 32;
 
 /// How many identity tolds the hub keeps for a view not attached yet.
 const IDENTITY_TOLD_CAP: usize = 32;
+
+/// `identity`'s Share `command` was answered, or never taken: it is no
+/// longer among the Shares running. Any other command, or a Share of
+/// another conversation, changes nothing.
+fn share_answered(slot: &mut Slot, identity: &EndpointId, command: &Command) {
+    let (Command::ShareCard(key) | Command::ShareCardWithoutPhoto(key)) = command else {
+        return;
+    };
+    slot.shares.retain(|(e, running)| {
+        !(e == identity
+            && matches!(
+                running,
+                Command::ShareCard(k) | Command::ShareCardWithoutPhoto(k) if k == key
+            ))
+    });
+}
 
 impl Default for Slot {
     fn default() -> Self {
@@ -410,6 +444,7 @@ impl Default for Slot {
             form_view: 0,
             switches_pending: 0,
             switch_seq: 0,
+            shares: Vec::new(),
         }
     }
 }
@@ -991,15 +1026,57 @@ impl Hub {
             // `a_view_attached_before_ok_is_carried_out_shows_no_notice`).
             self.migrated_acknowledged();
         }
-        match self.to_facade(ToFacade::Command {
+        // A Share taken is recorded under the commands lock it was sent
+        // under: its answer (`update`) and a stop or a start
+        // (`say_running`, from `retire`, `ended` and `started`) take that
+        // lock first, so the answer always finds the record it clears and
+        // a stop never leaves one behind. The order is commands, then the
+        // slot, as everywhere.
+        let commands = self.commands();
+        let share = matches!(
+            command,
+            Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_)
+        )
+        .then(|| (identity.clone(), command.clone()));
+        let message = ToFacade::Command {
             identity,
             command,
             asked: std::time::Instant::now(),
-        }) {
-            Ok(()) => Ok(()),
+        };
+        let sent = match commands.sender.as_ref() {
+            Some(sender) => sender.send(message).map_err(|e| e.0),
+            None => Err(message),
+        };
+        match sent {
+            Ok(()) => {
+                if let Some((identity, share)) = share {
+                    self.share_sent(identity.as_ref(), share);
+                }
+                drop(commands);
+                Ok(())
+            }
             Err(ToFacade::Command { command, .. }) => Err(command),
             Err(_) => unreachable!("handed back as it was sent"),
         }
+    }
+
+    /// `share`, a Share a facade took as `identity` -- `None` naming the
+    /// identity in front -- recorded among the Shares running
+    /// ([`ToView::SharesRunning`]), replacing that identity's earlier
+    /// entry; with no identity known it is not recorded.
+    fn share_sent(&self, identity: Option<&EndpointId>, share: Command) {
+        let mut slot = self.slot();
+        let Some(identity) = identity
+            .cloned()
+            .or_else(|| slot.held.as_ref().map(|held| held.front.clone()))
+        else {
+            return;
+        };
+        slot.shares.retain(|(e, _)| *e != identity);
+        if slot.shares.len() >= interweave_human_ui_model::IDENTITY_CAP {
+            slot.shares.remove(0);
+        }
+        slot.shares.push((identity, share));
     }
 
     /// DEBUG BUILDS ONLY: tell the facade where `identity`'s Move dialog
@@ -1367,9 +1444,11 @@ impl Hub {
         }
         // A facade that starts tells its own; one that stopped holds none.
         slot.identities = None;
-        // Likewise: a retired facade's tolds are not the next one's.
+        // Likewise: a retired facade's tolds are not the next one's, nor
+        // are the Shares it took, whose answers a stop loses.
         slot.adds.clear();
         slot.identity_tolds.clear();
+        slot.shares.clear();
         if let Some(viewer) = slot.viewer.as_mut() {
             // Listed again from the new facade's first turn: rows the
             // last one showed may have changed while none ran.
@@ -1766,10 +1845,16 @@ impl Hub {
             return;
         }
         let mut slot = self.slot();
+        let shares = slot.shares.clone();
         if let Some(viewer) = slot.viewer.as_mut() {
             viewer.listed = true;
             viewer.listed_at = relists;
-            if !listing.into_iter().all(|start| viewer.send(start)) {
+            // After the starts, whose models they are told to; under the
+            // slot lock, so no answer falls between the record read and
+            // the view listed.
+            if !listing.into_iter().all(|start| viewer.send(start))
+                || (!shares.is_empty() && !viewer.send(ToView::SharesRunning(shares)))
+            {
                 slot.viewer = None;
             }
         }
@@ -1792,6 +1877,13 @@ impl Hub {
             return;
         }
         let mut slot = self.slot();
+        // A Share's answer, whether or not a view takes it: a view listed
+        // later is not told it runs. A retired facade's is not: its
+        // Shares went from the record at its stop, and an entry now is a
+        // later facade's.
+        if let Update::Done(command) | Update::Failed { command, .. } = &update {
+            share_answered(&mut slot, identity, command);
+        }
         if let Some(viewer) = slot.viewer.as_ref().filter(|v| v.listed)
             && !viewer.send(ToView::Update(identity.clone(), Box::new(update)))
         {
@@ -1926,6 +2018,140 @@ mod tests {
         )
     }
 
+    /// `me()`'s Share in the conversation with `peer`.
+    fn share_with(peer: &str) -> Command {
+        Command::ShareCard(interweave_human_ui_model::ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(peer).expect("a PeerId"),
+            endpoint: Some(me()),
+        })
+    }
+
+    const P: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
+    const Q: &str = "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e";
+
+    /// The Shares running a take told, in order.
+    fn shares_in(taken: &[ToView]) -> Vec<Vec<(EndpointId, Command)>> {
+        taken
+            .iter()
+            .filter_map(|m| match m {
+                ToView::SharesRunning(shares) => Some(shares.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Item 31 (l), the hub's part: contact-cards §5.3, "One Share at a
+    /// time in an identity" -- the state of a running Share "must outlive
+    /// a window made again". A view attached while a Share runs is told it
+    /// after its listing, never before (an update before the listing
+    /// reaches no view); a Share answered since is not told, and neither
+    /// is one a stop took away.
+    ///
+    /// Mutations (as run): `command` not recording the Share -- fails on
+    /// "the window made again is told it"; `listed` not sending the Shares
+    /// running -- fails on the same; `update` not clearing an answered
+    /// Share -- fails on "answered: not told"; `say_running` not clearing
+    /// them -- fails on "a stop takes them".
+    #[test]
+    fn a_view_attached_while_a_share_runs_is_told_it_after_its_listing() {
+        let hub = Hub::new();
+        let (_, wake) = counting();
+        let (commands, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let g = hub.started(commands, held());
+        let mut first = hub.attach(Arc::clone(&wake));
+        hub.listed(g, hub.wants_listing(g).unwrap_or(0), [listed()]);
+        assert!(shares_in(&first.take()).is_empty(), "none runs yet");
+        assert_eq!(hub.command(None, share_with(P)), Ok(()));
+
+        let mut again = hub.attach(Arc::clone(&wake));
+        assert!(
+            shares_in(&again.take()).is_empty(),
+            "not before its listing"
+        );
+        hub.listed(g, hub.wants_listing(g).unwrap_or(0), [listed()]);
+        let taken = again.take();
+        assert_eq!(
+            shares_in(&taken),
+            [vec![(me(), share_with(P))]],
+            "the window made again is told it"
+        );
+        let start = taken
+            .iter()
+            .position(|m| matches!(m, ToView::Update(_, u) if matches!(**u, Update::Started(_))))
+            .expect("its listing");
+        let shares = taken
+            .iter()
+            .position(|m| matches!(m, ToView::SharesRunning(_)))
+            .expect("told");
+        assert!(start < shares, "after the start it is told to: {taken:?}");
+
+        hub.update(g, &me(), Update::Done(share_with(P)));
+        let mut later = hub.attach(Arc::clone(&wake));
+        hub.listed(g, hub.wants_listing(g).unwrap_or(0), [listed()]);
+        assert!(shares_in(&later.take()).is_empty(), "answered: not told");
+
+        assert_eq!(hub.command(None, share_with(Q)), Ok(()));
+        hub.retire(g);
+        let (commands, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let next = hub.started(commands, held());
+        let mut after = hub.attach(Arc::clone(&wake));
+        hub.listed(next, hub.wants_listing(next).unwrap_or(0), [listed()]);
+        assert!(shares_in(&after.take()).is_empty(), "a stop takes them");
+    }
+
+    /// Contact-cards §5.3, "One Share at a time in an identity", the
+    /// hub's record of it: one entry per identity, a later Share of an
+    /// identity replacing its entry, entries of two identities side by
+    /// side; an answer clears only its own identity's Share of its own
+    /// conversation; a Share no facade takes is not recorded.
+    ///
+    /// Mutations (as run): `share_sent` not replacing the identity's entry
+    /// -- fails on "one per identity"; `share_answered` not comparing the
+    /// conversation -- fails on "another conversation's answer clears
+    /// nothing"; `share_answered` not comparing the identity -- fails on
+    /// "another conversation's answer clears nothing" (`me()`'s answer for
+    /// P clearing `other()`'s Share of P); recording a Share no
+    /// facade took -- fails on "none taken: none recorded".
+    #[test]
+    fn the_shares_running_are_one_per_identity_and_go_with_their_answer() {
+        let hub = Hub::new();
+        assert!(hub.command(Some(me()), share_with(P)).is_err());
+        assert!(hub.slot().shares.is_empty(), "none taken: none recorded");
+
+        let (commands, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let g = hub.started(commands, held());
+        assert_eq!(hub.command(None, share_with(P)), Ok(()));
+        assert_eq!(hub.command(Some(me()), share_with(Q)), Ok(()));
+        assert_eq!(
+            hub.slot().shares,
+            [(me(), share_with(Q))],
+            "one per identity"
+        );
+        assert_eq!(hub.command(Some(other()), share_with(P)), Ok(()));
+        assert_eq!(hub.slot().shares.len(), 2, "two identities side by side");
+
+        hub.update(
+            g,
+            &me(),
+            Update::Failed {
+                command: share_with(P),
+                why: interweave_human_app_core::Failure::CardNotSent,
+            },
+        );
+        assert_eq!(
+            hub.slot().shares.len(),
+            2,
+            "another conversation's answer clears nothing"
+        );
+        hub.update(g, &other(), Update::Done(share_with(Q)));
+        assert_eq!(
+            hub.slot().shares.len(),
+            2,
+            "another identity's answer clears nothing"
+        );
+        hub.update(g, &me(), Update::Done(share_with(Q)));
+        assert_eq!(hub.slot().shares, [(other(), share_with(P))]);
+    }
     #[test]
     fn a_view_hears_whether_the_service_runs_then_its_listing_then_updates() {
         let hub = Hub::new();

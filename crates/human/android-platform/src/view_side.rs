@@ -478,6 +478,16 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 self.migrated_acknowledged = true;
                 self.side.migrated_acknowledged();
             }
+            // Each identity's running Share, after the listing that made
+            // its model: a window made again knows it, and its sheet over
+            // that conversation shows it running (contact-cards design 5.3,
+            // "One Share at a time in an identity";
+            // `a_window_made_again_while_a_share_runs_knows_it`).
+            ToView::SharesRunning(shares) => {
+                for (identity, command) in &shares {
+                    let _ = self.side.share_running_told(identity, command);
+                }
+            }
             ToView::Store(answer, generation) => {
                 // Any other answer is a start that ran or was refused for
                 // a reason other than the lock: what it showed replaced the
@@ -4508,6 +4518,81 @@ mod tests {
             "control: handed over"
         );
         (side, pushed)
+    }
+
+    /// Item 31 (l), Android's part below the window: contact-cards §5.3,
+    /// "One Share at a time in an identity", the window made again while
+    /// a Share runs (the case of item 31 (h)). The first window's Share is
+    /// handed to the hub as the root's turn hands it; a new view side,
+    /// attached and listed as a window made again is, holds that Share in
+    /// its identity's model, running and shown by no sheet, so neither a
+    /// Share in its conversation nor one in another of its identity's
+    /// conversations is sent again; and the Share's answer, reaching the
+    /// new window, ends it.
+    ///
+    /// Mutation (as run): `ViewSide::apply` not telling the model side the
+    /// Shares running -- fails on "the new window's model knows it".
+    #[test]
+    fn a_window_made_again_while_a_share_runs_knows_it() {
+        use interweave_human_ui_model::{Intent, ShareState};
+        let hub = crate::Hub::new();
+        let (commands, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let generation = hub.started(commands, held());
+        let list = |side: &mut ViewSide<Pushed, Blank>, link: &mut crate::ViewLink| {
+            drain(side, link);
+            let relists = hub.wants_listing(generation).expect("a listing owed");
+            hub.listed(generation, relists, listing_with_counts(&[me()]));
+            drain(side, link);
+        };
+        let (mut first, pushed) = pressable();
+        let mut first_link = attached(&hub);
+        list(&mut first, &mut first_link);
+        pushed
+            .borrow_mut()
+            .push(ViewEvent::Intent(Intent::ShareCard(shared_in())));
+        let front = first.side().front().cloned();
+        for command in first.side_mut().turn() {
+            hub.command(front.clone(), command)
+                .expect("a facade takes it");
+        }
+
+        let (mut again, pushed) = pressable();
+        let mut link = attached(&hub);
+        list(&mut again, &mut link);
+        let state = again.side().model().share_state();
+        assert!(
+            state.running_in(&shared_in()),
+            "the new window's model knows it"
+        );
+        assert!(!state.shown_running(), "no sheet shows it yet");
+        let elsewhere = interweave_human_ui_model::ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(
+                "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e",
+            )
+            .expect("a PeerId"),
+            endpoint: Some(me()),
+        };
+        pushed
+            .borrow_mut()
+            .push(ViewEvent::Intent(Intent::ShareCard(shared_in())));
+        pushed
+            .borrow_mut()
+            .push(ViewEvent::Intent(Intent::ShareCard(elsewhere)));
+        assert!(
+            again.side_mut().turn().is_empty(),
+            "no second Share of the identity"
+        );
+        hub.update(
+            generation,
+            &me(),
+            Update::Done(Command::ShareCard(shared_in())),
+        );
+        drain(&mut again, &mut link);
+        assert_eq!(
+            again.side().model().share_state(),
+            &ShareState::Idle,
+            "its answer ends it"
+        );
     }
 
     /// Contact-cards design 5.3, "The network service stopping or starting
