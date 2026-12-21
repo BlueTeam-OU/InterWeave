@@ -7305,8 +7305,9 @@ export component AppWindow inherits Window {
     // a new overlay is added here and nowhere else. Each is drawn over a
     // scrim -- the menus' is transparent -- that stops the pointer, while
     // what lies under it stays in the accessibility tree
-    // (tests/covered.rs). The wide Join page alone: a narrow one is a page
-    // in the pane's place.
+    // (tests/covered.rs). The Join page on either width: a narrow one has
+    // no scrim, but it is drawn over the whole window, the panes beneath it
+    // still in the tree (`nothing_acts_beneath_the_narrow_join_page`).
     out property <bool> overlay-open: root.menu-open || root.details-open || root.chats-menu-open
         || root.share-open
         || (root.own-menu-open && root.own-overflow-shown)
@@ -7314,7 +7315,7 @@ export component AppWindow inherits Window {
         || root.row-menu >= 0 || root.card-menu >= 0
         || root.id-remove.open || root.id-replace.open || root.id-switcher.open
         || (root.trust-page && root.has-pending)
-        || (root.join-page.open && !root.narrow)
+        || root.join-page.open
         || root.move-dialog.open || root.leave-dialog.open
         || root.own-discard-open || root.migrated-open;
     // The layer on top, which `Layers.top` reads (identities.slint): 2

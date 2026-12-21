@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
 //! Screen-reader actions and keys beneath what covers them: while a
-//! dialog, a sheet, a menu or the identity switcher is open over its
-//! scrim (layer 1), or a screen is drawn over everything (layer 2: the
+//! dialog, a sheet, a menu, the identity switcher or the Join page on
+//! either width is open (layer 1), or a screen is drawn over everything (layer 2: the
 //! identity screen, the viewfinder), no accessible action and no key on
 //! an element beneath acts, and the top layer's own controls still do
 //! (identities.slint `Layers`, app.slint `overlay-open` and `top-layer`).
@@ -76,14 +76,16 @@
 //!   `ActionButton`'s: "Remove trust under the dialog"; the composer's
 //!   `read-only` while covered dropped: "the composer is read-only while
 //!   covered".
+//! - The narrow Join page left out of `overlay-open` (`&& !root.narrow`,
+//!   as it was): `nothing_acts_beneath_the_narrow_join_page`, on its
+//!   control that a layer covers the panes.
 //!
 //! NOT proved here: a platform's screen reader through AT-SPI or
 //! `TalkBack` (the testing backend invokes the actions Slint declares);
 //! AT-SPI's Focus action itself, which the testing backend cannot invoke,
 //! and that focus is sent back up when it lands beneath (it is not); the
 //! transition to another identity (`IdentityTransition`) under a walk,
-//! which holds no control; the narrow Join page, a page and not an
-//! overlay.
+//! which holds no control.
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
@@ -903,6 +905,63 @@ fn nothing_acts_beneath_the_wide_join_page() {
     press(&view, view.window().get_join_page().close.as_str());
     let _ = drain(&mut view, &mut model);
     assert!(!open(&view), "the back arrow closes it");
+}
+
+/// The narrow Join page: no scrim, but drawn over the whole window, with
+/// the panes beneath it still in the tree -- a screen reader's walk
+/// reaches the Chats rows behind it -- so it is an overlay as the wide
+/// dialog is (app.slint `overlay-open`). Nothing beneath acts; its field
+/// takes a screen reader's value, and its Join and its back arrow act.
+#[test]
+fn nothing_acts_beneath_the_narrow_join_page() {
+    let narrow = || {
+        let mut view = view_on(RuntimeHost::Daemon, 400.0);
+        let mut model = populated();
+        model.channels_listed(Vec::new(), Vec::new());
+        let _ = drain(&mut view, &mut model);
+        assert!(view.window().get_narrow(), "control: a narrow window");
+        (view, model)
+    };
+    let open_join = |view: &mut View, model: &mut UiModel| {
+        press(view, text(UiText::AppOptions));
+        settle();
+        press(view, text(UiText::JoinChannelTitle));
+        let _ = drain(view, model);
+    };
+    let (mut view, mut model) = narrow();
+    let under = everything(&view);
+    open_join(&mut view, &mut model);
+    let open = |v: &View| v.window().get_join_page().open;
+    assert!(
+        holds_a_chats_row(&view, &everything(&view)),
+        "control: the Chats rows are in the tree beneath the page"
+    );
+    assert_inert_beneath(&mut view, &mut model, &under, open, "narrow join page");
+
+    let field = ElementQuery::from_root(view.window())
+        .match_accessible_role(AccessibleRole::TextInput)
+        .find_all()
+        .into_iter()
+        .rfind(|e| e.accessible_read_only() == Some(false))
+        .expect("the page's field");
+    field.set_accessible_value("room");
+    let _ = drain(&mut view, &mut model);
+    assert_eq!(
+        field.accessible_value().as_deref(),
+        Some("room"),
+        "the narrow page's field takes a screen reader's value"
+    );
+    press(&view, view.window().get_join_page().join.as_str());
+    let handed = drain(&mut view, &mut model);
+    assert!(
+        handed.iter().any(|h| h.contains("Join")),
+        "the narrow page's Join hands the channel over: {handed:?}"
+    );
+    let (mut view, mut model) = narrow();
+    open_join(&mut view, &mut model);
+    press(&view, view.window().get_join_page().close.as_str());
+    let _ = drain(&mut view, &mut model);
+    assert!(!open(&view), "the narrow page's back arrow closes it");
 }
 
 /// The Leave dialog of a joined channel: Cancel and Leave act.
