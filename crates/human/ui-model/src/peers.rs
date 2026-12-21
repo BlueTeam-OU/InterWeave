@@ -948,6 +948,11 @@ pub struct Peers {
     /// verdict on the earlier change never takes
     /// (`a_verdict_on_an_earlier_unknown_change_never_takes_a_later_ones_place`).
     unknown_mark: u64,
+    /// A removal's answer has landed since the unknown line was said: a
+    /// later act too, though it asks no focus of its own
+    /// (`removal_lands`;
+    /// `a_verdict_on_an_earlier_unknown_change_never_follows_a_later_removals_closed_snackbar`).
+    landed_since_unknown: bool,
     /// This node's `PeerId`, from the session; else the trust list as
     /// last read names it.
     this_device: Option<TransportIdentity>,
@@ -1253,10 +1258,10 @@ impl Peers {
                     if from_action && self.list.as_ref().is_some_and(|l| listed(l, &address)) {
                         // Its own focus, not a later act's: the read still
                         // speaks for the removal.
-                        let unmoved = self.focuses == self.unknown_mark;
+                        let unmoved = !self.moved_since_unknown();
                         self.place_focus(PeersFocus::RowMenu(address));
                         if unmoved {
-                            self.unknown_mark = self.focuses;
+                            self.mark_unknown();
                         }
                     }
                 }
@@ -1998,7 +2003,7 @@ impl Peers {
         } else {
             self.removal_lands(address, PeersFocus::SnackAction, snack);
         }
-        self.unknown_mark = self.focuses;
+        self.mark_unknown();
     }
 
     fn re_add(&mut self, address: String) -> Option<Intent> {
@@ -2335,7 +2340,7 @@ impl Peers {
                 self.page_note(note, focus);
                 // The unknown line said again is its own, not a later act.
                 if still_unknown {
-                    self.unknown_mark = self.focuses;
+                    self.mark_unknown();
                 }
                 return;
             }
@@ -2665,6 +2670,10 @@ impl Peers {
     /// while the answer was awaited
     /// (ui-slint's `a_removals_answer_moves_focus_only_from_its_place`).
     fn removal_lands(&mut self, address: &str, focus: PeersFocus, snack: bool) {
+        // A later act for an unknown line said before it, though it asks
+        // no focus; a line said by this same answer marks after it
+        // (`mark_unknown`).
+        self.landed_since_unknown = true;
         // The act §8's first row-gone row names is a removal not made,
         // sent to its own row's menu: Remove done's target is another
         // row, an unknown one's the snackbar's Try again
@@ -2680,6 +2689,18 @@ impl Peers {
             snack,
         });
         self.read_backs = crate::mark::next_mark();
+    }
+
+    /// The unknown line is said now: what happens after it is a later act.
+    fn mark_unknown(&mut self) {
+        self.unknown_mark = self.focuses;
+        self.landed_since_unknown = false;
+    }
+
+    /// Whether a later act has come since the unknown line was said: a
+    /// focus asked for, or a removal's answer landed.
+    fn moved_since_unknown(&self) -> bool {
+        self.focuses != self.unknown_mark || self.landed_since_unknown
     }
 
     /// A lost answer, decided on the list read back. An add is all or
@@ -2734,7 +2755,7 @@ impl Peers {
                     page.unknown = Some(lines);
                 }
                 self.page_note(AddNote::Unknown { lines: count }, PeersFocus::AddButton);
-                self.unknown_mark = self.focuses;
+                self.mark_unknown();
             }
             // Unknown, the snackbar's Try again is where to go next: the
             // row menu that opened it may be gone (§8).
@@ -2743,7 +2764,7 @@ impl Peers {
                 self.pend(Check::Undo(address.clone()));
                 self.say(PeersSnack::UndoUnknown { address });
                 self.ask_focus(PeersFocus::SnackAction);
-                self.unknown_mark = self.focuses;
+                self.mark_unknown();
             }
             Check::Remove { address, before } => {
                 let check = Check::Remove {
@@ -2762,7 +2783,7 @@ impl Peers {
                 // ui-slint's
                 // `a_removal_left_unknown_moves_focus_to_try_again_only_from_its_place`).
                 self.removal_lands(&address, PeersFocus::SnackAction, snack);
-                self.unknown_mark = self.focuses;
+                self.mark_unknown();
             }
         }
     }
@@ -2792,7 +2813,7 @@ impl Peers {
     /// line was said; a change a later act has taken the place of ends
     /// unsaid, that act's outcome standing alone.
     fn read_decides(&mut self, trust: &TrustSettings) {
-        let moved = self.focuses != self.unknown_mark;
+        let moved = self.moved_since_unknown();
         if let Some(change) = self.unknown_change.clone() {
             let on_show = self.unknown_on_show();
             self.unknown_change = None;

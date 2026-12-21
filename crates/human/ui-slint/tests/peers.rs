@@ -4733,6 +4733,64 @@ fn a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_
     );
 }
 
+/// A snackbar taken with its row, carried out under a newer model, is
+/// not carried out again when a kept model with an older mark is drawn
+/// between: focus on the kept model's own snackbar action is no Try
+/// again of the newer model's taken snackbar. Mutation:
+/// `snack_taken_seen` assigned the model's mark instead of raised to it
+/// (`peers.rs`) -- `PeerRowGoneAfterAct` is said again.
+#[test]
+fn a_kept_peers_models_older_snack_taken_does_not_lower_what_the_view_has_carried_out() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    let rows = [added(&a), added(&b), added(&c)];
+    let failed = || Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable));
+    // B's removal not made, focus on its Try again, then a read without B.
+    let taken = |view: &mut View, model: &mut UiModel| {
+        let menu = format!("row-menu:{}", row_handle(view, &at(&b)));
+        focus_on(view, model, &menu);
+        let _ = model.peers_input(PeersInput::Remove(at(&b)));
+        model.address_removed(&at(&b), failed());
+        settle_view(view, model);
+        focus_on(view, model, "peers-snack-action");
+        model.addresses_read(Ok(AddressList {
+            addresses: vec![added(&a), added(&c)],
+        }));
+        settle_view(view, model);
+        let a_row = format!("row:{}", row_handle(view, &at(&a)));
+        assert_eq!(view.window().get_focus_id().as_str(), a_row, "control");
+    };
+
+    let mut view = view();
+    let mut kept = UiModel::new();
+    open_peers(&mut view, &mut kept, &me, &[], &rows);
+    taken(&mut view, &mut kept);
+    let mut newer = peers_read(&me, &rows);
+    view.render(&newer);
+    taken(&mut view, &mut newer);
+    assert!(
+        kept.peers().snack_taken().1 < newer.peers().snack_taken().1,
+        "control: the kept model's take is older"
+    );
+
+    // The kept model shows a snackbar of its own, focus on its action.
+    let _ = kept.peers_input(PeersInput::Remove(at(&a)));
+    kept.address_removed(&at(&a), failed());
+    settle_view(&mut view, &mut kept);
+    focus_on(&mut view, &mut kept, "peers-snack-action");
+    assert!(view.window().get_peers_snack_shown(), "control: on show");
+    let before = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    view.render(&newer);
+    let slots = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    assert_eq!(slots, before, "the newer one's take is not carried out again");
+}
+
 /// Focus on a control by its key, as a person's Tab would put it there.
 fn focus_on(view: &mut View, model: &mut UiModel, key: &str) {
     // Any request still on its way lands first: Peers' title, opening.

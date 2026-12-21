@@ -3771,6 +3771,36 @@ fn this_devices_own_address_is_refused_before_sending() {
     assert_eq!(m.peers().add_page_note().cloned(), refused(&at(&other)));
 }
 
+/// A removal unknown, then another removal answered, its snackbar
+/// closed, then a read: the later removal is an act since, though its
+/// answer asks no focus of its own, so the earlier change ends unsaid --
+/// no Removed line for it, no Undo that would add it back (§5.7).
+#[test]
+fn a_verdict_on_an_earlier_unknown_change_never_follows_a_later_removals_closed_snackbar() {
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    m.address_removed(
+        &at(&a),
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    let _ = m.peers_turn();
+    m.addresses_read(Err(AddressProblem::Unavailable));
+    let _ = input(&mut m, PeersInput::Remove(at(&b)));
+    m.address_removed(&at(&b), answer(AddressOutcome::Removed, &[added(&c)]));
+    assert!(matches!(
+        m.peers().snack().0,
+        Some(PeersSnack::Removed { .. })
+    ));
+    let _ = input(&mut m, PeersInput::SnackClosed { from_action: false });
+    assert_eq!(m.peers().snack().0, None);
+    let said = m.peers().snack().1;
+    m.addresses_read(Ok(list(&[added(&c)])));
+    assert_eq!(m.peers().snack(), (None, said), "A ends unsaid");
+}
+
 /// A verdict on an earlier unknown change never takes a later one's
 /// place (§5.7: anything else stands alone and says its own outcome): a
 /// later removal's snackbar and its Undo stay, focus stays where a later

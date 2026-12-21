@@ -866,7 +866,8 @@ impl View {
     }
 
     /// The row of a snackbar taken away since the view last looked, its
-    /// mark raised and never lowered, as the read back's.
+    /// mark raised and never lowered, as the read back's
+    /// (`a_kept_peers_models_older_snack_taken_does_not_lower_what_the_view_has_carried_out`).
     fn follow_taken_snack_seen(&mut self, peers: &Peers) -> Option<String> {
         let (taken, takens) = peers.snack_taken();
         let new = takens > self.peer_lists.snack_taken_seen;
