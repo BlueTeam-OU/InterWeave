@@ -6119,3 +6119,217 @@ fn a_removal_left_unknown_names_try_again_from_its_place() {
         })
     );
 }
+
+/// Another change awaiting its answer is a wait the add page says under
+/// Add (§5.2, `AddWaitingOther`): a Remove, an Undo, the read back of a
+/// lost answer, an add Back left out -- in both orders, the page opened
+/// into the wait and the wait begun with the page open.
+#[test]
+fn another_change_awaited_is_the_add_pages_waiting_other() {
+    let (me, a, x, t) = (peer(), peer(), peer(), peer());
+    let rows = [added(&a), added(&x)];
+
+    // A Remove held, the page opened into the wait.
+    let mut m = opened(&me, &[], &rows);
+    assert!(!m.peers().add_waiting_other(), "no page");
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    assert!(!m.peers().add_waiting_other(), "no page open");
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    assert!(m.peers().add_waiting_other(), "page opened into a Remove");
+    assert!(!m.peers().add_waiting());
+    m.address_removed(&at(&a), answer(AddressOutcome::Removed, &[added(&x)]));
+    assert!(!m.peers().add_waiting_other(), "the wait ended");
+
+    // An Undo pressed with the page open: the wait begins under it.
+    let _ = input(&mut m, PeersInput::Close);
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    assert!(!m.peers().add_waiting_other(), "nothing awaited");
+    let sent = input(&mut m, PeersInput::Undo);
+    if sent.is_empty() {
+        // The model takes no Undo under the page: open it into the wait.
+        let _ = input(&mut m, PeersInput::Close);
+        assert_eq!(
+            input(&mut m, PeersInput::Undo),
+            vec![Intent::AddAddresses(vec![at(&a)])]
+        );
+        let _ = input(&mut m, PeersInput::OpenAdd);
+    }
+    assert!(m.peers().add_waiting_other(), "an Undo out");
+    m.addresses_added(
+        &[at(&a)],
+        answer(
+            AddressOutcome::Added {
+                peer: Some(a.clone()),
+            },
+            &rows,
+        ),
+    );
+    assert!(!m.peers().add_waiting_other(), "the Undo answered");
+
+    // A lost answer to a Remove: its read back is the wait.
+    let mut m = opened(&me, &[], &rows);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    m.address_removed(
+        &at(&a),
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    assert!(m.peers().add_waiting_other(), "its read back is owed");
+    assert_eq!(m.peers_turn(), Some(Intent::ReadAddresses));
+    assert!(m.peers().add_waiting_other());
+    m.addresses_read(Ok(list(&[added(&x)])));
+    assert!(!m.peers().add_waiting_other(), "read back");
+
+    // An add Back left out, a new page opened over it.
+    let mut m = opened(&me, &[], &[]);
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    let _ = input(&mut m, PeersInput::FieldChanged(at(&t)));
+    let _ = input(&mut m, PeersInput::Add);
+    assert!(!m.peers().add_waiting_other(), "the page's own add");
+    assert!(m.peers().add_waiting());
+    let _ = input(&mut m, PeersInput::Close);
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    assert!(m.peers().add_waiting_other(), "another page's add left out");
+    assert!(!m.peers().add_waiting());
+    m.addresses_added(
+        &[at(&t)],
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    assert!(!m.peers().add_waiting_other());
+}
+
+/// The page's own add, and that add's read back once its answer was lost,
+/// are `add_waiting` and never `add_waiting_other`; nor is step two.
+#[test]
+fn the_pages_own_add_and_its_read_back_are_not_another_changes_wait() {
+    let (me, t) = (peer(), peer());
+    let mut m = opened(&me, &[], &[]);
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    let _ = input(&mut m, PeersInput::FieldChanged(at(&t)));
+    let _ = input(&mut m, PeersInput::Add);
+    assert!(m.peers().add_waiting() && !m.peers().add_waiting_other());
+    m.addresses_added(
+        &[at(&t)],
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    assert!(m.peers().busy(), "its read back is owed");
+    assert!(!m.peers().add_waiting_other(), "the page's own read back");
+    assert!(m.peers().add_waiting(), "one wait through the read back");
+    assert_eq!(m.peers_turn(), Some(Intent::ReadAddresses));
+    assert!(!m.peers().add_waiting_other(), "its read going");
+    assert!(m.peers().add_waiting(), "still the page's wait");
+
+    // Step two: the add answered added, a block for the peer.
+    let mut m = opened(&me, &[], &[]);
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    let _ = input(&mut m, PeersInput::FieldChanged(at(&t)));
+    let _ = input(&mut m, PeersInput::Add);
+    m.addresses_added(
+        &[at(&t)],
+        answer(
+            AddressOutcome::Added {
+                peer: Some(t.clone()),
+            },
+            &[added(&t)],
+        ),
+    );
+    assert!(!m.peers().step_one_shown(), "step two");
+    assert!(!m.peers().add_waiting_other(), "no Add on step two");
+}
+
+/// A row's Trust opens the trust step alone, with no Add to wait.
+#[test]
+fn a_row_trust_page_has_no_other_change_wait() {
+    let (me, a, b) = (peer(), peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a), added(&b)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    assert!(m.peers().busy());
+    let _ = input(&mut m, PeersInput::TrustRow(at(&b)));
+    assert!(m.peers().add_open(), "the trust step is open");
+    assert!(!m.peers().step_one_shown());
+    assert!(!m.peers().add_waiting_other());
+}
+
+/// While another change awaits its answer the camera keeps looking and
+/// takes no code; read after the wait ends, a code is taken as ever. An
+/// image is read once, so its scan ends with no note and no add, focus
+/// back on its control (§5.2).
+#[test]
+fn a_code_read_while_another_change_awaits_is_not_taken() {
+    let (me, a, x) = (peer(), peer(), peer());
+    let rows = [added(&a), added(&x)];
+    let code = vec![at(&peer())];
+
+    let mut m = opened(&me, &[], &rows);
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    let _ = input(&mut m, PeersInput::ScanPressed(ScanControl::Camera));
+    assert!(m.peers().scan_open());
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    assert!(m.peers().busy());
+    assert_eq!(
+        m.scanned(&code.join("\n")),
+        (ScanVerdict::NotAddress, None),
+        "no Intent while the wait lasts"
+    );
+    assert!(m.peers().scan_open(), "the viewfinder stays open");
+    m.address_removed(&at(&a), answer(AddressOutcome::Removed, &[added(&x)]));
+    assert!(m.peers().scan_open(), "the wait's end closes nothing");
+    assert_eq!(
+        m.scanned(&code.join("\n")),
+        (ScanVerdict::Taken, Some(Intent::AddAddresses(code.clone()))),
+        "taken after the wait"
+    );
+
+    for control in [ScanControl::OpenImage, ScanControl::PasteImage] {
+        let mut m = opened(&me, &[], &rows);
+        let _ = input(&mut m, PeersInput::OpenAdd);
+        let _ = input(&mut m, PeersInput::ScanPressed(control));
+        assert!(m.peers().scan_open());
+        let _ = input(&mut m, PeersInput::Remove(at(&a)));
+        assert_eq!(m.scanned(&code.join("\n")), (ScanVerdict::Taken, None));
+        assert!(!m.peers().scan_open(), "an image is read once");
+        assert_eq!(m.peers().add_page_note(), None, "no note");
+        assert_eq!(focus(&m), Some(PeersFocus::Scan(control)));
+        assert!(m.peers().add_waiting_other());
+    }
+}
+
+/// Only a code holding an address list goes untaken during another
+/// change's wait: an image of some other code, one with no code and an
+/// unreadable one each end the scan with their usual line (§5.5), as at
+/// any other time.
+#[test]
+fn a_non_address_image_shows_its_usual_line_during_another_changes_wait() {
+    let (me, a) = (peer(), peer());
+    for (control, note) in [
+        (ScanControl::OpenImage, AddNote::NotAddress),
+        (ScanControl::PasteImage, AddNote::NotAddress),
+    ] {
+        let mut m = opened(&me, &[], &[added(&a), added(&peer())]);
+        let _ = input(&mut m, PeersInput::OpenAdd);
+        let _ = input(&mut m, PeersInput::ScanPressed(control));
+        let _ = input(&mut m, PeersInput::Remove(at(&a)));
+        assert!(m.peers().add_waiting_other());
+        assert_eq!(
+            m.scanned("https://example.org"),
+            (ScanVerdict::NotAddress, None)
+        );
+        assert!(!m.peers().scan_open(), "an image is read once");
+        assert_eq!(m.peers().add_page_note(), Some(&note));
+    }
+    for (read, note) in [
+        (PeersInput::ImageNoCode, AddNote::ImageNoCode),
+        (PeersInput::ImageUnreadable, AddNote::ImageUnreadable),
+    ] {
+        let mut m = opened(&me, &[], &[added(&a), added(&peer())]);
+        let _ = input(&mut m, PeersInput::OpenAdd);
+        let _ = input(&mut m, PeersInput::ScanPressed(ScanControl::OpenImage));
+        let _ = input(&mut m, PeersInput::Remove(at(&a)));
+        let _ = input(&mut m, read);
+        assert_eq!(m.peers().add_page_note(), Some(&note));
+    }
+}

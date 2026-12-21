@@ -719,7 +719,8 @@ pub enum PeersInput {
 /// What a scan's text came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScanVerdict {
-    /// Not an address list: the viewfinder stays open.
+    /// Not an address list, or a camera's code read while another change
+    /// awaits its answer and so not taken: the viewfinder stays open.
     NotAddress,
     /// Taken: added at once, or refused by name on the page.
     Taken,
@@ -1574,6 +1575,11 @@ impl Peers {
             return (ScanVerdict::NotAddress, None);
         }
         let ready = self.step_one();
+        let busy = self.busy();
+        let from_image_scan = matches!(
+            self.page.as_ref().and_then(|p| p.scan_from),
+            Some(ScanControl::OpenImage | ScanControl::PasteImage)
+        );
         let own = self.own(trust).cloned();
         let Some(page) = self.page.as_mut() else {
             return (ScanVerdict::NotAddress, None);
@@ -1583,6 +1589,17 @@ impl Peers {
         // a file was read -- adds nothing (#409 C4).
         if !page.scanning {
             return (ScanVerdict::Taken, None);
+        }
+        // Another change awaiting its answer holds Add (§5.2): the camera
+        // keeps looking and a code read after the wait is taken as any
+        // other; an image is read once, so its scan ends, nothing said,
+        // and the person presses the control again after the wait.
+        if busy {
+            if from_image_scan {
+                self.scan_ended(None);
+                return (ScanVerdict::Taken, None);
+            }
+            return (ScanVerdict::NotAddress, None);
         }
         page.scanning = false;
         if !ready || !lines_of(&page.field).is_empty() {
@@ -3481,12 +3498,33 @@ impl Peers {
         self.page.is_some()
     }
 
-    /// Whether the open page's own add awaits its answer: Add keeps focus,
-    /// labelled `AddWaiting` beside a progress mark, and takes no press
-    /// (§5.3). An add Back left out is no page's.
+    /// Whether the open page's own add awaits its outcome, from the press
+    /// to the answer or, when the answer was lost, to what its read back
+    /// decides: Add keeps focus, labelled `AddWaiting` beside a progress
+    /// mark, and takes no press (§5.3) -- one wait, so the view says it once
+    /// and not again as the read back starts. An add Back left out is no
+    /// page's.
     #[must_use]
     pub const fn add_waiting(&self) -> bool {
-        self.page.is_some() && matches!(self.in_flight, Some(InFlight::Add { .. }))
+        self.page.is_some()
+            && (matches!(self.in_flight, Some(InFlight::Add { .. }))
+                || matches!(self.check, Some(Check::Add(_))))
+    }
+
+    /// Whether the open page, at step one, waits on a change that is not
+    /// its own add: a removal, an Undo, a read back of a lost answer, or
+    /// an add Back left out. The page then says `AddWaitingOther` under
+    /// Add, its controls held, and says nothing once the wait ends. The
+    /// page's own add -- or that add's read back, which `close` takes for
+    /// the same -- is [`Self::add_waiting`] instead. Derived, never kept in
+    /// the page's note slot: that slot carries `AddFailed` and
+    /// `AddUnknown`, which other rules read.
+    #[must_use]
+    pub fn add_waiting_other(&self) -> bool {
+        self.busy()
+            && self.step_one_shown()
+            && !matches!(self.in_flight, Some(InFlight::Add { .. }))
+            && !matches!(self.check, Some(Check::Add(_)))
     }
 
     /// Whether the add page is at step one -- the field, its helper and
