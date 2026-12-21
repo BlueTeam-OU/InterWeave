@@ -480,6 +480,19 @@ replaced would have been made of identities that were not. What a
 link leads to is exactly what the test does not look at, so it is an
 unknown, and not fresh state.
 
+Ownership and mode are no part of the test. p2p-network-dev asked on
+#955 (QUESTION of 2026-12-21, building `transportctl`'s statement)
+whether a key directory another account owned, or the person's own at
+a loose mode, that listed and held no key-named entry was fresh state.
+It is: item 12 withholds the statement on an unknown, and a directory
+that was listed with no such name in it is known to hold no key.
+Decision 1's refusal of such a directory refuses the new key there
+with the fix named, where the identity is offered; it does not make
+the statement false, since the phrase brings no identity key back
+there either. A link differs because what stands behind it is not
+known. Item 12's third bullet as first written did not say so, and
+gained the clause; no build changed with it.
+
 Rejected: counting either directory's existence as held (what #948
 built, and the reading of the earlier text). Android's re-seal removed
 the earlier key file and left its directory, so that reading had an
