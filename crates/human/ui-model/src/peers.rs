@@ -1575,7 +1575,7 @@ impl Peers {
             return (ScanVerdict::NotAddress, None);
         }
         let ready = self.step_one();
-        let busy = self.busy();
+        let waiting_other = self.add_waiting_other();
         let from_image_scan = matches!(
             self.page.as_ref().and_then(|p| p.scan_from),
             Some(ScanControl::OpenImage | ScanControl::PasteImage)
@@ -1594,7 +1594,9 @@ impl Peers {
         // keeps looking and a code read after the wait is taken as any
         // other; an image is read once, so its scan ends, nothing said,
         // and the person presses the control again after the wait.
-        if busy {
+        // The page's own add, or its read back, is not that wait: a scan
+        // result arriving under it ends the scan as before this rule.
+        if waiting_other {
             if from_image_scan {
                 self.scan_ended(None);
                 return (ScanVerdict::Taken, None);

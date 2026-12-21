@@ -6330,3 +6330,30 @@ fn a_non_address_image_shows_its_usual_line_during_another_changes_wait() {
         assert_eq!(m.peers().add_page_note(), Some(&note));
     }
 }
+
+/// The wait that ends an image's scan with no note is another change's,
+/// not the page's own add: an image decoded after Add was pressed is
+/// taken as before that rule, its scan closed with no focus asked for the
+/// scan control (§5.2 holds under "another" only).
+#[test]
+fn an_image_decoded_under_the_pages_own_add_asks_no_scan_focus() {
+    let (me, a) = (peer(), peer());
+    let mut m = opened(&me, &[], &[added(&peer())]);
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    let _ = input(&mut m, PeersInput::ScanPressed(ScanControl::OpenImage));
+    let _ = input(&mut m, PeersInput::FieldChanged(at(&a)));
+    let sent = input(&mut m, PeersInput::Add);
+    assert_eq!(sent, vec![Intent::AddAddresses(vec![at(&a)])]);
+    assert!(m.peers().busy());
+    assert!(!m.peers().add_waiting_other(), "its own add");
+    let before = focus(&m);
+    assert_eq!(
+        m.scanned(&at(&peer())),
+        (ScanVerdict::Taken, None),
+        "adds nothing under the add in flight"
+    );
+    assert!(!m.peers().scan_open());
+    assert_ne!(focus(&m), Some(PeersFocus::Scan(ScanControl::OpenImage)));
+    assert_eq!(focus(&m), before, "no focus asked");
+    assert_eq!(m.peers().add_page_note(), None);
+}
