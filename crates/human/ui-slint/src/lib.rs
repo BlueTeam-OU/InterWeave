@@ -5826,7 +5826,7 @@ const fn hue_index(hue: AvatarHue) -> i32 {
     }
 }
 
-/// `Layers.covered` (identities.slint) as AppWindow's `overlay-open`, read
+/// `Layers.covered` (identities.slint) as `AppWindow`'s `overlay-open`, read
 /// when an accessible action asks it rather than copied into the global,
 /// so no action runs between an overlay opening and a copy catching up.
 /// Unset, the callback answers false and every action beneath an overlay

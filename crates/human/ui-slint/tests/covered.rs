@@ -9,7 +9,7 @@
 //! Back, but Slint keeps what lies under a translucent scrim in the
 //! accessibility tree, and an accessible action invoked there ran: a
 //! conversation row's default action opened another conversation under
-//! the share sheet, and a TextInput's built-in set-value wrote the
+//! the share sheet, and a `TextInput`'s built-in set-value wrote the
 //! composer under it -- and any read-only field at any time.
 //!
 //! Each overlay's test collects every element of the window before the
@@ -19,32 +19,52 @@
 //! Then nothing is handed to the root, the overlay is still open, focus
 //! has not moved, no other overlay opened or closed, and every field
 //! holds its text. The control, `with_no_overlay_the_walk_acts`, runs
-//! the same walk with none open and sees the rows' choice and more.
+//! the same walk with none open and sees both rows choose.
 //! Each test then presses the overlay's own controls by their default
 //! action, which catches one left without its `on-overlay`.
 //!
-//! Mutations, each run alone (an assert named here failed; restored
-//! after):
-//! - `wire_layers` not called in `View::new`: every walk fails on
-//!   "handed to the root" (the unset pure callback answers false).
-//! - `Layers.acts` answering `on-overlay` alone (`!root.covered()`
-//!   dropped): the same, in every walk.
-//! - The conversation row's guard dropped: every walk whose list is
-//!   drawn fails on "handed to the root" (a `MarkRead`, a `Select`).
-//! - `ActionButton`'s guard dropped: the trust walk fails ("handed to
-//!   the root", the trust page's Remove trust).
-//! - `IconButton`'s guard dropped: the share walk fails (More options
-//!   opens the menu over the sheet: "another overlay").
-//! - `on-overlay: true` taken off the share sheet's Cancel: the share
-//!   test fails on "Cancel closes the sheet".
-//! - `on-overlay: true` taken off a Chats menu item: "Trust opens".
-//! - A TextInput's set-value with `!self.read-only` dropped:
-//!   `a_read_only_field_refuses_a_set_value` fails on "the name kept".
-//! - The composer's set-value with `Layers.acts` dropped: the share walk
-//!   fails on "every field keeps its text".
+//! Mutations, each run alone and restored after (as run, 2026-12-21; the
+//! failing tests and the assert they failed on):
+//! - `wire_layers` not called in `View::new`: all 16 walks of the first
+//!   run fail on "handed to the root" (the unset pure callback answers
+//!   false); the control and the read-only test pass.
+//! - `Layers.acts` ignoring `on-overlay` (`!root.covered()` alone): 17
+//!   fail, on each overlay's own controls ("Cancel closes it", "Details
+//!   opens", "OK closes it", "a row chosen closes it", ...).
+//! - The Chats row's guard dropped: 16 walks, "handed to the root"
+//!   (`MarkRead`).
+//! - A message row's guard (its menu) dropped: the 4 walks over an open
+//!   conversation with a scrim, "handed to the root".
+//! - `ActionButton`'s: 5 (trust, contact menu, move, replace, card menu).
+//! - `LinkButton`'s: the 5 walks over the conversation with the link.
+//! - `IconButton`'s: 15.
+//! - `MenuItem`'s: the contact menu's walk, over a route's menu open in
+//!   place ("handed to the root": `DeleteRoute`).
+//! - `CreateButton`'s: discard, remove, replace (the editor's Save).
+//! - `OpenRow`'s: `nothing_acts_beneath_the_chats_menu_over_contacts`.
+//! - `IdentitySwitch`'s: switcher, identity menu, replace.
+//! - `IdTextButton`'s and `IdListItem`'s: the walk over Your identities
+//!   ("handed to the root": `Add`, `OpenRow`).
+//! - The composer's set-value unguarded: the 6 walks over an open direct
+//!   or channel conversation ("handed to the root": `DraftChanged`).
+//! - The trust page's own `PeerId` field's set-value with `!self.read-only`
+//!   dropped: `a_read_only_field_refuses_a_set_value`, "the `PeerId` kept".
+//!   The same mutation on `NameField` passes: an inert name field is also
+//!   disabled, which the set-value refuses as well.
+//! - `on-overlay: true` taken off the share sheet's Cancel: "Cancel
+//!   closes the sheet"; off the Chats menu's Trust: the chats menu and
+//!   trust tests; the Join field's set-value asked as not on the overlay:
+//!   "the field takes a screen reader's value"; `IdSwitcherRow`'s
+//!   default made false: "a row chosen closes it".
+//! - `share-open` or `id-switcher.open` taken out of `overlay-open`: the
+//!   share or switcher walk, on its control "overlay-open says so".
+//!
+//! `IdentityPrimary`'s and `IdentityStop`'s guards ask `Layers.acts` as
+//! every action does and change nothing: they are drawn on the identity
+//! screen alone, and `overlay-open` is false while it shows.
 //!
 //! NOT proved here: a platform's screen reader through AT-SPI or
-//! TalkBack (the testing backend invokes the actions Slint declares);
+//! `TalkBack` (the testing backend invokes the actions Slint declares);
 //! AT-SPI's Focus action, which the testing backend cannot invoke; the
 //! narrow Join page, a page and not an overlay.
 
@@ -660,11 +680,10 @@ fn open_route_menu(view: &View, p: &str) {
     ElementQuery::from_root(view.window())
         .find_all()
         .into_iter()
-        .filter(|e| {
+        .rfind(|e| {
             e.accessible_label()
                 .is_some_and(|l| l.starts_with(head) && l.contains(&short))
         })
-        .last()
         .expect("the route's menu button")
         .invoke_accessible_default_action();
     settle();
@@ -1035,7 +1054,7 @@ fn id_key(tag: &str) -> IdentityKey {
     IdentityKey::new(endpoint_id(tag).as_str())
 }
 
-fn held(tags: &[&str], problem: Option<(&str, KeyProblem)>) -> Vec<HeldIdentity> {
+fn held(tags: &[&str], problem: Option<&(&str, KeyProblem)>) -> Vec<HeldIdentity> {
     tags.iter()
         .enumerate()
         .map(|(i, tag)| HeldIdentity {
@@ -1048,23 +1067,20 @@ fn held(tags: &[&str], problem: Option<(&str, KeyProblem)>) -> Vec<HeldIdentity>
             is_default: i == 0,
             unread: 0,
             not_sent: false,
-            key_problem: problem
-                .as_ref()
-                .filter(|(t, _)| t == tag)
-                .map(|(_, p)| p.clone()),
+            key_problem: problem.filter(|(t, _)| t == tag).map(|(_, p)| p.clone()),
         })
         .collect()
 }
 
 /// `tags` held on a root that changes and adds identities, `front` in
 /// front and shown, with the two conversations.
-fn identities(tags: &[&str], front: &str, problem: Option<(&str, KeyProblem)>) -> (View, UiModel) {
+fn identities(tags: &[&str], front: &str, problem: Option<&(&str, KeyProblem)>) -> (View, UiModel) {
     let mut model = UiModel::new();
     let ids = model.identities_mut();
     ids.set_changes(true);
     ids.set_adds(true);
     ids.set_replaces_first(true);
-    let own = problem.as_ref().filter(|(t, _)| *t == front).map_or(
+    let own = problem.filter(|(t, _)| *t == front).map_or(
         OwnKey::Ready {
             fingerprint: "0123456789abcdef".to_owned(),
         },
@@ -1194,7 +1210,8 @@ fn nothing_acts_beneath_an_identitys_menu_and_its_remove_dialog() {
 /// it and Replace confirms.
 #[test]
 fn nothing_acts_beneath_the_replace_dialog() {
-    let (mut view, mut model) = identities(&["a", "b", "c"], "b", Some(("b", KeyProblem::Missing)));
+    let (mut view, mut model) =
+        identities(&["a", "b", "c"], "b", Some(&("b", KeyProblem::Missing)));
     identity_page(&mut view, &mut model, "b");
     let under = everything(&view);
     let open_dialog = |view: &mut View, model: &mut UiModel| {

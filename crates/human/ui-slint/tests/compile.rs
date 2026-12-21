@@ -799,11 +799,11 @@ fn the_clicked_scan_refuses_a_press_that_acts_on_a_cancelled_drag() {
 /// own set-value, which asks it too. Slint keeps what lies under an
 /// overlay's translucent scrim in the accessibility tree, so an action
 /// that does not ask runs beneath an open dialog, sheet or menu; and a
-/// TextInput without its own set-value keeps Slint's, which writes the
+/// `TextInput` without its own set-value keeps Slint's, which writes the
 /// text and calls `edited` whatever `read-only` says. What the guard does
 /// is tests/covered.rs'; this holds that a new handler or field cannot
 /// leave it out. Mutation: `Layers.acts(...)` taken out of any one
-/// handler, or the set-value taken off any one TextInput.
+/// handler, or the set-value taken off any one `TextInput`.
 #[test]
 fn every_accessible_action_asks_whether_it_acts() {
     let mut handlers = 0_usize;
@@ -829,7 +829,7 @@ fn every_accessible_action_asks_whether_it_acts() {
 }
 
 /// The accessible-action handlers, the `TextInput` elements, and each
-/// handler not asking `Layers.acts` or TextInput without its own
+/// handler not asking `Layers.acts` or `TextInput` without its own
 /// set-value, by line.
 fn action_scan(lines: &[&str]) -> (usize, usize, Vec<String>) {
     let mut handlers = 0_usize;
@@ -890,8 +890,8 @@ fn action_scan(lines: &[&str]) -> (usize, usize, Vec<String>) {
 }
 
 /// The scan passes a guarded handler on one line or several and a
-/// TextInput with its own set-value, and refuses a handler without the
-/// guard, one whose guard is only in a comment, a TextInput without a
+/// `TextInput` with its own set-value, and refuses a handler without the
+/// guard, one whose guard is only in a comment, a `TextInput` without a
 /// set-value, and one whose set-value is a child's, not its own.
 #[test]
 fn the_action_scan_refuses_an_action_that_does_not_ask() {
