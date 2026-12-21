@@ -846,6 +846,17 @@ mod note_slot {
     }
 }
 
+/// Why a snackbar saying its row stays has no list on show with that
+/// row (§5.7).
+enum NoRoom {
+    /// A read listed the addresses without the row: focus on the
+    /// snackbar's Try again goes as §8's row-gone row for it.
+    RowGone(String),
+    /// Peers is unreadable and shows no list: focus goes to the problem
+    /// line, no row-gone text said.
+    NoList,
+}
+
 /// The Peers page and its add page, as a view renders them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Peers {
@@ -3111,7 +3122,7 @@ impl Peers {
         // `a_superseded_removal_with_its_row_dropped_before_any_render_shows_no_snackbar`).
         if let Some(gone) = self.no_room_for(&snack) {
             self.snack = None;
-            if let Some(row) = gone {
+            if let NoRoom::RowGone(row) = gone {
                 self.mark_taken(row);
             }
             return;
@@ -3122,22 +3133,18 @@ impl Peers {
     }
 
     /// Whether a `RemoveFailed` or `RemoveSuperseded`, which says its row
-    /// stays in the list, has no list on show with that row (§5.7):
-    /// `Some(Some(row))` where a read listed the addresses without it,
-    /// focus on its Try again then going as §8's row-gone row for it;
-    /// `Some(None)` where Peers is unreadable and shows no list, focus
-    /// going to the problem line with no row-gone text
+    /// stays in the list, has no list on show with that row (§5.7)
     /// (`a_failed_read_takes_a_failed_removals_snackbar_away`). `None`
     /// for any other snackbar, or a list that has the row.
-    fn no_room_for(&self, snack: &PeersSnack) -> Option<Option<String>> {
+    fn no_room_for(&self, snack: &PeersSnack) -> Option<NoRoom> {
         let (PeersSnack::RemoveFailed { address } | PeersSnack::RemoveSuperseded { address }) =
             snack
         else {
             return None;
         };
         match self.list.as_ref() {
-            None => Some(None),
-            Some(list) => (!listed(list, address)).then(|| Some(address.clone())),
+            None => Some(NoRoom::NoList),
+            Some(list) => (!listed(list, address)).then(|| NoRoom::RowGone(address.clone())),
         }
     }
 
@@ -3150,7 +3157,7 @@ impl Peers {
     fn take_snack_without_row(&mut self) {
         if let Some(gone) = self.snack.as_ref().and_then(|s| self.no_room_for(s)) {
             self.snack = None;
-            if let Some(row) = gone {
+            if let NoRoom::RowGone(row) = gone {
                 self.mark_taken(row);
             }
         }
