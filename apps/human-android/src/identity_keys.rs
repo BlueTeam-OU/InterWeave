@@ -29,9 +29,12 @@ use interweave_profile_config::provision::FIRST_IDENTITY_ALIAS;
 ///   (`first_identity`), so a restore over it keeps that key. Any other
 ///   name there is read by nothing.
 ///
-/// An empty directory holds none, and neither does a file or a link, even
-/// one to a directory, in the directory's place: the store refuses any
-/// link there as `DirUnsafe` (`keys_dir_is_safe`) and never follows it.
+/// An empty directory holds none, and neither does a file (not a link) in
+/// the directory's place. A link in that place, to a directory or to
+/// anything else, HOLDS: the store refuses it as `DirUnsafe`
+/// (`keys_dir_is_safe`) with the fix named and makes no new key, so the
+/// keys behind it open again once the directory is put back, and saying
+/// every identity gets a new key would be false (ADR-0063 decision 1).
 /// With no key held, K1's restore gives every identity a new key and says
 /// so first.
 ///
@@ -65,13 +68,15 @@ pub(crate) fn holds(paths: &ProfilePaths) -> bool {
     })
 }
 
-/// `holds_key(dir)` when `dir` is a real directory (not a link); none for
-/// anything else there and for no such path. A path that cannot be looked
+/// `holds_key(dir)` when `dir` is a real directory; held for a link there,
+/// whatever it leads to (the store refuses it and keeps the keys behind
+/// it); none for anything else there and for no such path. A path that cannot be looked
 /// at (any error but not-found, such as a state root that cannot be
 /// searched) holds, as an unlistable directory does: when it cannot be
 /// told, the state is not fresh.
 fn dir_holds(dir: &Path, holds_key: impl FnOnce(&Path) -> bool) -> bool {
     match std::fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() => true,
         Ok(meta) => meta.file_type().is_dir() && holds_key(dir),
         Err(err) => err.kind() != std::io::ErrorKind::NotFound,
     }
@@ -200,24 +205,40 @@ mod tests {
         }
     }
 
-    /// A link, even to a populated directory, in a key directory's place
-    /// is none: the store never follows it. Mutation (as run): `symlink_metadata` for
-    /// `metadata` (which follows) fails on "a link in the place of
-    /// endpoint-keys/ holds none".
+    /// A link in a key directory's place holds, whatever it leads to: a
+    /// populated directory, an empty one, a file, or nothing (dangling).
+    /// The store refuses it and keeps the keys behind it, so the state is
+    /// not fresh. Mutation (as run): the `is_symlink()` arm removed fails
+    /// on "a link to an empty directory in the place of endpoint-keys/
+    /// holds".
     #[test]
-    fn a_link_to_a_populated_directory_in_the_place_of_a_key_directory_holds_none() {
-        for (dir, assertion) in [
-            (ENDPOINT_KEYS_DIR, "a link in the place of endpoint-keys/"),
-            (IDENTITY_KEYS_DIR, "a link in the place of identity-keys/"),
-        ] {
-            let (scratch, paths) = state("link");
-            let id = interweave_test_support::endpoint_keys::endpoint_id("human");
-            let target = scratch.0.join("elsewhere");
-            std::fs::create_dir(&target).expect("link target");
-            std::fs::write(target.join(key_file_name(&id)), b"").expect("key file");
-            std::fs::write(target.join("human.key"), b"").expect("human.key");
-            std::os::unix::fs::symlink(&target, paths.state_dir().join(dir)).expect("link");
-            assert!(!holds(&paths), "{assertion} holds none");
+    fn a_link_in_the_place_of_a_key_directory_holds_whatever_it_leads_to() {
+        for dir in [ENDPOINT_KEYS_DIR, IDENTITY_KEYS_DIR] {
+            for leads_to in [
+                "an empty directory",
+                "a populated directory",
+                "a file",
+                "nothing",
+            ] {
+                let (scratch, paths) = state("link");
+                let target = scratch.0.join("elsewhere");
+                match leads_to {
+                    "an empty directory" => std::fs::create_dir(&target).expect("target"),
+                    "a populated directory" => {
+                        let id = interweave_test_support::endpoint_keys::endpoint_id("human");
+                        std::fs::create_dir(&target).expect("target");
+                        std::fs::write(target.join(key_file_name(&id)), b"").expect("key file");
+                        std::fs::write(target.join("human.key"), b"").expect("human.key");
+                    }
+                    "a file" => std::fs::write(&target, b"").expect("target"),
+                    _ => {}
+                }
+                std::os::unix::fs::symlink(&target, paths.state_dir().join(dir)).expect("link");
+                assert!(
+                    holds(&paths),
+                    "a link to {leads_to} in the place of {dir}/ holds"
+                );
+            }
         }
     }
 
