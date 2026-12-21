@@ -320,8 +320,9 @@ pub const SEND_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SEND_HOLD_FILE";
 /// still waiting `ADD_WAIT_MS` after it was asked is answered not sent. Reads are never
 /// held. Unset or empty, nothing is held. Read once, when the identity's
 /// facade is built; a test of the facade side lays one with
-/// `FacadeSide::hold_peers_answers_while`
-/// (`tests/peers_answer_hold.rs`).
+/// `FacadeSide::hold_peers_answers_while`; a read is never held
+/// (`tests/silent_settings.rs`,
+/// `a_read_is_answered_at_once_with_the_hold_file_there`).
 pub const PEERS_ANSWER_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE";
 
 /// The longest a held answer waits, from when it came: longer than a
