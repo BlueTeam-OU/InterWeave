@@ -14911,11 +14911,14 @@ export component AppWindow inherits Window {
                                     wraps: true;
                                     target: 48px;
                                     focus-key: "share-confirm";
-                                    // Asked for only while it is held: a sheet opened
-                                    // over a Share that still runs, which it cannot
-                                    // activate again (section 5.3, "One Share at a
-                                    // time in an identity"). No opening or return of
-                                    // the sheet puts focus on it while it sends.
+                                    // Asked for only while it is held. A sheet opened,
+                                    // or shown again, over a Share that still runs puts
+                                    // focus on it, the Share it cannot activate again
+                                    // (section 5.3, "One Share at a time in an
+                                    // identity"; tests/cards.rs
+                                    // `a_sheet_opened_over_a_running_share_shows_it_held_with_focus_on_share`).
+                                    // A sheet whose own press started the Share asks
+                                    // nothing of it: focus stays where the press left it.
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.share-held && root.focus-target == "share-confirm";
                                     pressed => {
