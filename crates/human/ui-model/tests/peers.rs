@@ -3242,7 +3242,7 @@ fn a_placed_focus_target_a_read_drops_is_not_said_as_acted_on() {
         "A gone: on to the one before its place"
     );
     assert_eq!(m.peers().focus().1, asked, "no focus asked");
-    assert!(!m.peers().focus_row_gone(), "A was placed, not acted on");
+    assert!(!m.peers().read_back_row_gone(), "A was placed, not acted on");
 
     let mut m = opened(&me, &[], &[added(&a), added(&b), added(&c)]);
     let _ = input(&mut m, PeersInput::Remove(at(&b)));
