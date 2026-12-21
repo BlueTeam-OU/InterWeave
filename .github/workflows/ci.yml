@@ -1012,6 +1012,79 @@ jobs:
           # would turn this job red on every run.
           fetch-depth: 0
 
+      # INTERWEAVE'S OWN TOOL RULES, from the operator (agent-fabric
+      # ADR-011 §5 rule 9, A 2026-12-21): the collisions.json and
+      # guards.json that scan_semantic_collisions.sh and
+      # check_guards_are_wired.sh read (and their suites, run by
+      # run_suite.sh) live only in the private operator repository,
+      # BlueTeam-OU/blueteam-fabric, under projects/interweave/integration/gh/.
+      # Read through its read-only deploy key at the commit
+      # .agent-fabric/operator-ref pins, sparse to that directory, and
+      # never persisting the key. The step that reads the checkout copies
+      # those two files out of the workspace, hands them to the guards
+      # through their own settings and removes the checkout on its exit,
+      # failure included; the always() step after it removes it again
+      # should that step never have started. All four come before any
+      # step that runs this branch's code (tools/, cargo, run_suite.sh),
+      # and nothing else of the operator reaches the job: the fabric's
+      # guards are never pointed at an operator checkout. A run without
+      # the key — a fork's pull request, or a Dependabot run where the
+      # key is not also a Dependabot secret — fails here and says why,
+      # rather than leaving the two guards to fail without a reason.
+      # tools/ci/test_operator_tool_rules.sh runs these steps' text.
+      - name: the operator's tool rules — the commit .agent-fabric/operator-ref pins, and its deploy key
+        id: operator-ref
+        env:
+          OPERATOR_DEPLOY_KEY: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+        # The path check comes first: the checkout below writes at
+        # .operator-rules and the next step reads from it, so one the
+        # branch committed (a file, a directory, a link) would stand in
+        # for the operator's files.
+        run: |
+          if [ -e .operator-rules ] || [ -L .operator-rules ]; then
+            echo "::error::the branch commits .operator-rules, the path the operator's checkout is written to and read from; remove it"
+            exit 1
+          fi
+          f=.agent-fabric/operator-ref
+          [ -f "$f" ] || { echo "::error::$f is missing: InterWeave's tool rules are read from BlueTeam-OU/blueteam-fabric at the commit it pins"; exit 1; }
+          ref="$(cat "$f")"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error file=$f::$f must hold one line, one 40-hex blueteam-fabric commit; it holds '$(head -c 80 "$f")'"; exit 1; }
+          if [ -z "$OPERATOR_DEPLOY_KEY" ]; then
+            echo "::error::the secret OPERATOR_DEPLOY_KEY (BlueTeam-OU/blueteam-fabric's read-only deploy key) is empty in this run, so InterWeave's collisions.json and guards.json cannot be read and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"
+            exit 1
+          fi
+          echo "operator pinned at $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BlueTeam-OU/blueteam-fabric
+          ref: ${{ steps.operator-ref.outputs.ref }}
+          ssh-key: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+          persist-credentials: false
+          fetch-depth: 1
+          # Not cone mode: a cone also checks out every file at the
+          # repository's root and beside each parent directory.
+          sparse-checkout: /projects/interweave/integration/gh/
+          sparse-checkout-cone-mode: false
+          path: .operator-rules
+      - name: the operator's tool rules — copied out, the checkout removed
+        run: |
+          trap 'rm -rf "$GITHUB_WORKSPACE/.operator-rules"' EXIT
+          src=.operator-rules/projects/interweave/integration/gh
+          dst="$RUNNER_TEMP/interweave-tool-rules"
+          mkdir -p "$dst"
+          for r in collisions.json guards.json; do
+            [ -f "$src/$r" ] || { echo "::error::blueteam-fabric at .agent-fabric/operator-ref has no projects/interweave/integration/gh/$r"; exit 1; }
+            cp "$src/$r" "$dst/$r"
+          done
+          echo "AGENT_FABRIC_COLLISIONS_CONFIG=$dst/collisions.json" >> "$GITHUB_ENV"
+          echo "AGENT_FABRIC_GUARDS_CONFIG=$dst/guards.json" >> "$GITHUB_ENV"
+      - name: no copy of the operator's checkout outlives the step that read it
+        if: always()
+        run: rm -rf "$GITHUB_WORKSPACE/.operator-rules"
+
+
       # AGENT-FABRIC, at the commit .agent-fabric/fabric-ref names: the
       # tools/checks forwarders hand over to it (the pinned-SHA check
       # first). Checked out, then MOVED out of the workspace, so this
@@ -1445,6 +1518,64 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # INTERWEAVE'S OWN TOOL RULES, from the operator, as in tree-checks
+      # and for the same reasons: the forwarders' suites below run both
+      # guards with InterWeave's collisions.json and guards.json. The
+      # four steps are the same text in both jobs, and before any step
+      # that runs this branch's code (tools/ci/test_operator_tool_rules.sh).
+      - name: the operator's tool rules — the commit .agent-fabric/operator-ref pins, and its deploy key
+        id: operator-ref
+        env:
+          OPERATOR_DEPLOY_KEY: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+        # The path check comes first: the checkout below writes at
+        # .operator-rules and the next step reads from it, so one the
+        # branch committed (a file, a directory, a link) would stand in
+        # for the operator's files.
+        run: |
+          if [ -e .operator-rules ] || [ -L .operator-rules ]; then
+            echo "::error::the branch commits .operator-rules, the path the operator's checkout is written to and read from; remove it"
+            exit 1
+          fi
+          f=.agent-fabric/operator-ref
+          [ -f "$f" ] || { echo "::error::$f is missing: InterWeave's tool rules are read from BlueTeam-OU/blueteam-fabric at the commit it pins"; exit 1; }
+          ref="$(cat "$f")"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error file=$f::$f must hold one line, one 40-hex blueteam-fabric commit; it holds '$(head -c 80 "$f")'"; exit 1; }
+          if [ -z "$OPERATOR_DEPLOY_KEY" ]; then
+            echo "::error::the secret OPERATOR_DEPLOY_KEY (BlueTeam-OU/blueteam-fabric's read-only deploy key) is empty in this run, so InterWeave's collisions.json and guards.json cannot be read and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"
+            exit 1
+          fi
+          echo "operator pinned at $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BlueTeam-OU/blueteam-fabric
+          ref: ${{ steps.operator-ref.outputs.ref }}
+          ssh-key: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+          persist-credentials: false
+          fetch-depth: 1
+          # Not cone mode: a cone also checks out every file at the
+          # repository's root and beside each parent directory.
+          sparse-checkout: /projects/interweave/integration/gh/
+          sparse-checkout-cone-mode: false
+          path: .operator-rules
+      - name: the operator's tool rules — copied out, the checkout removed
+        run: |
+          trap 'rm -rf "$GITHUB_WORKSPACE/.operator-rules"' EXIT
+          src=.operator-rules/projects/interweave/integration/gh
+          dst="$RUNNER_TEMP/interweave-tool-rules"
+          mkdir -p "$dst"
+          for r in collisions.json guards.json; do
+            [ -f "$src/$r" ] || { echo "::error::blueteam-fabric at .agent-fabric/operator-ref has no projects/interweave/integration/gh/$r"; exit 1; }
+            cp "$src/$r" "$dst/$r"
+          done
+          echo "AGENT_FABRIC_COLLISIONS_CONFIG=$dst/collisions.json" >> "$GITHUB_ENV"
+          echo "AGENT_FABRIC_GUARDS_CONFIG=$dst/guards.json" >> "$GITHUB_ENV"
+      - name: no copy of the operator's checkout outlives the step that read it
+        if: always()
+        run: rm -rf "$GITHUB_WORKSPACE/.operator-rules"
+
 
       # AGENT-FABRIC, as in tree-checks and for the same reasons: every
       # self-test below runs through tools/checks/run_suite.sh, which hands

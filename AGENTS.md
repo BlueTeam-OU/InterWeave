@@ -365,7 +365,14 @@ never into the forwarder. InterWeave's rules for two of them
 blueteam-fabric clone beside agent-fabric (`AGENT_FABRIC_OPERATOR`
 overrides), or in a fabric commit from before they moved
 (`tools/gh/fabric-root.sh`). In CI the tree-checks and tool-suites jobs
-check agent-fabric out at `.agent-fabric/fabric-ref`.
+check agent-fabric out at `.agent-fabric/fabric-ref`, and read those two
+rules files from the operator at `.agent-fabric/operator-ref` through its
+read-only deploy key (the secret `OPERATOR_DEPLOY_KEY`), removing that
+checkout before any of the branch's code runs and naming the copies in
+`AGENT_FABRIC_GUARDS_CONFIG` and `AGENT_FABRIC_COLLISIONS_CONFIG`
+(agent-fabric ADR-011 §5 rule 9): a run without the key, a fork's pull
+request or a Dependabot run without its own copy of the secret, turns
+both jobs red and says why.
 
 A clone with no fabric where those paths look is not a working
 development setup: the forwarders exit naming the path they looked in,

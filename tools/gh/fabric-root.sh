@@ -37,10 +37,14 @@ interweave_project_rules() {  # interweave_project_rules <fabric root> <file in 
     # (agent-fabric ADR-045; roots.operator_beside there), or where
     # AGENT_FABRIC_OPERATOR points. A fabric checkout from before that move
     # carries them itself, behind a projects/ symlink into its operator/
-    # tree: the commit CI pins in .agent-fabric/fabric-ref is one, and it
-    # has no blueteam-fabric beside it. Looking only in the fabric, every
+    # tree: the commit CI pinned in .agent-fabric/fabric-ref was one, and
+    # it had no blueteam-fabric beside it. Looking only in the fabric, every
     # local run exited 2 "agent-fabric not found" with the fabric right
-    # there.
+    # there. CI no longer reaches this lookup: it reads both files from the
+    # operator at .agent-fabric/operator-ref and names them in
+    # AGENT_FABRIC_GUARDS_CONFIG and AGENT_FABRIC_COLLISIONS_CONFIG, which
+    # the forwarders take before calling it (ci.yml, agent-fabric ADR-011
+    # §5 rule 9).
     #
     # The fabric's own copy is read only in that pinned layout: no
     # AGENT_FABRIC_OPERATOR and no blueteam-fabric directory beside the
