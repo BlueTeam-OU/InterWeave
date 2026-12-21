@@ -423,3 +423,79 @@ missing sign nothing. The decision is not changed by that; its
 sentence for the unsynced stop now says in words that the state holds
 in the process that ran the step, and the client's conformance was
 asked of rust-ui-dev (REQUEST of 2026-11-30).
+
+### Amendment 2026-12-20 — Fresh state is a state root that holds no endpoint key and none the build adopts
+
+Decision 1, `IDENTITY-RECOVERY.md` item 12 and `human-client-ui.md`
+section 9 defined fresh state as "a state root that holds no
+`identity-keys/` directory" and added that from the Stage 22 release
+"the directory is `endpoint-keys/`". None of the three said what a
+state root holding only the earlier `identity-keys/` was after that
+release, nor what a key directory with nothing in it was. rust-ui-dev
+asked both on #948 (QUESTION of 2026-12-20), whose Android K1 counted
+a real directory of either name as held.
+
+The statement exists to tell a person, before the phrase is taken,
+that no identity comes back with the node. So the test is whether a
+key stands that the restored node will use, and a directory is only
+where one would be. As this amendment was written, a Stage 22 build
+still used an earlier release's key in two places: on Android the
+first start and Restore re-sealed `identity-keys/human.key` under its
+derived id and read no other entry there, and on the desktop
+`transportctl endpoint adopt` brought over any
+`identity-keys/<label>.key` (ADR-0067 decision 4). A root
+holding such a file is therefore not fresh state, and one holding the
+earlier directory with no such file is. The same reasoning answers
+the empty `endpoint-keys/`: it holds no key, the restored node finds
+every identity in the key-missing state, and the statement is as true
+there as on a root with no directory, so it is said.
+
+The test is made by name and opens no record. In `endpoint-keys/`
+the name is `<EndpointId>.key` with a derived id, which is what the
+client's own listing of that directory counted (rust-ui-dev's reply on
+the first text of this amendment, which said `<name>.key`): a file of
+another name there is no key the restored node uses. A statement that comes
+before the phrase must ask for no key and no unlock, and a record the
+open would refuse is its identity's own state under decisions 1 and
+2, said where that identity is shown; it is not a reason to tell the
+person that every identity is replaced. A file in a directory's
+place holds no key, since it has no entry. A
+directory that cannot be listed is not fresh state, because the
+statement is not made on an unknown. The same holds one step
+earlier, for a path that cannot be looked at: a look that
+fails other than by finding nothing there, as under a state root that
+cannot be searched, leaves what stands there as unknown as an
+unlistable directory does (rust-ui-dev's note of 2026-12-21 on
+building the test, which found the first text named only the
+listing). Item 12 therefore states the condition, a path whose
+state cannot be determined, and not one way of meeting it.
+
+A link in a directory's place is a third way of meeting it. The
+first text of this amendment said a link held no key, "since no key
+read follows one". The review of #952 (F1) set that beside decision
+1, which refuses a link there with the fix named and makes no new
+key: the keys behind the link open again once the person puts the
+directory in its place, so a statement that every identity is
+replaced would have been made of identities that were not. What a
+link leads to is exactly what the test does not look at, so it is an
+unknown, and not fresh state.
+
+Rejected: counting either directory's existence as held (what #948
+built, and the reading of the earlier text). Android's re-seal removed
+the earlier key file and left its directory, so that reading had an
+emptied `identity-keys/` count as held for good, and a root that
+later lost `endpoint-keys/` would have been restored with no statement.
+Rejected also: opening each record to count only sound ones, for the
+reason above.
+
+As this amendment was written, two builds differed from it. Android
+K1's `holds` (`apps/human-android/src/identity_keys.rs`, #948) counted
+a real directory of either name, empty or not, and any entry of the
+earlier directory rather than the first identity's alone; it took a
+path it could not look at, and a link, for no directory, and so made
+the statement on each; rust-ui-dev
+had said it would build to the answer. And `transportctl identity
+restore` wrote item 11's warning and no statement for item 12 at all,
+though section 9 has named `transportctl` for it since the amendment
+of 2026-10-21; that was reported to p2p-network-dev, whose program it
+is.
