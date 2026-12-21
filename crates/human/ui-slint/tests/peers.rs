@@ -4788,7 +4788,10 @@ fn a_kept_peers_models_older_snack_taken_does_not_lower_what_the_view_has_carrie
         view.window().get_announcement_a().to_string(),
         view.window().get_announcement_b().to_string(),
     ];
-    assert_eq!(slots, before, "the newer one's take is not carried out again");
+    assert_eq!(
+        slots, before,
+        "the newer one's take is not carried out again"
+    );
 }
 
 /// Focus on a control by its key, as a person's Tab would put it there.
