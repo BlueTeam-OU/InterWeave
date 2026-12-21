@@ -6733,6 +6733,10 @@ export component AppWindow inherits Window {
     // closes it (`close-share`). From `share-progress-after` ms on, the
     // primary shows its progress and is named `share-sending-label`.
     in property <bool> share-running;
+    // The Share followed was found running when the sheet opened, not
+    // pressed on it: its progress shows at once (cards.rs
+    // `render_share_run`).
+    in property <bool> share-found;
     // The press of Share, before the root's wake has taken it: both roots
     // take on a deferred wake, so an Escape, Back, scrim tap or Cancel the
     // window handles first would otherwise close the sheet while the
@@ -14900,8 +14904,8 @@ export component AppWindow inherits Window {
                                 if share.named && root.share-action != "": ActionButton {
                                     layer: 1;
                                     text: root.share-action;
-                                    name: share.late ? root.share-sending-label : "";
-                                    progress: share.late;
+                                    name: share.late || root.share-found ? root.share-sending-label : "";
+                                    progress: share.late || root.share-found;
                                     reduced-motion: root.reduced-motion;
                                     filled: true;
                                     wraps: true;

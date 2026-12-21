@@ -915,6 +915,9 @@ enum SheetShare {
     Idle,
     /// One is under way: the sheet is held until its ending is drawn.
     Following,
+    /// One found under way by a render, not pressed on this sheet: held
+    /// as [`Self::Following`] is, its progress shown at once.
+    Found,
 }
 
 /// Where the shown own card editor stands with a Save of its card
@@ -3527,15 +3530,13 @@ impl View {
             // Found under way, not pressed here: a press follows it from
             // its take (`take_cards`).
             if self.cards.share_following == SheetShare::Idle {
+                self.cards.share_following = SheetShare::Found;
                 self.focus_new_control(SHARE_CONFIRM_FOCUS.to_owned(), true);
                 // The take that tells the model this sheet shows it
                 // (`take_share_left_owed`) runs at the wake.
                 self.wake_after(std::time::Duration::ZERO);
             }
-            self.cards.share_following = SheetShare::Following;
-        } else if self.cards.share_following == SheetShare::Following
-            && !self.cards.rendering_in_take
-        {
+        } else if self.cards.share_following != SheetShare::Idle && !self.cards.rendering_in_take {
             self.cards.share_following = SheetShare::Idle;
             match state {
                 // Closed by this render: the take that lets the model go
@@ -3577,8 +3578,15 @@ impl View {
             self.cards.share_following = SheetShare::Idle;
             self.cards.share_key = None;
         }
-        let running = self.cards.share_following == SheetShare::Following;
+        let running = self.cards.share_following != SheetShare::Idle;
         window.set_share_running(running);
+        // A Share found running shows its progress, and is named
+        // `ShareCardSending`, from the sheet's first render: Share's label
+        // there would read as an offer of a second Share. The 400 ms wait
+        // is a press's on this sheet alone (contact-cards design 5.3, ux's
+        // ruling REPLY 01a296e3;
+        // `a_sheet_opened_over_a_running_share_shows_its_progress_at_once`).
+        window.set_share_found(self.cards.share_following == SheetShare::Found);
         // The press's hold (app.slint `share-pressed`) passes to `running`
         // once the take has the Share; while its input still waits in the
         // queue -- a root renders before it takes -- it stays, and with

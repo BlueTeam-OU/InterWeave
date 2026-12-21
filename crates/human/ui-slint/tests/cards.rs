@@ -3073,6 +3073,107 @@ fn a_share_that_ended_while_no_sheet_showed_it_leaves_no_line() {
     assert_eq!(view.window().get_focus_id(), "share-cancel");
 }
 
+/// Contact-cards §5.3, ux's ruling on a sheet opened over a Share already
+/// running (REPLY 01a296e3): Share shows its progress at once, named
+/// `ShareCardSending`, from the opening render with no timer advanced --
+/// never Share's label meanwhile, which would read as an offer of a
+/// second Share. The 400 ms wait belongs to a press on the sheet alone:
+/// a Share pressed on a sheet still shows Share's label at its first
+/// render.
+///
+/// Mutations (as run): `render_share_run` not setting `share-found` --
+/// fails on "at once"; app.slint's primary reading `share.late` alone for
+/// its name -- fails on "at once" too; `take_cards` following a press as
+/// `SheetShare::Found` -- fails on "a press waits".
+#[test]
+fn a_sheet_opened_over_a_running_share_shows_its_progress_at_once() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.share_carried(&direct(P), false);
+    let _ = shown(&mut view, &mut model, P);
+    press(&view, text(UiText::MoreOptions));
+    press_overflow_share(&view);
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_running(), "control: held");
+    assert_eq!(
+        primary_label(&view),
+        text(UiText::ShareCardSending),
+        "at once"
+    );
+
+    // A press on a sheet: Share's label until the wait has run.
+    let mut view = self::view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    let _ = intents(&mut view, &mut model);
+    assert!(
+        view.window().get_share_running(),
+        "control: pressed and held"
+    );
+    assert_eq!(
+        primary_label(&view),
+        text(UiText::ShareCardAction),
+        "a press waits"
+    );
+}
+
+/// Item 31 (l), the view's part: contact-cards §5.3 at 32b71d390, "A line
+/// holds no change by itself". With P's Share running and no sheet
+/// showing it, and Q's sheet showing the line of a Share chosen there, a
+/// notification of the identity in front is carried out at once (the
+/// model side holds nothing: app-core's
+/// `a_notification_opened_while_a_beside_line_shows_goes_at_once`), and
+/// the sheet closes only where the change takes Q's conversation away:
+/// on a phone, where the identity's Chats take the conversation's place,
+/// it closes with its line; beside the list, where the conversation
+/// stays, the sheet and its line stay as they are.
+///
+/// Mutation (as run): `show_front_chats` closing the sheet as it queues
+/// the opening, whatever the layout -- fails on "beside the list: it
+/// stays".
+#[test]
+fn a_beside_sheet_closes_at_an_opening_only_when_its_conversation_goes() {
+    for phone in [true, false] {
+        let mut view = view();
+        if phone {
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        }
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        model.share_carried(&direct(P), false);
+        sheet_over(&mut view, &mut model, Q);
+        press(&view, text(UiText::ShareCardAction));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        let _ = intents(&mut view, &mut model);
+        assert_eq!(
+            view.window().get_share_not_sent(),
+            text(UiText::ShareCardNotSent),
+            "phone {phone}: control: Q's line"
+        );
+        view.show_front_chats();
+        let _ = intents(&mut view, &mut model);
+        settle();
+        let _ = intents(&mut view, &mut model);
+        if phone {
+            assert!(!view.window().get_share_open(), "its Chats: closed");
+            assert_eq!(view.window().get_share_not_sent(), "", "with its line");
+        } else {
+            assert!(view.window().get_share_open(), "beside the list: it stays");
+            assert_eq!(
+                view.window().get_share_not_sent(),
+                text(UiText::ShareCardNotSent),
+                "with its line"
+            );
+        }
+    }
+}
+
 /// Section 5.3: the sheet is never shown over another identity's screen
 /// -- a switch, a notification of another identity, or the identity in
 /// front leaving the held list -- and it closes with its line, which the
