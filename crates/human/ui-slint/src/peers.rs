@@ -355,6 +355,9 @@ pub(crate) struct PeerLists {
     block_move: Option<TransportIdentity>,
     /// The newest row read back acted on, by its mark.
     read_back_seen: u64,
+    /// The newest snackbar taken away with its row looked at, by its
+    /// mark (`Peers::snack_taken`).
+    snack_taken_seen: u64,
     /// The add page's newest note drawn, by its mark, and its text.
     note_seen: u64,
     note_text: String,
@@ -533,6 +536,7 @@ impl PeerLists {
             quiet_state: None,
             block_move: None,
             read_back_seen: 0,
+            snack_taken_seen: 0,
             note_seen: 0,
             trust_line_seen: 0,
             note_text: String::new(),
@@ -728,8 +732,10 @@ impl View {
         // answer to a Remove and the read back after RemoveUnknown's
         // snackbar leaves). PeerRowGone is not said for it: a
         // RemoveFailed or RemoveSuperseded whose row a read dropped
-        // before focus reached its menu says PeerRowGoneAfterAct first,
-        // as a focus request does (section 8's first row-gone row;
+        // before focus reached its menu, whatever read decided it, says
+        // PeerRowGoneAfterAct first, as a focus request does, and alone,
+        // its snackbar gone with the row (sections 5.7 and 8's first
+        // row-gone row;
         // `a_failed_removals_row_a_read_drops_is_said_as_focus_moves`).
         let (back, backs) = peers.read_back();
         let back = (backs > self.peer_lists.read_back_seen)
@@ -738,10 +744,12 @@ impl View {
         // Raised, never lowered
         // (`a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_out`).
         self.peer_lists.read_back_seen = self.peer_lists.read_back_seen.max(backs);
+        let mut carried = false;
         let back_row = back.map(|back| {
             let on_place =
                 held_row.as_deref() == Some(back.row.as_str()) || (back.snack && held_snack);
             if free && on_place {
+                carried = true;
                 if peers.read_back_row_gone() {
                     let gone = placeholder_en::text(UiText::PeerRowGoneAfterAct).to_owned();
                     said = Some(said.take().map_or_else(
@@ -764,17 +772,43 @@ impl View {
             }
             back.row
         });
+        if free && held_snack && !carried && self.follow_taken_snack(peers) {
+            let gone = placeholder_en::text(UiText::PeerRowGoneAfterAct).to_owned();
+            said = Some(said.take().map_or_else(
+                || gone.clone(),
+                |rest| {
+                    fill(
+                        placeholder_en::text(UiText::AnnounceBoth),
+                        &[("first", &gone), ("rest", &rest)],
+                    )
+                },
+            ));
+        } else {
+            self.follow_taken_snack_seen(peers);
+        }
         // Focus still in a row, or a control in it, that a later read
         // dropped -- its request carried out, reached by the person's own
         // Tab or pointer, or placed by the app -- goes as for any row
         // gone, PeerRowGone said first (design section 8's second row-gone
         // row). Not that row's own read back, above. Focus elsewhere stays.
+        // Not a row section 8's first row-gone row covers either: focus on
+        // another control of the row while its read back's move to the
+        // row's menu is still on its way says PeerRowGoneAfterAct
+        // (`focus_on_a_rows_control_while_its_menu_was_asked_is_gone_after_act`).
         if free
             && let Some(address) = held_row.clone()
             && back_row.as_deref() != Some(address.as_str())
             && let Some(target) = peers.focus_after_gone(&address)
         {
-            let gone = placeholder_en::text(UiText::PeerRowGone).to_owned();
+            let asked = self.peer_lists.gone_move.as_deref() == Some(address.as_str())
+                && peers.read_back_row_gone()
+                && peers.read_back().0.is_some_and(|b| b.row == address);
+            let gone = placeholder_en::text(if asked {
+                UiText::PeerRowGoneAfterAct
+            } else {
+                UiText::PeerRowGone
+            })
+            .to_owned();
             said = Some(said.map_or_else(
                 || gone.clone(),
                 |rest| {
@@ -805,6 +839,39 @@ impl View {
             }
         }
         said
+    }
+
+    /// Focus on the Try again of a snackbar a read took away with its
+    /// row goes as section 8's first row-gone row for that row: the row
+    /// drawn after its place, else the one before, else Add an address;
+    /// true when it was sent, and `PeerRowGoneAfterAct` is said first
+    /// (section 5.7). Focus elsewhere stays, nothing said
+    /// (`focus_on_a_failed_removals_try_again_follows_its_row_gone`,
+    /// `a_failed_removals_snackbar_gone_with_focus_elsewhere_says_nothing`).
+    fn follow_taken_snack(&mut self, peers: &Peers) -> bool {
+        let Some(row) = self.follow_taken_snack_seen(peers) else {
+            return false;
+        };
+        if peers.snack().0.is_some() {
+            return false;
+        }
+        let Some(target) = peers.focus_after_gone(&row) else {
+            return false;
+        };
+        let key = self.focus_target(&target, peers.field());
+        self.peer_lists.focus_sent.clone_from(&key);
+        self.peer_lists.gone_move = Some(row);
+        self.focus_new_control(key, true);
+        true
+    }
+
+    /// The row of a snackbar taken away since the view last looked, its
+    /// mark raised and never lowered, as the read back's.
+    fn follow_taken_snack_seen(&mut self, peers: &Peers) -> Option<String> {
+        let (taken, takens) = peers.snack_taken();
+        let new = takens > self.peer_lists.snack_taken_seen;
+        self.peer_lists.snack_taken_seen = self.peer_lists.snack_taken_seen.max(takens);
+        taken.filter(|_| new).map(str::to_owned)
     }
 
     /// The address of the row focus is in -- on the row itself or a

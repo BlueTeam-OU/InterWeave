@@ -4874,6 +4874,18 @@ fn failed_removal_then_dropped(moved: bool) {
         !slots.iter().any(|s| s.contains(focused)),
         "moved {moved}: {slots:?}"
     );
+    // The outcome and the dropping read in one render: no snackbar
+    // drawn, and PeerRowGoneAfterAct alone, with no RemoveFailed line
+    // (design section 5.7).
+    assert!(!view.window().get_peers_snack_shown(), "moved {moved}");
+    let failed = text(UiText::RemoveFailed);
+    assert!(
+        !slots.iter().any(|s| s.contains(failed)),
+        "moved {moved}: {slots:?}"
+    );
+    if !moved {
+        assert!(slots.iter().any(|s| s == after_act), "alone: {slots:?}");
+    }
     settle_view(&mut view, &mut model);
     let wanted = if moved {
         c_key
@@ -4884,6 +4896,127 @@ fn failed_removal_then_dropped(moved: bool) {
         view.window().get_focus_id().as_str(),
         wanted,
         "moved {moved}"
+    );
+}
+
+/// Focus on the Try again of a `RemoveFailed` snackbar that a read
+/// takes away with its row: the snackbar goes, focus goes to the row
+/// drawn after the row's place, `PeerRowGoneAfterAct` said first (design
+/// sections 5.7 and 8).
+#[test]
+fn focus_on_a_failed_removals_try_again_follows_its_row_gone() {
+    failed_removals_snackbar_taken(false);
+}
+
+/// The control: focus elsewhere stays, and nothing is said.
+#[test]
+fn a_failed_removals_snackbar_gone_with_focus_elsewhere_says_nothing() {
+    failed_removals_snackbar_taken(true);
+}
+
+fn failed_removals_snackbar_taken(elsewhere: bool) {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let case = format!("elsewhere {elsewhere}");
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    // Added rows show newest first: C, B, A.
+    open_peers(
+        &mut view,
+        &mut model,
+        &me,
+        &[],
+        &[added(&a), added(&b), added(&c)],
+    );
+    let b_handle = row_handle(&view, &at(&b));
+    let c_key = format!("row:{}", row_handle(&view, &at(&c)));
+    focus_on(&mut view, &mut model, &format!("row-menu:{b_handle}"));
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    settle_view(&mut view, &mut model);
+    assert!(view.window().get_peers_snack_shown(), "{case}: on show");
+    let key = if elsewhere {
+        c_key.as_str()
+    } else {
+        "peers-snack-action"
+    };
+    focus_on(&mut view, &mut model, key);
+    let before = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    model.addresses_read(Ok(AddressList {
+        addresses: vec![added(&a), added(&c)],
+    }));
+    view.render(&model);
+    assert!(!view.window().get_peers_snack_shown(), "{case}: taken");
+    let slots = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    if elsewhere {
+        assert_eq!(slots, before, "{case}: nothing said");
+    } else {
+        let after_act = text(UiText::PeerRowGoneAfterAct);
+        assert!(slots.iter().any(|s| s == after_act), "{case}: {slots:?}");
+    }
+    settle_view(&mut view, &mut model);
+    let wanted = if elsewhere {
+        c_key
+    } else {
+        format!("row:{}", row_handle(&view, &at(&a)))
+    };
+    assert_eq!(view.window().get_focus_id().as_str(), wanted, "{case}");
+}
+
+/// Focus on another control of a row -- its Trust -- as a `RemoveFailed`
+/// sends it to the row's menu, and a read dropping the row before that
+/// move lands: section 8's first row-gone row, `PeerRowGoneAfterAct`,
+/// not the second row's `PeerRowGone`.
+#[test]
+fn focus_on_a_rows_control_while_its_menu_was_asked_is_gone_after_act() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b, c) = (peer(), peer(), peer(), peer());
+    // Added rows show newest first: C, B, A.
+    open_peers(
+        &mut view,
+        &mut model,
+        &me,
+        &[],
+        &[added(&a), added(&b), added(&c)],
+    );
+    let b_handle = row_handle(&view, &at(&b));
+    let trust = format!("row-trust:{b_handle}");
+    focus_on(&mut view, &mut model, &trust);
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    // The move to B's menu is drawn; it waits for the next turn.
+    view.render(&model);
+    assert_eq!(view.window().get_focus_id().as_str(), trust, "not reached");
+    model.addresses_read(Ok(AddressList {
+        addresses: vec![added(&a), added(&c)],
+    }));
+    view.render(&model);
+    let slots = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    let after_act = text(UiText::PeerRowGoneAfterAct);
+    assert!(slots.iter().any(|s| s == after_act), "{slots:?}");
+    let focused = text(UiText::PeerRowGone);
+    assert!(!slots.iter().any(|s| s.contains(focused)), "{slots:?}");
+    settle_view(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("row:{}", row_handle(&view, &at(&a)))
     );
 }
 

@@ -1681,8 +1681,10 @@ ui_texts! {
     ConfirmAddressAdded => "Address added",
     /// Announced only, before focus moves, when focus was asked for a
     /// row after the person's own act on it -- or sent to its menu by a
-    /// `RemoveFailed` or `RemoveSuperseded` -- and a later read no longer
-    /// has it: claims nothing about who removed it or about trust.
+    /// `RemoveFailed` or `RemoveSuperseded`, whatever read decided it --
+    /// and a later read no longer has it: claims nothing about who
+    /// removed it or about trust. No `RemoveFailed` or `RemoveSuperseded`
+    /// line beside it: that snackbar goes with its row (add-a-peer §5.7).
     PeerRowGoneAfterAct => "The address you acted on is no longer in the list of addresses.",
     /// Announced only, before focus moves, when focus is on a row, or a
     /// control of it, however it got there, and a later read drops it:
@@ -1710,12 +1712,14 @@ ui_texts! {
     /// The same, several lines.
     AddSupersededOther => "This attempt to add the addresses saved nothing. Another program or window on this device might have changed one or more of these addresses at about the same time. Check the list of addresses before you add them again.",
     /// The snackbar, with no action, after a removal refused `superseded`
-    /// whose list read back still lists the address (§5.7).
+    /// whose list read back still lists the address, taken away by a
+    /// read that drops it (§5.7).
     RemoveSuperseded => "The address was not removed. Another program or window on this device might have changed this address at about the same time. The address is still in the list.",
     /// The snackbar, with no action, after an Undo refused `superseded`
     /// whose list read back does not list the address (§5.7).
     UndoSuperseded => "The address was not added back. Another program or window on this device might have changed this address at about the same time. The address is not in the list.",
-    /// The snackbar after a removal not made, with Try again.
+    /// The snackbar after a removal not made, with Try again, taken away
+    /// by a read that drops its row (§5.7).
     RemoveFailed => "The address could not be removed. It is still in the list.",
     /// The snackbar after a removal whose answer was lost and whose list
     /// could not be read back, with Try again: says neither.
