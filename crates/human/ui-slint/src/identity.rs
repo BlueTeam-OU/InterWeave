@@ -830,7 +830,7 @@ mod tests {
 
     /// The page binds item 12's line right after the ADR-0043 warning,
     /// as the last paragraph: on R1, and on K1 with a restore only when
-    /// the root found no key directory (`endpoint-keys/`, or the legacy `identity-keys/`); R2 shows neither.
+    /// the root found no identity key (an `endpoint-keys/` entry named `<derived EndpointId>.key`, or the legacy `identity-keys/human.key`); R2 shows neither.
     #[test]
     fn the_new_keys_line_follows_the_warning_where_the_model_says() {
         let tail = |page: &IdentityPage| {

@@ -35,6 +35,37 @@ export global Touch {
     in property <bool> reduced-motion;
 }
 
+// Which layer of the window is on top, and whether a control acts there.
+// Layer 0 is the panes; 1 an overlay -- a dialog, a sheet, a menu or the
+// identity switcher over its scrim, or the Join page (over its scrim, or
+// over the whole window on a narrow one); 2 a
+// screen drawn over everything -- the identity screen, the transition to
+// another identity, the viewfinder; 3 the identity screen's own dialog
+// over its scrim (identities section 7).
+// The scrim stops the pointer and each overlay traps Tab, Escape and
+// Back, but Slint keeps what lies beneath in the accessibility tree, and
+// an accessible action invoked there runs; AT-SPI's Focus action can put
+// focus there too, where a key then reaches the control's own handler.
+// So every declared accessible action, every TextInput's set-value and
+// Return, and every key handler that acts asks `acts` with the layer it
+// is drawn on, given by each control's `layer`, and an editable field is
+// read-only while covered (tests/covered.rs; tests/compile.rs
+// `every_accessible_action_asks_whether_it_acts` and
+// `every_key_that_acts_asks_whether_it_acts`).
+//
+// `top` is AppWindow's `top-layer`, given by Rust in `View::new`
+// (`wire_layers`). A global's property takes no binding from a component,
+// and a `changed` handler copying it in would run only at the next timer
+// or frame, after an action already delivered; the callback reads the
+// root's property when the action runs. Unset, a pure callback returns 0
+// and every control acts: tests/covered.rs' walks fail then.
+export global Layers {
+    pure callback top() -> int;
+    public pure function acts(layer: int) -> bool {
+        layer >= root.top()
+    }
+}
+
 // The one touch area every press-to-act area in the client is: a press
 // acts only as a tap released within the slop of where it went down,
 // without having moved past it (swipe spec section 4). A drag that passes
@@ -340,8 +371,10 @@ component IdTextButton inherits FocusScope {
     accessible-label: root.label;
     accessible-description: root.detail;
     accessible-enabled: root.enabled-action;
+    // The layer it is drawn on (`Layers`): 1 on an overlay.
+    in property <int> layer;
     accessible-action-default => {
-        if (root.enabled-action) { root.pressed(); }
+        if (root.enabled-action && Layers.acts(root.layer)) { root.pressed(); }
     }
     // A focus request: each new `focus-seq` focuses it while
     // `focus-wanted` is true.
@@ -355,6 +388,7 @@ component IdTextButton inherits FocusScope {
     in property <bool> last-stop;
     callback tab-out();
     key-pressed(event) => {
+        if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             if (root.enabled-action) { root.pressed(); }
             return accept;
@@ -484,8 +518,10 @@ export component IdentitySwitch inherits FocusScope {
     }
     accessible-role: button;
     accessible-label: root.view.accessible;
-    accessible-action-default => { root.pressed(); }
+    // Never on an overlay: it opens the switcher, under which it lies.
+    accessible-action-default => { if (Layers.acts(0)) { root.pressed(); } }
     key-pressed(event) => {
+        if (!Layers.acts(0)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.pressed();
             return accept;
@@ -648,8 +684,11 @@ component IdSwitcherRow inherits FocusScope {
     accessible-checked: root.item.chosen;
     accessible-label: root.item.name-said;
     accessible-description: root.item.description;
-    accessible-action-default => { root.chosen(root.index); }
+    // Drawn in the switcher alone, an overlay: layer 1 (`Layers`).
+    in property <int> layer: 1;
+    accessible-action-default => { if (Layers.acts(root.layer)) { root.chosen(root.index); } }
     key-pressed(event) => {
+        if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.chosen(root.index);
             return accept;
@@ -853,6 +892,7 @@ export component IdentitySwitcher inherits Rectangle {
         height: min(body.preferred-height,
             root.narrow ? root.height * 0.9 : root.height - root.anchor-y - 8px);
         key-pressed(event) => {
+            if (!Layers.acts(1)) { return reject; }
             if (event.text == Key.Escape) {
                 root.closed();
                 return accept;
@@ -896,6 +936,7 @@ export component IdentitySwitcher inherits Rectangle {
                         }
                         // Shift+Tab from the first stop goes round to the last.
                         key-pressed(event) => {
+                            if (!Layers.acts(1)) { return reject; }
                             if (event.text == Key.Backtab) {
                                 root.keyboard-mode(true);
                                 root.go("identities");
@@ -959,6 +1000,7 @@ export component IdentitySwitcher inherits Rectangle {
                             padding-left: 16px;
                             padding-right: 16px;
                             IdTextButton {
+                                layer: 1;
                                 look: root.look;
                                 label: item.try-again;
                                 detail: item.name-said;
@@ -976,6 +1018,7 @@ export component IdentitySwitcher inherits Rectangle {
                         padding-left: 8px;
                         padding-right: 8px;
                         identities := IdTextButton {
+                            layer: 1;
                             look: root.look;
                             label: root.view.identities;
                             focus-key: "identity-your-identities";
@@ -1157,8 +1200,10 @@ component IdListItem inherits FocusScope {
     accessible-role: button;
     accessible-label: root.item.name-said;
     accessible-description: root.item.description;
-    accessible-action-default => { root.chosen(root.index); }
+    // Drawn in Your identities, a page: layer 0 (`Layers`).
+    accessible-action-default => { if (Layers.acts(0)) { root.chosen(root.index); } }
     key-pressed(event) => {
+        if (!Layers.acts(0)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.chosen(root.index);
             return accept;

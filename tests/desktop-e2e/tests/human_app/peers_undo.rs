@@ -147,6 +147,22 @@ async fn undo_by_keyboard_on_peers_puts_focus_on_the_row_it_brought_back() {
 /// The same with the Remove made by keyboard too, as a person without a
 /// pointer makes it, and a second row left on the page: Tab to the row's
 /// menu, Enter, Tab to Remove, Enter; then Tab to Undo and Enter.
+///
+/// Every focus gain the platform reports is heard, from each Enter to
+/// where focus lands (§5.2, §8's "Remove pressed, its answer awaited"
+/// row): the first after Remove is that row's menu button, the row
+/// drawn as it was, then the row after it once the answer took this one
+/// (the configured route to B, rows added here showing first);
+/// after Undo, the row brought back. None lands on the window's frame
+/// between them, as it did while the pressed Remove item went with its
+/// menu asking no focus for the daemon's round trip, and while the
+/// answer's render dropped the focused control and made the new target
+/// in one pass that only a later turn focused (j430, measured over this
+/// method). Mutations, each run three times with the client rebuilt
+/// (2026-12-20): Remove's press asking no focus again failed 3 of 3, the
+/// frame heard first; `View::focus_new_control` asking nothing at once
+/// and leaving nothing pending failed 3 of 3, the frame heard between
+/// the menu button and the next row. Unmutated, 3 of 3 passed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn undo_after_a_keyboard_remove_puts_focus_on_the_row_it_brought_back() {
     let _focus = display::exclusive().await;
@@ -184,7 +200,7 @@ async fn undo_after_a_keyboard_remove_puts_focus_on_the_row_it_brought_back() {
     window.until("the row", is_row, &log).await;
     let hand = display::Hand::new();
     let menu = fill(text(UiText::PeerMenu), &[("peer", &short)]);
-    tab_until_focused(&window, "the row's menu", press(menu), &log).await;
+    tab_until_focused(&window, "the row's menu", press(menu.clone()), &log).await;
     hand.key(display::RETURN);
     tab_until_focused(
         &window,
@@ -193,7 +209,22 @@ async fn undo_after_a_keyboard_remove_puts_focus_on_the_row_it_brought_back() {
         &log,
     )
     .await;
+    let mut moves = window.focus_moves().await;
+    moves.settle(Duration::from_millis(300)).await;
     hand.key(display::RETURN);
+    // A row is read as a label with no action; the next is any row but
+    // the one removed.
+    let is_next = |e: &Element| e.role == "label" && e.actions.is_empty() && e.name != short;
+    let heard = window.gains_until(&mut moves, is_next, &log).await;
+    assert_eq!(
+        heard.first().map(String::as_str),
+        Some(format!("button: {menu} [\"click\"]").as_str()),
+        "the first gain after Remove is the row's menu button: {heard:?}"
+    );
+    assert!(
+        !heard.iter().any(|h| h.starts_with("frame:")),
+        "no gain on the window between Remove and the next row: {heard:?}"
+    );
     window
         .until(
             "the removal's snackbar",
@@ -209,7 +240,13 @@ async fn undo_after_a_keyboard_remove_puts_focus_on_the_row_it_brought_back() {
 
     let undo = |e: &Element| e.name == text(UiText::Undo) && e.actions == ["click"];
     tab_until_focused(&window, "the snackbar's Undo", undo, &log).await;
+    moves.settle(Duration::from_millis(300)).await;
     hand.key(display::RETURN);
+    let heard = window.gains_until(&mut moves, is_row, &log).await;
+    assert!(
+        !heard.iter().any(|h| h.starts_with("frame:")),
+        "no gain on the window between Undo and the row brought back: {heard:?}"
+    );
 
     until_focused(&window, "the row brought back", is_row, &log).await;
     assert!(client.terminate().success(), "{}", client.log());

@@ -355,6 +355,9 @@ pub(crate) struct PeerLists {
     block_move: Option<TransportIdentity>,
     /// The newest row read back acted on, by its mark.
     read_back_seen: u64,
+    /// The newest snackbar taken away with its row looked at, by its
+    /// mark (`Peers::snack_taken`).
+    snack_taken_seen: u64,
     /// The add page's newest note drawn, by its mark, and its text.
     note_seen: u64,
     note_text: String,
@@ -493,6 +496,7 @@ impl PeerLists {
         window.set_peers_no_trust(set(UiText::PeersNoTrust));
         window.set_copy_address_label(set(UiText::CopyAddress));
         window.set_remove_address_label(set(UiText::RemoveAddress));
+        window.set_remove_waiting_label(set(UiText::RemoveWaiting));
         window.set_not_removable_label(set(UiText::PeerConfigNotRemovable));
         window.set_trust_this_label(set(UiText::TrustThisPeer));
         window.set_add_title(set(UiText::AddAddress));
@@ -532,6 +536,7 @@ impl PeerLists {
             quiet_state: None,
             block_move: None,
             read_back_seen: 0,
+            snack_taken_seen: 0,
             note_seen: 0,
             trust_line_seen: 0,
             note_text: String::new(),
@@ -557,9 +562,18 @@ impl View {
             || (self.page == Page::Connect && crate::connect::page_up(model));
         self.window.set_peers_page(on_page);
         self.window.set_no_reach_shown(model.no_reach());
+        // One address change at a time: what would start another is held
+        // while one awaits its answer (design section 5.2).
+        self.window.set_peers_busy(model.peers().busy());
         let (peers, trust) = (model.peers(), model.trust_settings());
         // The row focus is in, read before the list retires its handle.
         let held_row = self.focused_peer_row();
+        // Focus on the snackbar's action, by both records that outlive it
+        // -- focus-id alone can be stale -- read before this render's
+        // snackbar resets the action's own
+        // (`a_stale_focus_id_alone_moves_no_focus_from_the_snackbars_action`).
+        let held_snack = self.window.get_focus_id() == "peers-snack-action"
+            && self.window.get_peers_snack_action_focused();
         let held_block = self.focused_block_control();
         // Its move applied, or replaced by another request.
         if self.focus_wanted.borrow().as_deref() != Some(self.peer_lists.focus_sent.as_str()) {
@@ -710,10 +724,19 @@ impl View {
                 self.focus_new_control(key, true);
             }
         }
-        // A row's own Remove or Undo a read decided: focus on that row,
-        // or a control of it, goes where the decision says, with neither
-        // row-gone text; focus anywhere else stays (design section 8, the
-        // read back after RemoveUnknown's snackbar leaves).
+        // A row's own Remove answered, or its Remove or Undo a read
+        // decided: focus on that row, or a control of it -- or on the
+        // snackbar's action, where that was the removal's place -- goes
+        // where the decision says; focus anywhere else stays, whoever put
+        // it there, and nothing is said (design sections 5.2 and 8, the
+        // answer to a Remove and the read back after RemoveUnknown's
+        // snackbar leaves). PeerRowGone is not said for it: a
+        // RemoveFailed or RemoveSuperseded whose row a read dropped
+        // before focus reached its menu, whatever read decided it, says
+        // PeerRowGoneAfterAct first, as a focus request does, and alone,
+        // its snackbar gone with the row (sections 5.7 and 8's first
+        // row-gone row;
+        // `a_failed_removals_row_a_read_drops_is_said_as_focus_moves`).
         let (back, backs) = peers.read_back();
         let back = (backs > self.peer_lists.read_back_seen)
             .then_some(back)
@@ -721,8 +744,31 @@ impl View {
         // Raised, never lowered
         // (`a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_out`).
         self.peer_lists.read_back_seen = self.peer_lists.read_back_seen.max(backs);
+        let mut carried = false;
         let back_row = back.map(|back| {
-            if free && held_row.as_deref() == Some(back.row.as_str()) {
+            // Focus on a snackbar action this answer's snackbar no longer
+            // has cannot stay where it is: the control goes, and focus
+            // with it to the window. It follows the read back as from the
+            // removal's place
+            // (`focus_on_an_earlier_snackbars_action_follows_an_answer_with_none`).
+            let action_gone = held_snack && peers.snack().0.and_then(snack_action).is_none();
+            let on_place = held_row.as_deref() == Some(back.row.as_str())
+                || (back.snack && held_snack)
+                || action_gone;
+            if free && on_place {
+                carried = true;
+                if peers.read_back_row_gone() {
+                    let gone = placeholder_en::text(UiText::PeerRowGoneAfterAct).to_owned();
+                    said = Some(said.take().map_or_else(
+                        || gone.clone(),
+                        |rest| {
+                            fill(
+                                placeholder_en::text(UiText::AnnounceBoth),
+                                &[("first", &gone), ("rest", &rest)],
+                            )
+                        },
+                    ));
+                }
                 self.window.set_peer_menu(-1);
                 let key = self.focus_target(&back.focus, peers.field());
                 self.peer_lists.focus_sent.clone_from(&key);
@@ -733,17 +779,43 @@ impl View {
             }
             back.row
         });
+        if free && held_snack && !carried && self.follow_taken_snack(peers) {
+            let gone = placeholder_en::text(UiText::PeerRowGoneAfterAct).to_owned();
+            said = Some(said.take().map_or_else(
+                || gone.clone(),
+                |rest| {
+                    fill(
+                        placeholder_en::text(UiText::AnnounceBoth),
+                        &[("first", &gone), ("rest", &rest)],
+                    )
+                },
+            ));
+        } else {
+            self.follow_taken_snack_seen(peers);
+        }
         // Focus still in a row, or a control in it, that a later read
         // dropped -- its request carried out, reached by the person's own
         // Tab or pointer, or placed by the app -- goes as for any row
         // gone, PeerRowGone said first (design section 8's second row-gone
         // row). Not that row's own read back, above. Focus elsewhere stays.
+        // Not a row section 8's first row-gone row covers either: focus on
+        // another control of the row while its read back's move to the
+        // row's menu is still on its way says PeerRowGoneAfterAct
+        // (`focus_on_a_rows_control_while_its_menu_was_asked_is_gone_after_act`).
         if free
             && let Some(address) = held_row.clone()
             && back_row.as_deref() != Some(address.as_str())
             && let Some(target) = peers.focus_after_gone(&address)
         {
-            let gone = placeholder_en::text(UiText::PeerRowGone).to_owned();
+            let asked = self.peer_lists.gone_move.as_deref() == Some(address.as_str())
+                && peers.read_back_row_gone()
+                && peers.read_back().0.is_some_and(|b| b.row == address);
+            let gone = placeholder_en::text(if asked {
+                UiText::PeerRowGoneAfterAct
+            } else {
+                UiText::PeerRowGone
+            })
+            .to_owned();
             said = Some(said.map_or_else(
                 || gone.clone(),
                 |rest| {
@@ -774,6 +846,40 @@ impl View {
             }
         }
         said
+    }
+
+    /// Focus on the Try again of a snackbar a read took away with its
+    /// row goes as section 8's first row-gone row for that row: the row
+    /// drawn after its place, else the one before, else Add an address;
+    /// true when it was sent, and `PeerRowGoneAfterAct` is said first
+    /// (section 5.7). Focus elsewhere stays, nothing said
+    /// (`focus_on_a_failed_removals_try_again_follows_its_row_gone`,
+    /// `a_failed_removals_snackbar_gone_with_focus_elsewhere_says_nothing`).
+    fn follow_taken_snack(&mut self, peers: &Peers) -> bool {
+        let Some(row) = self.follow_taken_snack_seen(peers) else {
+            return false;
+        };
+        if peers.snack().0.is_some() {
+            return false;
+        }
+        let Some(target) = peers.focus_after_gone(&row) else {
+            return false;
+        };
+        let key = self.focus_target(&target, peers.field());
+        self.peer_lists.focus_sent.clone_from(&key);
+        self.peer_lists.gone_move = Some(row);
+        self.focus_new_control(key, true);
+        true
+    }
+
+    /// The row of a snackbar taken away since the view last looked, its
+    /// mark raised and never lowered, as the read back's
+    /// (`a_kept_peers_models_older_snack_taken_does_not_lower_what_the_view_has_carried_out`).
+    fn follow_taken_snack_seen(&mut self, peers: &Peers) -> Option<String> {
+        let (taken, takens) = peers.snack_taken();
+        let new = takens > self.peer_lists.snack_taken_seen;
+        self.peer_lists.snack_taken_seen = self.peer_lists.snack_taken_seen.max(takens);
+        taken.filter(|_| new).map(str::to_owned)
     }
 
     /// The address of the row focus is in -- on the row itself or a
@@ -1308,25 +1414,22 @@ impl View {
             window.set_peers_snack_pointer_on(false);
         }
         window.set_peers_snack_id(i32::try_from(snacks).unwrap_or(i32::MAX));
-        // The clock follows its snackbar: another or none dropped.
+        // The clock follows its snackbar: another or none dropped. Its
+        // action is held while any change awaits its answer, and no time
+        // runs meanwhile (add-a-peer section 5.2, `SnackWait::hold`).
+        let held = peers.busy();
+        let now = (self.monotonic)();
         crate::snack_wait::follow(
             &self.shared,
             &self.peer_lists.wait_timer,
             crate::snack_wait::Kind::Peers,
             snack.map(|_| snacks),
-            |_| {},
+            |wait| wait.hold(held, now),
         );
         let said_snack = snack.map(snack_text);
         if let Some(s) = snack {
             window.set_peers_snack_text(snack_text(s).into());
-            let action = match s {
-                PeersSnack::Removed { undo: true, .. } => Some(UiText::Undo),
-                PeersSnack::RemoveFailed { .. }
-                | PeersSnack::RemoveUnknown { .. }
-                | PeersSnack::UndoFailed { .. }
-                | PeersSnack::UndoUnknown { .. } => Some(UiText::TryAgain),
-                _ => None,
-            };
+            let action = snack_action(s);
             window.set_peers_snack_action_shown(action.is_some());
             window.set_peers_snack_action(action.map(text).unwrap_or_default().into());
             if self.peer_lists.snack_timed != snacks {
@@ -1340,14 +1443,17 @@ impl View {
                 if action.is_some() {
                     // Its time waits while focus is between the control it
                     // was left on and its action (message-swipe section 6,
-                    // `snack_wait`); the pointer's report stands as it is,
-                    // for the instance it is on may be the one it was on.
-                    let wait = crate::snack_wait::SnackWait::new(
+                    // `snack_wait`), and while its action is held, which
+                    // it may be from its appearing (add-a-peer section
+                    // 5.2); the pointer's report stands as it is, for the
+                    // instance it is on may be the one it was on.
+                    let mut wait = crate::snack_wait::SnackWait::new(
                         snacks,
                         ms,
-                        (self.monotonic)(),
+                        now,
                         crate::snack_wait::Anchor::Untaken,
                     );
+                    wait.hold(held, now);
                     crate::snack_wait::start(
                         &self.shared,
                         window,
@@ -1790,5 +1896,17 @@ mod show_guard_tests {
             !g.drawable(),
             "a confirmation beyond the asks counts for none"
         );
+    }
+}
+
+/// The action a Peers snackbar offers, if any: what its button reads.
+fn snack_action(snack: &PeersSnack) -> Option<UiText> {
+    match snack {
+        PeersSnack::Removed { undo: true, .. } => Some(UiText::Undo),
+        PeersSnack::RemoveFailed { .. }
+        | PeersSnack::RemoveUnknown { .. }
+        | PeersSnack::UndoFailed { .. }
+        | PeersSnack::UndoUnknown { .. } => Some(UiText::TryAgain),
+        _ => None,
     }
 }

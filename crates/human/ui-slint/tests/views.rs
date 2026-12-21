@@ -4097,6 +4097,9 @@ fn a_removal_names_the_exact_peer_id_and_is_asked_only_once_confirmed() {
         None,
         "it said 'do not change'"
     );
+    // Drawn without the dialog first: under it, Remove trust does nothing
+    // (tests/covered.rs).
+    view.render(&model);
     bobs.invoke_accessible_default_action();
     let _ = intents(&mut view, &mut model);
     view.render(&model);
@@ -4573,8 +4576,17 @@ fn a_confirmation_confirms_only_the_change_it_showed() {
     removal_of(&view, &x).invoke_accessible_default_action();
     assert!(intents(&mut view, &mut model).is_empty());
     view.render(&model);
-    // Y's removal and the confirmation of X's, both before a render.
-    removal_of(&view, &y).invoke_accessible_default_action();
+    // Y's removal and the confirmation of X's, both before a render. Y's
+    // is handed to the root's callback as its press reaches it: its
+    // button now lies under X's dialog, where a screen reader's action
+    // does nothing (tests/covered.rs).
+    let rows = view.window().get_trusted();
+    let y_handle = (0..rows.row_count())
+        .filter_map(|i| rows.row_data(i))
+        .find(|r| r.peer.as_str() == y.as_str())
+        .map(|r| r.handle)
+        .expect("Y listed");
+    view.window().invoke_trust_remove(y_handle);
     confirm_button(&view).invoke_accessible_default_action();
     let raised = intents(&mut view, &mut model);
     assert!(
