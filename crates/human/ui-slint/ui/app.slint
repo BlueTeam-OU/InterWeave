@@ -1203,7 +1203,7 @@ component ActionButton inherits FocusScope {
     accessible-label: Drawn.spoken(root.name != "" ? root.name : root.text);
     accessible-description: Drawn.spoken(detail);
     // The layer it is drawn on (`Layers`): 1 on an overlay, 2 on a
-    // screen over everything.
+    // screen over everything, 3 on the identity screen's dialog.
     in property <int> layer;
     accessible-enabled: root.enabled-action;
     accessible-action-default => {
@@ -3461,9 +3461,11 @@ component IdentityScreen inherits FocusScope {
         reject
     }
     // A hardware keyboard enters letters (acceptance item 15); Escape is
-    // Back.
+    // Back. The dialog's keys too -- Tab between its two buttons, Escape
+    // as its Continue entering -- so it acts on the dialog's layer while
+    // that shows.
     key-pressed(event) => {
-        if (!Layers.acts(2)) { return reject; }
+        if (!Layers.acts(root.page.dialog ? 3 : 2)) { return reject; }
         if (event.text == Key.Escape) {
             root.back();
             return accept;
@@ -4344,7 +4346,10 @@ component IdentityScreen inherits FocusScope {
         }
     }
     // Section 7's dialog: "Continue entering" is the default, and takes
-    // focus when it opens (the page's `changed page`).
+    // focus when it opens (the page's `changed page`). Over its scrim, on
+    // layer 3 (AppWindow's `top-layer`): the screen's controls beneath it,
+    // on 2, do not act (tests/covered.rs
+    // `nothing_acts_beneath_the_identity_screens_dialog`).
     if root.page.dialog: Rectangle {
         background: #00000080;
         // A tap outside the dialog is Continue entering, as Back is.
@@ -4419,7 +4424,7 @@ component IdentityScreen inherits FocusScope {
                     spacing: 8px;
                     alignment: end;
                     ActionButton {
-                        layer: 2;
+                        layer: 3;
                         text: root.page.dialog-delete;
                         text-button: !root.page.dialog-danger;
                         filled: root.page.dialog-danger;
@@ -4439,7 +4444,7 @@ component IdentityScreen inherits FocusScope {
                         focused(k) => { root.took(k, 9, 0); }
                     }
                     ActionButton {
-                        layer: 2;
+                        layer: 3;
                         text: root.page.dialog-keep;
                         text-button: true;
                         target: 48px;
@@ -7318,11 +7323,14 @@ export component AppWindow inherits Window {
         || root.join-page.open
         || root.move-dialog.open || root.leave-dialog.open
         || root.own-discard-open || root.migrated-open;
-    // The layer on top, which `Layers.top` reads (identities.slint): 2
-    // while a screen drawn over everything shows -- the identity screen,
-    // the transition to another identity, the viewfinder, each after the
-    // overlays below -- else 1 while an overlay is open, else 0, the panes.
-    out property <int> top-layer: root.identity-active || root.id-transition.shown
+    // The layer on top, which `Layers.top` reads (identities.slint): 3
+    // while the identity screen's own dialog shows over its scrim (section
+    // 7); 2 while a screen drawn over everything shows -- the identity
+    // screen, the transition to another identity, the viewfinder, each
+    // after the overlays below -- else 1 while an overlay is open, else 0,
+    // the panes.
+    out property <int> top-layer: root.identity-active && root.identity.dialog ? 3
+        : root.identity-active || root.id-transition.shown
         || root.viewfinder-open ? 2 : root.overlay-open ? 1 : 0;
     // The window's content: a Tab anywhere in it is keyboard use
     // (KeyboardScope). A press on no control focuses nothing, as before.

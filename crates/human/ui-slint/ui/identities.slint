@@ -39,7 +39,8 @@ export global Touch {
 // Layer 0 is the panes; 1 an overlay over its scrim -- a dialog, a sheet,
 // a menu, the identity switcher, the Join page on either width; 2 a
 // screen drawn over everything -- the identity screen, the transition to
-// another identity, the viewfinder.
+// another identity, the viewfinder; 3 the identity screen's own dialog
+// over its scrim (identities section 7).
 // The scrim stops the pointer and each overlay traps Tab, Escape and
 // Back, but Slint keeps what lies beneath in the accessibility tree, and
 // an accessible action invoked there runs; AT-SPI's Focus action can put

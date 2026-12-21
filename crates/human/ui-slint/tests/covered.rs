@@ -3,7 +3,8 @@
 //! Screen-reader actions and keys beneath what covers them: while a
 //! dialog, a sheet, a menu, the identity switcher or the Join page on
 //! either width is open (layer 1), or a screen is drawn over everything (layer 2: the
-//! identity screen, the viewfinder), no accessible action and no key on
+//! identity screen, the viewfinder), or the identity screen's own dialog
+//! is drawn over that screen's scrim (layer 3), no accessible action and no key on
 //! an element beneath acts, and the top layer's own controls still do
 //! (identities.slint `Layers`, app.slint `overlay-open` and `top-layer`).
 //!
@@ -79,6 +80,13 @@
 //! - The narrow Join page left out of `overlay-open` (`&& !root.narrow`,
 //!   as it was): `nothing_acts_beneath_the_narrow_join_page`, on its
 //!   control that a layer covers the panes.
+//! - The identity screen's dialog (`nothing_acts_beneath_the_identity_screens_dialog`):
+//!   `top-layer` without its layer-3 term fails on its control "layer 3
+//!   on top"; the dialog's Keep entering on layer 2, "its own Keep
+//!   entering acts"; the screen's key handler on layer 2 alone, "and
+//!   stays in the dialog" (Tab left the screen for the panes);
+//!   `IdentityPrimary`'s default action unguarded, "no identity input
+//!   beneath the dialog" (`Primary`).
 //!
 //! NOT proved here: a platform's screen reader through AT-SPI or
 //! `TalkBack` (the testing backend invokes the actions Slint declares);
@@ -1486,6 +1494,88 @@ fn nothing_acts_on_an_overlay_beneath_the_identity_screen() {
         "share sheet under the identity screen",
     );
     assert!(inputs.borrow().is_empty(), "no identity input beneath");
+}
+
+/// An identity page with section 7's dialog shown over it.
+fn identity_dialog_shown() -> IdentityPage {
+    IdentityPage {
+        dialog: true,
+        dialog_title: "Discard the words?".into(),
+        dialog_delete: "Discard".into(),
+        dialog_keep: "Keep entering".into(),
+        ..identity_page_shown()
+    }
+}
+
+/// The identity screen's own dialog (identities section 7), over its
+/// scrim on layer 3: the screen's controls beneath it -- Continue, the
+/// keypad, the back arrow -- do nothing, nor does anything under the
+/// screen; the dialog's two buttons act, and Tab still moves between them
+/// (the screen's key handler is the dialog's too).
+#[test]
+fn nothing_acts_beneath_the_identity_screens_dialog() {
+    let shown = || {
+        let mut view = view();
+        let mut model = populated();
+        let inputs = record_identity(&view);
+        let _ = drain(&mut view, &mut model);
+        view.show_identity(Some(IdentityPage {
+            picker: true,
+            back_arrow: true,
+            ..identity_page_shown()
+        }));
+        settle();
+        (view, model, inputs)
+    };
+    let (mut view, mut model, inputs) = shown();
+    let under = everything(&view);
+    assert!(
+        under
+            .iter()
+            .any(|e| e.accessible_label().as_deref() == Some("Continue")),
+        "control: the screen's Continue is in the walk"
+    );
+    view.show_identity(Some(identity_dialog_shown()));
+    settle();
+    let open = |v: &View| v.window().get_identity_active() && v.window().get_identity().dialog;
+    assert_eq!(view.window().get_top_layer(), 3, "control: layer 3 on top");
+    assert_inert_beneath(&mut view, &mut model, &under, open, "identity dialog");
+    assert!(
+        inputs.borrow().is_empty(),
+        "no identity input beneath the dialog: {:?}",
+        inputs.borrow()
+    );
+
+    let before = focus(&view);
+    let tab: slint::SharedString = slint::platform::Key::Tab.into();
+    let w = view.window().window();
+    w.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: tab.clone() });
+    w.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: tab });
+    settle();
+    assert_ne!(
+        focus(&view),
+        before,
+        "Tab moves between the dialog's buttons"
+    );
+    assert!(
+        focus(&view).starts_with("identity-dialog-"),
+        "and stays in the dialog: {}",
+        focus(&view)
+    );
+
+    press(&view, "Keep entering");
+    assert_eq!(
+        *inputs.borrow(),
+        [IdentityInput::Dialog(false)],
+        "its own Keep entering acts"
+    );
+    inputs.borrow_mut().clear();
+    press(&view, "Discard");
+    assert_eq!(
+        *inputs.borrow(),
+        [IdentityInput::Dialog(true)],
+        "its own Discard acts"
+    );
 }
 
 /// The viewfinder over Peers' add page: nothing beneath acts, and its
