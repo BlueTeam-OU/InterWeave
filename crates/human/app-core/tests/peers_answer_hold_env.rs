@@ -2,7 +2,7 @@
 // Copyright 2026 Andrea Benetton
 //! The address changes' answer hold read from the ENVIRONMENT
 //! (`INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE`), as design/2026-10-22-add-a-peer.md
-//! section 8's runs set it for a graphical client: tests/silent_settings.rs
+//! section 8's runs set it for a graphical client: `tests/silent_settings.rs`
 //! lays the hold through `FacadeSide::hold_peers_answers_while` and never
 //! reaches the environment's reading.
 //!
@@ -10,7 +10,7 @@
 //! read when a facade side is built, and a second test here would race
 //! this one's `set_var`.
 //!
-//! What this does NOT prove: the hold's other behaviours (silent_settings.rs
+//! What this does NOT prove: the hold's other behaviours (`silent_settings.rs`
 //! lays them) or a graphical client's own runs.
 //!
 //! Every key here is TEST-ONLY (`interweave_test_support::endpoint_keys`).
@@ -87,15 +87,15 @@ async fn the_answer_hold_is_read_from_the_environment() {
     set_env(hold.as_os_str());
 
     let add = Command::AddAddresses(vec!["/ip4/192.168.1.20/tcp/4001".to_owned()]);
-    let mut held = side();
-    let executed = held.execute(add.clone(), ASKED).await;
+    let mut first = side();
+    let executed = first.execute(add.clone(), ASKED).await;
     assert!(!done(&executed, &add), "held at execute: {executed:?}");
     for at in [ASKED + 1, ASKED + 500] {
-        let turned = held.turn(at).await;
+        let turned = first.turn(at).await;
         assert!(!done(&turned, &add), "held at {at}: {turned:?}");
     }
     std::fs::remove_file(&hold).expect("the hold lifted");
-    let turned = held.turn(ASKED + 501).await;
+    let turned = first.turn(ASKED + 501).await;
     assert!(done(&turned, &add), "released: {turned:?}");
 
     // An empty value names no file: nothing is held, though a file is
