@@ -106,9 +106,14 @@ impl Opening {
 /// The root.
 pub(crate) struct Session<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> {
     facade: FacadeSide<B, A>,
-    /// Boxed: the model is some 16 KiB and grows with every screen's
-    /// state, and a session moved into a future (`close`, a test's
-    /// helper) would carry it whole, past clippy's `large_futures`.
+    /// Boxed: the model side grows with every state the human client
+    /// holds, and a session is held by value across the `.await` of each
+    /// verb and of `close`, so a model side held inline put its whole
+    /// size into every one of those futures -- 16 KiB once it held a
+    /// replacement's switch, past clippy's `large_futures` bound at about
+    /// seventy call sites. Boxed here, the session's own size no longer
+    /// follows the model side's, and a field added there next tips no
+    /// future (`a_sessions_size_does_not_follow_the_model_sides`).
     model: Box<ModelSide<Script, NoOpener>>,
     state: Option<SessionState>,
     start: Instant,
@@ -140,7 +145,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
         let start = facade
             .start()
             .map_err(|e| Failure::Store(format!("the message store could not be read: {e}")))?;
-        let mut model = ModelSide::new(Script::default(), NoOpener);
+        let mut model = Box::new(ModelSide::new(Script::default(), NoOpener));
         // A reply prints the id of what it answers, a send to `<peer>`
         // included, and is never a line to scroll up from (README, "A
         // conversation and a message id").
@@ -151,7 +156,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
         }
         Ok(Self {
             facade,
-            model: Box::new(model),
+            model,
             state: None,
             start: Instant::now(),
             daemon: Box::new(daemon),
@@ -180,7 +185,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
     }
 
     /// The model side, for what a verb reads off it beyond the model.
-    pub(crate) const fn side(&mut self) -> &mut ModelSide<Script, NoOpener> {
+    pub(crate) fn side(&mut self) -> &mut ModelSide<Script, NoOpener> {
         &mut self.model
     }
 
@@ -376,5 +381,28 @@ pub(crate) mod test_clock {
             Some((n, ms)) => j.set(Some((n - 1, ms))),
             None => {}
         });
+    }
+}
+
+#[cfg(test)]
+mod size {
+    use interweave_human_app_core::ModelSide;
+    use interweave_local_client_fake::FakeNode;
+
+    use super::{NoOpener, Script, Session};
+
+    /// The session holds its model side boxed (`Session::model`): its own
+    /// size, which every verb's future and `close`'s carries, stays below
+    /// the model side's however that grows, so a field added to the model
+    /// side tips no future past clippy's `large_futures` bound. Mutation
+    /// (as run, 2026-12-21): the field held inline -- fails here.
+    #[test]
+    fn a_sessions_size_does_not_follow_the_model_sides() {
+        let session = std::mem::size_of::<Session<FakeNode, FakeNode>>();
+        let model = std::mem::size_of::<ModelSide<Script, NoOpener>>();
+        assert!(
+            session < model,
+            "a session of {session} bytes holds the model side of {model} inline"
+        );
     }
 }

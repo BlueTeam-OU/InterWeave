@@ -46,7 +46,7 @@ pub enum Start {
         reason: RecoveryReason,
         /// The `PeerId` the record names, when it still names one.
         expected: Option<TransportIdentity>,
-        /// The state root holds no key directory (`endpoint-keys/`, or the legacy `identity-keys/`), so a
+        /// The state root holds no identity key (an `endpoint-keys/` entry named `<derived EndpointId>.key`, or the legacy `identity-keys/human.key`), so a
         /// restore brings back no identity's key and each identity is
         /// replaced by a new one (IDENTITY-RECOVERY.md section Restore
         /// semantics item 12; ADR-0063 decision 1, ADR-0067 decision 5).
@@ -462,7 +462,7 @@ pub struct IdentityFlow {
     /// identity that could not be made.
     start_notice: Option<Notice>,
     /// K1's restore replaces every identity by a new one: the root found
-    /// no key directory (`endpoint-keys/`, or the legacy `identity-keys/`) (item 12). Kept for the flow, since K1 is rebuilt
+    /// no identity key (an `endpoint-keys/` entry named `<derived EndpointId>.key`, or the legacy `identity-keys/human.key`) (item 12). Kept for the flow, since K1 is rebuilt
     /// when Back leaves R2.
     new_keys: bool,
     /// How many chips C3 and R2 have taken, a tap's or Enter's: the page
@@ -589,7 +589,7 @@ impl IdentityFlow {
     /// 5). R1
     /// always: it follows Welcome, which shows only where no identity was
     /// ever sealed here. K1 only when it offers a restore and the root
-    /// found no key directory (`endpoint-keys/`, or the legacy `identity-keys/`): a lost seed key leaves the identities'
+    /// found no identity key (an `endpoint-keys/` entry named `<derived EndpointId>.key`, or the legacy `identity-keys/human.key`): a lost seed key leaves the identities'
     /// keys where they were, and a restore keeps them. On the screens
     /// that warn of [`Self::warns_active_elsewhere`], and never a gate.
     /// `r1_always_says_new_keys` and
@@ -2894,7 +2894,7 @@ mod tests {
     }
 
     /// Item 12 on K1: said only when K1 offers a restore and the root
-    /// found no key directory (`endpoint-keys/`, or the legacy `identity-keys/`); a lost seed key with the identities'
+    /// found no identity key (an `endpoint-keys/` entry named `<derived EndpointId>.key`, or the legacy `identity-keys/human.key`); a lost seed key with the identities'
     /// keys still in place restores them, and K1 with no restore takes no
     /// phrase. Back from R2 rebuilds K1 and keeps the answer. Mutation:
     /// without `self.new_keys &&` in `says_new_keys`, K1 over kept keys
@@ -2916,7 +2916,7 @@ mod tests {
         for reason in [RecoveryReason::Key, RecoveryReason::Record] {
             for new_keys in [false, true] {
                 let mut flow = k1(reason, Some(mine()), new_keys);
-                let case = format!("{reason:?}, no key directory {new_keys}");
+                let case = format!("{reason:?}, no identity key {new_keys}");
                 assert_eq!(flow.says_new_keys(), new_keys, "{case}");
                 assert!(flow.warns_active_elsewhere(), "{case}");
                 assert_eq!(flow.primary(), [], "{case}: a statement, not a gate");

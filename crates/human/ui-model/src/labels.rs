@@ -773,7 +773,7 @@ ui_texts! {
     IdActiveElsewhere => "If another device still uses this PeerId, a restore here puts the same PeerId on two devices. One PeerId must never be on two devices, and this phone cannot check whether another device uses it.",
     /// ANDROID, identity screens: under `IdActiveElsewhere` on R1, and on
     /// K1 when it offers a restore and the state root holds
-    /// no key directory (`endpoint-keys/`, or the legacy `identity-keys/`): the phrase restores the node's `PeerId`, not the
+    /// no identity key (an `endpoint-keys/` entry named `<derived EndpointId>.key`, or the legacy `identity-keys/human.key`): the phrase restores the node's `PeerId`, not the
     /// identities' keys, and since an identity's id is derived from its
     /// key, each identity is replaced by a new one (ADR-0067 decision 5;
     /// `human-client-ui.md` section 9, IDENTITY-RECOVERY.md item 12,
