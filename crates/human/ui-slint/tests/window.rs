@@ -816,8 +816,12 @@ fn focus_on_the_line_at_zero_goes_to_the_row_below() {
 
 /// Focus on a pressed Try again, once its page arrives, goes to the item
 /// that was just below the failure row: the line, or with the line gone
-/// the row that was oldest (section 7's table). Mutations: focus left on
-/// the button no longer drawn; sent to another row than the one below.
+/// the row that was oldest (section 7's table). Here the progress row
+/// replaces the button in one render and the page takes the line in the
+/// next, before focus handed to the line has landed, so focus goes past
+/// it. Mutations: focus left on the button no longer drawn; the hand-off
+/// read from the focus id alone, not the request still on its way (focus
+/// left on the button); sent to another row than the one below.
 #[test]
 fn focus_on_a_pressed_try_again_goes_below_once_the_page_arrives() {
     let mut view = view();
@@ -854,7 +858,19 @@ fn focus_on_a_pressed_try_again_goes_below_once_the_page_arrives() {
     assert_eq!(
         view.window().get_focus_id(),
         "earlier-unread:t",
-        "focus kept on the button"
+        "the next Tab goes on to the line just after the button"
+    );
+    // Back on the button before its page comes, so the page replaces the
+    // control that holds focus, not the line.
+    assert!(
+        backtab_to(&view, "mark-action:t"),
+        "Try again takes focus again"
+    );
+    apply(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_focus_id(),
+        "mark-action:t",
+        "on the button as the page arrives"
     );
     page(&mut model, &from, 1..=10);
     view.render(&model);
