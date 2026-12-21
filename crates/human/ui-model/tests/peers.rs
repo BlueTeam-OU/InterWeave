@@ -3447,9 +3447,9 @@ fn a_failed_read_takes_a_failed_removals_snackbar_away() {
             );
         }
         assert!(m.peers().snack().0.is_some(), "{case}: on show");
-        // Peers opened again: its read asks no focus of its own when it
-        // fails, focus on the title staying -- but not on a Try again
-        // its failure takes away.
+        // Peers opened again: its read, failing, would leave focus on the
+        // title; taking the snackbar away, it sends focus to the problem
+        // line instead, wherever focus was on Peers (section 5.7).
         if reopened {
             let _ = input(&mut m, PeersInput::Opened);
         }

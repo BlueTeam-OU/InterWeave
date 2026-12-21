@@ -2080,7 +2080,9 @@ impl Peers {
                 // that was in it goes to the line that says why -- once
                 // the add page is closed, if one is open (`ask_focus`).
                 // A failed Try again goes to the line saying why (§8);
-                // a failed opening read leaves focus on the title.
+                // a failed opening read leaves focus on the title, unless
+                // it takes a failed removal's snackbar away: then to that
+                // line, wherever focus was on Peers (§5.7, below).
                 let had_list = self.list.take().is_some();
                 match again {
                     Some(Again::List) => self.ask_focus(PeersFocus::ListProblem),
