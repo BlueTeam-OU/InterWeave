@@ -879,9 +879,11 @@ fn key_dir(state: &Path, dir: &str, names: &[&str]) {
 /// Mutations (as run): counting any `.key` name in `endpoint-keys/` fails
 /// "a pending or foreign name"; dropping `identity-keys/` from the test
 /// fails "a legacy alias key"; following links (`metadata` for
-/// `symlink_metadata`) fails "a link to a directory"; a link counted as
-/// no key fails "a dangling link"; an unlistable directory counted as
-/// none fails "an unlistable directory".
+/// `symlink_metadata`), a link counted as no key, and an unknown answer
+/// taken as fresh state each fail "a link to a directory"; an unlistable
+/// directory counted as none fails "an unlistable directory". The
+/// statement moved after the read fails
+/// `a_restore_onto_fresh_state_says_so_before_it_reads_the_phrase`.
 #[test]
 fn only_fresh_state_gets_the_key_missing_statement() {
     use std::os::unix::fs::{PermissionsExt as _, symlink};

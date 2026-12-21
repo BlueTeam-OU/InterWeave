@@ -382,3 +382,36 @@ fn mismatch(e: IdentityError) -> Failure {
         other => Failure::Refused(other.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::holds_key_entry;
+
+    /// A path that cannot be looked at -- the look fails other than by
+    /// finding nothing, here under a parent that cannot be searched -- is
+    /// unknown, never "holds none" (item 12, A 2026-12-20). Through the
+    /// command no restore gets this far, as the profile lock lives in the
+    /// same state root, so the function is held to it here. Its control is
+    /// the same parent searchable: the same path, absent, holds none.
+    /// Mutation (as run): `Err(_) => return Some(false)` for the look
+    /// fails "unsearchable".
+    #[test]
+    fn a_path_that_cannot_be_looked_at_is_unknown() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let parent = root.path().join("state");
+        std::fs::create_dir(&parent).expect("parent");
+        let dir = parent.join("endpoint-keys");
+        assert_eq!(holds_key_entry(&dir, |_| true), Some(false), "searchable");
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+        let seen = holds_key_entry(&dir, |_| true);
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700))
+            .expect("chmod back");
+        // As root the look succeeds and this fails; the suite does not run
+        // as root.
+        assert_eq!(seen, None, "unsearchable");
+    }
+}
