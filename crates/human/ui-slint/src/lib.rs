@@ -6700,6 +6700,7 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         | Intent::ShareCardWithoutPhoto(_)
         // The sheet's closing raises it, never a control.
         | Intent::ShareSheetLeft
+        | Intent::ShareSheetOpened(_)
         | Intent::Send { .. }
         | Intent::OpenLink(_)
         | Intent::Restore(_)
