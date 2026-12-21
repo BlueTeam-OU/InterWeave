@@ -943,16 +943,15 @@ pub struct Peers {
     /// (`every_removal_left_unknown_stays_unknown_until_decided`). At most
     /// [`PLACES_BOUND`], the oldest going first.
     pending: Vec<Check>,
-    /// The focus requests counted when the unknown line was said: a
-    /// request since is a later act's, whose focus a
-    /// verdict on the earlier change never takes
+    /// The focus requests and the removals landed, counted when the
+    /// unknown line was said: either since is a later act's, whose focus
+    /// a verdict on the earlier change never takes
     /// (`a_verdict_on_an_earlier_unknown_change_never_takes_a_later_ones_place`).
-    unknown_mark: u64,
-    /// A removal's answer has landed since the unknown line was said: a
-    /// later act too, though it asks no focus of its own
-    /// (`removal_lands`;
+    unknown_mark: (u64, u64),
+    /// Removals' answers landed: each a later act, though it asks no
+    /// focus of its own (`removal_lands`;
     /// `a_verdict_on_an_earlier_unknown_change_never_follows_a_later_removals_closed_snackbar`).
-    landed_since_unknown: bool,
+    landings: u64,
     /// This node's `PeerId`, from the session; else the trust list as
     /// last read names it.
     this_device: Option<TransportIdentity>,
@@ -2673,7 +2672,7 @@ impl Peers {
         // A later act for an unknown line said before it, though it asks
         // no focus; a line said by this same answer marks after it
         // (`mark_unknown`).
-        self.landed_since_unknown = true;
+        self.landings = self.landings.wrapping_add(1);
         // The act §8's first row-gone row names is a removal not made,
         // sent to its own row's menu: Remove done's target is another
         // row, an unknown one's the snackbar's Try again
@@ -2693,14 +2692,13 @@ impl Peers {
 
     /// The unknown line is said now: what happens after it is a later act.
     fn mark_unknown(&mut self) {
-        self.unknown_mark = self.focuses;
-        self.landed_since_unknown = false;
+        self.unknown_mark = (self.focuses, self.landings);
     }
 
     /// Whether a later act has come since the unknown line was said: a
     /// focus asked for, or a removal's answer landed.
     fn moved_since_unknown(&self) -> bool {
-        self.focuses != self.unknown_mark || self.landed_since_unknown
+        (self.focuses, self.landings) != self.unknown_mark
     }
 
     /// A lost answer, decided on the list read back. An add is all or
