@@ -35,8 +35,9 @@ use interweave_profile_config::provision::FIRST_IDENTITY_ALIAS;
 /// With no key held, K1's restore gives every identity a new key and says
 /// so first.
 ///
-/// A directory that is real but cannot be listed, or a `human.key` whose
-/// name cannot be checked, counts as HELD. The two ways to be wrong are not
+/// A key directory that cannot be looked at, a directory that is real but
+/// cannot be listed, or a `human.key` whose name cannot be checked, counts
+/// as HELD. The two ways to be wrong are not
 /// equal: a false "held" only leaves out a sentence telling the person the
 /// restore makes new keys, while a false "none" tells them a key is lost
 /// that a restore would have kept. When it cannot be told, the state is not
@@ -64,10 +65,16 @@ pub(crate) fn holds(paths: &ProfilePaths) -> bool {
     })
 }
 
-/// `holds_key(dir)` when `dir` is a real directory (not a link): none for
-/// anything else, which includes no such path.
+/// `holds_key(dir)` when `dir` is a real directory (not a link); none for
+/// anything else there and for no such path. A path that cannot be looked
+/// at (any error but not-found, such as a state root that cannot be
+/// searched) holds, as an unlistable directory does: when it cannot be
+/// told, the state is not fresh.
 fn dir_holds(dir: &Path, holds_key: impl FnOnce(&Path) -> bool) -> bool {
-    std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.file_type().is_dir()) && holds_key(dir)
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) => meta.file_type().is_dir() && holds_key(dir),
+        Err(err) => err.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// K1's `new_keys` (src/onboard.rs `recovery_start`): true only when the
@@ -257,6 +264,31 @@ mod tests {
             }
             assert!(held, "an unlistable {dir} holds");
         }
+    }
+
+    /// A key directory that cannot even be looked at holds: here the state
+    /// root cannot be searched, so `symlink_metadata` of either directory
+    /// fails with a permission error. Skipped as root. Mutation (as run):
+    /// `dir_holds`'s error arm `!= NotFound` for `false` fails on "a state
+    /// root that cannot be searched holds".
+    #[test]
+    fn a_key_directory_that_cannot_be_looked_at_holds() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_scratch, paths) = state("unsearchable");
+        let root = paths.state_dir().to_path_buf();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o600)).expect("chmod 600");
+        let searchable = std::fs::symlink_metadata(root.join(ENDPOINT_KEYS_DIR))
+            .err()
+            .is_none_or(|err| err.kind() != std::io::ErrorKind::PermissionDenied);
+        let held = holds(&paths);
+        // So the scratch can be removed.
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).expect("chmod 700");
+        if searchable {
+            eprintln!("skipped: this account searches a mode-600 directory (root)");
+            return;
+        }
+        assert!(held, "a state root that cannot be searched holds");
     }
 
     /// K1 says new keys only on resolved paths with no identity key:
