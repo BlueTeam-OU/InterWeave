@@ -269,7 +269,7 @@ fn switch_to(side: &mut Side, name: &str) {
 /// Your identities, its given name typed over: an unsaved change.
 fn page_with_a_change(side: &mut Side, name: &str) {
     press(side, text(UiText::AppOptions));
-    press(side, text(UiText::IdentitiesTitle));
+    press_last(side, text(UiText::IdentitiesTitle));
     let rows = window(side).get_id_list().rows;
     let said = (0..rows.row_count())
         .filter_map(|i| rows.row_data(i))
@@ -621,7 +621,7 @@ fn a_switch_closes_contacts_trust_and_peers_and_keeps_your_identities() {
 fn a_switch_drops_what_trust_and_peers_wait_on_in_the_old_identitys_model() {
     let mut side = two_held();
     press(&mut side, text(UiText::AppOptions));
-    press(&mut side, text(UiText::TrustHeading));
+    press_last(&mut side, text(UiText::TrustHeading));
     assert!(side.apply_as(
         &first(),
         Update::TrustRead(Ok(interweave_human_transport_client::TrustList::default()))
@@ -634,7 +634,19 @@ fn a_switch_drops_what_trust_and_peers_wait_on_in_the_old_identitys_model() {
         side.model().trust_settings().pending().is_some(),
         "control: a change waits"
     );
-    switch_to(&mut side, "Bruno");
+    // The change waits in its confirmation dialog, over a scrim: the
+    // switch beneath takes no press and no screen reader's action
+    // (ui-slint's tests/covered.rs), so the switcher is opened by the
+    // switch's own callback, as a press reaching it would.
+    window(&side).invoke_id_switch_pressed();
+    pump(&mut side);
+    assert!(window(&side).get_id_switcher().open, "the switcher open");
+    let rows = window(&side).get_id_switcher().rows;
+    let at = (0..rows.row_count())
+        .find(|&i| rows.row_data(i).is_some_and(|r| r.name == "Bruno"))
+        .expect("its row in the switcher");
+    window(&side).invoke_id_row_chosen(i32::try_from(at).expect("a place"));
+    pump(&mut side);
     assert_eq!(side.front(), Some(&second()));
     assert_eq!(
         side.model_of(&first())

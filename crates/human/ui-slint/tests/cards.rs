@@ -6487,7 +6487,14 @@ fn windowed_contacts(count: usize) -> UiModel {
 fn open_contacts(view: &mut View, model: &mut UiModel) {
     view.render(model);
     press(view, text(UiText::AppOptions));
-    press(view, text(UiText::ContactsTitle));
+    // The menu's item: drawn after the Contacts page's own title of the
+    // same words, which a press beneath the open menu no longer reaches
+    // (tests/covered.rs).
+    labelled(view, text(UiText::ContactsTitle))
+        .last()
+        .expect("the menu's Contacts")
+        .invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
     let _ = intents(view, model);
     settle();
     window_events(view, model);
