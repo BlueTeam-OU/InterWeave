@@ -793,8 +793,10 @@ const FRESH_STATE_NAMES: [&str; 2] = ["key-missing state", "resolved by a new on
 const DERIVED_KEY_NAME: &str = "12D3KooWK26ch85cLfzj6U4MegkVaGjpTcecHrnDX1zeFV3DCycr.key";
 
 /// Item 12: on fresh state the statement is on stderr, never stdout,
-/// BEFORE the phrase is read -- [`feed_after`] writes nothing until it
-/// is there -- in both forms, and the restore goes on.
+/// after item 11's warning and BEFORE the phrase is read --
+/// [`feed_after`] writes nothing until it is there -- in both forms, and
+/// the restore goes on. Mutation (as run): the statement moved before
+/// the warning fails the order assertion.
 #[test]
 fn a_restore_onto_fresh_state_says_so_before_it_reads_the_phrase() {
     let home = Home::new();
@@ -828,6 +830,13 @@ fn a_restore_onto_fresh_state_says_so_before_it_reads_the_phrase() {
         assert!(text(&out.stderr).contains(name), "{}", text(&out.stderr));
         assert!(!text(&out.stdout).contains(name), "{}", text(&out.stdout));
     }
+    // After item 11's warning, as the README says: the second line.
+    let stderr = text(&out.stderr);
+    let warning = stderr.find(WARNING_NAMES[0]).expect("item 11's warning");
+    let statement = stderr
+        .find(FRESH_STATE_NAMES[0])
+        .expect("item 12's statement");
+    assert!(warning < statement, "{stderr}");
 }
 
 /// One state root shaped by `shape` (given the state directory), a

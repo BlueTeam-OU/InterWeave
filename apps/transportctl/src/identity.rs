@@ -310,13 +310,18 @@ fn say_fresh_state() {
 /// `transportctl endpoint adopt` to bring over; `Some(false)` when it
 /// holds either; `None` when what either path holds is unknown, and the
 /// statement is never made on an unknown. One known key settles it,
-/// whatever the other path is.
+/// whatever the other path is. `apps/transportctl/tests/identity.rs`
+/// `only_fresh_state_gets_the_key_missing_statement` holds the unknowns
+/// (its link and unlistable cases) and the unit test
+/// `a_path_that_cannot_be_looked_at_is_unknown` the look that fails.
 fn fresh_state(paths: &ProfilePaths) -> Option<bool> {
     let state = paths.state_dir();
     // Only the names the build's own listing counts (`list_key_ids`), so
     // the statement and the endpoints shown afterwards never disagree
     // about a file of another name: `.pending-<alias>.key` from an
-    // interrupted `endpoint init` is no key.
+    // interrupted `endpoint init` is no key. The case "a pending or
+    // foreign name" of `only_fresh_state_gets_the_key_missing_statement`
+    // holds it.
     let endpoint = holds_key_entry(&state.join(ENDPOINT_KEYS_DIR), |name| {
         parse_key_file_name(name).is_ok()
     });
