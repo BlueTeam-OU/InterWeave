@@ -2330,6 +2330,10 @@ impl Peers {
                     Some(b) => {
                         self.list = None;
                         self.list_problem = Some(ListProblem::Barred(b));
+                        // No list on show: a snackbar saying its row stays
+                        // goes with it; focus stays the page's note's
+                        // (§5.7; `a_barred_add_takes_a_failed_removals_snackbar_away`).
+                        let _ = self.take_snack_without_row();
                         AddNote::Barred(b)
                     }
                     // A retry of an add left unknown that writes nothing

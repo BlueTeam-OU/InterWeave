@@ -1464,6 +1464,34 @@ fn back_on_an_add_on_its_way_closes_its_page_and_a_refused_scan_focuses_its_note
     );
 }
 
+/// An add from the page answered not permitted leaves Peers with no list
+/// on show: a `RemoveFailed` snackbar shown under the page goes with it,
+/// nothing in its place (section 5.7).
+#[test]
+fn a_barred_add_takes_a_failed_removals_snackbar_away() {
+    let (me, a, b) = (peer(), peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    m.address_removed(
+        &at(&a),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveFailed { address: at(&a) }),
+        "control: on show"
+    );
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    let _ = input(&mut m, PeersInput::FieldChanged(at(&b)));
+    let _ = input(&mut m, PeersInput::Add);
+    m.addresses_added(
+        &[at(&b)],
+        Err(AddressChangeFailure::NotMade(AddressProblem::NotPermitted)),
+    );
+    assert_eq!(m.peers().list(), None, "control: no list on show");
+    assert_eq!(m.peers().snack().0, None);
+}
+
 /// A removal answered not permitted puts Peers in its unreadable state,
 /// focus on that line, with no snackbar; Try again that then reads the
 /// list focuses as when Peers opens.
