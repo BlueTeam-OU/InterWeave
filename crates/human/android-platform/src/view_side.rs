@@ -37,7 +37,8 @@
 //! none (`an_update_reaches_the_model_of_the_identity_it_names`).
 
 use interweave_human_app_core::{
-    AddAct, Command, Crossing, Failure, IdentityAct, ModelSide, Opener, Surface, Update,
+    AddAct, Command, Crossing, Failure, IdentityAct, ModelSide, Opener, ReplacedOwed, Surface,
+    Update,
 };
 use interweave_human_ui_model::{
     ConnectPhase, ContactChange, HeldIdentity, HeldProblem, NotificationOpened, StartBusy,
@@ -163,6 +164,24 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// A stop of the service was applied and the root has not closed the
     /// share sheet for it yet ([`Self::take_stopped`]).
     stop_owed: bool,
+    /// A replacement's switch that waited when a stop put its model side
+    /// away: handed to the model side shown next once it knows the
+    /// identities held ([`Self::hand_replaced`]) -- at once after the
+    /// lock's stop, whose set-aside model comes back, else once the
+    /// service runs again -- so the stop never loses it (contact-cards
+    /// design 5.3, "A replacement that finishes while Share runs").
+    replaced_owed: Option<ReplacedOwed>,
+    /// What this view last told the hub of the switch that waits
+    /// ([`Self::take_replaced_report`]); `None` until it has told
+    /// anything, which it does only once a listing reached it.
+    #[expect(
+        clippy::option_option,
+        reason = "not told yet, told none waits, told one: three facts"
+    )]
+    replaced_reported: Option<Option<ReplacedOwed>>,
+    /// A listing reached this view: what the hub tells after one, the
+    /// switch that waits among it, is in.
+    listed: bool,
     /// DEBUG BUILDS ONLY: the Move dialog and stage last told
     /// ([`Self::move_moment`]); cleared with every model made or shown
     /// again, whose dialogs count afresh.
@@ -201,6 +220,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             photo_owed: None,
             opening_owed: None,
             stop_owed: false,
+            replaced_owed: None,
+            replaced_reported: None,
+            listed: false,
             #[cfg(feature = "dev-stand-ins")]
             move_seen: None,
         }
@@ -353,6 +375,13 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                     // an opening held behind it is not set aside with the
                     // model, which a start drops, but waits here
                     // (`an_opening_held_behind_a_share_outlives_a_stop`).
+                    // A replacement's switch that waits goes with neither:
+                    // taken with the opening held behind the same Share,
+                    // which it drops once carried out
+                    // (`a_switch_waiting_at_a_stop_is_carried_out_after_it`).
+                    if let Some(owed) = last.take_replaced_owed() {
+                        self.replaced_owed = Some(owed);
+                    }
                     if let Some(opened) = last.take_opening_owed() {
                         self.opening_owed = Some(opened);
                     }
@@ -455,6 +484,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             // An identity not held has no model to apply to: with the
             // hub saying the held before the start it names, none comes.
             ToView::Update(identity, update) => {
+                if matches!(*update, Update::Started(_)) {
+                    self.listed = true;
+                }
                 let class = act_class(self.side.model_of(&identity), &update);
                 let _ = self.side.apply_as(&identity, *update);
                 if let Some(class) = class {
@@ -486,6 +518,18 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             ToView::SharesRunning(shares) => {
                 for (identity, command) in &shares {
                     let _ = self.side.share_running_told(identity, command);
+                }
+            }
+            // A replacement's switch that waited in the window before this
+            // one: carried to this window, which shows no sheet, and
+            // carried out at once (design 5.3, the sub-bullet on a window
+            // made again). Only a view that has told the hub nothing
+            // takes it: one that has knows its own switch, which a relist
+            // must not bring back once carried out
+            // (`a_window_made_again_while_the_switch_waits_carries_it_out`).
+            ToView::ReplacedWaits(owed) => {
+                if self.replaced_reported.is_none() && self.side.replaced_waiting().is_none() {
+                    self.replaced_owed = Some(owed);
                 }
             }
             ToView::Store(answer, generation) => {
@@ -802,6 +846,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         cross: impl FnMut(Crossing) -> Result<u64, Crossing>,
     ) -> bool {
         self.opening_owed = None;
+        self.hand_replaced();
         self.open_model(opened.to_model(), now, cross)
     }
 
@@ -820,6 +865,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         if !self.notice_open_ready() {
             return false;
         }
+        self.hand_replaced();
         let Some(opened) = self.opening_owed.take() else {
             return false;
         };
@@ -874,7 +920,57 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         now: u64,
         cross: impl FnMut(Crossing) -> Result<u64, Crossing>,
     ) -> bool {
+        self.hand_replaced();
         self.carry(cross, |side, send| side.take_identity_acts(now, send))
+    }
+
+    /// The replacement's switch carried over a stop or from a window
+    /// before this one, handed to the model side shown once it knows the
+    /// identities held, so the switch finds its new identity held, or
+    /// knows it is not ([`ModelSide::owe_replaced`]). Until then it waits
+    /// here, as an opening of a stopped window waits: after the lock's
+    /// stop the set-aside model shown again knows them at once, after any
+    /// other stop the model the start makes knows them once the start
+    /// has told them (contact-cards design 5.3, the sub-bullet on a stop).
+    fn hand_replaced(&mut self) {
+        if self.notice_open_ready()
+            && let Some(owed) = self.replaced_owed.take()
+        {
+            self.side.owe_replaced(owed);
+        }
+    }
+
+    /// Whether a replacement's switch waits here for the model side to
+    /// know its identities: a root opens a notification that waited with
+    /// it before the identity acts carry the switch out, so that the
+    /// opening, made while the switch waited for the service, is dropped
+    /// with it and not carried out as one made after it (design 5.3, "An
+    /// opening held with the switch").
+    #[must_use]
+    pub const fn switch_owed(&self) -> bool {
+        self.replaced_owed.is_some()
+    }
+
+    /// What the hub is to be told of the replacement's switch that waits,
+    /// when it changed since last told: the switch, held here or in the
+    /// model side shown, or `None` once it was carried out or dropped.
+    /// Nothing until a listing reached this view, so a window made again
+    /// never tells the hub "none" before it has been told the switch
+    /// ([`crate::Hub::replaced_waits`]; `a_window_made_again_while_the_switch_waits_carries_it_out`).
+    pub fn take_replaced_report(&mut self) -> Option<Option<ReplacedOwed>> {
+        if !self.listed {
+            return None;
+        }
+        let now = self
+            .side
+            .replaced_waiting()
+            .cloned()
+            .or_else(|| self.replaced_owed.clone());
+        if self.replaced_reported.as_ref() == Some(&now) {
+            return None;
+        }
+        self.replaced_reported = Some(now.clone());
+        Some(now)
     }
 
     /// Run `act` on the model side, each crossing it sends handed to
@@ -4593,6 +4689,182 @@ mod tests {
             &ShareState::Idle,
             "its answer ends it"
         );
+    }
+
+    /// The identity a replacement of `other()` makes, in j329's cases.
+    fn third() -> EndpointId {
+        interweave_test_support::endpoint_keys::endpoint_id("third")
+    }
+
+    /// The three identities of j329's cases: `me()` in front, `other()`
+    /// to be replaced by `third()`.
+    fn three() -> Held {
+        Held {
+            held: vec![me(), other(), third()],
+            front: me(),
+        }
+    }
+
+    fn three_rows() -> Vec<HeldIdentity> {
+        rows(&[(me(), "human"), (other(), "work"), (third(), "new")])
+    }
+
+    /// A view side of three identities, running, whose share sheet's
+    /// Share runs in `me()`'s conversation, shown, and whose replacement
+    /// of `other()` by `third()` is told done: the switch waits behind
+    /// the Share (contact-cards design 5.3).
+    fn switch_waiting_behind_a_share() -> (ViewSide<Pushed, Blank>, OkButton) {
+        use interweave_human_ui_model::Intent;
+        let (mut side, pushed) = pressable();
+        side.apply(ToView::Held(three())).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(ToView::Identities(three_rows()))
+            .expect("applied");
+        pushed
+            .borrow_mut()
+            .push(ViewEvent::Intent(Intent::ShareCard(shared_in())));
+        assert_eq!(side.side_mut().turn(), [Command::ShareCard(shared_in())]);
+        side.apply(ToView::Identity(IdentityTold::Replaced {
+            new: third(),
+            old: other(),
+        }))
+        .expect("applied");
+        let _ = side.take_identity_acts(0, |_| Ok(0));
+        assert_eq!(side.side().front(), Some(&me()), "control: it waits");
+        (side, pushed)
+    }
+
+    /// Whether `third()`'s card page shows in front with `KeyReplaced`
+    /// focused.
+    fn key_replaced(side: &ViewSide<Pushed, Blank>) -> bool {
+        side.side().front() == Some(&third())
+            && side
+                .side()
+                .model()
+                .identities()
+                .focus_request()
+                .map(|(_, f)| f)
+                == Some(interweave_human_ui_model::IdentityFocus::KeyReplaced)
+    }
+
+    /// Item 31 (m)'s runs with (i)'s stops, Android's part below the
+    /// window: contact-cards design 5.3, the sub-bullet on a stop of the
+    /// network service while the replacement's switch waits. At the
+    /// screen lock's stop -- the set-aside model shown again -- the switch
+    /// is carried out at once, with `KeyReplaced`, though no facade takes
+    /// its crossing. At any other stop it waits while the window knows no
+    /// identities, and is carried out once the service runs again and the
+    /// start has told them; the stop never loses it.
+    ///
+    /// Mutations (as run): `apply` not taking the switch from the model
+    /// set aside at a stop -- fails on "carried over the stop" for both;
+    /// `hand_replaced` not waiting for the identities to be known -- fails
+    /// on "and is not lost" for the plain stop (handed to the stopped
+    /// model, which holds no identity, it is dropped as not held);
+    /// `take_identity_acts` not handing it over -- fails on both.
+    #[test]
+    fn a_switch_waiting_at_a_stop_is_carried_out_after_it() {
+        for lock in [true, false] {
+            let (mut side, _pushed) = switch_waiting_behind_a_share();
+            side.apply(ToView::Running(false)).expect("applied");
+            if lock {
+                side.apply(ToView::AuthenticationNeeded(true))
+                    .expect("applied");
+                // No facade runs: the switch's crossing is refused.
+                let _ = side.take_identity_acts(10, Err);
+                assert!(key_replaced(&side), "lock: carried over the stop, at once");
+                continue;
+            }
+            assert!(side.switch_owed());
+            let _ = side.take_identity_acts(10, Err);
+            assert!(!key_replaced(&side), "it waits for the service");
+            assert!(side.switch_owed(), "and is not lost");
+            side.apply(ToView::Held(Held {
+                held: vec![me(), other(), third()],
+                front: third(),
+            }))
+            .expect("applied");
+            side.apply(ToView::Running(true)).expect("applied");
+            side.apply(ToView::Identities(three_rows()))
+                .expect("applied");
+            let _ = side.take_identity_acts(20, |_| Ok(0));
+            assert!(key_replaced(&side), "plain: carried over the stop");
+            assert!(!side.switch_owed());
+        }
+    }
+
+    /// Item 31 (m)'s run with the window made again while the switch
+    /// waits, Android's part below the window: contact-cards design 5.3,
+    /// the sub-bullet on a window made again. The first window tells the
+    /// hub the switch that waits; a window made again is told it after its
+    /// listing and carries it out at once, with `KeyReplaced`, showing no
+    /// sheet; it then tells the hub that none waits, so a window made
+    /// after it carries out nothing. A view tells the hub nothing until a
+    /// listing reached it, and a view that has told it ignores a switch
+    /// the hub tells it later.
+    ///
+    /// Mutations (as run): `listed` not sending `ReplacedWaits` -- fails on
+    /// "the window made again carries it out"; `take_replaced_report`
+    /// telling before a listing -- fails on "nothing told before its
+    /// listing"; `ReplacedWaits` taken by a view that has told the hub --
+    /// fails on "a view that told the hub ignores it".
+    #[test]
+    fn a_window_made_again_while_the_switch_waits_carries_it_out() {
+        let hub = crate::Hub::new();
+        let (commands, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let generation = hub.started(commands, three());
+        hub.identities(generation, three_rows());
+        let list = |side: &mut ViewSide<Pushed, Blank>, link: &mut crate::ViewLink| {
+            drain(side, link);
+            assert_eq!(
+                side.take_replaced_report(),
+                None,
+                "nothing told before its listing"
+            );
+            let relists = hub.wants_listing(generation).expect("a listing owed");
+            hub.listed(
+                generation,
+                relists,
+                listing_with_counts(&[me(), other(), third()]),
+            );
+            drain(side, link);
+        };
+        // The first window, made before the hub's facade here: its
+        // listing applied as the hub would hand it.
+        let (mut first, _pushed) = switch_waiting_behind_a_share();
+        assert_eq!(
+            first.take_replaced_report(),
+            None,
+            "nothing told before its listing"
+        );
+        for message in listing_with_counts(&[me(), other(), third()]) {
+            first.apply(message).expect("applied");
+        }
+        let _ = first.take_identity_acts(5, |_| Ok(0));
+        let told = first.take_replaced_report().expect("told once listed");
+        let owed = told.clone().expect("the switch that waits");
+        hub.replaced_waits(told);
+
+        let (mut again, _pushed) = pressable();
+        let mut link = attached(&hub);
+        list(&mut again, &mut link);
+        let _ = again.take_identity_acts(10, |_| Ok(0));
+        assert!(key_replaced(&again), "the window made again carries it out");
+        assert_eq!(again.take_replaced_report(), Some(None), "none waits now");
+        hub.replaced_waits(None);
+
+        let (mut later, _pushed) = pressable();
+        let mut link = attached(&hub);
+        list(&mut later, &mut link);
+        let _ = later.take_identity_acts(20, |_| Ok(0));
+        assert!(
+            !key_replaced(&later),
+            "a window made after carries out nothing"
+        );
+
+        // A switch told again to a view that has told the hub.
+        again.apply(ToView::ReplacedWaits(owed)).expect("applied");
+        assert!(!again.switch_owed(), "a view that told the hub ignores it");
     }
 
     /// Contact-cards design 5.3, "The network service stopping or starting

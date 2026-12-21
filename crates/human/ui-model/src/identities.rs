@@ -2833,6 +2833,29 @@ impl Identities {
         );
     }
 
+    /// `gone`, the identity that was in front, left the held list and a
+    /// replacement's switch was carried out with its leaving (contact-cards
+    /// §5.3, the sub-bullet on the identity in front leaving while the
+    /// switch waits; STATE.md, A 2026-12-20): after `KeyReplaced`,
+    /// `ConfirmIdentityRemoved` naming it, however many identities remain,
+    /// taking no focus -- focus stays on `KeyReplaced` -- and never
+    /// `ConfirmIdentityRemovedSwitched`, whose `{front}` would say again
+    /// what `KeyReplaced` has said. It names `gone` as the list that
+    /// dropped it recorded it, else as `name` says (the start after a
+    /// stop, which never held it). Its leaving is landed here: the
+    /// [`Self::left`] told for it after lands nothing
+    /// (`an_identity_that_left_with_a_replacements_switch_is_named_once_after_key_replaced`).
+    pub fn removed_beside_replaced(&mut self, gone: &IdentityKey, name: &str) {
+        let recorded = self
+            .change
+            .departed
+            .iter()
+            .position(|d| &d.key == gone)
+            .map(|at| self.change.departed.remove(at).name);
+        let name = recorded.as_deref().unwrap_or(name);
+        self.show_change(Said::of(UiText::ConfirmIdentityRemoved).with("identity", isolated(name)));
+    }
+
     /// The replacement of `old` is done, told to every model whatever
     /// identity it shows: `old` holds no replacement standing from now
     /// on, and focus does not move. Step 5 stopped after the rows' delete
@@ -3757,6 +3780,58 @@ mod tests {
             IdentityKey::new("x y").as_str(),
             "x y",
             "taken as handed over"
+        );
+    }
+
+    /// Contact-cards §5.3, the sub-bullet on the identity in front leaving
+    /// while a replacement's switch waits, the identities' part: after
+    /// `KeyReplaced`, `ConfirmIdentityRemoved` names the identity that
+    /// left -- as the list that dropped it recorded it, however many
+    /// identities remain, never `ConfirmIdentityRemovedSwitched` -- and
+    /// focus stays on `KeyReplaced`; the `left` told for it after lands
+    /// nothing more. With no record of it (the start after a stop), the
+    /// name given names it.
+    ///
+    /// Mutations (as run): the departed record kept -- fails on "left
+    /// lands nothing more"; the given name over the recorded one -- fails
+    /// on "as the list recorded it".
+    #[test]
+    fn an_identity_that_left_with_a_replacements_switch_is_named_once_after_key_replaced() {
+        let mut m = model(&["human", "team", "new"]);
+        m.start(Some(key("team")));
+        m.held_changed(holding(&["human", "new"]))
+            .expect("two held");
+        m.replaced(&key("new"), &key("work"), "Work".to_owned());
+        m.removed_beside_replaced(&key("team"), "given");
+        let said = || {
+            Some((
+                UiText::ConfirmIdentityRemoved,
+                vec![("identity", name("team"))],
+            ))
+        };
+        let shown = |m: &Identities| m.change_snackbar().map(|(_, s)| (s.text, s.values.clone()));
+        assert_eq!(shown(&m), said(), "as the list recorded it");
+        assert_eq!(
+            m.focus_request().map(|(_, f)| f),
+            Some(IdentityFocus::KeyReplaced)
+        );
+        m.left(&key("team"));
+        assert_eq!(shown(&m), said(), "left lands nothing more");
+        assert_eq!(
+            m.focus_request().map(|(_, f)| f),
+            Some(IdentityFocus::KeyReplaced),
+            "no focus taken"
+        );
+
+        let mut m = model(&["human", "new"]);
+        m.replaced(&key("new"), &key("work"), "Work".to_owned());
+        m.removed_beside_replaced(&key("team"), "Team");
+        assert_eq!(
+            shown(&m),
+            Some((
+                UiText::ConfirmIdentityRemoved,
+                vec![("identity", isolated("Team"))]
+            ))
         );
     }
 

@@ -22,7 +22,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use interweave_human_app_core::{
-    AddAct, AddTold, Command, Crossing, IdentityAct, IdentityTold, ParkedForm, Update,
+    AddAct, AddTold, Command, Crossing, IdentityAct, IdentityTold, ParkedForm, ReplacedOwed, Update,
 };
 use interweave_human_ui_model::{HeldIdentity, StartBusy, UnlockFacts};
 use interweave_transport_api::EndpointId;
@@ -233,6 +233,14 @@ pub enum ToView {
     /// A Share answered before the listing is not in it, and one answered
     /// after reaches the listed view as its update.
     SharesRunning(Vec<(EndpointId, Command)>),
+    /// A replacement's switch that waited in the window last attached,
+    /// as that window last told it ([`Hub::replaced_waits`]): sent after
+    /// every listing while one waits, so a window made again carries it
+    /// out at once, as the contact-cards design's §5.3 says of a window
+    /// made again while the switch waits; the switch is never lost with
+    /// the window, since nothing stores `KeyReplaced`
+    /// (`a_switch_told_waiting_reaches_the_next_view_after_its_listing`).
+    ReplacedWaits(ReplacedOwed),
 }
 
 /// The unlock note's facts with the start they are from and whether its
@@ -398,6 +406,11 @@ struct Slot {
     /// oldest going past it (`the_shares_running_are_one_per_identity_and_go_with_their_answer`).
     /// Cleared at every start and stop: a facade's queue is its own.
     shares: Vec<(EndpointId, Command)>,
+    /// The replacement's switch that waits, as the view last told it
+    /// ([`Hub::replaced_waits`]): kept across a stop and a start, as the
+    /// window that told it keeps it, until a view says it was carried out
+    /// or dropped.
+    replaced: Option<ReplacedOwed>,
 }
 
 /// How many add tolds the hub keeps for a view not attached yet.
@@ -445,6 +458,7 @@ impl Default for Slot {
             switches_pending: 0,
             switch_seq: 0,
             shares: Vec::new(),
+            replaced: None,
         }
     }
 }
@@ -1058,6 +1072,16 @@ impl Hub {
             Err(ToFacade::Command { command, .. }) => Err(command),
             Err(_) => unreachable!("handed back as it was sent"),
         }
+    }
+
+    /// The view says what replacement's switch waits in it now: `Some`
+    /// from the moment it waits, `None` once it was carried out or
+    /// dropped. Kept for a window made again, which is told it after its
+    /// listing ([`ToView::ReplacedWaits`]); a view tells nothing until a
+    /// listing reached it, so a new window never clears what the window
+    /// before it told (android-platform's `ViewSide::take_replaced_report`).
+    pub fn replaced_waits(&self, owed: Option<ReplacedOwed>) {
+        self.slot().replaced = owed;
     }
 
     /// `share`, a Share a facade took as `identity` -- `None` naming the
@@ -1846,6 +1870,7 @@ impl Hub {
         }
         let mut slot = self.slot();
         let shares = slot.shares.clone();
+        let replaced = slot.replaced.clone();
         if let Some(viewer) = slot.viewer.as_mut() {
             viewer.listed = true;
             viewer.listed_at = relists;
@@ -1854,6 +1879,7 @@ impl Hub {
             // the view listed.
             if !listing.into_iter().all(|start| viewer.send(start))
                 || (!shares.is_empty() && !viewer.send(ToView::SharesRunning(shares)))
+                || replaced.is_some_and(|owed| !viewer.send(ToView::ReplacedWaits(owed)))
             {
                 slot.viewer = None;
             }
