@@ -10,7 +10,8 @@
 
 #![allow(clippy::expect_used)]
 
-use interweave_profile_config::{ConfigError, ProfileConfig};
+use interweave_profile_config::endpoint_overlay::EndpointOverlay;
+use interweave_profile_config::{ConfigError, EndpointsConfig, ProfileConfig, TrustBoundary};
 
 /// The leased endpoint's id: the entry below, named by id, since
 /// `runtime.android.endpoint` takes a derived id and never an alias
@@ -36,6 +37,27 @@ endpoints:
 {extra}"
     );
     serde_norway::from_str(&doc).expect("the document parses")
+}
+
+/// No endpoint overlay: the authored set is the composed one.
+fn no_overlay() -> EndpointOverlay {
+    EndpointOverlay::default()
+}
+
+/// `file` as an endpoint overlay loaded against `config`, as a start
+/// loads one.
+fn overlay(config: &EndpointsConfig, file: &serde_json::Value) -> EndpointOverlay {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .expect("a temporary directory");
+    let path = dir.path().join("endpoint-overlay.json");
+    std::fs::write(&path, file.to_string()).expect("written");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    EndpointOverlay::load_within(&path, config, &TrustBoundary::root())
+        .expect("the overlay loads")
+        .0
 }
 
 fn android_errors(profile: &ProfileConfig) -> Vec<ConfigError> {
@@ -70,7 +92,7 @@ fn an_android_profile_must_lease_an_enabled_configured_endpoint() {
     assert_eq!(
         disabled
             .runtime
-            .require_android_identity(&disabled.endpoints),
+            .require_android_identity(&disabled.endpoints, &no_overlay()),
         Err(ConfigError::AndroidNoIdentity),
         "and its start is refused: no identity is enabled"
     );
@@ -201,8 +223,11 @@ endpoints:
 /// `runtime.android.endpoint` validates -- the first-run document before
 /// onboarding loads -- and its start's check refuses it
 /// `AndroidNoIdentity`; so does one whose composed set enables no
-/// endpoint. The controls: the same profile naming its enabled endpoint
-/// passes both, and a daemon is asked nothing.
+/// IDENTITY, the named entry or one the endpoint overlay added (ADR-0061
+/// decision 1). An enabled authored entry that is neither -- a route --
+/// does not satisfy it; an enabled added entry does, the named one
+/// disabled or not (decision 7). The controls: the same profile naming
+/// its enabled endpoint passes both, and a daemon is asked nothing.
 #[test]
 fn an_android_start_needs_an_identity() {
     let mut absent = profile("embedded-android", true, "");
@@ -212,39 +237,91 @@ fn an_android_start_needs_an_identity() {
         "absent is no load refusal"
     );
     assert_eq!(
-        absent.runtime.require_android_identity(&absent.endpoints),
+        absent
+            .runtime
+            .require_android_identity(&absent.endpoints, &no_overlay()),
         Err(ConfigError::AndroidNoIdentity)
     );
     let named = profile("embedded-android", true, "");
     assert_eq!(
-        named.runtime.require_android_identity(&named.endpoints),
+        named
+            .runtime
+            .require_android_identity(&named.endpoints, &no_overlay()),
         Ok(()),
         "the control: named and enabled"
     );
-    // The named entry disabled while another is enabled: an identity to
-    // start as (ADR-0061 decision 7).
-    let mut other = named.endpoints.clone();
-    let mut second = other.entries[0].clone();
-    second.id = interweave_test_support::endpoint_keys::endpoint_id("other");
-    second.alias = None;
-    other.entries[0].enabled = false;
-    other.entries.push(second);
+    let leased = named.endpoints.entries[0].id.clone();
+    // The named entry disabled beside an enabled AUTHORED route: a
+    // route is no identity, so none is enabled.
+    let mut routed = named.endpoints.clone();
+    let mut route = routed.entries[0].clone();
+    route.id = interweave_test_support::endpoint_keys::endpoint_id("agent");
+    route.alias = None;
+    routed.entries[0].enabled = false;
+    routed.entries.push(route);
     assert_eq!(
-        named.runtime.require_android_identity(&other),
+        named
+            .runtime
+            .require_android_identity(&routed, &no_overlay()),
+        Err(ConfigError::AndroidNoIdentity),
+        "the named endpoint disabled beside an enabled authored route"
+    );
+    // The named entry disabled by the overlay beside an enabled entry the
+    // overlay ADDED: an identity to start as (ADR-0061 decision 7).
+    let other = interweave_test_support::endpoint_keys::endpoint_id("other");
+    let added = |enabled: bool| {
+        serde_json::json!({
+            "enabled": { leased.as_str(): false },
+            "added": [{
+                "key": format!("{}.key", other.as_str()),
+                "alias": "other",
+                "enabled": enabled,
+                "advertise": false,
+            }],
+            "inbound": { other.as_str(): [] },
+            "outbound": { other.as_str(): [] },
+        })
+    };
+    assert_eq!(
+        named
+            .runtime
+            .require_android_identity(&named.endpoints, &overlay(&named.endpoints, &added(true))),
         Ok(()),
-        "the named endpoint disabled beside an enabled one"
+        "the named endpoint disabled beside an enabled added one"
+    );
+    // The same beside the authored route: the added one is what counts.
+    assert_eq!(
+        named
+            .runtime
+            .require_android_identity(&routed, &overlay(&routed, &added(true))),
+        Ok(()),
+        "an added identity beside an authored route"
+    );
+    // The added entry disabled too: the composed set enables none.
+    assert_eq!(
+        named
+            .runtime
+            .require_android_identity(&named.endpoints, &overlay(&named.endpoints, &added(false))),
+        Err(ConfigError::AndroidNoIdentity),
+        "the named and the added endpoint both disabled"
     );
     // The composed set (an overlay disabling the one entry) enables none.
-    let mut composed = named.endpoints.clone();
-    composed.entries[0].enabled = false;
     assert_eq!(
-        named.runtime.require_android_identity(&composed),
+        named.runtime.require_android_identity(
+            &named.endpoints,
+            &overlay(
+                &named.endpoints,
+                &serde_json::json!({"enabled": { leased.as_str(): false }})
+            )
+        ),
         Err(ConfigError::AndroidNoIdentity)
     );
     let mut daemon = profile("daemon-ipc", true, "");
     daemon.runtime.android.endpoint = None;
     assert_eq!(
-        daemon.runtime.require_android_identity(&daemon.endpoints),
+        daemon
+            .runtime
+            .require_android_identity(&daemon.endpoints, &no_overlay()),
         Ok(()),
         "a daemon leases nothing at start"
     );
