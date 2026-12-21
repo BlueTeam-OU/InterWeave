@@ -5751,15 +5751,23 @@ fn another_change_begun_under_the_open_page_is_said_once() {
     let mut model = UiModel::new();
     let (me, a, b) = (peer(), peer(), peer());
     open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    // A removal done, its snackbar's Undo on screen: the snackbar stays
+    // with the page open (§5.2), and its Undo is how a wait starts under
+    // the page -- the rows a Remove is pressed on are covered by it.
+    let _ = model.peers_input(PeersInput::Remove(at(&a)));
+    removed_done(&mut model, &a, vec![added(&b)]);
+    settle_view(&mut view, &mut model);
     let _ = model.peers_input(PeersInput::OpenAdd);
     settle_view(&mut view, &mut model);
     assert!(!view.window().get_add_waiting_other(), "nothing awaited");
     let before = announcements(&view);
     let focus = view.window().get_focus_id().to_string();
-    // A removal sent under the open page: the model takes it as another
-    // change, as an Undo or a Try again a snackbar sends would be.
-    let sent = model.peers_input(PeersInput::Remove(at(&a)));
-    assert_eq!(sent, vec![Intent::RemoveAddress(at(&a))]);
+    let sent = model.peers_input(PeersInput::Undo);
+    assert_eq!(
+        sent,
+        vec![Intent::AddAddresses(vec![at(&a)])],
+        "Undo sent under the page"
+    );
     settle_view(&mut view, &mut model);
     let other = text(UiText::AddWaitingOther);
     assert!(view.window().get_add_waiting_other());
@@ -5769,13 +5777,23 @@ fn another_change_begun_under_the_open_page_is_said_once() {
     assert_eq!(view.window().get_focus_id().as_str(), focus, "unmoved");
     settle_view(&mut view, &mut model);
     assert_eq!(announcements(&view), said, "said once");
-    removed_done(&mut model, &a, vec![added(&b)]);
-    settle_view(&mut view, &mut model);
-    assert!(
-        !announcements(&view).iter().any(|s| s.contains(other)),
-        "its end says nothing of the wait: {:?}",
-        announcements(&view)
+    model.addresses_added(
+        &[at(&a)],
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added {
+                peer: Some(a.clone()),
+            },
+            list: Ok(AddressList {
+                addresses: vec![added(&a), added(&b)],
+            }),
+        }),
     );
+    settle_view(&mut view, &mut model);
+    assert!(!view.window().get_add_waiting_other(), "the Undo answered");
+    // The Undo answered under the page says nothing of its own, so the
+    // slots are exactly as the wait's start left them: its end said
+    // nothing, the wait not said again.
+    assert_eq!(announcements(&view), said, "its end says nothing");
     assert_eq!(view.window().get_focus_id().as_str(), focus, "unmoved");
 }
 

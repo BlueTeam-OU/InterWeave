@@ -6144,16 +6144,13 @@ fn another_change_awaited_is_the_add_pages_waiting_other() {
     let _ = input(&mut m, PeersInput::Close);
     let _ = input(&mut m, PeersInput::OpenAdd);
     assert!(!m.peers().add_waiting_other(), "nothing awaited");
-    let sent = input(&mut m, PeersInput::Undo);
-    if sent.is_empty() {
-        // The model takes no Undo under the page: open it into the wait.
-        let _ = input(&mut m, PeersInput::Close);
-        assert_eq!(
-            input(&mut m, PeersInput::Undo),
-            vec![Intent::AddAddresses(vec![at(&a)])]
-        );
-        let _ = input(&mut m, PeersInput::OpenAdd);
-    }
+    // The snackbar stays on screen with the page open (§5.2), so its Undo
+    // is sent from under the page.
+    assert_eq!(
+        input(&mut m, PeersInput::Undo),
+        vec![Intent::AddAddresses(vec![at(&a)])],
+        "the Undo sent with the page open"
+    );
     assert!(m.peers().add_waiting_other(), "an Undo out");
     m.addresses_added(
         &[at(&a)],
