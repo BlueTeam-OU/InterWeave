@@ -5797,6 +5797,55 @@ fn another_change_begun_under_the_open_page_is_said_once() {
     assert_eq!(view.window().get_focus_id().as_str(), focus, "unmoved");
 }
 
+/// A code holding addresses that the camera reads during another
+/// change's wait is not taken, and "the viewfinder goes on as it was,
+/// nothing said" (§5.2): the note a non-address code left stays on show
+/// and is not said a second time, the viewfinder open. Mutation: the
+/// address code clearing the viewfinder's flag in `camera_read` -- the next
+/// render blanks the note and the next non-address code says it again.
+#[test]
+fn an_address_code_read_during_another_changes_wait_leaves_the_viewfinder_as_it_was() {
+    let mut view = view();
+    view.camera_hook(|_| {});
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let _ = model.peers_input(PeersInput::Remove(at(&a)));
+    removed_done(&mut model, &a, vec![added(&b)]);
+    settle_view(&mut view, &mut model);
+    press(&view, text(UiText::AddAddress));
+    let _ = intents(&mut view, &mut model);
+    view.offer_scans(true, false, false);
+    view.render(&model);
+    press(&view, text(UiText::ScanCode));
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_viewfinder_open());
+    let note = text(UiText::ScanNotAddress);
+
+    view.camera_read("https://example.org");
+    view.render(&model);
+    assert_eq!(view.window().get_viewfinder_note().as_str(), note);
+
+    let sent = model.peers_input(PeersInput::Undo);
+    assert_eq!(sent, vec![Intent::AddAddresses(vec![at(&a)])]);
+    settle_view(&mut view, &mut model);
+    assert!(view.window().get_add_waiting_other());
+    assert!(view.window().get_viewfinder_open());
+
+    view.camera_read(&at(&peer()));
+    assert_eq!(intents(&mut view, &mut model), Vec::<Intent>::new());
+    assert!(view.window().get_viewfinder_open(), "stays open");
+    assert_eq!(
+        view.window().get_viewfinder_note().as_str(),
+        note,
+        "the note stays on show, not blanked to be said again"
+    );
+    view.camera_read("https://example.org");
+    view.render(&model);
+    assert_eq!(view.window().get_viewfinder_note().as_str(), note);
+    assert!(view.window().get_viewfinder_open());
+}
+
 /// The page's own add is Add's own wait, `AddWaiting` and its mark, from
 /// the press through the read back of a lost answer to the outcome: said
 /// once in all, focus on Add, and never the other-change line.

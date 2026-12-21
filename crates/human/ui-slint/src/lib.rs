@@ -2772,15 +2772,19 @@ impl View {
         self.window.set_viewfinder_has_frame(true);
     }
 
-    /// A code the camera read: an address list is taken as the scan's
-    /// add, closing the viewfinder; any other leaves it open, saying so
-    /// (§5.5).
+    /// A code the camera read: an address list is offered to the model as
+    /// the scan's add, which closes the viewfinder when it takes it; any
+    /// other leaves it open, saying so (§5.5). While another change awaits
+    /// its answer the model takes no code and the viewfinder goes on as it
+    /// was, nothing said (§5.2): an address list leaves the viewfinder's
+    /// note and its flag as they are, so a note on show is neither blanked
+    /// nor spoken again. The flag goes with the viewfinder
+    /// (`render_scan`), not here.
     pub fn camera_read(&mut self, text: &str) {
         if !self.window.get_viewfinder_open() {
             return;
         }
         if interweave_human_ui_model::is_address_list(text) {
-            self.peer_lists.viewfinder_not_address = false;
             enqueue(
                 &self.shared,
                 Input::Peers(PeersInput::Scanned(text.to_owned())),
