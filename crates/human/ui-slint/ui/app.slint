@@ -1206,6 +1206,13 @@ component ActionButton inherits FocusScope {
     // or a screen reader's activate press nothing, while the control
     // keeps its stop (identity section 8, R3 while its restore runs).
     in property <bool> enabled-action: true;
+    // Held: marked disabled and pressing nothing, as `enabled-action: false`
+    // does, but drawn at full contrast and keeping its stop. Add and the
+    // scan controls while another change of the address list awaits its
+    // answer (add-a-peer section 6: only the snackbar's held action may
+    // dim).
+    in property <bool> held;
+    property <bool> acts: root.enabled-action && !root.held;
     callback pressed();
     callback focused(string);
     // Whether the press `pressed` is running for came from a finger:
@@ -1222,9 +1229,9 @@ component ActionButton inherits FocusScope {
     // The layer it is drawn on (`Layers`): 1 on an overlay, 2 on a
     // screen over everything, 3 on the identity screen's dialog.
     in property <int> layer;
-    accessible-enabled: root.enabled-action;
+    accessible-enabled: root.acts;
     accessible-action-default => {
-        if (root.enabled-action && Layers.acts(root.layer)) {
+        if (root.acts && Layers.acts(root.layer)) {
             root.by-tap = false;
             root.by-key = false;
             root.pressed();
@@ -1233,7 +1240,7 @@ component ActionButton inherits FocusScope {
     key-pressed(event) => {
         if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
-            if (root.enabled-action) {
+            if (root.acts) {
                 root.by-tap = false;
                 root.by-key = true;
                 root.pressed();
@@ -1332,13 +1339,13 @@ component ActionButton inherits FocusScope {
     // `a_press_on_held_no_moves_no_focus_and_acts_on_nothing` presses
     // it.
     TouchArea {
-        enabled: !root.enabled-action;
+        enabled: !root.acts;
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) { FocusMode.keyboard = false; }
         }
     }
     TapArea {
-        enabled: root.enabled-action;
+        enabled: root.acts;
         tapped => {
             root.by-tap = true;
             root.by-key = false;
@@ -6090,6 +6097,8 @@ export component AppWindow inherits Window {
     // An address change awaits its answer (add-a-peer section 5.2, one
     // change at a time): every row's Remove and the snackbar's action
     // are held -- they keep focus and take no press -- until it ends.
+    // The add page's Add, scan controls and field are held by
+    // `add-waiting-other` and `peers-add-busy`, not by this.
     in property <bool> peers-busy;
     in property <string> not-removable-label;
     in property <string> trust-this-label;
@@ -6176,14 +6185,22 @@ export component AppWindow inherits Window {
     in property <string> open-image-label;
     in property <string> paste-image-label;
     in property <string> add-action-label;
-    // The page's add awaits its answer: Add keeps focus, takes no press,
+    // The page's add awaits its outcome, its read back included: Add keeps focus, takes no press,
     // and reads `add-waiting-label` beside a progress mark (design 5.3).
     in property <bool> add-waiting;
     in property <string> add-waiting-label;
+    // Another change of the address list awaits its answer while the page
+    // is at step one: `add-waiting-other-label` stands under Add, and Add
+    // and the scan controls are held -- marked disabled, no press, drawn at
+    // full contrast (design 5.2, section 6). Said once as it begins; its
+    // end says nothing and moves no focus.
+    in property <bool> add-waiting-other;
+    in property <string> add-waiting-other-label;
     // The page's one note: under the field, under the scan controls, or
     // under Add, by what it is about.
     in property <string> field-note;
-    // An add or its check is on its way: the field is held.
+    // Any address change or check is on its way: the field is read-only,
+    // the page's own add and another change alike.
     in property <bool> peers-add-busy;
     // The note under Add speaks as it changes, unless focus is sent to it.
     in property <bool> add-note-live: true;
@@ -8928,8 +8945,8 @@ export component AppWindow inherits Window {
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface;
                                 text <=> root.address-text;
-                                // Held while its add is on its way (the model
-                                // takes no edit then either).
+                                // Read-only while any address change is on its
+                                // way (the model takes no edit then either).
                                 read-only: root.peers-add-busy || !Layers.acts(0);
                                 accessible-label: Drawn.spoken(root.address-field-label);
                                 edited => {
@@ -8997,6 +9014,7 @@ export component AppWindow inherits Window {
                                 focus-key: "scan-code";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "scan-code";
+                                held: root.add-waiting-other;
                                 pressed => { root.peers-scan(); }
                                 focused(k) => { root.focus-id = k; }
                             }
@@ -9006,6 +9024,7 @@ export component AppWindow inherits Window {
                                 focus-key: "open-image";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "open-image";
+                                held: root.add-waiting-other;
                                 pressed => { root.peers-open-image(); }
                                 focused(k) => { root.focus-id = k; }
                             }
@@ -9015,6 +9034,7 @@ export component AppWindow inherits Window {
                                 focus-key: "paste-image";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "paste-image";
+                                held: root.add-waiting-other;
                                 pressed => { root.peers-paste-image(); }
                                 focused(k) => { root.focus-id = k; }
                             }
@@ -9052,9 +9072,11 @@ export component AppWindow inherits Window {
                                 focus-key: "add-action";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-action";
-                                // A press while it waits is the model's to
-                                // ignore: the control keeps focus, as a
-                                // disabled one could not.
+                                // A press while its own add waits is the
+                                // model's to ignore: the control keeps focus,
+                                // as a disabled one could not. While another
+                                // change waits it is held instead.
+                                held: root.add-waiting-other;
                                 pressed => { root.peers-add(); }
                                 focused(k) => { root.focus-id = k; }
                             }
@@ -9062,6 +9084,19 @@ export component AppWindow inherits Window {
                                 y: (parent.height - self.height) / 2;
                                 still: root.reduced-motion;
                             }
+                        }
+                        // Another change awaits its answer: a plain line, not a
+                        // stop and not a live region -- the render says it once
+                        // as it begins, and its end says nothing.
+                        if root.add-step-one && root.add-waiting-other: Text {
+                            text: root.add-waiting-other-label;
+                            color: Palette.on-surface-variant;
+                            font-size: Type.body-small;
+                            wrap: word-wrap;
+                            min-height: self.preferred-height;
+                            min-width: 0;
+                            accessible-role: text;
+                            accessible-label: Drawn.spoken(self.text);
                         }
                         // Focusable: not permitted or incompatible sends focus
                         // here (design section 8).
