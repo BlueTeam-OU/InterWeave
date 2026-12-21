@@ -3649,8 +3649,12 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     of `work` running, and let the replacement finish while Q's line
     shows and P's Share is held: Q's sheet closes at once and the new
     identity's card page shows, with focus on `KeyReplaced` (Android
-    only, as (l)'s window made again is). On both platforms: release
-    the Share as one that sent nothing before the replacement finishes,
+    only, as (l)'s window made again is). Run (l)'s first setup with a
+    Replace of `work` running, and let the replacement finish while P's
+    Share is held and no sheet shows it: the new identity's card page
+    shows at once, with focus on `KeyReplaced` (Android only, as (l)'s
+    window made again is). On both platforms, with (m)'s first setup:
+    release the Share as one that sent nothing before the replacement finishes,
     then, with the line showing and no switch waiting, let the
     replacement finish: the sheet closes at once and the new identity's
     card page shows, with focus on `KeyReplaced` (§5.3, "A line holds
@@ -3682,7 +3686,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     and `START`: `KeyReplaced` shows at once, without waiting for the
     service (Android only). This last run is blocked, not passed, for
     as long as the part of (i) that uses that stop is. On the
-    desktop, (m) runs the first two runs and the three runs below;
+    desktop, (m) runs the first two runs, the run with the line of an
+    ended Share and no switch waiting, and the three runs below;
     the runs with the window made again and with (i)'s stops are
     Android only. Three runs check the identity in front leaving the
     held list while the switch waits (§5.3, the sub-bullet on that
