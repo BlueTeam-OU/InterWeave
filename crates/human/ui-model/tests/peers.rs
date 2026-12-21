@@ -2072,6 +2072,35 @@ fn an_unknown_undo_focuses_its_try_again() {
     assert_eq!(focus(&m), Some(PeersFocus::SnackAction));
 }
 
+/// A read deciding an Undo left unknown, its line on show and nothing
+/// asked since, goes as the Undo answered would: focus asked on its row,
+/// outright (section 8, `UndoUnknown`: "then as Undo by its answer").
+#[test]
+fn a_read_deciding_an_unknown_undo_on_show_asks_focus_on_its_row() {
+    let (me, a) = (peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    m.address_removed(&at(&a), answer(AddressOutcome::Removed, &[]));
+    let _ = input(&mut m, PeersInput::Undo);
+    m.addresses_added(
+        &[at(&a)],
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    let _ = m.peers_turn();
+    m.addresses_read(Err(AddressProblem::Unavailable));
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::UndoUnknown { address: at(&a) }),
+        "control: on show"
+    );
+    let asked = m.peers().focus().1;
+    m.addresses_read(Ok(list(&[added(&a)])));
+    assert_eq!(focus(&m), Some(PeersFocus::Row(at(&a))));
+    assert!(m.peers().focus().1 > asked, "asked outright");
+}
+
 /// A block a trust read shows trusted is decided as its own Trust would
 /// be: a row's trust step opened with trust unread closes once its read
 /// lists the peer, focus on that row; and an add's block made before the
