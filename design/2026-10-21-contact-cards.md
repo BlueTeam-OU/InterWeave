@@ -1236,7 +1236,9 @@ visibility of system status; heuristic 9, recovery).
     made the row, the sheet closes as "After Share" says, and the
     opening is then carried out as if the person had opened the
     notification at the moment Share answered (§5.7.5, with the transition when the
-    notification is another identity's). Focus goes where the opening
+    notification is another identity's), unless a replacement's switch
+    waits behind the same Share ("An opening held with the switch",
+    below). Focus goes where the opening
     puts it (§9 item 1's table), not where "After Share" puts it. If
     Share sent nothing, the opening is dropped. The sheet shows what
     "A Share that sent nothing" says, and the person finds the
@@ -1256,7 +1258,9 @@ visibility of system status; heuristic 9, recovery).
     event below that closes it except the window made again (a
     service stop, or the identity in front leaving the held list, for
     example), the opening is carried out as if the person had opened
-    the notification at the moment the sheet closed. In a stopped
+    the notification at the moment the sheet closed, except where a
+    replacement's switch waits behind the same Share and is carried out
+    (the bullet on that event, "An opening held with the switch"). In a stopped
     window, the opening is then carried out as any opening of that window is,
     and never waits longer than such an opening
     (`ViewSide::notice_open_ready` in `crates/human/android-platform`,
@@ -1276,7 +1280,9 @@ visibility of system status; heuristic 9, recovery).
     the sheet closes before Share answers too.) A notification
     opened while the line shows, or before any Share was chosen, or
     while a Share runs and no sheet shows it (after the window is made
-    again), is carried out at once as §5.7.5 says. The sheet closes when the
+    again), is carried out at once as §5.7.5 says, except while a
+    replacement's switch waits for the sheet to close ("An opening held
+    with the switch", below). The sheet closes when the
     opening shows another conversation or another identity, and the
     line is removed with the sheet: the person has already seen the
     line.
@@ -1299,6 +1305,48 @@ visibility of system status; heuristic 9, recovery).
     the wait: `KeyReplaced` is shown only with this switch and is not
     stored, so the person could not get it back, whereas waiting only
     leaves them on the sheet they are already looking at.
+    **An opening held with the switch** (architect-cto-01's REPLY
+    01a295ac-e396, ruling (c), and REPLY 01a295af-ed2e): whenever a
+    notification opening and this switch come to be carried out at
+    the same moment, and the switch is carried out, the opening is
+    dropped at that moment and not before. The opening can be of any
+    identity, the old identity included. The rule covers an opening
+    held behind the same Share ("A notification opened while Share
+    runs", above),
+    wherever the switch is carried out: at the sheet's close, with the
+    leaving of the identity in front, or once the service runs again
+    after a stop. It also covers an opening made after the sheet
+    closed, while the switch waits for the service: that opening waits
+    for the service too. And it covers an opening made
+    while the line shows and the switch waits for the sheet to close:
+    that opening would close the sheet, and the close releases the
+    switch at the same moment, so the opening is dropped, the sheet
+    closes, and the switch is carried out. Where the switch is not carried
+    out, because its new identity is no longer held, the opening is
+    carried out as "A notification opened while Share runs" says
+    (above). The person finds a dropped opening's conversation in
+    Chats, as after a Share that sent nothing, except for an opening
+    of an added old identity: the replacement removed that old
+    identity, and the old identity took its notification with it
+    (identity-key §5.3 step 5;
+    identities §9). A first identity that was replaced is turned off
+    and keeps its notification and its conversations (§5.2), so the
+    person finds the conversation of a dropped opening of that
+    identity in Chats, as for any other identity. The reason is the one above: the person can still reach
+    what the notification was for (except for the notification of an
+    added old identity), but cannot get `KeyReplaced` back. Carrying
+    out the switch and then the opening would show `KeyReplaced` and
+    leave it in the same moment; carrying out the opening and then the
+    switch would add a switch after the person's own act, which
+    ADR-0061 decision 9 does not allow. **Hypothesis:** a person who
+    opened a notification and meets `KeyReplaced` instead understands
+    that the replacement took the place of the opening; falsified if,
+    in a test, the person says the app ignored the notification, or,
+    for a notification of an identity other than an added old one, does
+    not find its conversation. An opening made after the switch
+    has been carried out is an ordinary opening (§5.7.5), carried out
+    at once, and it leaves `KeyReplaced`'s page as any act of the
+    person's does.
     (rust-ui-dev-02 found this switch in the code, `replaced_now` in
     `crates/human/app-core`, which today switches with no regard for
     a running Share; what happens to the Share at that switch was not
@@ -1377,12 +1425,36 @@ visibility of system status; heuristic 9, recovery).
       waits; architect-cto-01's REPLY 01a29542-4c15). The person sees
       what this sub-bullet gives at a leaving while the sheet is up,
       with `ConfirmIdentityRemoved` naming the identity that the window
-      had in front before the stop. Where the replacement had failed to
-      record that its new identity was last in front, that start puts the
-      default in front as any start does, and the switch is then
-      carried out as any switch: the person sees what a start shows
-      (§5.7.3, item 5) and then the switch's result, and this note
-      designs nothing more for that case.
+      had in front before the stop. **The condition for this start**,
+      which identities §7 and F22 and identity-key §5.4 point to: the
+      start reads the row of the identity last in front, the row names
+      the new identity, and the new identity is held (STATE.md, A
+      2026-12-20, 1ce013e9e). Where any part of the condition fails,
+      the start resolves as any start does (§5.7.3, "When the app
+      starts"). Two examples of such a failure are a replacement whose
+      write of the row failed and a start that cannot read the row;
+      they are examples, not a closed list. The
+      switch carried across the stop is then carried out, only where its new
+      identity is held, with identity-key §5.4's result: the new identity's card page shows with focus on
+      `KeyReplaced`. Before the switch, that start shows what any start
+      shows when the identity last in front is gone (§5.7.3, item 5 and
+      "When the app starts"): the identity it put in front named on the
+      identity switch, its Chats, and no snackbar, so no snackbar names
+      the identity that left, and the carried switch has no snackbar to
+      close. The person
+      learns of the leaving from the switcher, as at any such start.
+      This follows rust-ui-dev-02's reading of the code at 59faf50d3
+      (REPLY 01a295b1-7567, read, not run): a start has no earlier list
+      to record a departure from, so identities §7's snackbars are not
+      made there.
+      **Alternative named:** `ConfirmIdentityRemoved` naming the
+      identity that left, as at a start that meets the condition.
+      Rejected: no other start tells that the identity last in front
+      has gone (§5.7.3), and a snackbar at this start alone would make two
+      starts that look the same to the person say different things
+      (heuristic 4, consistency); a start that tells such a leaving would
+      be a rule for every start, raised with architect-cto, not this
+      note's.
   - *The identity in front leaving the held list*, when its endpoint
     is taken out of the configuration by something other than this
     client (`design/2026-11-04-identities.md` §7). The sheet closes with
@@ -2838,12 +2910,12 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | the sheet closes after Share | the control that opened it; the header title when that was the empty conversation's offer | keyboard |
    | a Share, or Share without the photo, while it runs (§5.3, "While Share runs") | stays where it was; from 400 ms, Share's accessible name is `ShareCardSending`; Cancel and Edit your card are not reached, and Back, Escape and a tap on the scrim do nothing | keyboard, with item 31's held Share; desktop screen reader: Share read as `ShareCardSending` once the indicator shows |
    | a Share that sent nothing (§5.3) | the line above the actions, `ShareCardNotSent` or `ShareCardNotSentChanged`, never the primary | keyboard, with item 31's runs: after the line has focus, Enter does nothing and no own card row appears; desktop screen reader: the line read when focus moves to it, with no other announcement; TalkBack blocked (§8) |
-   | a notification opened while a Share runs (§5.3, "When something other than the person's action on the sheet closes the sheet") | while it runs, stays where it was, as the row for a Share while it runs says; after a Share that made the row, as the opening's own row says (the transition's text, then the header title, for another identity's notification); after a Share that sent nothing, the line, as the row for a Share that sent nothing says | keyboard, with item 31 (g); TalkBack blocked (§8) |
+   | a notification opened while a Share runs (§5.3, "When something other than the person's action on the sheet closes the sheet") | while it runs, stays where it was, as the row for a Share while it runs says; after a Share that made the row, as the opening's own row says (the transition's text, then the header title, for another identity's notification), except while a replacement's switch waits behind the same Share, where the replacement's row below holds; after a Share that sent nothing, the line, as the row for a Share that sent nothing says | keyboard, with item 31 (g); TalkBack blocked (§8) |
    | the share sheet's window made again while the same start runs (§5.3, the same bullet as the row above), which shows no sheet | where `design/2026-10-22-add-a-peer.md` §5.1 lands the new window, as for any screen | keyboard, with item 31 (h) |
    | the share sheet opened over the conversation whose Share still runs, after its earlier sheet closed (§5.3, "One Share at a time in an identity") | Share, which shows as "While Share runs" says and cannot be activated again; then, at the Share's ending, as the row "the sheet closes after Share" or the row "a Share that sent nothing" says | keyboard, with item 31 (l) |
    | Share chosen on a sheet over another conversation of an identity whose Share runs (§5.3, the same bullet as the row above) | the line, as the row for a Share that sent nothing says | keyboard, with item 31 (l) |
-   | a replacement that finishes while a Share runs (§5.3, "A replacement that finishes while Share runs") | while the Share runs, stays where it was; after a Share that made the row, `KeyReplaced` (identity-key §5.4); after a Share that sent nothing, the line, and `KeyReplaced` once the sheet closes; when the identity in front leaves the held list while the switch waits, `KeyReplaced` on the new identity's card page at the leaving (the first case of identities' F22), with `ConfirmIdentityRemoved` taking no focus and announced once after it; after the window is made again while the switch waits, `KeyReplaced` in the new window, at once | keyboard, with item 31 (m) |
-   | the network service stopping while a replacement's switch waits behind a Share (§5.3, "A replacement that finishes while Share runs") | after the screen lock's stop, `KeyReplaced`, at once; after any other stop, `KeyReplaced` once the service runs again, never the composer; when the identity in front left the held list while the service was stopped, `KeyReplaced` on the new identity's card page at the start after the stop, with `ConfirmIdentityRemoved` taking no focus and announced once after it (§5.3, the end of the sub-bullet on the identity in front leaving while the switch waits) | keyboard, with item 31 (m) |
+   | a replacement that finishes while a Share runs (§5.3, "A replacement that finishes while Share runs") | while the Share runs, stays where it was; after a Share that made the row, `KeyReplaced` (identity-key §5.4); after a Share that sent nothing, the line, and `KeyReplaced` once the sheet closes; when the identity in front leaves the held list while the switch waits, `KeyReplaced` on the new identity's card page at the leaving (the first case of identities' F22), with `ConfirmIdentityRemoved` taking no focus and announced once after it; after the window is made again while the switch waits, `KeyReplaced` in the new window, at once; wherever the switch is carried out, a notification opening that the rule drops (held behind the same Share, made while the line shows, or made while the switch waits for the service) moves no focus (§5.3, "An opening held with the switch") | keyboard, with item 31 (m) |
+   | the network service stopping while a replacement's switch waits behind a Share (§5.3, "A replacement that finishes while Share runs") | after the screen lock's stop, `KeyReplaced`, at once; after any other stop, `KeyReplaced` once the service runs again, never the composer; when the identity in front left the held list while the service was stopped and the start after the stop meets the condition of §5.3's sub-bullet on that event, `KeyReplaced` on the new identity's card page at that start, with `ConfirmIdentityRemoved` taking no focus and announced once after it (§5.3, the end of the sub-bullet on the identity in front leaving while the switch waits) | keyboard, with item 31 (m) |
    | the network service stopping with the sheet up (§5.3, "When something other than the person's action on the sheet closes the sheet"), at any stop, which closes the sheet whether a Share is running or not, also behind a page the sheet opened | where the window puts it for the screen it shows after the stop (with a page the sheet opened still shown, that page; once that page is closed, where the window puts it for the screen beneath, without the sheet); at a stop after which the restart is refused until the person authenticates (`design/2026-11-05-unlock-policy-pending.md` §11), then where the window puts it when it shows the conversation again, without the sheet; never the composer | keyboard, with item 31 (i) |
    | the sheet closes without Share, in any way (Cancel, Back, a tap on the scrim, Escape), also after a Share that sent nothing | what opened it (the overflow button or the offer's button); when that was the offer's button and the offer disappeared while the sheet was up (the conversation started to show an item), the conversation's header title, never the composer (§5.3) | keyboard: open the sheet from the offer, Cancel: focus on the offer's Share a card; open it from the offer again, have the peer send a message, then Cancel: focus on the header title, the on-screen keyboard closed; both steps again with Escape (desktop) or Back (Android) in place of Cancel; on both platforms, the second step again with a tap on the scrim in place of Cancel, then one Tab, which lands on the stop after the header title |
    | the offer's Share a card has focus and the offer disappears (the conversation starts to show an item: one arrives, or an Undo brings one back, §5.3) | the conversation's header title, never the composer | keyboard: in an empty direct conversation, Tab to Share a card, have the peer send a message: focus on the header title, the on-screen keyboard closed |
@@ -3526,7 +3598,26 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     focus on `KeyReplaced`. Run again, with the replacement finishing
     while the Share is held, then the window made again as in (h):
     the new window shows the new identity's card page, with focus on
-    `KeyReplaced` (Android only). Run again, with the Share released
+    `KeyReplaced` (Android only). Three runs, Android only (the desktop
+    has no system notification, identities §9), check an opening
+    dropped with the switch (§5.3, "An opening held with the switch"),
+    with a third identity, `team`, added and in front, (b)'s Share held
+    in one of `team`'s conversations, and a message received for
+    `human`, so that `human`'s notification shows. In the first, open
+    `human`'s notification while the Share is held, let the replacement
+    finish, then release the Share as one that made the row. In the
+    second, release the Share as one that sent nothing after the
+    replacement finishes, and with the line showing open `human`'s
+    notification. The third run is the second run with these steps in place of
+    opening the notification while the line shows: run `STOP` as in
+    (i) with the line showing, open `human`'s notification while the
+    service is stopped, and then run `START`; the checks that follow
+    hold after the start. In all three, the new identity's card page shows with
+    focus on `KeyReplaced`, and up to the person's next act no
+    transition naming `human` shows and `human`'s Chats is not shown
+    (identities §9: opening another identity's notification shows that
+    transition, then its Chats). Run (m)'s first setup again (`human` in
+    front, no `team`), with the Share released
     as one that sent nothing; then, with the line showing, run `STOP`
     and `START` as in (i): after the start, the new identity's card
     page shows, with focus on `KeyReplaced` (Android only). Run that
@@ -3566,8 +3657,15 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     says when one identity remains: `ConfirmIdentityRemoved` naming
     `team`, and Chats of `human`, without the identity switch (§5.2).
     One more run, Android only: the setup of the second of the three
-    runs, with the line showing; run `STOP` as in (i), take `team` out
-    in the same way while the service is stopped, then run `START`: after the start, the new
+    runs on the identity in front leaving, with the line showing; run
+    `STOP` as in (i); while the service is stopped, take `team`'s
+    endpoint out of the device's list and delete its key file by
+    something other than this client, with no reconnection (no
+    `admin.endpoints.list` answers while the service is stopped); then
+    run `START`, whose `admin.endpoints.list` is the first to answer
+    after the stop. In this run, the start meets the condition of
+    §5.3's sub-bullet on the identity in front leaving: nothing in the
+    run makes the store refuse the row's write or its read. After the start, the new
     identity's card page shows with focus on `KeyReplaced`, and
     `ConfirmIdentityRemoved` naming `team` shows, read after
     `KeyReplaced`; no screen and no snackbar names `human` as the
