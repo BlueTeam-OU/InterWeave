@@ -490,6 +490,89 @@ fn a_leaving_rows_space_closes_and_then_it_goes() {
     assert_eq!(view.window().get_messages().row_count(), 1, "then gone");
 }
 
+/// What a screen reader can read of the page, as the toolkit's tree gives
+/// it: every element with a label, by that label.
+fn readable(view: &View) -> Vec<String> {
+    i_slint_backend_testing::ElementQuery::from_root(view.window())
+        .find_all()
+        .iter()
+        .filter_map(|e| e.accessible_label().map(|l| l.to_string()))
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// A row that leaves is out of the accessible tree from the render that
+/// removes it, while its space still closes (channel design 9e: gone at
+/// once; j270): read as last drawn, a cancelled post went on saying it
+/// was waiting for as long as the close ran, seconds on a loaded host. A
+/// Dismiss from the menu, which does not slide the row out first.
+#[test]
+fn a_leaving_message_is_not_read_while_its_space_closes() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    read(&mut model, 1, &alice, "first leaving");
+    read(&mut model, 2, &alice, "second");
+    open(&mut view, &mut model, &direct(&alice));
+    let label = view
+        .window()
+        .get_messages()
+        .row_data(0)
+        .expect("row")
+        .label
+        .to_string();
+    let said = |view: &View| {
+        readable(view)
+            .into_iter()
+            .filter(|l| l.contains("first leaving") || *l == label)
+            .collect::<Vec<_>>()
+    };
+    assert!(!said(&view).is_empty(), "control: read before it leaves");
+    choose(&view, text(UiText::Dismiss));
+    let _ = turn(&mut view, &mut model);
+    let rows = view.window().get_messages();
+    assert!(
+        rows.row_data(0).expect("row").leaving,
+        "control: still drawn, its space closing"
+    );
+    assert_eq!(said(&view), Vec::<String>::new(), "nothing of it is read");
+    assert_eq!(labelled(&view, "second").len(), 1, "the row below is");
+}
+
+/// The same for a conversation's row in the list, hidden from its header.
+#[test]
+fn a_leaving_conversation_is_not_read_while_its_space_closes() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (alice, bob) = (peer(), peer());
+    read(&mut model, 1, &alice, "a");
+    read(&mut model, 2, &bob, "b");
+    let _ = turn(&mut view, &mut model);
+    let rows = view.window().get_conversations();
+    let (title, other) = (
+        rows.row_data(0).expect("a row").title.to_string(),
+        rows.row_data(1).expect("a row").title.to_string(),
+    );
+    assert_eq!(labelled(&view, &title).len(), 1, "control: read before");
+    let key = model.conversations()[0].key.clone();
+    open(&mut view, &mut model, &key);
+    tab_to(&view, "more-options");
+    press_focused(&view);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(10));
+    assert_eq!(view.window().get_focus_id().as_str(), "hide-conversation");
+    press_focused(&view);
+    let _ = turn(&mut view, &mut model);
+    let rows = view.window().get_conversations();
+    assert!(
+        (0..rows.row_count()).any(|i| rows
+            .row_data(i)
+            .is_some_and(|r| r.leaving && r.title == title)),
+        "control: still drawn, its space closing"
+    );
+    assert!(labelled(&view, &title).is_empty(), "nothing of it is read");
+    assert_eq!(labelled(&view, &other).len(), 1, "the other row is");
+}
+
 #[test]
 fn a_cancel_swipe_holds_its_row_out_until_the_answer_and_a_refusal_springs_it_back() {
     let mut view = view();

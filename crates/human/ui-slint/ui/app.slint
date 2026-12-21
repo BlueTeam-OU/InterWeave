@@ -7737,6 +7737,12 @@ export component AppWindow inherits Window {
                     alignment: start;
                 for row[index] in root.conversations: conversation := FocusScope {
                     focus-on-click: false;
+                    // A leaving row is out of the accessible tree from the
+                    // render that removes it, its space still closing: the
+                    // toolkit hides what is not visible from a screen reader
+                    // and the role cannot change (j270,
+                    // `a_leaving_conversation_is_not_read_while_its_space_closes`).
+                    visible: !row.leaving;
                     // Above the rows after it while focused: they sit with no
                     // gap and paint opaque fills over the ring's lower 5 px.
                     z: self.has-focus ? 1 : 0;
@@ -11071,7 +11077,17 @@ export component AppWindow inherits Window {
                         min-height: self.preferred-height;
                         accessible-role: none;
                     }
+                    // A leaving message is out of the accessible tree from
+                    // the render that removes it, while its space closes: read
+                    // as last drawn, a cancelled post said it was waiting for
+                    // as long as the close ran, seconds on a loaded host
+                    // (channel design 9e, "gone ... at once"; j270). The
+                    // toolkit hides from a screen reader only what is not
+                    // visible -- a role must be constant -- and visibility
+                    // leaves the layout, so the space closes as before
+                    // (`a_leaving_message_is_not_read_while_its_space_closes`).
                     item := FocusScope {
+                        visible: !row.leaving;
                         focus-on-click: false;
                         focus-gained(reason) => {
                             if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
