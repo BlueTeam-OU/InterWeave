@@ -1182,6 +1182,23 @@ component ActionButton inherits FocusScope {
     changed focus-seq => {
         if (root.focus-wanted) { root.focus(); }
     }
+    // A focus request for it pending as it is made (the window's
+    // `pending(key)`): taken in `init`, in the pass that makes it and
+    // drops the control focus was on, so the platform is never told focus
+    // is on the window between them (j430, measured over AT-SPI in desktop-e2e
+    // peers_undo.rs; ui-slint tests/peers.rs `an_undone_row_takes_focus_in_the_pass_that_makes_it`). Its
+    // report is made here, since `changed has-focus` reads the value it
+    // first sees, focus already taken, as no change.
+    in property <bool> focus-pending;
+    init => {
+        if (root.focus-pending) {
+            root.focus();
+            if (root.has-focus) {
+                root.focus-changed(true);
+                root.focused(root.focus-key);
+            }
+        }
+    }
     // What the control acts on, when its label alone does not say it: a
     // list's "Remove trust" names its peer here.
     in property <string> detail;
@@ -1781,6 +1798,22 @@ component FocusNote inherits FocusScope {
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
     }
+    // A focus request for it pending as it is made (the window's
+    // `pending(key)`): taken in `init`, in the pass that makes it and
+    // drops the control focus was on -- Peers' problem line, made as a
+    // Remove answered not permitted drops the row's menu button -- so the
+    // platform is never told focus is on the window between them
+    // (ui-slint tests/peers.rs
+    // `a_barred_removals_problem_line_takes_focus_in_the_pass_that_makes_it`).
+    // Its report is made here, since `changed has-focus` reads the value
+    // it first sees, focus already taken, as no change.
+    in property <bool> focus-pending;
+    init => {
+        if (root.focus-pending) {
+            root.focus();
+            if (root.has-focus) { root.focused(root.focus-key); }
+        }
+    }
     // The layout is the only child counted for the note's size, as the
     // heading's; the ring is placed.
     VerticalLayout {
@@ -2149,6 +2182,20 @@ component IconButton inherits FocusScope {
     }
     callback pressed();
     callback focused(string);
+    // A focus request for it pending as it is made (the window's
+    // `pending(key)`): taken in `init`, in the pass that makes it and
+    // drops the control focus was on, so the platform is never told focus
+    // is on the window between them (j430, measured over AT-SPI in desktop-e2e
+    // peers_undo.rs; ui-slint tests/peers.rs `an_undone_row_takes_focus_in_the_pass_that_makes_it`). Its
+    // report is made here, since `changed has-focus` reads the value it
+    // first sees, focus already taken, as no change.
+    in property <bool> focus-pending;
+    init => {
+        if (root.focus-pending) {
+            root.focus();
+            if (root.has-focus) { root.focused(root.focus-key); }
+        }
+    }
     accessible-role: button;
     accessible-label: Drawn.spoken(root.label);
     accessible-description: Drawn.spoken(root.description);
@@ -2292,10 +2339,14 @@ component Snackbar inherits Rectangle {
     // reports. The conversation's Undo is "undo", which the view clears
     // once no conversation snackbar is up, so Peers' action has its own.
     in property <bool> action-focus-wanted;
+    // A request pending for the action as it is made (ActionButton's
+    // `focus-pending`).
+    in property <bool> action-focus-pending;
     in property <string> action-key: "undo";
     // The action drawn disabled, still a stop: an identity change's Undo
     // while another change runs (cards section 5.2, "While a change
-    // runs").
+    // runs"), and Peers' Undo or Try again while an address change, its
+    // own included, awaits its answer (add-a-peer section 5.2).
     in property <bool> action-enabled: true;
     // A right-to-left layout: the Undo sits at the line's end, the left
     // (swipe spec section 3).
@@ -2366,6 +2417,7 @@ component Snackbar inherits Rectangle {
             focus-key: root.action-key;
             focus-seq: root.focus-seq;
             focus-wanted: root.action-focus-wanted;
+            focus-pending: root.action-focus-pending;
             pressed => { root.undo-pressed(root.snack-id); }
             focused(k) => { root.focused(k); }
             // A snackbar replacing another on this same action, focus
@@ -2410,6 +2462,10 @@ component MenuItem inherits FocusScope {
     // and choosing it does nothing (the card editor's Add another
     // identity with the store degraded, identities section 6.2).
     in property <bool> enabled-action: true;
+    // A disabled entry whose label says why drawn at full contrast, its
+    // state the words and the accessible state alone (add-a-peer
+    // section 6, `RemoveWaiting`).
+    in property <bool> undimmed;
     callback pressed();
     callback closed();
     callback focused(string);
@@ -2480,7 +2536,7 @@ component MenuItem inherits FocusScope {
             min-height: self.preferred-height;
             horizontal-stretch: 1;
             horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
-            opacity: root.enabled-action ? 1 : 0.38;
+            opacity: root.enabled-action || root.undimmed ? 1 : 0.38;
             accessible-role: none;
         }
         if root.iconed && root.rtl: VerticalLayout {
@@ -5637,6 +5693,19 @@ export component AppWindow inherits Window {
     // only while focus has not moved since its request, even back to
     // where it was (lib.rs `retry_page_focus`).
     out property <int> focus-moves;
+    // A focus request the render asked and nothing has carried out yet:
+    // its key and `focus-moves` as it was asked (lib.rs
+    // `View::focus_new_control`). A control the next draw makes under
+    // that key takes it in its `init` -- in the same pass that drops the
+    // control focus was on, before any change handler or timer could --
+    // and any move of focus since makes it stale, so a control made later
+    // under the same key takes nothing back from where focus went
+    // (`a_control_made_again_takes_no_focus_back_once_focus_moved`).
+    in property <string> focus-pending;
+    in property <int> focus-pending-at: -1;
+    pure function pending(key: string) -> bool {
+        return root.focus-pending == key && root.focus-moves == root.focus-pending-at;
+    }
 
     // The one row a swipe moves ("m:" and an item's handle, "c:" and a
     // conversation's), how far, whether it is armed, and whether it
@@ -6016,6 +6085,12 @@ export component AppWindow inherits Window {
     in property <[PeerAddressRow]> peer-rows;
     in property <string> copy-address-label;
     in property <string> remove-address-label;
+    // Remove's label while an address change awaits its answer.
+    in property <string> remove-waiting-label;
+    // An address change awaits its answer (add-a-peer section 5.2, one
+    // change at a time): every row's Remove and the snackbar's action
+    // are held -- they keep focus and take no press -- until it ends.
+    in property <bool> peers-busy;
     in property <string> not-removable-label;
     in property <string> trust-this-label;
     // A row's menu open, by handle, or -1.
@@ -8536,6 +8611,7 @@ export component AppWindow inherits Window {
                             focus-key: "peers-problem";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "peers-problem";
+                            focus-pending: root.pending("peers-problem");
                             focused(k) => { root.focus-id = k; }
                         }
                         if root.peers-list-shown && root.peers-problem != "" && root.peers-problem-retry: HorizontalLayout {
@@ -8557,6 +8633,7 @@ export component AppWindow inherits Window {
                                 focus-key: "add-address";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-address";
+                                focus-pending: root.pending("add-address");
                                 pressed => { root.peers-open-add(); }
                                 focused(k) => { root.focus-id = k; }
                             }
@@ -8625,6 +8702,15 @@ export component AppWindow inherits Window {
                                     property <int> focus-seq: root.focus-seq;
                                     changed focus-seq => {
                                         if (root.focus-target == "row:" + row.handle) { self.focus(); }
+                                    }
+                                    // A row an Undo brings back takes the
+                                    // request pending for it as it is made
+                                    // (ActionButton's `focus-pending`).
+                                    init => {
+                                        if (root.pending("row:" + row.handle)) {
+                                            self.focus();
+                                            if (self.has-focus) { root.focus-id = "row:" + row.handle; }
+                                        }
                                     }
                                     changed has-focus => {
                                         if (self.has-focus) { root.focus-id = "row:" + row.handle; }
@@ -8733,6 +8819,7 @@ export component AppWindow inherits Window {
                                         focus-key: "row-menu:" + row.handle;
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "row-menu:" + row.handle;
+                                        focus-pending: root.pending("row-menu:" + row.handle);
                                         pressed => {
                                             root.peer-menu = root.peer-menu == row.handle ? -1 : row.handle;
                                         }
@@ -8765,13 +8852,26 @@ export component AppWindow inherits Window {
                                     }
                                     focused(k) => { root.focus-id = k; }
                                 }
+                                // Held while any address change awaits its
+                                // answer: read as RemoveWaiting, a press
+                                // leaving the menu open (section 5.2).
                                 if row.removable: MenuItem {
-                                    text: root.remove-address-label;
+                                    text: root.peers-busy ? root.remove-waiting-label : root.remove-address-label;
+                                    enabled-action: !root.peers-busy;
+                                    undimmed: true;
                                     detail: row.peer;
                                     focus-key: "row-remove:" + row.handle;
                                     rtl: root.rtl;
+                                    // Focus waits on the row's menu button, as
+                                    // after Copy or Escape, while the removal
+                                    // is awaited: the item goes with its menu,
+                                    // and focus on nothing until the answer was
+                                    // reported as on the window (add-a-peer
+                                    // section 5.2; desktop-e2e peers_undo.rs).
                                     pressed => {
                                         root.peer-menu = -1;
+                                        root.focus-target = "row-menu:" + row.handle;
+                                        root.focus-seq += 1;
                                         root.row-remove(row.handle);
                                     }
                                     closed => {
@@ -9110,7 +9210,11 @@ export component AppWindow inherits Window {
                         snack-id: root.peers-snack-id;
                         focus-seq: root.focus-seq;
                         action-focus-wanted: root.focus-target == "peers-snack-action";
+                        action-focus-pending: root.pending("peers-snack-action");
                         action-key: "peers-snack-action";
+                        // Held while any address change, its own
+                        // included, awaits its answer (section 5.2).
+                        action-enabled: !root.peers-busy;
                         rtl: root.rtl;
                         undo-pressed(id) => { root.peers-snack-pressed(id); }
                         dismissed(id) => { root.peers-snack-closed(id); }

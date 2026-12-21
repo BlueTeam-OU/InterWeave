@@ -247,7 +247,8 @@ happened.
   - the desktop window losing the system's focus changes nothing: the
     focus inside the window is what counts;
   - whatever focus and the pointer do, it closes 2 minutes after it
-    appeared, as by its timeout;
+    appeared, as by its timeout; on Peers, neither time runs while its
+    action is held by an awaited change (add-a-peer §5.2);
   - the wait holds back only the timeout: every other closer (§5)
     closes it as before.
 

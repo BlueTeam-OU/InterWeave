@@ -16,7 +16,17 @@
 //! timeout runs only while focus is outside the span and the pointer is
 //! off the snackbar, and starts again in full each time both become true.
 //! Whatever focus and pointer do, it closes [`gesture::SNACKBAR_MAX_MS`]
-//! after it appeared.
+//! after it appeared -- unless its action is held.
+//!
+//! Peers' snackbar adds a third condition (`design/2026-10-22-add-a-peer.md`
+//! section 5.2): while a change of the address list awaits its answer, its
+//! Undo or Try again is held, and its time does not run at all, the two
+//! minutes included. When the wait ends with it still shown, its time
+//! starts again from its full length and its two minutes count from then
+//! ([`SnackWait::hold`]; `a_peers_snackbar_held_by_its_own_change_stays_until_the_answer`
+//! and `a_peers_snackbar_held_by_another_change_starts_its_time_again_in_full`
+//! in `tests/peers.rs`). Nothing else holds an action, so the other kinds'
+//! clocks run as above.
 //!
 //! Focus on an item of an open menu is focus on the control that opened it
 //! ([`Ranking::opener`]). An anchor that leaves the page is replaced at
@@ -259,11 +269,15 @@ pub(crate) struct SnackWait {
     pub(crate) id: u64,
     /// The time up, from the platform's setting.
     ms: u64,
-    /// Two minutes after it appeared (message-swipe section 6's cap).
+    /// Two minutes after it appeared (message-swipe section 6's cap), or
+    /// after its action was last released ([`SnackWait::hold`]).
     cap: Instant,
-    /// When its timeout ends, while focus is outside the span and the
-    /// pointer is off it.
+    /// When its timeout ends, while focus is outside the span, the
+    /// pointer is off it and its action is not held.
     deadline: Option<Instant>,
+    /// Its action is held while a change awaits its answer: no time runs
+    /// (add-a-peer section 5.2).
+    held: bool,
     anchor: Anchor,
     /// The anchor's control while it is off the page, for as long as this
     /// snackbar shows: the anchor again where it returns.
@@ -277,9 +291,26 @@ impl SnackWait {
             ms,
             cap: appeared + Duration::from_millis(gesture::SNACKBAR_MAX_MS),
             deadline: None,
+            held: false,
             anchor,
             origin: None,
         }
+    }
+
+    /// Whether its action is held at `now`: Peers' Undo or Try again while
+    /// a change of the address list awaits its answer, the snackbar's own
+    /// or another (add-a-peer section 5.2). While held, neither its timeout
+    /// nor its two minutes runs. Released, its time starts again from its
+    /// full length and its two minutes count from `now`, which differs from
+    /// focus or the pointer leaving the span: those restart the timeout
+    /// alone and leave the two minutes counted from its appearing
+    /// (`the_held_time_starts_again_in_full_with_its_two_minutes`).
+    pub(crate) fn hold(&mut self, held: bool, now: Instant) {
+        if self.held && !held {
+            self.cap = now + Duration::from_millis(gesture::SNACKBAR_MAX_MS);
+            self.deadline = Some(now + Duration::from_millis(self.ms));
+        }
+        self.held = held;
     }
 
     /// An Accept's confirmation row as drawn now.
@@ -297,7 +328,13 @@ impl SnackWait {
         pointer_on: bool,
         page: &dyn Ranking,
     ) -> bool {
-        if in_span(&mut self.anchor, &mut self.origin, focus, page) || pointer_on {
+        // The span is judged while held too: the anchor is taken and
+        // followed as it would be.
+        let on_its_way = in_span(&mut self.anchor, &mut self.origin, focus, page) || pointer_on;
+        if self.held {
+            return false;
+        }
+        if on_its_way {
             self.deadline = None;
         } else if self.deadline.is_none() {
             self.deadline = Some(now + Duration::from_millis(self.ms));
@@ -1611,7 +1648,7 @@ mod tests {
     /// The clock: outside the span the full time runs from the moment
     /// focus left it and starts again in full on the next exit; the
     /// pointer on the snackbar holds it; two minutes close it whatever
-    /// happens. Mutations: the deadline never cleared; the pointer
+    /// focus and the pointer do. Mutations: the deadline never cleared; the pointer
     /// ignored; the cap dropped.
     #[test]
     fn the_time_runs_outside_the_span_and_starts_again_in_full() {
@@ -1636,6 +1673,42 @@ mod tests {
         let mut wait = SnackWait::new(1, 6_000, t0, Anchor::Key("c".into()));
         assert!(!wait.poll(t0 + secs(119), "a", true, &PAGE));
         assert!(wait.poll(t0 + secs(120), "c", true, &PAGE), "the cap");
+    }
+
+    /// Peers' held action (add-a-peer section 5.2): held, nothing closes
+    /// it by time, its timeout already running and its two minutes passed
+    /// included; released, the timeout runs in full from the release and
+    /// the two minutes count from it. Mutations: the hold ignored; the cap
+    /// left counted from its appearing; the timeout resumed with what was
+    /// left of it.
+    #[test]
+    fn the_held_time_starts_again_in_full_with_its_two_minutes() {
+        let t0 = Instant::now();
+        let mut wait = SnackWait::new(1, 6_000, t0, Anchor::Key("c".into()));
+        assert!(!wait.poll(t0, "c", false, &PAGE));
+        // Out of the span at 1 s: 3 s of its 6 run, then it is held.
+        assert!(!wait.poll(t0 + secs(1), "a", false, &PAGE));
+        assert!(!wait.poll(t0 + secs(4), "a", false, &PAGE));
+        wait.hold(true, t0 + secs(4));
+        assert!(!wait.poll(t0 + secs(8), "a", false, &PAGE), "past 6 s");
+        assert!(!wait.poll(t0 + secs(130), "a", false, &PAGE), "past 2 min");
+        let free = t0 + secs(130);
+        wait.hold(false, free);
+        assert!(!wait.poll(free + secs(5), "a", false, &PAGE), "5 s of 6");
+        assert!(wait.poll(free + secs(6), "a", false, &PAGE), "6 s");
+
+        let mut wait = SnackWait::new(1, 6_000, t0, Anchor::Key("c".into()));
+        wait.hold(true, t0 + secs(100));
+        wait.hold(false, t0 + secs(130));
+        assert!(!wait.poll(t0 + secs(130), "c", false, &PAGE), "in the span");
+        assert!(
+            !wait.poll(t0 + secs(249), "c", false, &PAGE),
+            "119 s from the release"
+        );
+        assert!(
+            wait.poll(t0 + secs(250), "c", false, &PAGE),
+            "two minutes from the release"
+        );
     }
 
     /// An Accept's row anchor: the card rows' own ranking decides.

@@ -38,7 +38,9 @@ pub struct TouchSettings {
     /// never over 2 minutes (§6). A snackbar with an action runs it only
     /// while focus is outside the span to the action and the pointer is
     /// off it, and closes by [`SNACKBAR_MAX_MS`] whatever they do
-    /// (`crate::snack_wait`); one without runs it from when it appeared.
+    /// (`crate::snack_wait`) -- Peers' held action aside, whose wait runs
+    /// no time and starts it again in full (add-a-peer section 5.2); one
+    /// without runs it from when it appeared.
     pub snackbar_ms: u64,
     /// The platform's 12- or 24-hour setting (Android's
     /// `DateFormat.is24HourFormat`), which every shown time follows
@@ -71,7 +73,9 @@ impl Default for TouchSettings {
 pub const SNACKBAR_MIN_MS: u64 = 6_000;
 /// Its longest, whatever the platform recommends: the longest the
 /// platform's own setting offers (§6), and the most a snackbar with an
-/// action stays up whatever focus and the pointer do.
+/// action stays up whatever focus and the pointer do, counted from its
+/// appearing or from the end of a wait that held Peers' action
+/// (`crate::snack_wait::SnackWait::hold`).
 pub const SNACKBAR_MAX_MS: u64 = 120_000;
 
 /// The snackbar's time up for a platform recommendation of `recommended`

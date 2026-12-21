@@ -36,7 +36,9 @@
 //! answer, which is how an earlier add is left `AddUnknown`.
 //!
 //! Every case asserts where focus is asked to go after its outcome
-//! (§8's table), on the model, since this client has no view. Also run:
+//! (§8's table) -- for a removal, where it goes from the removal's place,
+//! which the answer names and the view carries out (§5.2) -- on the
+//! model, since this client has no view. Also run:
 //! a superseded add carrying a line an earlier `AddUnknown` left
 //! unsettled, the line settled only by the refusal's successful read
 //! back; Trust again after `TrustStepSupersededUnread` writing nothing,
@@ -355,6 +357,13 @@ impl Seen {
     /// Where the page asks focus to be, on what is drawn.
     fn focus(&self) -> Option<PeersFocus> {
         self.peers.focus().0
+    }
+
+    /// Where a removal's answer sends focus from its place, which the
+    /// view carries out only while focus is still there (§5.2): the
+    /// answer asks no focus outright.
+    fn landed(&self) -> Option<PeersFocus> {
+        self.peers.read_back().0.map(|back| back.focus)
     }
 
     /// The row A's profile authors, its static route to B: listed after
@@ -768,7 +777,7 @@ async fn a_remove_held_while_transportctl_adds_it_shows_remove_superseded_the_ro
     );
     let seen = app.seen();
     assert_eq!(
-        seen.focus(),
+        seen.landed(),
         Some(PeersFocus::RowMenu(address.clone())),
         "the row's menu button"
     );
@@ -816,7 +825,7 @@ async fn a_remove_held_while_transportctl_removes_it_shows_removed_with_undo() {
     );
     let seen = app.seen();
     assert_eq!(
-        seen.focus(),
+        seen.landed(),
         Some(PeersFocus::Row(seen.configured())),
         "as Remove done: the next row"
     );

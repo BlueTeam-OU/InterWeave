@@ -529,26 +529,49 @@ pub enum LineSelection {
     End,
 }
 
-/// Who chose the focus asked for (`Peers::focus_by`).
+/// Where the last removal was sent from (`Peers::removal_from`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum SentFrom {
+    /// The row's menu.
+    #[default]
+    Menu,
+    /// The snackbar's Try again, which is then the removal's place too.
+    Snack,
+}
+
+/// Who chose the focus asked for (`Peers::focus_by`), or a row's read
+/// back's target (`Peers::read_back_by`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum FocusBy {
     /// Asked after the person's act on its target.
     #[default]
     Act,
-    /// Placed by the app: the row after a removed one, a closed
-    /// snackbar's row menu.
+    /// Placed by the app: an Undo not made's target, as after its
+    /// Remove; a closed snackbar's row menu; any read back but a
+    /// removal not made sent to its own row's menu, whatever read
+    /// decided it.
     App,
 }
 
-/// A row's own Remove or Undo a read decided without moving focus: the
-/// view sends focus to `focus` only if focus is on `row` or a control of
-/// it, and says neither row-gone text (§8).
+/// A row's own Remove answered, or its Remove or Undo a read decided,
+/// without moving focus: the view sends focus to `focus` only if focus
+/// is on the change's place -- `row` or a control of it, or, when
+/// `snack`, the snackbar's action (§5.2, §8). Focus the person moved
+/// elsewhere while the answer was awaited stays where they put it
+/// (ui-slint's `a_removals_answer_moves_focus_only_from_its_place`).
+/// `PeerRowGone` is not said for it; `PeerRowGoneAfterAct` is, before
+/// focus moves, where [`Peers::read_back_row_gone`] holds: a
+/// `RemoveFailed` or `RemoveSuperseded` aimed at the row's menu whose
+/// row a later read dropped (§8's first row-gone row).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowReadBack {
     /// The row whose own change the read decided.
     pub row: String,
     /// Where focus goes from it, on what is drawn now.
     pub focus: PeersFocus,
+    /// Whether the snackbar's action is that change's place too: the Try
+    /// again that sent the removal again (§5.2).
+    pub snack: bool,
 }
 
 /// The control of a step-two block holding focus, as the view finds it.
@@ -724,7 +747,9 @@ enum InFlight {
 /// Whose Try again a read on its way answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Again {
-    /// Peers opening: its read failing leaves focus on the title (§8).
+    /// Peers opening: its read failing leaves focus on the title (§8),
+    /// unless it takes a failed removal's snackbar away: then the problem
+    /// line, wherever focus was on Peers (§5.7).
     Open,
     List,
     Trust,
@@ -823,6 +848,17 @@ mod note_slot {
     }
 }
 
+/// Why a snackbar saying its row stays has no list on show with that
+/// row (§5.7).
+enum NoRoom {
+    /// A read listed the addresses without the row: focus on the
+    /// snackbar's Try again goes as §8's row-gone row for it.
+    RowGone(String),
+    /// Peers is unreadable and shows no list: focus goes to the problem
+    /// line, no row-gone text said.
+    NoList,
+}
+
 /// The Peers page and its add page, as a view renders them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Peers {
@@ -854,17 +890,33 @@ pub struct Peers {
     in_flight: Option<InFlight>,
     snack: Option<PeersSnack>,
     snacks: u64,
+    /// The row whose `RemoveFailed` or `RemoveSuperseded` a read took
+    /// away, or kept from showing, since the list on show no longer has
+    /// it (§5.7), and a mark renewed with each: focus on that snackbar's
+    /// Try again goes as §8's first row-gone row for it
+    /// ([`Peers::snack_taken`]).
+    snack_taken: Option<String>,
+    snack_takens: u64,
     focus: Option<PeersFocus>,
     focuses: u64,
     /// Whether the focus asked for came after the person's act on the
     /// row it names or was placed by the app: a read dropping a placed
     /// one says no `PeerRowGoneAfterAct` (section 8's first row-gone row).
     focus_by: FocusBy,
-    /// A row's own Remove or Undo decided by a read with no focus asked:
-    /// where focus goes if it is on that row, else it stays (section 8),
-    /// and a mark renewed with each.
+    /// A row's own Remove answered, or its Remove or Undo a read decided,
+    /// with no focus asked: where focus goes if it is on the change's
+    /// place -- that row or a control of it, or, with `snack`, the
+    /// snackbar's Try again that sent the removal again -- else it stays
+    /// (§5.2, §8; [`RowReadBack`]), and a mark renewed with each.
     read_back: Option<RowReadBack>,
     read_backs: u64,
+    /// `Act` where `read_back` is the person's own Remove answered
+    /// `RemoveFailed` or `RemoveSuperseded`, aimed at its row's menu,
+    /// whatever decided it -- the read back after `RemoveUnknown`'s
+    /// snackbar leaves included, when it lists the row: the act §8's
+    /// first row-gone row names. Not Remove done, nor an Undo's
+    /// ([`Peers::read_back_row_gone`]).
+    read_back_by: FocusBy,
     /// The rows in the order last drawn, a row a read dropped kept at its
     /// place: where focus goes for a row removed elsewhere (§8). At most
     /// [`PLACES_BOUND`] while a list holds no more, the row dropped
@@ -882,6 +934,10 @@ pub struct Peers {
     /// failing since leaves none
     /// (`a_removal_try_again_after_a_failed_read_is_told_against_its_removals_list`).
     removal_sent: Option<(String, AddressList)>,
+    /// Where the last removal sent came from: from the snackbar's Try
+    /// again, its answer moves focus from that Try again too (§5.2, "the
+    /// removal's place").
+    removal_from: SentFrom,
     /// A row an Undo restored while its list was unread, focused once a
     /// read lists it.
     restored: Option<String>,
@@ -900,11 +956,15 @@ pub struct Peers {
     /// (`every_removal_left_unknown_stays_unknown_until_decided`). At most
     /// [`PLACES_BOUND`], the oldest going first.
     pending: Vec<Check>,
-    /// The focus requests counted when the unknown line was said: a
-    /// request since is a later act's, whose focus a
-    /// verdict on the earlier change never takes
+    /// The focus requests and the removals landed, counted when the
+    /// unknown line was said: either since is a later act's, whose focus
+    /// a verdict on the earlier change never takes
     /// (`a_verdict_on_an_earlier_unknown_change_never_takes_a_later_ones_place`).
-    unknown_mark: u64,
+    unknown_mark: (u64, u64),
+    /// Removals' answers landed: each a later act, though it asks no
+    /// focus of its own (`removal_lands`;
+    /// `a_verdict_on_an_earlier_unknown_change_never_follows_a_later_removals_closed_snackbar`).
+    landings: u64,
     /// This node's `PeerId`, from the session; else the trust list as
     /// last read names it.
     this_device: Option<TransportIdentity>,
@@ -1210,10 +1270,10 @@ impl Peers {
                     if from_action && self.list.as_ref().is_some_and(|l| listed(l, &address)) {
                         // Its own focus, not a later act's: the read still
                         // speaks for the removal.
-                        let unmoved = self.focuses == self.unknown_mark;
+                        let unmoved = !self.moved_since_unknown();
                         self.place_focus(PeersFocus::RowMenu(address));
                         if unmoved {
-                            self.unknown_mark = self.focuses;
+                            self.mark_unknown();
                         }
                     }
                 }
@@ -1832,6 +1892,7 @@ impl Peers {
         }
         let before = self.list.clone().unwrap_or_default();
         self.removal_sent = Some((address.clone(), before.clone()));
+        self.removal_from = SentFrom::Menu;
         self.in_flight = Some(InFlight::Remove {
             address: address.clone(),
             before,
@@ -1872,6 +1933,7 @@ impl Peers {
                 });
                 let before = before.unwrap_or_default();
                 self.removal_sent = Some((address.clone(), before.clone()));
+                self.removal_from = SentFrom::Snack;
                 self.in_flight = Some(InFlight::Remove {
                     address: address.clone(),
                     before,
@@ -1933,6 +1995,7 @@ impl Peers {
                 Check::Add(_) => false,
             })
             .cloned();
+        let snack = !undo && self.removal_snack(address);
         match &change {
             Some(Check::Undo(a)) => self.say(PeersSnack::UndoUnknown { address: a.clone() }),
             Some(Check::Remove { address: a, .. }) => {
@@ -1941,8 +2004,18 @@ impl Peers {
             Some(Check::Add(_)) | None => {}
         }
         self.unknown_change = change;
-        self.ask_focus(PeersFocus::SnackAction);
-        self.unknown_mark = self.focuses;
+        // A removal's goes there only from the removal's place (§5.2):
+        // the row, or the Try again that sent it again
+        // (`a_removal_sent_by_try_again_keeps_the_snackbars_action_as_its_place_on_every_path`,
+        // `an_unknown_change_stays_unknown_after_a_retry_that_writes_nothing`;
+        // ui-slint's
+        // `a_removal_unknown_again_leaves_focus_moved_off_its_try_again`).
+        if undo {
+            self.ask_focus(PeersFocus::SnackAction);
+        } else {
+            self.removal_lands(address, PeersFocus::SnackAction, snack);
+        }
+        self.mark_unknown();
     }
 
     fn re_add(&mut self, address: String) -> Option<Intent> {
@@ -1984,6 +2057,11 @@ impl Peers {
                     self.checked(check, trust);
                 }
                 self.read_decides(trust);
+                // After `read_decides`, which reads no snackbar as one
+                // closed by itself: a snackbar this read takes away is no
+                // room for an older unknown change's verdict (§5.7,
+                // nothing takes its place).
+                self.take_snack_without_row();
                 // An Undo made, its row read in at last: focus on it, or,
                 // a read having dropped it, as for any row gone -- its
                 // place's next row, PeerRowGoneAfterAct said (§8).
@@ -2004,7 +2082,9 @@ impl Peers {
                 // that was in it goes to the line that says why -- once
                 // the add page is closed, if one is open (`ask_focus`).
                 // A failed Try again goes to the line saying why (§8);
-                // a failed opening read leaves focus on the title.
+                // a failed opening read leaves focus on the title, unless
+                // it takes a failed removal's snackbar away: then to that
+                // line, wherever focus was on Peers (§5.7, below).
                 let had_list = self.list.take().is_some();
                 match again {
                     Some(Again::List) => self.ask_focus(PeersFocus::ListProblem),
@@ -2016,6 +2096,13 @@ impl Peers {
                 // its Try again succeeding goes as on opening (§8).
                 self.restored = None;
                 self.list_problem = Some(list_problem(problem));
+                // No list on show: a snackbar saying its row stays goes,
+                // focus on its Try again to the line above wherever focus
+                // was on Peers, an opening read's included (§5.7, §8;
+                // `a_failed_read_takes_a_failed_removals_snackbar_away`).
+                if self.take_snack_without_row() {
+                    self.ask_focus(PeersFocus::ListProblem);
+                }
             }
         }
     }
@@ -2067,10 +2154,11 @@ impl Peers {
                 Ok(list) => {
                     self.read_back_superseded(address, list);
                     if self.list.as_ref().is_some_and(|l| listed(l, address)) {
+                        let snack = self.removal_snack(address);
                         self.say(PeersSnack::RemoveSuperseded {
                             address: address.to_owned(),
                         });
-                        self.ask_focus(PeersFocus::RowMenu(address.to_owned()));
+                        self.removal_lands(address, PeersFocus::RowMenu(address.to_owned()), snack);
                     } else {
                         self.removed(address, &before, trust);
                     }
@@ -2242,6 +2330,10 @@ impl Peers {
                     Some(b) => {
                         self.list = None;
                         self.list_problem = Some(ListProblem::Barred(b));
+                        // No list on show: a snackbar saying its row stays
+                        // goes with it; focus stays the page's note's
+                        // (§5.7; `a_barred_add_takes_a_failed_removals_snackbar_away`).
+                        let _ = self.take_snack_without_row();
                         AddNote::Barred(b)
                     }
                     // A retry of an add left unknown that writes nothing
@@ -2270,7 +2362,7 @@ impl Peers {
                 self.page_note(note, focus);
                 // The unknown line said again is its own, not a later act.
                 if still_unknown {
-                    self.unknown_mark = self.focuses;
+                    self.mark_unknown();
                 }
                 return;
             }
@@ -2559,6 +2651,7 @@ impl Peers {
     }
 
     fn removed(&mut self, address: &str, before: &AddressList, trust: &TrustSettings) {
+        let snack = self.removal_snack(address);
         let row = before.addresses.iter().find(|a| a.address == address);
         // "You still trust this peer" only on the daemon's word.
         let trusted = row
@@ -2570,14 +2663,65 @@ impl Peers {
             trusted,
             undo,
         });
-        self.focus_after(before, address);
+        let focus = self.focus_after(before, address);
+        self.removal_lands(address, focus, snack);
     }
 
     fn remove_failed(&mut self, address: &str) {
+        let snack = self.removal_snack(address);
         self.say(PeersSnack::RemoveFailed {
             address: address.to_owned(),
         });
-        self.ask_focus(PeersFocus::RowMenu(address.to_owned()));
+        self.removal_lands(address, PeersFocus::RowMenu(address.to_owned()), snack);
+    }
+
+    /// Whether the snackbar's action is `address`'s removal's place as
+    /// its outcome is decided: the Try again that sent it again, and no
+    /// other snackbar's action (§5.2).
+    fn removal_snack(&self, address: &str) -> bool {
+        self.removal_from == SentFrom::Snack
+            && self
+                .removal_sent
+                .as_ref()
+                .is_some_and(|(sent, _)| sent == address)
+    }
+
+    /// A removal of `address` decided: focus goes to `focus` only while
+    /// it is still on the removal's place, which the view judges (§5.2,
+    /// §8) -- never asked outright, since the person may have moved it
+    /// while the answer was awaited
+    /// (ui-slint's `a_removals_answer_moves_focus_only_from_its_place`).
+    fn removal_lands(&mut self, address: &str, focus: PeersFocus, snack: bool) {
+        // A later act for an unknown line said before it, though it asks
+        // no focus; a line said by this same answer marks after it
+        // (`mark_unknown`).
+        self.landings = self.landings.wrapping_add(1);
+        // The act §8's first row-gone row names is a removal not made,
+        // sent to its own row's menu: Remove done's target is another
+        // row, an unknown one's the snackbar's Try again
+        // (`a_removal_dones_next_row_a_read_drops_is_not_gone_after_act`).
+        self.read_back_by = if matches!(&focus, PeersFocus::RowMenu(row) if row == address) {
+            FocusBy::Act
+        } else {
+            FocusBy::App
+        };
+        self.read_back = Some(RowReadBack {
+            row: address.to_owned(),
+            focus,
+            snack,
+        });
+        self.read_backs = crate::mark::next_mark();
+    }
+
+    /// The unknown line is said now: what happens after it is a later act.
+    fn mark_unknown(&mut self) {
+        self.unknown_mark = (self.focuses, self.landings);
+    }
+
+    /// Whether a later act has come since the unknown line was said: a
+    /// focus asked for, or a removal's answer landed.
+    fn moved_since_unknown(&self) -> bool {
+        (self.focuses, self.landings) != self.unknown_mark
     }
 
     /// A lost answer, decided on the list read back. An add is all or
@@ -2632,7 +2776,7 @@ impl Peers {
                     page.unknown = Some(lines);
                 }
                 self.page_note(AddNote::Unknown { lines: count }, PeersFocus::AddButton);
-                self.unknown_mark = self.focuses;
+                self.mark_unknown();
             }
             // Unknown, the snackbar's Try again is where to go next: the
             // row menu that opened it may be gone (§8).
@@ -2641,7 +2785,7 @@ impl Peers {
                 self.pend(Check::Undo(address.clone()));
                 self.say(PeersSnack::UndoUnknown { address });
                 self.ask_focus(PeersFocus::SnackAction);
-                self.unknown_mark = self.focuses;
+                self.mark_unknown();
             }
             Check::Remove { address, before } => {
                 let check = Check::Remove {
@@ -2650,9 +2794,17 @@ impl Peers {
                 };
                 self.unknown_change = Some(check.clone());
                 self.pend(check);
-                self.say(PeersSnack::RemoveUnknown { address });
-                self.ask_focus(PeersFocus::SnackAction);
-                self.unknown_mark = self.focuses;
+                let snack = self.removal_snack(&address);
+                self.say(PeersSnack::RemoveUnknown {
+                    address: address.clone(),
+                });
+                // To its Try again only from the removal's place (§5.2)
+                // (`a_removal_left_unknown_names_try_again_from_its_place`,
+                // `a_removal_sent_by_try_again_keeps_the_snackbars_action_as_its_place_on_every_path`;
+                // ui-slint's
+                // `a_removal_left_unknown_moves_focus_to_try_again_only_from_its_place`).
+                self.removal_lands(&address, PeersFocus::SnackAction, snack);
+                self.mark_unknown();
             }
         }
     }
@@ -2664,6 +2816,7 @@ impl Peers {
             self.list_problem = None;
             self.held = Held::AsRead;
             self.shown_not_made();
+            self.take_snack_without_row();
         } else {
             self.reread = true;
             self.held = Held::MayHaveChanged;
@@ -2681,7 +2834,7 @@ impl Peers {
     /// line was said; a change a later act has taken the place of ends
     /// unsaid, that act's outcome standing alone.
     fn read_decides(&mut self, trust: &TrustSettings) {
-        let moved = self.focuses != self.unknown_mark;
+        let moved = self.moved_since_unknown();
         if let Some(change) = self.unknown_change.clone() {
             let on_show = self.unknown_on_show();
             self.unknown_change = None;
@@ -2695,10 +2848,22 @@ impl Peers {
                     Check::Add(_) => None,
                 };
                 let kept = moved || left;
+                // The read back after the snackbar left, listing the row,
+                // is `RemoveFailed` on the row's menu as any other read
+                // deciding it is: §8's first row-gone row once a later
+                // read drops it (`removal_lands`;
+                // `a_removal_unknown_read_again_with_its_row_then_dropped_is_gone_after_act`).
                 let asked = self.decide_keeping_focus(change, kept, trust);
+                // A removal's verdict says where it goes itself
+                // (`removal_lands`); an Undo's asks, and is kept so.
                 if kept && let (Some(row), Some(focus)) = (row, asked) {
-                    self.read_back = Some(RowReadBack { row, focus });
+                    self.read_back = Some(RowReadBack {
+                        row,
+                        focus,
+                        snack: false,
+                    });
                     self.read_backs = crate::mark::next_mark();
+                    self.read_back_by = FocusBy::App;
                 }
             }
         }
@@ -2770,7 +2935,7 @@ impl Peers {
     /// Focus after a removal: the next row shown, else the previous,
     /// else Add an address, in `list` as it stood -- kept, so an Undo
     /// refused goes as after the Remove (§8).
-    fn focus_after(&mut self, list: &AddressList, address: &str) {
+    fn focus_after(&mut self, list: &AddressList, address: &str) -> PeersFocus {
         let rows: Vec<&str> = shown(list).map(|a| a.address.as_str()).collect();
         // Only a row the list now on show still has: another administrator
         // may have removed a neighbour meanwhile. The nearest after, else
@@ -2786,7 +2951,7 @@ impl Peers {
             PeersFocus::Row((*row).to_owned())
         });
         self.after_remove = Some(focus.clone());
-        self.place_focus(focus);
+        focus
     }
 
     /// What the root carries out between turns: the read a change left
@@ -2963,8 +3128,58 @@ impl Peers {
     }
 
     fn say(&mut self, snack: PeersSnack) {
+        // A snackbar saying the row stays never shows with a list on show
+        // that lacks it, and nothing takes its place (§5.7)
+        // (`a_failed_removal_with_its_row_dropped_before_any_render_shows_no_snackbar`,
+        // `a_superseded_removal_with_its_row_dropped_before_any_render_shows_no_snackbar`).
+        if let Some(gone) = self.no_room_for(&snack) {
+            self.snack = None;
+            if let NoRoom::RowGone(row) = gone {
+                self.mark_taken(row);
+            }
+            return;
+        }
         self.snack = Some(snack);
         self.snacks = crate::mark::next_mark();
+        self.snack_taken = None;
+    }
+
+    /// Whether a `RemoveFailed` or `RemoveSuperseded`, which says its row
+    /// stays in the list, has no list on show with that row (§5.7)
+    /// (`a_failed_read_takes_a_failed_removals_snackbar_away`). `None`
+    /// for any other snackbar, or a list that has the row.
+    fn no_room_for(&self, snack: &PeersSnack) -> Option<NoRoom> {
+        let (PeersSnack::RemoveFailed { address } | PeersSnack::RemoveSuperseded { address }) =
+            snack
+        else {
+            return None;
+        };
+        match self.list.as_ref() {
+            None => Some(NoRoom::NoList),
+            Some(list) => (!listed(list, address)).then(|| NoRoom::RowGone(address.clone())),
+        }
+    }
+
+    /// A read dropped the row the snackbar on show says stays, or failed
+    /// and left no list on show: the snackbar goes, with no new mark, so
+    /// the view hides it, and nothing takes its place (§5.7)
+    /// (`a_failed_removals_snackbar_goes_with_its_row`,
+    /// `a_superseded_removals_snackbar_goes_with_its_row`,
+    /// `a_failed_read_takes_a_failed_removals_snackbar_away`).
+    fn take_snack_without_row(&mut self) -> bool {
+        let Some(gone) = self.snack.as_ref().and_then(|s| self.no_room_for(s)) else {
+            return false;
+        };
+        self.snack = None;
+        if let NoRoom::RowGone(row) = gone {
+            self.mark_taken(row);
+        }
+        true
+    }
+
+    fn mark_taken(&mut self, row: String) {
+        self.snack_taken = Some(row);
+        self.snack_takens = crate::mark::next_mark();
     }
 
     /// Whether the snackbar on show is the unknown change's own line.
@@ -3066,8 +3281,9 @@ impl Peers {
     }
 
     /// `ask_focus` for a target the app chose rather than the row the
-    /// person acted on: the next row after a Remove, a closed snackbar's
-    /// row menu.
+    /// person acted on: an Undo not made's, as after its Remove; a closed
+    /// snackbar's row menu. A removal's own answer asks none
+    /// (`removal_lands`).
     fn place_focus(&mut self, focus: PeersFocus) {
         let asked = self.focuses;
         self.ask_focus(focus);
@@ -3188,6 +3404,26 @@ impl Peers {
             }
             _ => false,
         }
+    }
+
+    /// Whether the last row's own read back ([`Peers::read_back`]) is a
+    /// `RemoveFailed` or `RemoveSuperseded` sending focus to its row's
+    /// menu, which a read since no longer lists: `PeerRowGoneAfterAct` is
+    /// announced before focus moves to the row's drawn neighbour (§8's
+    /// first row-gone row). Judged on the list now, so it holds for each
+    /// read of it (`a_failed_removals_row_a_read_drops_is_gone_after_act`,
+    /// `a_superseded_removals_row_a_later_read_drops_is_gone_after_act`,
+    /// `a_failed_removals_row_still_listed_is_not_gone`,
+    /// `a_removal_dones_next_row_a_read_drops_is_not_gone_after_act`,
+    /// `a_removal_unknown_read_again_with_its_row_then_dropped_is_gone_after_act`,
+    /// `a_removal_unknown_read_again_without_its_row_is_as_remove_done`).
+    #[must_use]
+    pub fn read_back_row_gone(&self) -> bool {
+        self.read_back_by == FocusBy::Act
+            && match (self.read_back.as_ref(), self.list.as_ref()) {
+                (Some(back), Some(list)) => !listed(list, &back.row),
+                _ => false,
+            }
     }
 
     // --- what a view reads -------------------------------------------
@@ -3340,6 +3576,15 @@ impl Peers {
         (self.snack.as_ref(), self.snacks)
     }
 
+    /// The row whose `RemoveFailed` or `RemoveSuperseded` snackbar a read
+    /// took away with that row, or kept from showing, and a mark renewed
+    /// with each; `None` once another snackbar is said. Focus on that
+    /// snackbar's Try again goes as §8's first row-gone row for the row.
+    #[must_use]
+    pub fn snack_taken(&self) -> (Option<&str>, u64) {
+        (self.snack_taken.as_deref(), self.snack_takens)
+    }
+
     /// The last row's own read back that left focus to the view, on what
     /// is drawn now, and a mark renewed with each.
     #[must_use]
@@ -3347,6 +3592,7 @@ impl Peers {
         let back = self.read_back.as_ref().map(|b| RowReadBack {
             row: b.row.clone(),
             focus: self.drawn_focus(&b.focus),
+            snack: b.snack,
         });
         (back, self.read_backs)
     }
