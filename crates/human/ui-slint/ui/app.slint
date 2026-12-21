@@ -2622,6 +2622,7 @@ component NoticeCard inherits Rectangle {
         spacing: 8px;
         Text {
             text: root.message;
+            min-width: 0px;
             color: Palette.notice-text;
             wrap: word-wrap;
             min-height: self.preferred-height;
@@ -4450,6 +4451,7 @@ component IdentityScreen inherits FocusScope {
                     }
                     Text {
                         text: item;
+                        min-width: 0px;
                         font-size: Type.body-medium;
                         color: Palette.on-surface;
                         wrap: word-wrap;
@@ -10719,7 +10721,7 @@ export component AppWindow inherits Window {
                         width: 1px;
                         height: 1px;
                         clip: true;
-                        Text {
+                        messages-heading-text := Text {
                             text: root.messages-heading;
                             accessible-role: text;
                             accessible-label: Drawn.spoken(self.text);
@@ -14602,6 +14604,7 @@ export component AppWindow inherits Window {
                             spacing: 8px;
                             for line in root.migrated-lines: Text {
                                 text: line;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface;
                                 wrap: word-wrap;
@@ -14612,6 +14615,7 @@ export component AppWindow inherits Window {
                             }
                             Text {
                                 text: root.migrated-why;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 wrap: word-wrap;
@@ -14622,6 +14626,7 @@ export component AppWindow inherits Window {
                             }
                             Text {
                                 text: root.migrated-kept-what;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 wrap: word-wrap;
@@ -15583,6 +15588,7 @@ export component RefusalWindow inherits Window {
                             spacing: 8px;
                             if root.dialog-lead != "": Text {
                                 text: root.dialog-lead;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface;
                                 wrap: word-wrap;
@@ -15602,6 +15608,7 @@ export component RefusalWindow inherits Window {
                                 }
                                 Text {
                                     text: item;
+                                    min-width: 0px;
                                     font-size: Type.body-medium;
                                     color: Palette.on-surface;
                                     wrap: word-wrap;
@@ -15612,6 +15619,7 @@ export component RefusalWindow inherits Window {
                             }
                             if root.dialog-note-a != "": Text {
                                 text: root.dialog-note-a;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 wrap: word-wrap;
@@ -15621,6 +15629,7 @@ export component RefusalWindow inherits Window {
                             }
                             if root.dialog-note-b != "": Text {
                                 text: root.dialog-note-b;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 wrap: word-wrap;

@@ -3482,3 +3482,120 @@ fn a_kept_models_older_switch_snackbar_is_not_announced_again() {
     view.render(&kept);
     assert_eq!(slots(&view), heard, "the kept snackbar is not said again");
 }
+
+// --- A narrow window (360 px), the longest names ------------------------
+
+/// A made-up name whose surname is one word of 35 letters,
+/// longer than a 360 px row is wide at the list's text size.
+fn long_name(tag: &str) -> String {
+    format!("Annika Vastrikivimaanlahdenpohjoisrantalai{tag}")
+}
+
+/// [`held`] with every name and alias long, and unread and not-sent on
+/// every row.
+fn long_held(tags: &[&str]) -> Vec<HeldIdentity> {
+    held(tags)
+        .into_iter()
+        .zip(tags)
+        .map(|(h, tag)| HeldIdentity {
+            card_name: Some(long_name(tag)),
+            alias: format!("alias_of_the_identity_used_for_the_release_working_group_{tag}"),
+            unread: 12,
+            not_sent: true,
+            ..h
+        })
+        .collect()
+}
+
+/// Every surface the identities draw, at 360 px in both directions, with
+/// [`long_held`]'s names, shown at 360 px and at 1000 px then narrowed:
+/// the chats bar's switch and the switcher over it, the as-line above the
+/// composer and its Try again, Your identities, an identity's page and
+/// its overflow menu, and the remove dialog naming the identity. Nothing
+/// lies outside the window (`common::outside_the_window`). Before the fix
+/// the switcher failed, its body 363 px in a 360 px window: a row's state
+/// line names the identity, and the long surname was its least width.
+/// Mutation (as run): `IdSwitcherRow`'s state Text without its
+/// `min-width: 0px` fails it the same.
+#[test]
+fn the_identities_surfaces_stay_inside_a_narrow_window() {
+    for rtl in [false, true] {
+        for from in [360.0, 1000.0] {
+            let at = |what: &str| format!("{what} from {from}, rtl {rtl}");
+            let (mut model, conversation) = model_with(&["a", "b"]);
+            let mut identities = long_held(&["a", "b"]);
+            identities[1].state = IdentityState::NotHidden;
+            hold(&mut model, identities);
+            let mut view = view(from);
+            view.window().set_rtl(rtl);
+            turn(&mut view, &mut model);
+            common::set_width(view.window(), 360.0);
+            turn(&mut view, &mut model);
+            assert!(view.window().get_id_switch().shown, "control: the switch");
+            common::assert_inside(view.window(), 360.0, &at("Chats with the switch"));
+
+            let switch = view.window().get_id_switch().accessible.to_string();
+            one(&view, &switch).invoke_accessible_default_action();
+            turn(&mut view, &mut model);
+            assert!(
+                view.window().get_id_switcher().open,
+                "control: the switcher"
+            );
+            common::assert_inside(view.window(), 360.0, &at("the switcher"));
+            press(&view, Key::Escape);
+            turn(&mut view, &mut model);
+
+            view.select(conversation.clone());
+            turn(&mut view, &mut model);
+            assert!(
+                view.window().get_id_composer().shown,
+                "control: the as-line"
+            );
+            common::assert_inside(view.window(), 360.0, &at("the as-line"));
+            let mut identities = long_held(&["a", "b"]);
+            identities[0].state = IdentityState::NotHidden;
+            hold(&mut model, identities);
+            turn(&mut view, &mut model);
+            assert!(
+                !view.window().get_id_composer().try_again.is_empty(),
+                "control: Try again on the line"
+            );
+            common::assert_inside(view.window(), 360.0, &at("the as-line's Try again"));
+        }
+
+        for from in [360.0, 1000.0] {
+            let at = |what: &str| format!("{what} from {from}, rtl {rtl}");
+            let (mut model, _) = model_with(&["a", "b", "c"]);
+            hold(&mut model, long_held(&["a", "b", "c"]));
+            model.identities_mut().set_adds(true);
+            model.identities_mut().set_changes(true);
+            let mut view = view(from);
+            view.window().set_rtl(rtl);
+            turn(&mut view, &mut model);
+            model
+                .identities_mut()
+                .act(IdentityIntent::OpenIdentities, false);
+            turn(&mut view, &mut model);
+            turn(&mut view, &mut model);
+            common::set_size(view.window(), 360.0, 2000.0);
+            turn(&mut view, &mut model);
+            assert!(list_drawn(&view), "control: Your identities");
+            common::assert_inside(view.window(), 360.0, &at("Your identities"));
+
+            model
+                .identities_mut()
+                .act(IdentityIntent::OpenRow(key("c")), false);
+            turn(&mut view, &mut model);
+            turn(&mut view, &mut model);
+            settle_focus();
+            assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+            common::assert_inside(view.window(), 360.0, &at("an identity's page"));
+            open_overflow(&view);
+            common::assert_inside(view.window(), 360.0, &at("its overflow menu"));
+            press(&view, Key::Escape);
+            settle_focus();
+            open_remove(&mut view, &mut model, "c");
+            common::assert_inside(view.window(), 360.0, &at("the remove dialog"));
+        }
+    }
+}

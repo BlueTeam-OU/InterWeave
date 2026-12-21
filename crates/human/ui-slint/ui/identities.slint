@@ -782,6 +782,9 @@ component IdSwitcherRow inherits FocusScope {
                 font-size: root.look.body-small;
                 color: root.look.on-surface-variant;
                 wrap: word-wrap;
+                // The state names the identity, whose name may be one word
+                // wider than the sheet.
+                min-width: 0px;
                 min-height: self.preferred-height;
                 horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                 accessible-role: none;

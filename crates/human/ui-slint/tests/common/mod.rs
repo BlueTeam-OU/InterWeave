@@ -337,3 +337,81 @@ pub(crate) fn assert_tab_order_unmirrored(ltr: &TabWalk, rtl: &TabWalk, expected
         at += found + 1;
     }
 }
+
+/// Every element of the window with a size lies inside it, in a narrow
+/// window: a `wrap: word-wrap` Text's implicit minimum width is its
+/// LONGEST WORD, and a peer's 52-character `PeerId` is one word, so a
+/// column holding such a Text widened past the window and cut its Name
+/// field and route lines at the right edge. The word-wrapped Texts take
+/// `min-width: 0px` (see `ui/app.slint`); a `char-wrap` Text keeps no
+/// lower bound of its own (i-slint-core 1.18 `items/text.rs`). The only
+/// elements excused are what is drawn nowhere (opacity 0, a resting focus
+/// ring), and the 1 px screen-reader points named below.
+/// Mutation: remove the contact page's route title's `min-width: 0px`
+/// (its `DirectTitle` holds the whole `PeerId`) and cards.rs'
+/// `the_contact_page_stays_inside_a_narrow_window` fails.
+pub(crate) fn outside_the_window(root: &impl ElementRoot, width: f32) -> Vec<String> {
+    let mut offenders = Vec::new();
+    for e in ElementQuery::from_root(root).find_all() {
+        let edges = Edges::of(&e);
+        if e.size().width <= 0.0 || e.size().height <= 0.0 {
+            continue;
+        }
+        // Drawn nowhere: a focus ring while focus is not the keyboard's
+        // (`FocusRing`'s opacity). Its 5 px reach past a control near the
+        // window's edge is a placement question, not a column laid out
+        // too wide, and is not judged here (the Chats bar's edge buttons
+        // reach 1 px past the window, a known gap; `ring_cut` checks
+        // Flickables only).
+        if e.computed_opacity() <= 0.0 {
+            continue;
+        }
+        // The two live-region Texts and the message list's heading sit in
+        // a 1 px clipped Rectangle: deliberately a point, drawn nowhere
+        // and kept in the accessibility tree for a screen reader
+        // (`ui/app.slint`, `announce-a`, `messages-heading-text`).
+        if e.id().is_some_and(|id| {
+            id.ends_with("::announce-a")
+                || id.ends_with("::announce-b")
+                || id.ends_with("::messages-heading-text")
+        }) {
+            continue;
+        }
+        if edges.left < -0.5 || edges.right > width + 0.5 {
+            offenders.push(format!(
+                "{} id {:?} label {:?}: left {} right {} (window {width})",
+                e.type_name().unwrap_or_default(),
+                e.id(),
+                e.accessible_label(),
+                edges.left,
+                edges.right,
+            ));
+        }
+    }
+    offenders
+}
+
+/// Sizes the window `width` wide and 900 tall, and lays it out again.
+pub(crate) fn set_width(root: &impl slint::ComponentHandle, width: f32) {
+    set_size(root, width, 900.0);
+}
+
+/// Sizes the window, and lays it out again. A page checked whole wants a
+/// window taller than it: the testing tree leaves out what a Flickable
+/// clips, so what is scrolled out of view is checked by no one.
+pub(crate) fn set_size(root: &impl slint::ComponentHandle, width: f32, height: f32) {
+    root.window()
+        .set_size(slint::LogicalSize::new(width, height));
+    slint::platform::update_timers_and_animations();
+}
+
+/// Fails naming every element [`outside_the_window`] finds.
+pub(crate) fn assert_inside(root: &impl ElementRoot, width: f32, what: &str) {
+    let offenders = outside_the_window(root, width);
+    assert!(
+        offenders.is_empty(),
+        "{what} at {width}: {} outside:\n{}",
+        offenders.len(),
+        offenders.join("\n")
+    );
+}
