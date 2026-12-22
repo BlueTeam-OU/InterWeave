@@ -4821,7 +4821,8 @@ add-a-peer design's held controls (2026-12-22, OBSERVATION
 01a29e05-2dde; architect-cto's DECISION of the same day): on Linux a
 control the client marks disabled was reported over AT-SPI with the
 Enabled and Sensitive states, as a usable one is, so a screen reader
-was told of a held or disabled button only by its label's words. The
+was told of a held or disabled button only by what words the screen
+gave it, where it gave any. The
 cause is the toolkit's adapter, not the client's, and architect-cto
 read it in the pinned source: `accesskit_atspi_common` 0.19.1's state
 mapping withheld the two states only from a disabled node whose role
@@ -4847,18 +4848,33 @@ rows and its advisory check would be bought against a dependency
 update. A changed role is refused as well: a button declared a menu
 item check box to borrow the read-only branch would tell a screen
 reader a role the control does not have. The design is not changed to
-fit the defect: the add-a-peer design's "read as unavailable (AT-SPI)"
-clauses and every other acceptance row that asks for that state over
-AT-SPI, the identity screens' disabled Continue included, stand as
-written, and are CARRIED to the owner's release gate, by name, as not
-met on Linux and toolkit-limited, until the bump lands; the label's
-words (`RemoveWaiting`, `AddWaitingOther`, the held labels) carry the
-state meanwhile, and a press on such a control is refused, which the
-case proves. The case pins what the adapter reports today
+fit the defect: the add-a-peer design's rows that ask for that state
+over AT-SPI stand as written, and are CARRIED to the owner's release
+gate, by name, as not met on Linux and toolkit-limited, until the bump
+lands: **§8 item 10's held Add, Scan and Open or Paste an image "read
+as unavailable (AT-SPI)", and the focus table's row of a menu opened
+while a change awaits its answer, its Remove read "unavailable" by a
+screen reader on the desktop**. No other design names AT-SPI for this
+state; the identity screens' disabled Continue is not among the
+carried rows, since the desktop client does not show those screens
+and their own check is already recorded as blocked on that. What
+tells the state meanwhile is not the same on every held control:
+Remove's label reads `RemoveWaiting`; the add page's held controls
+keep their own labels, and the page's `AddWaitingOther` line says the
+wait; a snackbar's held Undo or Try again has no words for it, being
+marked by dimming alone, so a screen reader is told nothing of that
+hold. A press on any of them is refused, which the case proves for
+the ones it reaches. The case pins what the adapter reports today
 (`tests/desktop-e2e/tests/human_app/peers_held.rs`,
 `read_usable_though_held`, 3ded55574 on rust-ui-dev's branch, not yet
 on main as this is written), so the bump fails it and whoever lands
-the bump turns it to assert the state's absence. Not measured: a
+the bump turns it to assert the state's absence. The bump carries the
+fix only if its lock reaches `accesskit_atspi_common` 0.21.0 or later:
+Slint 1.19.1 accepts any `accesskit_winit` 0.34, and an early one
+names `accesskit_unix` 0.23.0 and through it 0.20.0, which lacks the
+fix. How the versions were read: the 0.19.1 and 0.38.0 sources from
+the lock's registry copy, and the 0.20.0, 0.21.0 and 0.21.2 sources
+with 0.21.2's changelog from the registry's tarballs. Not measured: a
 screen reader's own speech, and the Windows and macOS adapters. The
 carry ends when the bump is on main and the case reads the state
 absent; architect-cto rules again, on a vendored `accesskit_atspi_common`
