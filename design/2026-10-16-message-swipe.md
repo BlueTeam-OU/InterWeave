@@ -554,8 +554,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     it. That includes another action's result or refusal, and also a
     result no person asked for, such as one of the person's own card
     rows being withdrawn when a newer card replaces it. The row then
-    comes to rest early, in its true state. The row then springs back to rest. A refusal
-    or another result springs it back at once. With no answer, the row
+    springs back to rest, in its true state. A refusal or another
+    result springs it back at once. With no answer, the row
     starts to spring back no sooner than 1.5 s and no later than 2 s
     after the commit. The row is drawn in whatever state the facade
     reports by then. It is still pending in the transport, so it may
@@ -592,32 +592,32 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       or result of its own. The first Cancel's answer is the one answer
       for both.
     - By swipe, the row slides out again and holds its space, as for a
-      first Cancel. This hold has the same end as the first hold: the
-      first Cancel's answer, another result, or the bound counted from
-      this second commit. From the menu, nothing changes until the
-      answer comes, as for a first Cancel chosen from the menu.
+      first Cancel. This hold ends as the first hold does: at the
+      first Cancel's answer, at another result, or at the bound,
+      counted from this second commit. From the menu, nothing changes
+      until the answer comes, as for a first Cancel chosen from the menu.
     - Why Cancel stays offered: a second Cancel gives the same feedback
       as a first, and a Cancel of the row really is still waiting, so
       the hold tells the truth. Removing Cancel would take an action off
       the row with nothing to say why, and a left swipe would then do
       nothing. This is not like Dismiss while a Keep is on its way
-      (below): that Dismiss would undo what the person just asked for,
-      but a second Cancel asks for the same thing again. This is a
-      heuristic judgement (consistency, and visibility of system
-      status), not tested with people.
+      (the point "Dismiss is session-only", below): that Dismiss would
+      undo what the person just asked for, but a second Cancel asks for
+      the same thing again. This is a heuristic judgement (consistency,
+      and visibility of system status), not tested with people.
   - **Retry while a Cancel of the same row waits.** Retry stays offered
     and is sent. Commands are carried out in the order they were sent,
-    so the Cancel is answered first. On a success, the row is
-    cancelled, and its result is shown as for any Cancel; the Retry
-    then finds no row and shows nothing. The Cancel was asked first,
-    so it stands. The Cancel snackbar's Undo puts the message back and
-    sends it again, so that Undo is the way back. If the Cancel is
-    refused (storage), the row stays pending, and the Retry acts as any
-    Retry does (read from the code, not run). This is a hypothesis: a
-    person who chose Retry after a Cancel takes the "Sending canceled"
-    result and its Undo as the answer. A person who is seen to expect
-    the send would disprove it.
-  - **A commit that raises no answer** waits the whole bound before the
+    so the Cancel is answered first. If the Cancel succeeds, the row
+    is cancelled, and the Cancel's result is shown as for any Cancel.
+    The Retry then finds no row and shows nothing. The Cancel was
+    asked first, so the Cancel stands. The Cancel snackbar's Undo puts
+    the message back and sends it again, so the Undo is the way back.
+    If the Cancel is refused (storage), the row stays pending, and the
+    Retry acts as any Retry does (read from the code, not run). This is
+    a hypothesis: a person who chose Retry after a Cancel accepts the
+    Cancel's result, with its Undo, as the answer. It is disproved if a
+    person is seen to expect the message to be sent.
+  - **A commit that brings no answer** waits the whole bound before the
     row springs back, because nothing else ends the hold. Three cases
     are known: a second Cancel (above); a Cancel the client refuses
     because too many Cancels are already waiting; and a row that stopped
@@ -1027,17 +1027,17 @@ passed.
     In the app-core tests, with the first Cancel's answer held back:
     - a second Cancel of the same row sends nothing more, and shows no
       snackbar, announcement or result of its own. The first Cancel's
-      success then shows its one snackbar, with its Undo (§8, a second
-      Cancel);
+      success then shows its one snackbar, with its Undo (§8, "A
+      second Cancel while the first waits");
     - a Retry of that row is sent. The Cancel is answered first and
-      shows its snackbar, and the Retry shows nothing (§8, Retry while a
-      Cancel waits).
+      shows its snackbar, and the Retry shows nothing (§8, "Retry
+      while a Cancel of the same row waits").
     `a_second_cancel_while_the_first_waits_sends_nothing_and_shows_nothing`
     and `a_retry_while_a_cancel_waits_is_sent_and_finds_the_row_cancelled`,
     in `crates/human/app-core/tests/root.rs`, check these two. They are
-    in the same commit, also not on main yet. Not checked yet: what a
-    second Cancel by touch swipe looks like (the row slides out and holds
-    again), which needs a view test or a device run.
+    in commit 508eb7c69 too, and are not on main yet. Not checked yet:
+    what a second Cancel by touch swipe looks like (the row slides out
+    and holds again), which needs a view test or a device run.
 20. With a store that refuses writes (in the app-core or ui-model tests,
     and on a device if a test build can make storage refuse):
     - a refused Cancel shows no snackbar, and the storage notice shows.
