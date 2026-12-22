@@ -590,10 +590,14 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       swipe and from its menu, whether it slid out and sprang back or
       never slid because its first Cancel was chosen from the menu.
       This was read from the code at commit 508eb7c69: the model's
-      `offers` check lets a second Cancel through from any source, and
-      only the in-flight check after it drops the command. No view test
-      checks the menu. A second Cancel is the same Cancel as the first,
-      not a new one: nothing more is sent, and it brings no snackbar,
+      `offers` check lets a second Cancel through from any source. Two
+      checks after it drop the command, in this order: the count of
+      Cancels in flight, the first included, which refuses it as too
+      many (logged, as for a first Cancel) when that count is at its
+      limit; else the in-flight check, which drops it as a duplicate.
+      Either way the person sees the same thing: nothing sent and no
+      result. No view test checks the menu. A second Cancel is the
+      same Cancel as the first, not a new one: nothing more is sent, and it brings no snackbar,
       announcement or result of its own. The first Cancel's answer is
       the one answer for both.
     - By swipe, the row slides out again and holds its space, as for a
