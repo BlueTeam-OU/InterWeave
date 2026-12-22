@@ -111,9 +111,13 @@ async fn the_answer_hold_is_read_from_the_environment() {
 /// the exception, as `set_var` is `unsafe` in edition 2024.
 #[allow(unsafe_code)]
 fn set_env(value: &std::ffi::OsStr) {
-    // SAFETY: this binary has one test, and nothing here has started a
-    // thread of its own: the harness thread running the test is the only
-    // one that reads or writes the environment.
+    // SAFETY: no other thread of this process reads or writes the
+    // environment while this runs. This binary has one test, on a
+    // current-thread runtime. The second call comes after a facade side
+    // has run, and the threads such a side can start (transport-client's
+    // `admin-slot-release` and `close-deadline`, on a connection that
+    // ends without a completed close or at a final close) read no
+    // environment.
     unsafe {
         std::env::set_var(PEERS_ANSWER_HOLD_FILE_VARIABLE, value);
     }
