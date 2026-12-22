@@ -104,6 +104,38 @@ pub(super) struct Summaries {
     /// re-base starts
     /// it empty, and the caller applies its set-aside rows again.
     set_aside: BTreeMap<ConversationKey, u64>,
+    /// Per listed conversation, the ask for its newest stored row after
+    /// the summary's `newest` row left the store: one record per
+    /// conversation, a later ask replacing an earlier (so no larger than
+    /// the summaries,
+    /// `newest_asks_are_bounded_by_the_listed_conversations`, below).
+    /// It leaves with its answer or failure, with a newer row that
+    /// replaces `newest` ([`Self::arrived`]), and at a re-base, which
+    /// starts it empty: an answer from before the re-base finds no record
+    /// and changes nothing.
+    newest_asks: BTreeMap<ConversationKey, PendingNewest>,
+}
+
+/// An ask for a conversation's newest stored row, as the summaries keep it.
+#[derive(Debug)]
+struct PendingNewest {
+    /// The ask's [`NewestAsk::seq`].
+    seq: u64,
+    /// The row of the summary's `newest` that left the store.
+    left: ItemKey,
+    /// Whether [`UiModel::take_newest_asks`] has handed it out.
+    taken: bool,
+}
+
+/// What the model asks the store: the newest unread or kept row it holds
+/// of `conversation`, since the one the summary names left it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct NewestAsk {
+    /// The conversation.
+    pub conversation: ConversationKey,
+    /// Which ask this is: an answer counts only for the latest ask of its
+    /// conversation, never one a later ask replaced.
+    pub seq: u64,
 }
 
 impl Summaries {
@@ -119,6 +151,7 @@ impl Summaries {
             hidden: BTreeMap::new(),
             dismissed: BTreeMap::new(),
             set_aside: BTreeMap::new(),
+            newest_asks: BTreeMap::new(),
         }
     }
 
@@ -232,11 +265,53 @@ impl Summaries {
         {
             summary.newest = Some(newest);
             self.dismissed.remove(conversation);
+            self.newest_asks.remove(conversation);
         }
     }
 
+    /// The message held as `item` was kept, as `kept`'s row: a stored row
+    /// of its own now, in the table the unread row it was read from left.
+    /// It is the conversation's newest stored row when nothing newer is
+    /// stored, so the summary previews it from here on, whatever the
+    /// store's answer to an ask for the newest said before the Keep
+    /// (`a_kept_newest_is_the_row_once_the_stored_answer_is_older`); a Hide
+    /// of the message that stands stays on the row that replaces it.
+    pub(super) fn kept_as_newest(
+        &mut self,
+        conversation: &ConversationKey,
+        item: ItemKey,
+        kept: NewestRow,
+    ) {
+        let Some(summary) = self.by.get_mut(conversation) else {
+            return;
+        };
+        if summary
+            .newest
+            .as_ref()
+            .is_some_and(|n| n.received_at > kept.received_at)
+        {
+            return;
+        }
+        let new_key = kept.last().key;
+        summary.newest = Some(kept);
+        self.newest_asks.remove(conversation);
+        if self.dismissed.get(conversation) == Some(&item) {
+            self.dismissed.insert(conversation.clone(), new_key);
+        }
+    }
+
+    /// Whether `row` is the newest row these summaries show of
+    /// `conversation`.
+    fn is_newest(&self, conversation: &ConversationKey, row: ItemKey) -> bool {
+        self.by
+            .get(conversation)
+            .and_then(|s| s.newest.as_ref())
+            .is_some_and(|n| n.last().key == row)
+    }
+
     /// An unread row of `conversation` left the unread table: read, or
-    /// resolved.
+    /// resolved. (The caller asks for the newest too, when the row was it:
+    /// [`UiModel::row_left_store`].)
     pub(super) fn left_unread(&mut self, conversation: &ConversationKey) {
         if let Some(summary) = self.by.get_mut(conversation) {
             summary.unread = summary.unread.saturating_sub(1);
@@ -344,6 +419,102 @@ impl NewestRow {
 }
 
 impl UiModel {
+    /// A row of `conversation` left the store (read, resolved while
+    /// unread, or its Keep removed). When it is the row the summary
+    /// previews, the summary names a row the store no longer holds, so the
+    /// store is asked for the newest it holds now
+    /// ([`Self::take_newest_asks`]); until it answers, the stored newest
+    /// stays the preview. Any other row leaves the summary as it is.
+    pub(super) fn row_left_store(&mut self, conversation: &ConversationKey, key: ItemKey) {
+        let Some(windowed) = self.windowed.as_mut() else {
+            return;
+        };
+        if !windowed.is_newest(conversation, key) {
+            return;
+        }
+        self.newest_asked += 1;
+        windowed.newest_asks.insert(
+            conversation.clone(),
+            PendingNewest {
+                seq: self.newest_asked,
+                left: key,
+                taken: false,
+            },
+        );
+    }
+
+    /// What the store is to be asked since the last take: the newest row
+    /// of each conversation whose summary's newest left it. The model
+    /// keeps one record per conversation, a later ask replacing an
+    /// earlier one, so the records -- and the asks one take hands out --
+    /// are no more than the summaries list
+    /// (`newest_asks_are_bounded_by_the_listed_conversations`); an answer
+    /// to a replaced ask is told apart by its number and changes nothing.
+    pub fn take_newest_asks(&mut self) -> Vec<NewestAsk> {
+        let Some(windowed) = self.windowed.as_mut() else {
+            return Vec::new();
+        };
+        windowed
+            .newest_asks
+            .iter_mut()
+            .filter(|(_, p)| !p.taken)
+            .map(|(conversation, pending)| {
+                pending.taken = true;
+                NewestAsk {
+                    conversation: conversation.clone(),
+                    seq: pending.seq,
+                }
+            })
+            .collect()
+    }
+
+    /// The store's answer to `ask`: `newest` is the newest unread or kept
+    /// row it holds of the conversation. It replaces the summary's only
+    /// while `ask` is the latest of its conversation and no row has
+    /// replaced the one that left since; a re-base drops every ask, so an
+    /// answer from before it changes nothing. `None` while the summary
+    /// still counts an unread or kept row keeps the current newest: the
+    /// store holds a row this build cannot show (a damaged card a page set
+    /// aside), listed with the preview the start gave it.
+    pub fn newest_read(&mut self, ask: &NewestAsk, newest: Option<NewestRow>) {
+        let Some(windowed) = self.windowed.as_mut() else {
+            return;
+        };
+        let Some(pending) = windowed
+            .newest_asks
+            .get(&ask.conversation)
+            .filter(|p| p.seq == ask.seq)
+        else {
+            return;
+        };
+        let left = pending.left;
+        windowed.newest_asks.remove(&ask.conversation);
+        if !windowed.is_newest(&ask.conversation, left) {
+            return;
+        }
+        let Some(summary) = windowed.by.get_mut(&ask.conversation) else {
+            return;
+        };
+        if newest.is_none() && (summary.unread > 0 || summary.kept > 0) {
+            return;
+        }
+        summary.newest = newest;
+        windowed.dismissed.remove(&ask.conversation);
+    }
+
+    /// The store could not answer `ask`: the stored newest stays, as it
+    /// did before the ask.
+    pub fn newest_failed(&mut self, ask: &NewestAsk) {
+        if let Some(windowed) = self.windowed.as_mut()
+            && windowed
+                .newest_asks
+                .get(&ask.conversation)
+                .is_some_and(|p| p.seq == ask.seq)
+        {
+            windowed.newest_asks.remove(&ask.conversation);
+        }
+    }
+
     /// The start from the store's summaries rather than every row: the
     /// pending rows, held as at any start, and each conversation's count
     /// and newest row, with the unread table's high-water mark read beside
@@ -814,6 +985,170 @@ mod tests {
             model.windowed.as_ref().expect("windowed").hidden.is_empty(),
             "a re-base that lists nothing drops the mark"
         );
+    }
+
+    /// The ask for a conversation's newest holds one record per listed
+    /// conversation: successive newest rows read of one conversation
+    /// queue one ask, the latest, and a row of a conversation the
+    /// summaries do not list queues none. Mutation: `row_left_store`
+    /// keying the record by the row, or queueing without `is_newest`.
+    #[test]
+    fn newest_asks_are_bounded_by_the_listed_conversations() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 3, Table::Unread, 3, 10, "three")],
+            None,
+        );
+        for (row, at) in [(3_i64, 10_u64), (2, 9), (1, 8)] {
+            // Each left row is the newest at the time: an answer names it.
+            model.row_left_store(&direct(P), ItemKey(Table::Unread, RowId::from_stored(row)));
+            let ask = model.take_newest_asks().pop().expect("an ask");
+            model.newest_read(
+                &ask,
+                Some(NewestRow::message(
+                    Table::Unread,
+                    RowId::from_stored(row - 1),
+                    at - 1,
+                    "older",
+                )),
+            );
+        }
+        // Two leave before any is taken: one record, the later ask.
+        model.row_left_store(&direct(P), ItemKey(Table::Unread, RowId::from_stored(0)));
+        model.row_left_store(&direct(P), ItemKey(Table::Unread, RowId::from_stored(0)));
+        model.row_left_store(&direct(Q), ItemKey(Table::Unread, RowId::from_stored(5)));
+        let windowed = model.windowed.as_ref().expect("windowed");
+        assert_eq!(
+            windowed.newest_asks.len(),
+            1,
+            "one conversation, one record"
+        );
+        assert!(!windowed.newest_asks.contains_key(&direct(Q)), "not listed");
+        assert_eq!(model.take_newest_asks().len(), 1);
+        assert!(model.take_newest_asks().is_empty(), "taken once");
+        model.summaries_listed(Vec::new(), None);
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .expect("windowed")
+                .newest_asks
+                .is_empty(),
+            "a re-base drops the records"
+        );
+    }
+
+    /// A message read, its stored answer older (or none), then kept: the
+    /// kept row is the conversation's newest stored row, so the summary
+    /// names it -- the row would otherwise preview the older row, or lose
+    /// the conversation, once the held item is let go. A Keep of a message
+    /// older than the newest leaves the newest alone. White-box: the kept
+    /// item is held and shown, so no view tells the summary's newest
+    /// apart. Mutations: `kept` not calling `kept_as_newest`;
+    /// `kept_as_newest` not comparing times.
+    #[test]
+    fn a_kept_newest_is_the_row_once_the_stored_answer_is_older() {
+        let held = |r: Received| crate::model::ListedInbound {
+            row: r.row,
+            origin: r.origin,
+            envelope: r.envelope,
+            received_at: r.received_at,
+        };
+        let newest = |m: &UiModel| {
+            m.windowed
+                .as_ref()
+                .expect("windowed")
+                .by
+                .get(&direct(P))
+                .and_then(|s| s.newest.clone())
+                .map(|n| (n.table, n.row, n.preview.shown().into_owned()))
+        };
+        let row = RowId::from_stored;
+        for answer in [
+            Some(NewestRow::message(Table::Unread, row(1), 1, "older")),
+            None,
+        ] {
+            let mut model = UiModel::new();
+            model.started(
+                Vec::new(),
+                vec![summary(P, 2, Table::Unread, 2, 2, "newer")],
+                None,
+            );
+            model.unread_listed(vec![
+                held(received(1, P, 1, "older")),
+                held(received(2, P, 2, "newer")),
+            ]);
+            model.read(row(2));
+            let ask = model.take_newest_asks().pop().expect("an ask");
+            model.newest_read(&ask, answer.clone());
+            model.read(row(1));
+            model.kept(ItemKey(Table::Unread, row(2)), row(20));
+            assert_eq!(
+                newest(&model),
+                Some((Table::Kept, row(20), "newer".to_owned())),
+                "{answer:?}: the kept row"
+            );
+            assert!(model.take_newest_asks().is_empty());
+        }
+        // A Keep of a message older than the newest stored row changes
+        // nothing.
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 2, Table::Unread, 2, 2, "newer")],
+            None,
+        );
+        model.unread_listed(vec![held(received(1, P, 1, "older"))]);
+        model.read(row(1));
+        model.kept(ItemKey(Table::Unread, row(1)), row(10));
+        assert_eq!(
+            newest(&model),
+            Some((Table::Unread, row(2), "newer".to_owned()))
+        );
+    }
+
+    /// An answer to an older ask changes nothing once a newer ask of the
+    /// conversation is out: the arrival of a newer row cleared the first,
+    /// the row's own leaving made the second. White-box, because a public
+    /// path to two asks of one conversation passes through a held row that
+    /// the windowed arrival does not make. Mutation: `newest_read` not
+    /// comparing `ask.seq` with the record's.
+    #[test]
+    fn an_older_asks_answer_after_a_newer_ask_changes_nothing() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 3, Table::Unread, 3, 10, "three")],
+            None,
+        );
+        let row = |n: i64| ItemKey(Table::Unread, RowId::from_stored(n));
+        model.row_left_store(&direct(P), row(3));
+        let first = model.take_newest_asks().pop().expect("an ask");
+        model.windowed.as_mut().expect("windowed").arrived(
+            &direct(P),
+            NewestRow::received(RowId::from_stored(4), 11, "four"),
+        );
+        model.row_left_store(&direct(P), row(4));
+        let second = model.take_newest_asks().pop().expect("an ask");
+        assert_ne!(first.seq, second.seq);
+        let older = NewestRow::message(Table::Unread, RowId::from_stored(1), 1, "one");
+        model.newest_read(&first, Some(older.clone()));
+        let newest = |m: &UiModel| {
+            m.windowed
+                .as_ref()
+                .expect("windowed")
+                .by
+                .get(&direct(P))
+                .and_then(|s| s.newest.clone())
+        };
+        assert_eq!(
+            newest(&model).map(|n| n.row),
+            Some(RowId::from_stored(4)),
+            "the first's answer is ignored"
+        );
+        model.newest_read(&second, Some(older.clone()));
+        assert_eq!(newest(&model), Some(older), "the latest's answer counts");
     }
 
     /// The dismissed marks hold only a listed conversation's newest row: a
