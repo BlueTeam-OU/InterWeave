@@ -900,16 +900,32 @@ export { Layers } from "identities.slint";
 global Reveal {
     // The scroll that shows an item from its top: the item's top `y`
     // within the list's view, `h` its height, a view `view` tall over
-    // content `content` tall at scroll `at` (a negative y). Unchanged for
-    // an item that fits the view, which the toolkit reveals. Focus that
-    // came by TAB (`keyed`) is shown from the item's top even when part of
-    // the item is in view, since the person reads on from there; a press
+    // content `content` tall at scroll `at` (a negative y). An item that
+    // fits the view is the toolkit's to reveal, unchanged here when
+    // pressed and given its ring's room when reached by TAB (`room`). A
+    // taller one reached by TAB (`keyed`) is shown from its top even when
+    // part of it is in view, since the person reads on from there; a press
     // on the part in view leaves the list where it is, so the item does
     // not move from under the finger
     // (`tab_onto_a_tall_message_in_view_in_part_shows_its_top`).
     public pure function tall(at: length, y: length, h: length, view: length, content: length, keyed: bool) -> length {
-        if (h <= view || (!keyed && y < view && y + h > 0px)) { return at; }
+        if (h <= view) { return keyed ? Reveal.room(at, y, h, view, content) : at; }
+        if (!keyed && y < view && y + h > 0px) { return at; }
         max(min(0px, view - content), min(0px, at - y))
+    }
+    // The scroll that shows an item with its ring's reach of room on
+    // either side, from the same `at`, `y`, `h`, `view` and `content`
+    // as `tall`; unchanged for one that has it. The toolkit's own reveal,
+    // which runs after the item's focus-gained, stops at the item's edge,
+    // where the scroll cut its ring by the reach (j334; narrow.rs walks
+    // every scroll Tab moves, 900 and 560 px tall). Where both sides
+    // cannot have it, the top does, where the item is read from; the
+    // scroll's ends bound it, so the content's padding gives the first
+    // and the last item theirs.
+    public pure function room(at: length, y: length, h: length, view: length, content: length) -> length {
+        let low = max(min(0px, view - content), at - max(0px, y + h + FocusMode.ring-reach - view));
+        let top = y + low - at;
+        top < FocusMode.ring-reach ? min(0px, low - top + FocusMode.ring-reach) : low
     }
 }
 
@@ -2735,7 +2751,12 @@ component IdentityStop inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
+        root.gained();
     }
+    // Focus arrived, before the toolkit scrolls the stop into view:
+    // where its scroll gives its ring room (`Reveal.room`).
+    // `focus-taken` comes of a change handler, after that scroll.
+    callback gained();
     in property <string> label;
     in property <bool> enabled-action: true;
     in property <length> radius: 4px;
@@ -2839,9 +2860,20 @@ component IdentityScreen inherits FocusScope {
     // The page's area ends 12 px above the snackbar while it shows; when
     // Copy PeerId, at `top` and `height` in the window, would then sit
     // past either end, the area scrolls just far enough to show it whole.
+    // A stop in the page's scroll took focus with its ring drawn: at
+    // `top` and `height` in the window, it is shown with its ring's
+    // reach of room, before the toolkit's own reveal (`Reveal.room`). A
+    // press leaves the page where it is, as the conversation's list does.
+    function ring-room(top: length, height: length) {
+        if (!FocusMode.keyboard) { return; }
+        page-flick.content-y = Reveal.room(page-flick.content-y, top - page-flick.absolute-position.y,
+            height, page-flick.height, page-flick.content-height);
+    }
+    // The area's ends are the scroll's less the ring's reach it
+    // overhangs by.
     function keep-in-view(top: length, height: length) {
-        let below = top + height - (page-flick.absolute-position.y + page-flick.height);
-        let above = page-flick.absolute-position.y - top;
+        let below = top + height - (page-flick.absolute-position.y + page-flick.height - FocusMode.ring-reach);
+        let above = page-flick.absolute-position.y + FocusMode.ring-reach - top;
         if (below > 0) {
             page-flick.content-y = max(page-flick.height - page-flick.content-height, page-flick.content-y - below);
         } else if (above > 0) {
@@ -3657,24 +3689,27 @@ component IdentityScreen inherits FocusScope {
             }
         }
         }
-        // The page's scroll reaches a ring's reach past the layout's 16 px
-        // on each side and pads its content back by as much: what it shows
-        // keeps the 16 px, and a ring at either side is drawn whole rather
-        // than clipped by the scroll (j332, as the refusal screen in j83).
+        // The page's scroll reaches a ring's reach past its place on every
+        // side -- the layout's 16 px at the sides, its 12 px gaps above
+        // and below -- and pads its content back by as much: what it
+        // shows at rest is where it was, and a ring at any edge, the first
+        // stop's at the top included, is drawn whole rather than clipped
+        // by the scroll (j332 and j334, as the refusal screen in j83).
         Rectangle {
         vertical-stretch: 1;
-        // As tall as its content asks, as the scroll in the layout was: a
-        // plain Rectangle asks nothing, and the picker below then took
-        // half the scroll's height (trace.rs' held-check cases).
-        preferred-height: content.preferred-height;
+        // As tall as its content asks, less the padding that overhangs,
+        // as the scroll in the layout was: a plain Rectangle asks
+        // nothing, and the picker below then took half the scroll's
+        // height (trace.rs' held-check cases).
+        preferred-height: content.preferred-height - 2 * FocusMode.ring-reach;
         page-flick := Flickable {
             x: -FocusMode.ring-reach;
+            y: -FocusMode.ring-reach;
             width: parent.width + 2 * FocusMode.ring-reach;
-            height: parent.height;
+            height: parent.height + 2 * FocusMode.ring-reach;
             content-height: content.preferred-height;
             content := VerticalLayout {
-                padding-left: FocusMode.ring-reach;
-                padding-right: FocusMode.ring-reach;
+                padding: FocusMode.ring-reach;
                 spacing: 12px;
                 alignment: start;
                 // A stop, so focus can go to it when it appears (section 8).
@@ -3698,7 +3733,7 @@ component IdentityScreen inherits FocusScope {
                                     self.absolute-position, self.width, self.height);
                             }
                             focus-wanted: root.want-seg == 0 && root.want-idx == root.banner-idx();
-                            focused(k) => { root.took(k, 0, root.banner-idx()); }
+                            focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 0, root.banner-idx()); }
                         }
                         // The PeerId the notice names, in full, text only:
                         // no stop and no Copy (section 5).
@@ -3733,7 +3768,7 @@ component IdentityScreen inherits FocusScope {
                                 }
                                 focus-wanted: root.want-seg == 0 && root.want-idx == root.notice-action-idx();
                                 pressed => { root.typing = false; root.notice-action(); }
-                                focused(k) => { root.took(k, 0, root.notice-action-idx()); }
+                                focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 0, root.notice-action-idx()); }
                             }
                         }
                         // `ConnectStarting` under `IdRestoreOther`'s held
@@ -3774,7 +3809,7 @@ component IdentityScreen inherits FocusScope {
                             self.absolute-position, self.width, self.height);
                     }
                     focus-wanted: root.want-seg == 0 && root.want-idx == root.question-idx();
-                    focused(k) => { root.took(k, 0, root.question-idx()); }
+                    focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 0, root.question-idx()); }
                 }
                 // Under the question, text with no stop (section 3.3).
                 if root.page.question-note != "": Text {
@@ -3897,7 +3932,7 @@ component IdentityScreen inherits FocusScope {
                             // (section 5); it keeps its stop.
                             enabled-action: root.page.waiting == "";
                             pressed => { root.typing = false; root.copy(root.page.peer-id); }
-                            focused(k) => { root.took(k, 0, root.copy-idx()); }
+                            focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 0, root.copy-idx()); }
                             // The snackbar shrinks the area above it: Copy
                             // stays in view (section 5).
                             property <bool> snack: root.copied != "";
@@ -3946,7 +3981,7 @@ component IdentityScreen inherits FocusScope {
                     }
                     focus-wanted: root.want-seg == 1;
                     pressed => { root.mode(false); root.review(true); }
-                    focused(k) => { root.took(k, 1, 0); }
+                    focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 1, 0); }
                 }
                 // R2's phrase so far: four columns of six (section 4.4).
                 if root.page.grid.length > 0 && !root.large-text: GridLayout {
@@ -3972,6 +4007,7 @@ component IdentityScreen inherits FocusScope {
                         // A position chosen returns typing (section 8);
                         // the page that shows it moves focus to the keypad.
                         pressed => { root.mode(true); root.slot(i); }
+                        gained => { root.ring-room(self.absolute-position.y, self.height); }
                         focus-taken => { root.took("identity-slot:" + i, 1, i); }
                         // Held, the position and its word dim together, as
                         // a disabled key's; the ring does not (section 8).
@@ -4358,58 +4394,78 @@ component IdentityScreen inherits FocusScope {
                 }
             }
             }
-            list-flick := Flickable {
+            // As the page's scroll, the list's reaches a ring's reach past
+            // its place on every side and pads its rows back by as much
+            // (j334).
+            Rectangle {
                 vertical-stretch: 1;
-                content-height: list.preferred-height;
-                list := VerticalLayout {
-                    spacing: 4px;
-                    alignment: start;
-                    for slot[i] in root.page.grid: IdentityStop {
-                        // Above its neighbours while focused: they sit 4 px
-                        // away and draw their borders over its ring's 5 px.
-                        z: self.has-focus ? 1 : 0;
-                        min-height: max(48px, row-word.preferred-height + 16px);
-                        label: slot.number + (slot.word != "" ? " " + slot.word : "");
-                        focus-seq: root.focus-seq;
-                        property <int> arrow: root.arrow-seq;
-                        changed arrow => { root.source(1, i, 1, 2, self.absolute-position, self.width, self.height); }
-                        property <int> probe: root.probe-seq;
-                        changed probe => {
-                            root.offer(1, i, 1, 2, self.absolute-position.y + self.height / 2 >= list-flick.absolute-position.y && self.absolute-position.y + self.height / 2 <= list-flick.absolute-position.y + list-flick.height,
-                                self.absolute-position, self.width, self.height);
-                        }
-                        focus-wanted: root.want-seg == 1 && root.want-idx == i;
-                        pressed => {
-                            root.typing = false;
-                            root.row-chosen = true;
-                            root.slot(i);
-                        }
-                        focus-taken => { root.took("identity-slot:" + i, 1, i); }
-                        Rectangle {
-                            border-width: slot.current ? 2px : 1px;
-                            border-color: slot.current ? Palette.primary : Palette.outline;
-                            border-radius: 4px;
-                        }
-                        // The words stay left to right in RTL (section 4).
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            spacing: 12px;
-                            alignment: start;
-                            Text {
-                                text: slot.number;
-                                min-width: 2.5rem;
-                                font-size: Type.body-medium;
-                                color: Palette.on-surface-variant;
-                                vertical-alignment: center;
-                                accessible-role: none;
+                preferred-height: list.preferred-height - 2 * FocusMode.ring-reach;
+                list-flick := Flickable {
+                    x: -FocusMode.ring-reach;
+                    y: -FocusMode.ring-reach;
+                    width: parent.width + 2 * FocusMode.ring-reach;
+                    height: parent.height + 2 * FocusMode.ring-reach;
+                    content-height: list.preferred-height;
+                    list := VerticalLayout {
+                        padding: FocusMode.ring-reach;
+                        spacing: 4px;
+                        alignment: start;
+                        for slot[i] in root.page.grid: IdentityStop {
+                            // Above its neighbours while focused: they sit 4 px
+                            // away and draw their borders over its ring's 5 px.
+                            z: self.has-focus ? 1 : 0;
+                            min-height: max(48px, row-word.preferred-height + 16px);
+                            label: slot.number + (slot.word != "" ? " " + slot.word : "");
+                            focus-seq: root.focus-seq;
+                            property <int> arrow: root.arrow-seq;
+                            changed arrow => { root.source(1, i, 1, 2, self.absolute-position, self.width, self.height); }
+                            property <int> probe: root.probe-seq;
+                            changed probe => {
+                                root.offer(1, i, 1, 2, self.absolute-position.y + self.height / 2 >= list-flick.absolute-position.y && self.absolute-position.y + self.height / 2 <= list-flick.absolute-position.y + list-flick.height,
+                                    self.absolute-position, self.width, self.height);
                             }
-                            row-word := Text {
-                                text: slot.word;
-                                font-size: Type.body-large;
-                                color: Palette.on-surface;
-                                vertical-alignment: center;
-                                accessible-role: none;
+                            focus-wanted: root.want-seg == 1 && root.want-idx == i;
+                            pressed => {
+                                root.typing = false;
+                                root.row-chosen = true;
+                                root.slot(i);
+                            }
+                            // As `ring-room`, in the list's scroll, which only
+                            // what the list holds can name.
+                            gained => {
+                                if (FocusMode.keyboard) {
+                                    list-flick.content-y = Reveal.room(list-flick.content-y,
+                                        self.absolute-position.y - list-flick.absolute-position.y,
+                                        self.height, list-flick.height, list-flick.content-height);
+                                }
+                            }
+                            focus-taken => { root.took("identity-slot:" + i, 1, i); }
+                            Rectangle {
+                                border-width: slot.current ? 2px : 1px;
+                                border-color: slot.current ? Palette.primary : Palette.outline;
+                                border-radius: 4px;
+                            }
+                            // The words stay left to right in RTL (section 4).
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 12px;
+                                alignment: start;
+                                Text {
+                                    text: slot.number;
+                                    min-width: 2.5rem;
+                                    font-size: Type.body-medium;
+                                    color: Palette.on-surface-variant;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
+                                row-word := Text {
+                                    text: slot.word;
+                                    font-size: Type.body-large;
+                                    color: Palette.on-surface;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
                             }
                         }
                     }
@@ -12967,13 +13023,8 @@ export component AppWindow inherits Window {
                         // at the line's edge, where the scroll cut the ring
                         // (seen at 360 px and 200 %).
                         function reveal(y: length, h: length) {
-                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
-                                self.content-y = max(self.height - self.content-height,
-                                    self.height - y - h - FocusMode.ring-reach);
-                            }
-                            if (y - FocusMode.ring-reach < -self.content-y) {
-                                self.content-y = min(0px, FocusMode.ring-reach - y);
-                            }
+                            self.content-y = Reveal.room(self.content-y, y + self.content-y, h,
+                                self.height, self.content-height);
                         }
                         remove-lines := VerticalLayout {
                             width: parent.width;
@@ -13114,13 +13165,8 @@ export component AppWindow inherits Window {
                         content-height: replace-lines.preferred-height;
                         interactive: replace-lines.preferred-height > self.height;
                         function reveal(y: length, h: length) {
-                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
-                                self.content-y = max(self.height - self.content-height,
-                                    self.height - y - h - FocusMode.ring-reach);
-                            }
-                            if (y - FocusMode.ring-reach < -self.content-y) {
-                                self.content-y = min(0px, FocusMode.ring-reach - y);
-                            }
+                            self.content-y = Reveal.room(self.content-y, y + self.content-y, h,
+                                self.height, self.content-height);
                         }
                         replace-lines := VerticalLayout {
                             width: parent.width;

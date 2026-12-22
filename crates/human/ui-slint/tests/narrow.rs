@@ -226,26 +226,18 @@ fn filled() -> UiModel {
 /// Nothing laid out past the window (`common::assert_inside`), and every
 /// focus ring Tab draws is whole inside it and its scroll areas
 /// (`common::assert_rings_whole`): a control at the window's edge keeps
-/// its ring's reach of room (j332).
+/// its ring's reach of room (j332), and so does one Tab scrolls to, at
+/// the narrow test's 900 px and at a phone's 560 px, where more of each
+/// surface scrolls (j334).
 fn inside_and_whole(
     root: &(impl i_slint_backend_testing::ElementRoot + slint::ComponentHandle),
     width: f32,
     what: &str,
 ) {
     common::assert_inside(root, width, what);
-    common::assert_rings_whole(root, what, common::ScrollEnd::Judged);
-}
-
-/// As [`inside_and_whole`], for a surface Tab scrolls: a ring its scroll
-/// area cuts at the top or bottom by the ring's reach is j334's
-/// (`common::ScrollEnd`); the window's edge and the sides are judged.
-fn inside_and_whole_scrolled(
-    root: &(impl i_slint_backend_testing::ElementRoot + slint::ComponentHandle),
-    width: f32,
-    what: &str,
-) {
-    common::assert_inside(root, width, what);
-    common::assert_rings_whole(root, what, common::ScrollEnd::Excused);
+    common::assert_rings_whole(root, what);
+    common::set_size(root, width, 560.0);
+    common::assert_rings_whole(root, &format!("{what}, 560 tall"));
 }
 
 /// Each width the window is shown at before it is checked at 360 px: the
@@ -322,7 +314,7 @@ fn a_conversation_stays_inside_a_narrow_window() {
         w.set_notice_action(s("Open Peers and add an address"));
         settle();
         assert!(says(w, "any address it holds"), "control: the notice");
-        inside_and_whole_scrolled(w, NARROW, &format!("a notice, from {from}, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("a notice, from {from}, rtl {rtl}"));
 
         let (view, _model) = conversation(from, rtl, ConversationKey::Channel(channel()));
         inside_and_whole(
@@ -708,6 +700,12 @@ fn identity_pages() -> Vec<(String, interweave_human_ui_slint::IdentityPage)> {
         take_word(&mut flow, word);
     }
     keep(&flow, &mut pages);
+    // R2's words as the full list, which "Show all my words" opens over
+    // 130 % text: a scroll of its own (j334).
+    flow.review_words(true);
+    assert!(flow.reviewing(), "control: R2's full list");
+    keep(&flow, &mut pages);
+    flow.review_words(false);
     apply_identity(&mut flow, IdentityInput::Primary);
     flow.checked(Some(peer(P)));
     assert_eq!(flow.screen(), ScreenId::R3, "control: at R3");
@@ -749,7 +747,7 @@ fn the_identity_screens_pages_stay_inside_a_narrow_window() {
             settle();
             assert!(view.window().get_identity_active(), "control: {name} shown");
             let what = format!("identity page {name} from {from}, rtl {rtl}");
-            inside_and_whole_scrolled(view.window(), NARROW, &what);
+            inside_and_whole(view.window(), NARROW, &what);
         }
         let (_, last) = pages.first().expect("a page");
         let view = view(from, rtl);

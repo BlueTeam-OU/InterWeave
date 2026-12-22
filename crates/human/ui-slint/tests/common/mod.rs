@@ -124,14 +124,9 @@ pub(crate) fn ring_cut(
 /// One cut of the shown ring, as [`ring_cut`] reports it.
 pub(crate) struct Cut {
     pub(crate) said: String,
-    /// A scroll area cuts the ring at its top or bottom only, by no more
-    /// than the ring's reach: the item lies flush with that edge, where
-    /// Tab's scroll leaves it (j334's gap, which `assert_rings_whole`
-    /// can be told to excuse).
-    pub(crate) at_scroll_end: bool,
 }
 
-/// [`ring_cut`]'s cuts, each saying whether it is j334's.
+/// [`ring_cut`]'s cuts.
 pub(crate) fn ring_cuts(window: &(impl ElementRoot + slint::ComponentHandle)) -> Option<Vec<Cut>> {
     let ring = Edges::of(&shown_ring(window)?);
     let size = window
@@ -151,7 +146,6 @@ pub(crate) fn ring_cuts(window: &(impl ElementRoot + slint::ComponentHandle)) ->
                 "\"window\" (0, 0)-({}, {}) cuts the ring ({}, {})-({}, {})",
                 size.width, size.height, ring.left, ring.top, ring.right, ring.bottom,
             ),
-            at_scroll_end: false,
         });
     }
     let shown = |e: &ElementHandle| {
@@ -170,11 +164,10 @@ pub(crate) fn ring_cuts(window: &(impl ElementRoot + slint::ComponentHandle)) ->
             })
             .filter_map(|e| {
                 let area = Edges::of(&e);
-                let across = ring.left >= area.left && ring.right <= area.right;
-                let inside = across && ring.top >= area.top && ring.bottom <= area.bottom;
-                let at_scroll_end = across
-                    && ring.top >= area.top - REACH - 0.5
-                    && ring.bottom <= area.bottom + REACH + 0.5;
+                let inside = ring.left >= area.left
+                    && ring.right <= area.right
+                    && ring.top >= area.top
+                    && ring.bottom <= area.bottom;
                 (!inside).then(|| Cut {
                     said: format!(
                         "{:?} ({}, {})-({}, {}) cuts the ring ({}, {})-({}, {})",
@@ -188,7 +181,6 @@ pub(crate) fn ring_cuts(window: &(impl ElementRoot + slint::ComponentHandle)) ->
                         ring.right,
                         ring.bottom,
                     ),
-                    at_scroll_end,
                 })
             }),
     );
@@ -455,14 +447,16 @@ pub(crate) fn set_size(root: &impl slint::ComponentHandle, width: f32, height: f
 /// was, or after `STOPS` Tabs, and fails when no stop drew a ring, so a
 /// surface Tab cannot reach is never passed unwalked. Tab presses only:
 /// nothing is activated.
-/// Mutation (as run): the identity page's scroll content without its
-/// `ring-reach` padding fails narrow.rs' identity pages at a side, though
-/// they are walked `ScrollEnd::Excused`.
-pub(crate) fn assert_rings_whole(
-    root: &(impl ElementRoot + slint::ComponentHandle),
-    what: &str,
-    gap: ScrollEnd,
-) {
+/// A stop Tab scrolls to is judged as any other: Slint's own reveal
+/// leaves it flush with the scroll's edge, and the client gives it the
+/// ring's reach of room (`Reveal.room`, j334).
+/// Mutations (as run): the identity page's scroll content without its
+/// `ring-reach` padding fails narrow.rs' identity pages at a side, and
+/// without its top and bottom padding fails R2's first grid row at the
+/// scroll's top (j334); `Reveal.room` returning its `at` unchanged fails
+/// five narrow cases, four in the conversation's list at 560 px tall and
+/// R2's page.
+pub(crate) fn assert_rings_whole(root: &(impl ElementRoot + slint::ComponentHandle), what: &str) {
     const STOPS: usize = 48;
     let tab: slint::SharedString = slint::platform::Key::Tab.into();
     let mut first = None;
@@ -486,23 +480,11 @@ pub(crate) fn assert_rings_whole(
         let cut: Vec<String> = ring_cuts(root)
             .expect("the ring found above")
             .into_iter()
-            .filter(|c| !(gap == ScrollEnd::Excused && c.at_scroll_end))
             .map(|c| c.said)
             .collect();
         assert!(cut.is_empty(), "{what}, Tab stop {rings}: {cut:#?}");
     }
     assert!(rings > 0, "{what}: no Tab stop drew a ring");
-}
-
-/// Whether [`assert_rings_whole`] fails a ring its scroll area cuts at
-/// the top or bottom only, by at most the ring's reach ([`Cut`]). Tab's
-/// scroll leaves the focused item flush with that edge; until j334 keeps
-/// the reach there, a surface that scrolls under Tab is walked
-/// `Excused`, so the window's edge and the sides are still judged.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ScrollEnd {
-    Judged,
-    Excused,
 }
 
 /// Fails naming every element [`outside_the_window`] finds.
