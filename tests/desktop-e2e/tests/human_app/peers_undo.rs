@@ -28,7 +28,7 @@ fn text(key: UiText) -> &'static str {
 }
 
 /// Tab until the control `found` accepts holds the keyboard focus.
-async fn tab_until_focused(
+pub(crate) async fn tab_until_focused(
     window: &Window<'_>,
     what: &str,
     found: impl Fn(&Element) -> bool,
@@ -53,7 +53,7 @@ async fn tab_until_focused(
 
 /// The keyboard focus, as the tree reports it, on the element `found`
 /// accepts within [`PATIENCE`].
-async fn until_focused(
+pub(crate) async fn until_focused(
     window: &Window<'_>,
     what: &str,
     found: impl Fn(&Element) -> bool,

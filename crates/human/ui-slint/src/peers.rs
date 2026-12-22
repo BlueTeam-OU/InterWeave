@@ -14,7 +14,7 @@ use interweave_human_client_api::{AddressOrigin, TrustProblem};
 use interweave_human_ui_model::{
     ADDRESS_BOUND, AddNote, AddResult, Barred, BlockHeld, BlockProblem, BlockState, CODE_LINES,
     HostText, LineSelection, ListProblem, Peers, PeersFocus, PeersInput, PeersSnack, Refusal,
-    RowState, RuntimeHost, ScanControl, ShowProblem, ShowState, TYPED_LINES, TrustLine,
+    RowState, RuntimeHost, ScanControl, ShowProblem, ShowState, SnackHold, TYPED_LINES, TrustLine,
     TrustSettings, UiModel, UiText, fill, placeholder_en, short_peer,
 };
 use interweave_transport_api::TransportIdentity;
@@ -374,6 +374,9 @@ pub(crate) struct PeerLists {
     add_waits: AddWaits,
     /// The trust line's newest failed Try again said, by its mark.
     trust_line_seen: u64,
+    /// The newest `UndoCheckedListed` announced, by its mark
+    /// (`Peers::undo_checked_listed`).
+    undo_listed_seen: u64,
     /// The newest snackbar drawn, by its mark, and the one timed (by
     /// equality: which one is up, not whether it is new).
     snack_seen: u64,
@@ -552,6 +555,7 @@ impl PeerLists {
             snack_taken_seen: 0,
             note_seen: 0,
             trust_line_seen: 0,
+            undo_listed_seen: 0,
             note_text: String::new(),
             add_waits: AddWaits::default(),
             snack_seen: 0,
@@ -671,6 +675,25 @@ impl View {
                     fill(
                         placeholder_en::text(UiText::AnnounceBoth),
                         &[("first", &rest), ("rest", &line)],
+                    )
+                },
+            ));
+        }
+        // An Undo a read listed after its snackbar had gone, nothing asked
+        // since: announced once, politely, with no line and no focus moved
+        // (design sections 8 and 9). Raised, never lowered
+        // (`a_kept_peers_models_older_undo_checked_listed_does_not_lower_what_the_view_has_said`).
+        let listed = peers.undo_checked_listed();
+        let heard = listed > self.peer_lists.undo_listed_seen;
+        self.peer_lists.undo_listed_seen = self.peer_lists.undo_listed_seen.max(listed);
+        if on_page && heard {
+            let line = placeholder_en::text(UiText::UndoCheckedListed).to_owned();
+            said = Some(said.map_or_else(
+                || line.clone(),
+                |rest| {
+                    fill(
+                        placeholder_en::text(UiText::AnnounceBoth),
+                        &[("first", &line), ("rest", &rest)],
                     )
                 },
             ));
@@ -1465,6 +1488,22 @@ impl View {
             let action = snack_action(s);
             window.set_peers_snack_action_shown(action.is_some());
             window.set_peers_snack_action(action.map(text).unwrap_or_default().into());
+            // Which change holds it, in its accessible name alone, set at
+            // every render so a replacement on the same instance keeps no
+            // stale one; the screen reader speaks the focused node's name
+            // as it changes, so no announcement goes with it (add-a-peer
+            // section 5.2; `a_held_snackbar_actions_name_says_which_change_holds_it`).
+            let name = match (action, peers.snack_hold()) {
+                (Some(label), Some(by)) => fill(
+                    text(match by {
+                        SnackHold::UnderWay => UiText::SnackActionUnderWay,
+                        SnackHold::WaitingOther => UiText::SnackActionWaitingOther,
+                    }),
+                    &[("action", text(label))],
+                ),
+                _ => String::new(),
+            };
+            window.set_peers_snack_action_name(name.into());
             if self.peer_lists.snack_timed != snacks {
                 self.peer_lists.snack_timed = snacks;
                 // A new snackbar's action holds no focus until it says so:
