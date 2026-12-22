@@ -2101,6 +2101,123 @@ fn a_read_deciding_an_unknown_undo_on_show_asks_focus_on_its_row() {
     assert!(m.peers().focus().1 > asked, "asked outright");
 }
 
+/// An Undo left unknown whose snackbar has gone: `a` was removed and
+/// restored, the restoring's answer and first read back both lost. The
+/// add page, when asked for, was opened while the Undo awaited its answer
+/// (opening it afterwards would ask focus, which a later act is). Nothing
+/// has asked focus since the line was said; the read that decides it is
+/// the next one that arrives, as the one a session becoming ready starts.
+fn undo_unknown_closed(me: &TransportIdentity, a: &TransportIdentity, add_page: bool) -> UiModel {
+    let mut m = opened(me, &[], &[added(a)]);
+    let _ = input(&mut m, PeersInput::Remove(at(a)));
+    m.address_removed(&at(a), answer(AddressOutcome::Removed, &[]));
+    let _ = input(&mut m, PeersInput::Undo);
+    if add_page {
+        let _ = input(&mut m, PeersInput::OpenAdd);
+        assert!(m.peers().add_open(), "the add page is open");
+    }
+    m.addresses_added(
+        &[at(a)],
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    let _ = m.peers_turn();
+    m.addresses_read(Err(AddressProblem::Unavailable));
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::UndoUnknown { address: at(a) }),
+        "control: on show"
+    );
+    let _ = input(&mut m, PeersInput::SnackClosed { from_action: false });
+    assert_eq!(m.peers().snack().0, None, "gone");
+    m
+}
+
+/// A read deciding that Undo, the snackbar gone and nothing asked since,
+/// moves no focus and arms no read back (section 8). Listing the address:
+/// the row is back and `UndoCheckedListed` is announced once, with no
+/// snackbar. Not listing it: `UndoFailed` shows, nothing announced.
+fn undo_decided_after_its_snackbar_went(add_page: bool, listed_now: bool) {
+    let case = format!("add page {add_page}, listed {listed_now}");
+    let (me, a) = (peer(), peer());
+    let mut m = undo_unknown_closed(&me, &a, add_page);
+    let (focus_before, back_before) = (m.peers().focus(), m.peers().read_back());
+    let said_before = m.peers().undo_checked_listed();
+    let rows = if listed_now { vec![added(&a)] } else { vec![] };
+    m.addresses_read(Ok(list(&rows)));
+    assert_eq!(m.peers().focus(), focus_before, "{case}: no focus asked");
+    assert_eq!(m.peers().read_back(), back_before, "{case}: no read back");
+    if listed_now {
+        assert!(
+            m.peers().list().is_some_and(|l| l.addresses.len() == 1),
+            "{case}: the row is back"
+        );
+        assert_eq!(m.peers().snack().0, None, "{case}: no visible line");
+        let said = m.peers().undo_checked_listed();
+        assert!(said > said_before, "{case}: announced");
+        // Once: a later read says nothing more.
+        m.addresses_read(Ok(list(&rows)));
+        assert_eq!(m.peers().undo_checked_listed(), said, "{case}: once");
+    } else {
+        assert_eq!(
+            m.peers().snack().0,
+            Some(&PeersSnack::UndoFailed { address: at(&a) }),
+            "{case}"
+        );
+        assert_eq!(
+            m.peers().undo_checked_listed(),
+            said_before,
+            "{case}: nothing announced"
+        );
+    }
+}
+
+#[test]
+fn a_read_listing_an_undo_left_unknown_after_its_snackbar_went_asks_no_focus() {
+    undo_decided_after_its_snackbar_went(false, true);
+}
+
+#[test]
+fn a_read_not_listing_an_undo_left_unknown_after_its_snackbar_went_asks_no_focus() {
+    undo_decided_after_its_snackbar_went(false, false);
+}
+
+#[test]
+fn a_read_listing_an_undo_left_unknown_after_its_snackbar_went_asks_no_focus_with_the_add_page_open()
+ {
+    undo_decided_after_its_snackbar_went(true, true);
+}
+
+#[test]
+fn a_read_not_listing_an_undo_left_unknown_after_its_snackbar_went_asks_no_focus_with_the_add_page_open()
+ {
+    undo_decided_after_its_snackbar_went(true, false);
+}
+
+/// The control: with the snackbar's own line on show a read deciding the
+/// Undo announces no `UndoCheckedListed` (it asks focus on its row,
+/// `a_read_deciding_an_unknown_undo_on_show_asks_focus_on_its_row`).
+#[test]
+fn a_read_deciding_an_unknown_undo_on_show_announces_no_checked_listed() {
+    let (me, a) = (peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    m.address_removed(&at(&a), answer(AddressOutcome::Removed, &[]));
+    let _ = input(&mut m, PeersInput::Undo);
+    m.addresses_added(
+        &[at(&a)],
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    let _ = m.peers_turn();
+    m.addresses_read(Err(AddressProblem::Unavailable));
+    let said = m.peers().undo_checked_listed();
+    m.addresses_read(Ok(list(&[added(&a)])));
+    assert_eq!(m.peers().undo_checked_listed(), said);
+}
+
 /// A block a trust read shows trusted is decided as its own Trust would
 /// be: a row's trust step opened with trust unread closes once its read
 /// lists the peer, focus on that row; and an add's block made before the

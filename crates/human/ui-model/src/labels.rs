@@ -1732,6 +1732,12 @@ ui_texts! {
     RemoveUnknown => "InterWeave could not check whether the address was removed. Removing it again does no harm.",
     /// The snackbar after an Undo likewise.
     UndoUnknown => "InterWeave could not check whether the address was added back. Adding it back again does no harm.",
+    /// Announced only, no visible line, once and politely: a read listed
+    /// the address of an Undo left unknown after its snackbar had gone,
+    /// nothing asked since (add-a-peer §8). Says the address is now in the
+    /// list and nothing of which change put it there, which the read
+    /// cannot show.
+    UndoCheckedListed => "The address you removed is now in the list of addresses.",
     /// Step one's result after a read back that lists one line: never
     /// that this add made it.
     AddedCheckedOne => "This device has this address.",
