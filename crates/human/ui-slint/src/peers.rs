@@ -388,7 +388,11 @@ pub(crate) struct PeerLists {
     /// The platform's camera, asked to start (`true`) or stop, where it
     /// has one.
     pub(crate) camera: Option<Rc<dyn Fn(bool)>>,
-    /// The last code the camera read is no address list (§5.5).
+    /// `ScanNotAddress` is on show in the open viewfinder (§5.5): set by a
+    /// code that is no address list, cleared only as the viewfinder
+    /// closes (`render_scan`), so an address code the model does not take
+    /// during another change's wait leaves it as it was (§5.2;
+    /// `an_address_code_read_during_another_changes_wait_leaves_the_viewfinder_as_it_was`).
     pub(crate) viewfinder_not_address: bool,
     /// What of onboarding's Connect, which opens these pages, was drawn.
     pub(crate) connect: crate::connect::ConnectDrawn,
