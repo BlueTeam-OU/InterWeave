@@ -93,10 +93,15 @@ fn pending(model: &mut UiModel, row: i64, to: &TransportIdentity, text: &str) {
 thread_local! {
     /// The view's monotonic clock, which [`elapse`] steps with Slint's.
     static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// Where that clock starts, taken once: the view never reads the wall
+    /// time, so a loaded host cannot age a snackbar past what a test
+    /// elapsed (`the_snackbar_closes_after_its_time` closed early under
+    /// the workspace suite when the clock was `Instant::now()` plus this).
+    static START: std::time::Instant = std::time::Instant::now();
 }
 
-/// Let `ms` pass for the view's timers and its monotonic clock alike: the
-/// real time, which a test that sleeps lets pass, and what was elapsed.
+/// Let `ms` pass for the view's timers and its monotonic clock alike:
+/// only what was elapsed, never the real time.
 fn elapse(ms: u64) {
     CLOCK.with(|c| c.set(c.get() + Duration::from_millis(ms)));
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
@@ -105,7 +110,7 @@ fn elapse(ms: u64) {
 fn view() -> View {
     i_slint_backend_testing::init_no_event_loop();
     let mut view = View::new(RuntimeHost::Embedded).expect("a window");
-    view.set_monotonic(|| std::time::Instant::now() + CLOCK.with(Cell::get));
+    view.set_monotonic(|| START.with(|start| *start) + CLOCK.with(Cell::get));
     view.window().show().expect("shown");
     view
 }
@@ -485,7 +490,7 @@ fn a_leaving_rows_space_closes_and_then_it_goes() {
     let rows = view.window().get_messages();
     assert_eq!(rows.row_count(), 2, "kept while its space closes");
     assert!(rows.row_data(0).expect("row").leaving);
-    std::thread::sleep(Duration::from_millis(200));
+    elapse(200);
     view.render(&model);
     assert_eq!(view.window().get_messages().row_count(), 1, "then gone");
 }
@@ -623,6 +628,10 @@ fn the_snackbar_closes_after_its_time() {
     // clock's first look.
     view.window().set_focus_id("".into());
     elapse(100);
+    // A second of real time between the poll that starts its span and the
+    // next, more than the 0.9 s left: the snackbar ages by what was
+    // elapsed alone, as on a loaded host.
+    std::thread::sleep(Duration::from_secs(1));
     elapse(5_000);
     let _ = turn(&mut view, &mut model);
     assert!(view.window().get_snack_shown(), "up for 6 s");
@@ -818,7 +827,7 @@ fn a_snackbar_made_after_coming_back_stays_up() {
     let _ = turn(&mut view, &mut model);
     let before = model.snackbar().expect("control: one up").id;
     // The dismissed row is held while its space closes; then it goes.
-    std::thread::sleep(Duration::from_millis(200));
+    elapse(200);
     view.render(&model);
     labelled(&view, text(UiText::BackToConversations))[0].invoke_accessible_default_action();
     view.select(direct(&alice));
