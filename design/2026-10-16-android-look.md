@@ -611,15 +611,17 @@ From the top:
   draws none and a conversation's buttons only thicken a grey border
   from 1 to 2 px, which is hard to see. The ring follows the control's
   shape: round for the back arrow and Send, rounded for bubbles, menu items
-  and list items. Where any design note scrolls a control into view, or
-  keeps it in view, "in view" includes its ring while the ring is
-  drawn: the scroll leaves the ring's reach (its 2 dp gap and 3 dp
-  stroke) between the control and the scrolling area's edge, so the end
-  of a scroll never cuts a ring. While no ring is drawn, the control
-  alone is brought into view. Why: a ring cut at the area's edge no
-  longer shows which control holds focus (WCAG 2.2, 2.4.11 Focus Not
-  Obscured), and it is the person using the keyboard who has no other
-  way to see where they are.
+  and list items. Where any design note says that the app scrolls a
+  control into view, or keeps it in view, "in view" includes the
+  control's ring while the ring is drawn: the scroll leaves room for
+  the ring (its 2 dp gap and its 3 dp stroke, 5 dp in all) between the
+  control and the edge of the scrolling area that the control is
+  scrolled to, so that when the scroll ends, that edge does not cut
+  the ring. While no ring is drawn, "in view" means the control
+  itself, with no room left for a ring.
+  Why: a ring cut at the area's edge no longer shows which control
+  holds focus (WCAG 2.2, 2.4.11 Focus Not Obscured), and a person who
+  uses the keyboard has no other way to see which control holds focus.
 - **TalkBack.** A bubble is read as one item: author ("You" for one's
   own), the text, the status, the time. Its label is `UiText::Item`
   (§9), on every platform, so the desktop's screen readers read the

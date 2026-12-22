@@ -1035,16 +1035,18 @@ and R4.
   ends 12 dp above it, and when `CopyPeerId` would then sit below that
   end, the area scrolls just far enough to keep `CopyPeerId` in
   view, its focus ring included while the ring is drawn (look spec §7,
-  "in view"). So after Enter on `CopyPeerId` reached by the keyboard,
-  the ring's outer edge is at the area's end and the ring is whole;
-  after a touch press, no ring is drawn and the button's own edge is at
-  the area's end. A ring that a touch hides while the snackbar shows
-  moves nothing: the content does not jump for a ring that went. A key
-  that draws the ring again on `CopyPeerId` while the snackbar shows,
-  without moving focus (an arrow with no control in its direction), is
-  left open, ux-designer's to settle: look §7's rule would scroll by the
-  ring's reach, and whether the build does is not checked. When the snackbar
-  closes, the area ends where it ended before the snackbar showed.
+  "in view"). So, when the area scrolls to keep `CopyPeerId` in view:
+  after the person reaches `CopyPeerId` with the keyboard and presses
+  Enter, the ring's outer edge is at the area's end and the whole ring
+  shows; after a copy made with a touch press of `CopyPeerId`, no ring
+  is drawn and the button's own edge is at the area's end. When a
+  touch hides the ring while the snackbar shows, nothing moves: the
+  area does not scroll because the ring is gone. When the snackbar closes, the area ends where it ended
+  before the snackbar showed. One case is left open, for ux-designer to
+  settle: a key that draws the ring again on `CopyPeerId` while the
+  snackbar shows, without moving focus (an arrow key with no control
+  in its direction). The rule in look spec §7 would then scroll the
+  area by the ring's 5 dp, and whether the build does so is not checked.
 - It takes no focus and is not in the Tab order (§8): it has no
   action, and focus stays on `CopyPeerId`. A screen reader can still
   read it by touch.
@@ -3520,12 +3522,13 @@ scale would also be a finding of the Android review
     records where the scrolling area ends; while the snackbar shows,
     the area ends 12 dp above it; after it closes, the area ends where
     the test recorded, on each of the screens above. In a window short
-    enough that `CopyPeerId` would then sit below the area's end: after
-    Enter on `CopyPeerId` reached by Tab, the ring's outer edge is at
-    the area's end, within 0.5 dp; after a touch press of `CopyPeerId`,
-    the button's own edge is. The keyboard case is checked in the host
-    test (`peer_id_copied.rs`, #958); the touch case and a run on a
-    phone are not yet done. On C4, when a
+    enough that `CopyPeerId` would sit below the area's end while the
+    snackbar shows: after the test reaches `CopyPeerId` with Tab and
+    presses Enter, the ring's outer edge is at the area's end, within
+    0.5 dp; after a touch press of `CopyPeerId`, the button's own edge
+    is at the area's end, within 0.5 dp. The keyboard case is checked
+    in the host test (`peer_id_copied.rs`, #958); the touch case is not
+    checked yet, and neither case has been run on a phone yet. On C4, when a
     seal is answered `AlreadyProvisioned` while
     the snackbar shows, the snackbar closes when `IdAlreadyCreated`
     shows; on R3, when a restore is refused with `IdStorageFailed`,
