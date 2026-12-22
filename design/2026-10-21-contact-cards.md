@@ -723,6 +723,17 @@ one is chosen until it ends:
   until the change ends: each of them is offered by the two
   rules above, read from the state before the change, so one started
   beside it could leave a default that is off or no identity on.
+  The Undo this rule holds says so in its accessible name, never in
+  visible text: `IdentityUndoWaiting`, its label first (WCAG 2.2
+  2.5.3), then that it cannot be used until the change that runs
+  ends; its visible label does not change (§11). The name has no
+  other form: a snackbar closes when its Undo is pressed (§5.7.3, as
+  Material's does), so the change that holds an Undo is never its
+  own. Nothing is announced when the hold starts, as for the overflow
+  button above; the change starts from the overflow menu, so focus is
+  not on the Undo then, and the name is read when focus reaches it.
+  When the change ends with the snackbar still shown, the name returns to
+  the label alone, with nothing announced.
 - The rest of the app stays as it is: the card's fields and Save,
   Back, the switch and every other screen. Leaving the page does not
   stop the change. It ends where the person then is, its snackbar
@@ -2935,6 +2946,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Add an identity at the bound | `IdentityLimit` | keyboard |
    | Make default, and its Undo | stays on the overflow button | keyboard |
    | Make default, Turn off, Turn on or an Undo while it runs (§5.2, "While a change runs") | stays on the overflow button, its accessible name `IdentityChanging`; when the change ends, as the row for its end says if focus is still there (the page's title when the button is gone, identities F31), else it stays where the person moved it | keyboard, with item 25's held run; desktop screen reader: the button read as `IdentityChanging` while it runs |
+   | a snackbar's Undo reached while Make default, Turn off, Turn on or an Undo of one runs (§5.2, "While a change runs") | stays on the Undo, which is shown disabled and named `IdentityUndoWaiting`, nothing announced when the hold starts; a press sends nothing; when the change ends with the snackbar still shown, its name returns to `Undo`, nothing announced, and focus stays on it | keyboard, with item 25's held run; desktop screen reader: the Undo read as `IdentityUndoWaiting` and unavailable, the unavailable state not met on Linux while the toolkit reports a disabled button as usable (rust-ui-dev-01's OBSERVATION 01a29e05); TalkBack blocked (§8); the view's part (the name by the hold, back to `Undo` when it ends) has no test yet, rust-ui-dev's to add |
    | a change that ends unknown (§5.2) | the identity page's overflow button, as after a refusal | keyboard, with item 25's run whose list is held too |
    | Remove this identity: the dialog opens / is cancelled | Cancel / the overflow button | keyboard |
    | an identity removed, two or more left (in front or not) | the next row, else the previous | keyboard |
@@ -3256,7 +3268,12 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     for 10 seconds, the overflow button shows its progress indicator
     and reads `IdentityChanging`, its menu's items and Remove on every
     identity's page are disabled, and Back leaves the page while the
-    change goes on, its snackbar shown on the screen in front; with
+    change goes on, its snackbar shown on the screen in front; with a
+    snackbar's Undo from an earlier change still shown when that held
+    Make default is chosen, focus moved to the Undo within the 10
+    seconds finds it disabled and named `IdentityUndoWaiting`, a press
+    on it sending nothing, and once the answer is released it reads
+    `Undo` again; with
     the answer made `Internal`, the list read back decides, done when
     it shows the new default and `IdentityChangeFailed` when it does
     not; with the list held past the add's wait as well,
@@ -3920,6 +3937,7 @@ and are for them to write.
 | `IdentityChangeFailed` | Make default, one identity: Could not set the default. Nothing was changed. Make default, two or more identities: Could not make {identity} the default. Nothing was changed. Remove: Could not remove {identity}. Nothing was changed. Turn off (`IdentityChangeFailedOff`): Could not turn off the identity {identity}. Nothing was changed. Turn on (`IdentityChangeFailedOn`): Could not turn on the identity {identity}. Nothing was changed. | snackbar when the device refuses Make default, Remove, Turn off or Turn on, or refuses the Undo of one of them, where an Undo of Turn off takes the Turn on form (not a Remove that fails after its key is taken: identities §7's `IdentityRemoveUnfinished` and `IdentityRemoveUnfinishedRows`); one whole text per action, each saying nothing was changed and, with two or more identities, naming the identity (language-culture-en: a button's words placed into a sentence cannot be translated or reordered); with one identity, Make default's form names no identity and does not use the word; the one-identity Make default form added in round 5; the Turn off and Turn on forms are language-culture-en's final English (REPLY 01a23d9b to rust-ui-dev-02, 2026-12-03; carried by #830's labels.rs, 6aa92c0c1) |
 | `IdentityNoDefault` | One identity: People who write to your PeerId without using your label do not reach you. To let them reach you, choose Make default in the menu on this page. Two or more identities: You have no default identity. People who write to your PeerId without using one of your labels do not reach any of your identities. To set a default, open an identity that is turned on and choose Make default. | §5.1, when the profile has no default; must say who is not reached; with one identity, a one-identity form on the card page, naming no identity, saying people who write to the PeerId without the label do not reach the person and that Make default in the page's menu fixes it; the one-identity form added in round 4 |
 | `IdentityChanging` | Two or more identities: Changing {identity}. One identity: Setting the default | the overflow button's accessible name while Make default, Turn off, Turn on or an Undo of one runs (§5.2, "While a change runs"); never visible text; the one-identity form is reached only by Make default and its Undo, and does not use the word "identity"; new text, proposal, as identities §13's `IdentityRemoving` |
+| `IdentityUndoWaiting` | Undo (cannot be used until the other change in progress ends) | a snackbar's Undo's accessible name, never visible text, while Make default, Turn off, Turn on or an Undo of one runs and the snackbar of an earlier change is still shown (§5.2, "While a change runs"); `Undo` comes first, as the visible label; must say the Undo cannot be used yet, that another change is the reason and that the wait ends by itself, and claim no outcome of that change; new text, proposal, the sibling of add-a-peer §9's `SnackActionWaitingOther`, which names the list of addresses and so is not reused |
 | `IdentityChangeUnknown` | Make default, one identity: Could not tell whether the default was set. This page shows the result once it is known. Make default, two or more identities: Could not tell whether {identity} is now the default. This page shows the result once it is known. Turn off (`IdentityChangeUnknownOff`): Could not tell whether the identity {identity} is now turned off. This page shows the result once it is known. Turn on (`IdentityChangeUnknownOn`): Could not tell whether the identity {identity} is now turned on. This page shows the result once it is known. | snackbar when a change's answer is lost and the list read back does not answer (§5.2, "While a change runs"), no Undo; one whole text per action, as `IdentityChangeFailed`; an Undo of Turn off takes the Turn on form; must not say that nothing was changed, nor that it was; must say the page will show which; new text; the two Make default forms are language-culture-en's final English (a3d8ef33a, identities §13), and the Turn off and Turn on forms are language-culture-en's final English (REPLY 01a23d9b to rust-ui-dev-02, 2026-12-03; carried by #830's labels.rs, 6aa92c0c1) |
 | `IdentityRemoveConfirm` | Remove | dialog primary, in `error` |
 | `IdentitySwitch` | Identity: {identity}. Switch identity | the switch's accessible name |
@@ -3977,6 +3995,13 @@ Existing keys reused unchanged: `AppOptions` (look spec §9; the Chats
 
 ## 11. Deliberately left out
 
+- **Visible words on a snackbar's held Undo** (§5.2, "While a change
+  runs"): the words for the hold are in its accessible name only
+  (`IdentityUndoWaiting`), its visible label unchanged, as add-a-peer
+  §10 leaves out the same words for its snackbar's held actions: a
+  snackbar's action has no room for a sentence beside the snackbar's
+  line. To be designed if a device run shows a sighted person missing
+  the hold.
 - **Telling a Share's outcome anywhere but on the sheet** (§5.3, "When
   something other than the person's action on the sheet closes the
   sheet"): no
