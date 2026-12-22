@@ -1,0 +1,565 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! A Remove awaiting its answer in the shipped window
+//! (`design/2026-10-22-add-a-peer.md` §5.2 and §8 item 1's rows "Remove
+//! pressed, its answer awaited", "a row's menu opened while any address
+//! change awaits its answer" and "the add page opened while another
+//! change awaits its answer"), read over AT-SPI as a screen reader reads
+//! it, the keys the display's (XTEST).
+//!
+//! The client is the hooked build ([`hooked_binary`]): while the file
+//! `INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE` names exists, an address
+//! change is sent and answered by the daemon as always, and the answer is
+//! kept from the window (app-core's `PEERS_ANSWER_HOLD_FILE_VARIABLE`).
+//! Each case's control that the hold is live is the daemon's own list:
+//! `transportctl` no longer lists the address removed while the window
+//! still draws its row and no removal's snackbar. With the variable
+//! misnamed, so that nothing is held, every case fails there (run
+//! 2026-12-22). The file removed, the answer is handed over and the
+//! window goes on as without the hook.
+//!
+//! What this does NOT prove: a screen reader's own speech (the
+//! announcements are the adapter's events, not what Orca says), the
+//! wait's look (its contrast is ui-slint's
+//! `the_held_controls_are_drawn_at_full_contrast_during_another_changes_wait`),
+//! that a held control is read unavailable (the adapter does not tell
+//! it, [`read_usable_though_held`]), an add held (the same hook holds
+//! it; no case here), a wait begun under an already open add page, the
+//! snackbar's own timing rows, and Android, whose window has no
+//! accessibility tree to read (look spec §7).
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use interweave_human_ui_model::{UiText, fill, placeholder_en, short_peer};
+
+use crate::a11y::{Bus, Element, Window, describe};
+use crate::common::{Home, PATIENCE};
+use crate::display::{self, Hand, RETURN};
+use crate::harness::{self as app, App, until_lease};
+use crate::moving_races::hooked_binary;
+use crate::package::transportctl_ok;
+use crate::peers_undo::{tab_until_focused, until_focused};
+use crate::world::{World, two_daemons};
+
+/// The hook's variable (app-core's `PEERS_ANSWER_HOLD_FILE_VARIABLE`).
+const HOLD: &str = "INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE";
+
+fn text(key: UiText) -> &'static str {
+    placeholder_en::text(key)
+}
+
+/// A fresh peer's address on a private host, and its `PeerId` in short as
+/// its row is named.
+fn fresh() -> (String, String) {
+    let peer = libp2p::identity::Keypair::generate_ed25519()
+        .public()
+        .to_peer_id()
+        .to_string();
+    (
+        format!("/ip4/192.168.1.20/tcp/4001/p2p/{peer}"),
+        short_peer(&peer),
+    )
+}
+
+fn press(name: String) -> impl Fn(&Element) -> bool {
+    move |e: &Element| e.name == name && e.actions == ["click"]
+}
+
+/// A row is read as a label named by its peer in short, with no action.
+fn row(short: &str) -> impl Fn(&Element) -> bool + '_ {
+    move |e: &Element| e.name == short && e.actions.is_empty()
+}
+
+fn listed(home: &Home, address: &str) -> bool {
+    transportctl_ok(home, &["peers", "addresses"], "")
+        .lines()
+        .any(|l| l.contains(address))
+}
+
+/// The daemon's list without `address` within [`PATIENCE`]: the write
+/// reached it, so what the window shows from here is the answer held.
+async fn until_unlisted(home: &Home, address: &str) {
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while listed(home, address) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the daemon never applied the removal of {address}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Two addresses `transportctl` added, the second (`b`) newest and so
+/// drawn first; the hooked client on `world.a` with its hold file named,
+/// not yet laid, its window on Peers.
+struct Held<'b> {
+    client: App,
+    window: Window<'b>,
+    hold: PathBuf,
+    a: (String, String),
+    b: (String, String),
+}
+
+impl Held<'_> {
+    fn log(&self) -> String {
+        self.client.log()
+    }
+
+    /// The answers held from now on, until [`Self::release`].
+    fn lay(&self) {
+        std::fs::write(&self.hold, b"").expect("the hold file laid");
+    }
+
+    /// The answers handed over from the next turn on.
+    fn release(&self) {
+        std::fs::remove_file(&self.hold).expect("the hold file removed");
+    }
+
+    /// The control that the hold is live, after a Remove of `which`
+    /// (an address and its row's name): the daemon has applied it, and
+    /// the window still draws its row and no new removal's snackbar.
+    async fn until_held(&self, world: &World, which: &(String, String), snackbars: usize) {
+        until_unlisted(&world.a, &which.0).await;
+        // A turn or two for an answer the hook failed to hold to reach
+        // the window, so its absence is watched, not assumed.
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        let tree = self.window.read().await;
+        assert!(
+            tree.iter().any(row(&which.1)),
+            "the row drawn as it was while its removal is held\n{}\n{}",
+            describe(&tree),
+            self.log()
+        );
+        // A snackbar counted by its Undo, described by its line: the
+        // line's own text is also the live region's that said it.
+        assert_eq!(
+            tree.iter()
+                .filter(|e| e.name == text(UiText::Undo)
+                    && e.description == text(UiText::ConfirmAddressRemoved))
+                .count(),
+            snackbars,
+            "no new removal's snackbar while its answer is held\n{}",
+            describe(&tree)
+        );
+    }
+}
+
+async fn start<'b>(world: &World, bus: &'b Bus) -> Held<'b> {
+    let a = fresh();
+    let b = fresh();
+    transportctl_ok(&world.a, &["peers", "add", &a.0], "");
+    transportctl_ok(&world.a, &["peers", "add", &b.0], "");
+    let hold = world.a.root.path().join("peers-answer-hold");
+    let named = hold.to_str().expect("UTF-8").to_owned();
+    let client = app::start_binary_env(&hooked_binary(), &world.a, &[], &[(HOLD, &named)]);
+    until_lease(&world.a.binding(), true, &client).await;
+    let pid = client.child.id();
+    let window = bus.window_of(pid, || client.log()).await;
+    display::focus(pid, || client.log()).await;
+    let log = || client.log();
+    for (what, name) in [
+        ("the app's options", text(UiText::AppOptions)),
+        ("the app's Peers entry", text(UiText::PeersTitle)),
+    ] {
+        let control = window.until(what, press(name.to_owned()), &log).await;
+        window.activate(&control, "click").await;
+    }
+    window.until("A's row", row(&a.1), &log).await;
+    window.until("B's row", row(&b.1), &log).await;
+    Held {
+        client,
+        window,
+        hold,
+        a,
+        b,
+    }
+}
+
+/// What a screen reader is told of a held control's state: usable.
+/// Slint marks it disabled (`accessible-enabled: false`, so the adapter's
+/// node is disabled), and `accesskit_atspi_common` 0.19.1 then sets
+/// `ReadOnly` in place of `Enabled` and `Sensitive` only for a role that
+/// supports read-only (a text input, a check box, a slider, ...): a
+/// disabled button keeps `Enabled` and `Sensitive` (its `node.rs`, the
+/// state mapping; measured here 2026-12-22). The design's "read as
+/// unavailable" (section 8) therefore does not reach an AT-SPI screen
+/// reader; the held control's words are all it is told. Pinned so that
+/// an adapter that tells the state fails here, and this becomes the
+/// check that it does.
+async fn read_usable_though_held(window: &Window<'_>, control: &Element, what: &str) {
+    assert_eq!(
+        window.enabled_now(control).await,
+        Some(true),
+        "{what}, held: the adapter now tells a disabled button's state -- \
+         assert it is read unavailable here"
+    );
+}
+
+fn menu_of(short: &str) -> String {
+    fill(text(UiText::PeerMenu), &[("peer", short)])
+}
+
+/// A row's Remove pressed as a screen reader presses it: its menu
+/// opened, then Remove, each by its accessible action.
+async fn remove_by_action(run: &Held<'_>, short: &str) {
+    let log = || run.log();
+    for (what, name) in [
+        ("the row's menu", menu_of(short)),
+        ("Remove", text(UiText::RemoveAddress).to_owned()),
+    ] {
+        let control = run.window.until(what, press(name), &log).await;
+        run.window.activate(&control, "click").await;
+    }
+}
+
+/// §8 "Remove pressed, its answer awaited": focus on that row's menu
+/// button, the row drawn as it was, never the app's window and focus
+/// never lost, heard from Enter on Remove through the held answer; then,
+/// the answer released, focus to the row after it -- the configured
+/// route's, B being drawn first, before A -- still never the window.
+/// Mutation (2026-12-22, the hooked client rebuilt): Remove's `pressed`
+/// in app.slint asking no focus (`root.focus-target` and `focus-seq` left
+/// alone) failed it, the window's frame heard and never the menu button.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
+async fn a_held_remove_keeps_its_row_drawn_and_focus_on_its_menu_button() {
+    let _focus = display::exclusive().await;
+    let world = two_daemons().await;
+    let bus = Bus::connect().await;
+    let mut run = start(&world, &bus).await;
+    run.lay();
+    let log = || run.log();
+    let hand = Hand::new();
+    let menu = menu_of(&run.a.1);
+    tab_until_focused(&run.window, "A's menu", press(menu.clone()), &log).await;
+    hand.key(RETURN);
+    tab_until_focused(
+        &run.window,
+        "Remove",
+        press(text(UiText::RemoveAddress).to_owned()),
+        &log,
+    )
+    .await;
+    let mut moves = run.window.focus_moves().await;
+    moves.settle(Duration::from_millis(300)).await;
+    hand.key(RETURN);
+    let heard = run
+        .window
+        .gains_until(&mut moves, press(menu.clone()), &log)
+        .await;
+    assert_eq!(
+        heard,
+        [format!("button: {menu} [\"click\"]")],
+        "the one gain after Remove is A's menu button"
+    );
+    run.until_held(&world, &run.a, 0).await;
+    assert!(
+        !moves.gains_within(Duration::from_millis(1500)).await,
+        "focus stays on A's menu button while the answer is held"
+    );
+    let button = run
+        .window
+        .until("A's menu button", press(menu.clone()), &log)
+        .await;
+    assert_eq!(
+        run.window.focused_now(&button).await,
+        Some(true),
+        "focus still on A's menu button, never lost\n{}",
+        describe(&run.window.read().await)
+    );
+
+    run.release();
+    let route = short_peer(world.b_peer.as_str());
+    let heard = run.window.gains_until(&mut moves, row(&route), &log).await;
+    assert!(
+        !heard.iter().any(|h| h.starts_with("frame:")),
+        "no gain on the window between the answer and the next row: {heard:?}"
+    );
+    run.window
+        .until(
+            "the removal's snackbar",
+            |e: &Element| e.name == text(UiText::ConfirmAddressRemoved),
+            &log,
+        )
+        .await;
+    assert!(
+        !run.window.read().await.iter().any(row(&run.a.1)),
+        "A's row gone with its answer\n{}",
+        describe(&run.window.read().await)
+    );
+    assert!(run.client.terminate().success(), "{}", run.client.log());
+}
+
+/// §8 "a row's menu opened while any address change awaits its answer":
+/// with A's removal held, B's menu reads `RemoveWaiting` in Remove's
+/// place, a focus stop; Enter on it
+/// leaves the menu open and focus on it, and sends nothing (B still in
+/// the daemon's list). The answer released, the same item reads
+/// `RemoveAddress` again, focus on it and not moved. Its unavailable
+/// state is not told over AT-SPI ([`read_usable_though_held`]).
+/// Mutation (2026-12-22, the hooked client rebuilt): Remove's
+/// `enabled-action` in app.slint left `true` while busy failed it, Enter
+/// then closing the menu and moving focus.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
+async fn another_rows_remove_waits_while_a_removal_is_held_and_returns_in_place() {
+    let _focus = display::exclusive().await;
+    let world = two_daemons().await;
+    let bus = Bus::connect().await;
+    let mut run = start(&world, &bus).await;
+    run.lay();
+    let log = || run.log();
+    remove_by_action(&run, &run.a.1).await;
+    run.until_held(&world, &run.a, 0).await;
+
+    let hand = Hand::new();
+    let waiting = |e: &Element| e.name == text(UiText::RemoveWaiting);
+    tab_until_focused(&run.window, "B's menu", press(menu_of(&run.b.1)), &log).await;
+    hand.key(RETURN);
+    tab_until_focused(&run.window, "B's Remove, waiting", waiting, &log).await;
+    let item = run.window.until("B's Remove", waiting, &log).await;
+    read_usable_though_held(&run.window, &item, "RemoveWaiting").await;
+    let mut moves = run.window.focus_moves().await;
+    moves.settle(Duration::from_millis(300)).await;
+    hand.key(RETURN);
+    assert!(
+        !moves.gains_within(Duration::from_millis(1500)).await,
+        "Enter on RemoveWaiting moves no focus"
+    );
+    let item = run.window.until("B's Remove", waiting, &log).await;
+    assert_eq!(
+        run.window.focused_now(&item).await,
+        Some(true),
+        "the menu open and focus on RemoveWaiting after Enter\n{}",
+        describe(&run.window.read().await)
+    );
+    assert!(listed(&world.a, &run.b.0), "nothing sent for B");
+
+    run.release();
+    run.window
+        .until(
+            "the removal's snackbar",
+            |e: &Element| e.name == text(UiText::ConfirmAddressRemoved),
+            &log,
+        )
+        .await;
+    let remove = |e: &Element| e.name == text(UiText::RemoveAddress);
+    let item = run.window.until("B's Remove again", remove, &log).await;
+    assert_eq!(
+        run.window.focused_now(&item).await,
+        Some(true),
+        "focus on B's Remove, where it was\n{}",
+        describe(&run.window.read().await)
+    );
+    assert!(
+        !moves.gains_within(Duration::from_millis(1000)).await,
+        "the answer moves no focus off B's menu"
+    );
+    // A Remove of B sent by that Enter would wait behind A's held one and
+    // go once A's answer is handed over: B is watched past that, not read
+    // once at the snackbar.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        assert!(
+            listed(&world.a, &run.b.0),
+            "B still listed: Enter sent nothing"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(run.client.terminate().success(), "{}", run.client.log());
+}
+
+/// §8 "the add page opened while another change awaits its answer" and
+/// item 10's presses on it: with A's removal held, Add an address opens
+/// the page with focus on the field, `AddWaitingOther` drawn under Add
+/// and announced once. The field takes no typing; Open an image, Paste an
+/// image and Add each keep their label and Tab stop (their unavailable
+/// state not told, [`read_usable_though_held`]), and Enter on each does
+/// nothing (no dialog, no
+/// `AddressNeeded`, focus kept). The answer released, the line goes,
+/// nothing is announced for its end, focus stays on Add, and the daemon's
+/// list is as it was at the presses: none of them sent a change.
+/// Mutation (2026-12-22, the hooked client rebuilt): ui-slint's
+/// `add_waits_said` never saying the other change's wait failed it,
+/// `AddWaitingOther` never announced.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
+async fn an_add_page_opened_during_a_held_removal_says_its_wait_once() {
+    let _focus = display::exclusive().await;
+    let world = two_daemons().await;
+    let bus = Bus::connect().await;
+    let mut run = start(&world, &bus).await;
+    run.lay();
+    let log = || run.log();
+    remove_by_action(&run, &run.a.1).await;
+    run.until_held(&world, &run.a, 0).await;
+
+    let mut said = run.window.announcements().await;
+    let add = run
+        .window
+        .until(
+            "Add an address",
+            press(text(UiText::AddAddress).to_owned()),
+            &log,
+        )
+        .await;
+    run.window.activate(&add, "click").await;
+    let field = |e: &Element| e.name == text(UiText::AddressField);
+    until_focused(&run.window, "the field", field, &log).await;
+    let line = |e: &Element| e.name == text(UiText::AddWaitingOther);
+    run.window.until("AddWaitingOther", line, &log).await;
+    said.until(text(UiText::AddWaitingOther), &log).await;
+    let more = said.within(Duration::from_millis(1500)).await;
+    assert!(
+        !more
+            .iter()
+            .any(|s| s.contains(text(UiText::AddWaitingOther))),
+        "AddWaitingOther said once: then {more:?}"
+    );
+    let before = transportctl_ok(&world.a, &["peers", "addresses"], "");
+    let hand = Hand::new();
+    hand.type_text("abc1");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let typed = run.window.until("the field", field, &log).await;
+    assert_eq!(
+        run.window.text_of(&typed).await,
+        "",
+        "the field takes no edit during the other change's wait"
+    );
+    let mut moves = run.window.focus_moves().await;
+    for (what, key) in [
+        ("Open an image", UiText::OpenCodeImage),
+        ("Paste an image", UiText::PasteCodeImage),
+        ("Add", UiText::AddAction),
+    ] {
+        let is = move |e: &Element| e.name == text(key);
+        tab_until_focused(&run.window, what, is, &log).await;
+        let control = run.window.until(what, is, &log).await;
+        read_usable_though_held(&run.window, &control, what).await;
+        moves.settle(Duration::from_millis(300)).await;
+        hand.key(RETURN);
+        assert!(
+            !moves.gains_within(Duration::from_millis(1000)).await,
+            "Enter on {what}, held, moves no focus (no dialog takes it)"
+        );
+        assert_eq!(
+            run.window.focused_now(&control).await,
+            Some(true),
+            "focus kept on {what} after Enter\n{}",
+            describe(&run.window.read().await)
+        );
+    }
+    assert!(
+        !run.window
+            .read()
+            .await
+            .iter()
+            .any(|e| e.name == text(UiText::AddressNeeded)),
+        "Add, held, judged nothing"
+    );
+
+    moves.settle(Duration::from_millis(300)).await;
+    run.release();
+    until_unlisted(&world.a, &run.a.0).await;
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while run.window.read().await.iter().any(line) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "AddWaitingOther never went with the answer\n{}",
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let ended = said.within(Duration::from_millis(1500)).await;
+    assert!(
+        !ended
+            .iter()
+            .any(|s| s.contains(text(UiText::AddWaitingOther))),
+        "nothing said again as the wait ends: {ended:?}"
+    );
+    assert!(
+        !moves.gains_within(Duration::from_millis(500)).await,
+        "the wait's end moves no focus"
+    );
+    let is_add = |e: &Element| e.name == text(UiText::AddAction);
+    until_focused(&run.window, "Add, unmoved", is_add, &log).await;
+    // `before` was read with A's removal already applied (`until_held`).
+    assert_eq!(
+        transportctl_ok(&world.a, &["peers", "addresses"], ""),
+        before,
+        "the daemon's list changed by A's removal alone"
+    );
+    assert!(run.client.terminate().success(), "{}", run.client.log());
+}
+
+/// Item 10's Undo held behind another change: A removed and answered, its
+/// snackbar showing with Undo; a Remove of B held; Undo pressed (its
+/// accessible action) sends nothing. B's answer released within 30 s of
+/// the Undo (the hold's line, item 10), A is still absent from the
+/// daemon's list, B's row is gone, and a removal's snackbar shows.
+/// Mutation (2026-12-22, the hooked client rebuilt): the snackbar's
+/// action left enabled while busy (app.slint) and ui-model's `re_add`
+/// without its busy check, together -- either alone keeps the Undo from
+/// being sent -- failed it: the Undo waited behind B's held removal and
+/// A was listed again once B's answer was released.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
+async fn an_undo_pressed_during_a_held_removal_sends_nothing() {
+    let _focus = display::exclusive().await;
+    let world = two_daemons().await;
+    let bus = Bus::connect().await;
+    let mut run = start(&world, &bus).await;
+    let log = || run.log();
+    remove_by_action(&run, &run.a.1).await;
+    let undo = |e: &Element| e.name == text(UiText::Undo) && e.actions == ["click"];
+    run.window
+        .until_snackbar_and_undo(
+            "the removal's snackbar",
+            &|e: &Element| e.name == text(UiText::ConfirmAddressRemoved),
+            &undo,
+            &log,
+        )
+        .await;
+    assert!(!listed(&world.a, &run.a.0), "A removed and answered");
+
+    run.lay();
+    remove_by_action(&run, &run.b.1).await;
+    run.until_held(&world, &run.b, 1).await;
+    let pressed = run.window.until("A's Undo", undo, &log).await;
+    run.window.activate(&pressed, "click").await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while tokio::time::Instant::now() < deadline {
+        assert!(!listed(&world.a, &run.a.0), "the held Undo sent nothing");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    run.release();
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while run.window.read().await.iter().any(row(&run.b.1)) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "B's row never went with its answer\n{}",
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    run.window
+        .until(
+            "B's removal's snackbar",
+            |e: &Element| e.name == text(UiText::ConfirmAddressRemoved),
+            &log,
+        )
+        .await;
+    // An Undo sent at the press would wait behind B's held removal and go
+    // once its answer is handed over: A is watched past that.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        assert!(
+            !listed(&world.a, &run.a.0),
+            "A still absent: Undo sent nothing"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(run.client.terminate().success(), "{}", run.client.log());
+}

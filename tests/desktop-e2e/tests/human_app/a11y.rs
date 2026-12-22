@@ -697,6 +697,18 @@ impl Window<'_> {
         Some(answered(node.get_state().await, "GetState")?.contains(State::Focused))
     }
 
+    /// Whether `element` is offered as usable now, as a screen reader
+    /// reads a control's state: `Enabled` and `Sensitive` both. The
+    /// adapter drops them for a disabled node only where its role supports
+    /// read-only, so a disabled button still reads usable (`peers_held.rs`,
+    /// `read_usable_though_held`). `None` when the element is gone since
+    /// it was read.
+    pub(crate) async fn enabled_now(&self, element: &Element) -> Option<bool> {
+        let node = element.at.as_accessible_proxy(&self.bus.conn).await.ok()?;
+        let states = answered(node.get_state().await, "GetState")?;
+        Some(states.contains(State::Enabled) && states.contains(State::Sensitive))
+    }
+
     /// Press `element` through its named accessible action, as a screen
     /// reader's activate command does.
     ///
