@@ -2359,8 +2359,8 @@ fn stored_row(n: i64) -> NewestRow {
 }
 
 /// The unread row `n` as `row_of` reports it.
-fn at_row(n: i64, at: u64, text: &str) -> Option<(String, u64, String)> {
-    Some((format!("u{n}"), at, text.to_owned()))
+fn at_row(n: i64, at: u64, text: &str) -> (String, u64, String) {
+    (format!("u{n}"), at, text.to_owned())
 }
 
 /// The newest row of a windowed conversation is read, then hidden, while an
@@ -2383,7 +2383,7 @@ fn a_dismissed_newest_is_replaced_by_the_stores_next_newest() {
     assert!(model.take_newest_asks().is_empty(), "taken once");
     assert_eq!(
         row_of(&model, &q).0,
-        at_row(2, 2, "hello"),
+        Some(at_row(2, 2, "hello")),
         "until the store answers, the stored newest stays"
     );
     model.newest_read(&asks[0], Some(stored_row(1)));
@@ -2393,7 +2393,7 @@ fn a_dismissed_newest_is_replaced_by_the_stores_next_newest() {
         }
         assert_eq!(
             row_of(&model, &q),
-            (at_row(1, 1, "older"), 1),
+            (Some(at_row(1, 1, "older")), 1),
             "closed {closed}: the stored row, the store's count"
         );
     }
@@ -2416,7 +2416,7 @@ fn a_read_newest_is_replaced_once_the_item_is_dropped() {
     model.newest_read(ask, Some(stored_row(1)));
     assert_eq!(
         row_of(&model, &q).0,
-        at_row(2, 2, "hello"),
+        Some(at_row(2, 2, "hello")),
         "the read item is held and newer"
     );
     for n in 0..SESSION_ITEM_CAP {
@@ -2428,7 +2428,7 @@ fn a_read_newest_is_replaced_once_the_item_is_dropped() {
         );
     }
     assert!(model.messages(&key(&q)).is_empty(), "evicted");
-    assert_eq!(row_of(&model, &q).0, at_row(1, 1, "older"));
+    assert_eq!(row_of(&model, &q).0, Some(at_row(1, 1, "older")));
 }
 
 /// A row that is not the summary's newest leaving the store asks nothing.
@@ -2470,7 +2470,7 @@ fn an_unkept_newest_kept_row_asks_the_store() {
     model.newest_read(&asks[0], Some(stored_row(1)));
     model.hide(item);
     model.snackbar_closed(snack_id(&model));
-    assert_eq!(row_of(&model, &q).0, at_row(1, 1, "older"));
+    assert_eq!(row_of(&model, &q).0, Some(at_row(1, 1, "older")));
 }
 
 /// The set-aside card variant: the store still counts an unread row it
@@ -2493,7 +2493,7 @@ fn a_set_aside_newest_keeps_its_preview_when_the_store_answers_none() {
             model.snackbar_closed(snack_id(&model));
         }
         let (last, _) = row_of(&model, &q);
-        assert_eq!(last, at_row(2, 2, "hello"), "closed {closed}");
+        assert_eq!(last, Some(at_row(2, 2, "hello")), "closed {closed}");
     }
 }
 
@@ -2544,7 +2544,7 @@ fn a_late_answer_changes_nothing() {
     model.newest_read(&ask, Some(stored_row(1)));
     assert_eq!(
         row_of(&model, &q).0,
-        at_row(4, 40, "later"),
+        Some(at_row(4, 40, "later")),
         "the arrival wins"
     );
 
@@ -2552,13 +2552,21 @@ fn a_late_answer_changes_nothing() {
     let ask = started(&mut model);
     model.newest_failed(&ask);
     model.newest_read(&ask, Some(stored_row(1)));
-    assert_eq!(row_of(&model, &q).0, at_row(2, 2, "hello"), "a failed ask");
+    assert_eq!(
+        row_of(&model, &q).0,
+        Some(at_row(2, 2, "hello")),
+        "a failed ask"
+    );
 
     let mut model = UiModel::new();
     let ask = started(&mut model);
     model.summaries_listed(vec![summary_of(&q, 2, 0, 2)], None);
     model.newest_read(&ask, Some(stored_row(1)));
-    assert_eq!(row_of(&model, &q).0, at_row(2, 2, "hello"), "a re-base");
+    assert_eq!(
+        row_of(&model, &q).0,
+        Some(at_row(2, 2, "hello")),
+        "a re-base"
+    );
     assert!(model.take_newest_asks().is_empty());
 }
 
@@ -2577,7 +2585,11 @@ fn the_asks_number_survives_a_rebase() {
     let second = model.take_newest_asks().pop().expect("an ask");
     assert_ne!(first.seq, second.seq);
     model.newest_read(&first, Some(stored_row(1)));
-    assert_eq!(row_of(&model, &q).0, at_row(3, 3, "hello"), "the old ask");
+    assert_eq!(
+        row_of(&model, &q).0,
+        Some(at_row(3, 3, "hello")),
+        "the old ask"
+    );
 }
 
 /// In the listed mode the list keeps a conversation that holds a received
