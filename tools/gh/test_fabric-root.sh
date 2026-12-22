@@ -42,8 +42,14 @@ mkdir -p "$C/tools/gh" "$P/agent-fabric/tools/fabric/github"
 cp "$UNDER_TEST" "$SCRIPT_DIR/actions-health.sh" "$C/tools/gh/"
 printf '#!/usr/bin/env bash\necho "the sibling fabric"\n' > "$P/agent-fabric/tools/fabric/github/actions_health.py"
 # The module stub is a shell script; a fake interpreter runs it with bash.
+# It is passed to the one forwarder call that needs it, not exported: a
+# login's global git config signs commits through fabric-sign, which honours
+# AGENT_FABRIC_PYTHON, so an exported fake made the sandbox commit run the
+# signer's Python source as bash, re-enter fabric-sign without end, and
+# exhaust the account's process limit.
 printf '#!/bin/sh\nexec bash "$@"\n' > "$SANDBOX/fake-python"; chmod +x "$SANDBOX/fake-python"
-export AGENT_FABRIC_PYTHON="$SANDBOX/fake-python"
+# And the sandbox's git reads no account config at all: no signing, no hooks.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git -C "$C" init -q && git -C "$C" -c user.name=t -c user.email=t@t add -A && git -C "$C" -c user.name=t -c user.email=t@t commit -qm init
 mkdir -p "$C/.claude/worktrees"
 git -C "$C" worktree add -q --detach "$C/.claude/worktrees/agent-x" HEAD
@@ -64,7 +70,7 @@ echo "fabric-root: beside the clone, from the clone and from any worktree of it"
 [[ "$(root_from "$C/tools/gh")" == "$want" ]] && pass "from the clone" || fail "clone" "$(root_from "$C/tools/gh")"
 [[ "$(root_from "$C/.claude/worktrees/agent-x/tools/gh")" == "$want" ]] && pass "from a subagent's worktree under .claude/worktrees/" || fail "worktree inside" "$(root_from "$C/.claude/worktrees/agent-x/tools/gh")"
 [[ "$(root_from "$SANDBOX/elsewhere/wt/tools/gh")" == "$want" ]] && pass "from a worktree outside the clone" || fail "worktree outside" "$(root_from "$SANDBOX/elsewhere/wt/tools/gh")"
-out="$(cd "$C/.claude/worktrees/agent-x" && env -u AGENT_FABRIC_ROOT bash tools/gh/actions-health.sh 2>&1)"; rc=$?
+out="$(cd "$C/.claude/worktrees/agent-x" && env -u AGENT_FABRIC_ROOT AGENT_FABRIC_PYTHON="$SANDBOX/fake-python" bash tools/gh/actions-health.sh 2>&1)"; rc=$?
 [[ $rc -eq 0 && "$out" == "the sibling fabric" ]] && pass "  and a forwarder run in the worktree reaches it" || fail "forwarder in worktree" "rc=$rc $out"
 
 echo "fabric-root: outside a repository, two above the script"
@@ -74,7 +80,8 @@ mkdir -p "$SANDBOX/plain/tools/gh"
 echo "fabric-root: InterWeave's rules, the operator's before the fabric's"
 # interweave_project_rules: AGENT_FABRIC_OPERATOR, else blueteam-fabric beside
 # the fabric (agent-fabric ADR-045), else, only with neither there, the
-# fabric's own projects/ (the commit CI pins, from before the move). Only the
+# fabric's own projects/ (a fabric checkout from before the move; CI names
+# both files in AGENT_FABRIC_*_CONFIG instead). Only the
 # fabric was looked in, so every local run exited 2. An operator that is
 # there but lacks the file fails, never falling back to the pre-move copy
 # (review F1 on PR 918); a failure says where it looked.
@@ -93,7 +100,7 @@ rm -f "$RO/$rel"
 [[ "$(rules)" == "$RO/$rel (blueteam-fabric beside agent-fabric) rc=1" ]] \
     && pass "an operator beside the fabric without the file: status 1, not the fabric's copy" || fail "beside lacks it" "$(rules)"
 rm -rf "$RO"
-[[ "$(rules)" == "$RF/$rel rc=0" ]] && pass "no operator at all: the fabric's own (a pinned pre-move commit)" || fail "fabric's own" "$(rules)"
+[[ "$(rules)" == "$RF/$rel rc=0" ]] && pass "no operator at all: the fabric's own (a fabric checkout from before the move)" || fail "fabric's own" "$(rules)"
 rm -f "$RF/$rel"
 [[ "$(rules)" == "$RF/$rel (agent-fabric's own; no blueteam-fabric at $RO) rc=1" ]] \
     && pass "nowhere: both places named, status 1" || fail "nowhere" "$(rules)"

@@ -23,8 +23,9 @@
 #
 # Contexts reported here and required: `rust`, `tree checks`,
 # `tool self-tests`, `android check (aarch64-linux-android)` and
-# `android apk (assembleDebug)`; and one advisory, `desktop hooked
-# cases`, which the ruleset does not require (AGENTS.md §9).
+# `android apk (assembleDebug)`; and two advisory, which the ruleset
+# does not require (AGENTS.md §9): `desktop hooked cases`, and
+# `operator tool rules`, whose output the two guard jobs take.
 #
 # Deliberately NOT conditional-per-surface. The run's wall clock is
 # `rust`'s, ~10 minutes with its cargo cache warm (2026-10-16; the job's
@@ -977,6 +978,114 @@ jobs:
           path: ${{ env.CARGO_CACHE_PATHS }}
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+  # INTERWEAVE'S OWN TOOL RULES, from the operator (agent-fabric ADR-011
+  # §5 rule 9): the collisions.json and guards.json that
+  # scan_semantic_collisions.sh and check_guards_are_wired.sh read (and
+  # their suites, run by run_suite.sh) live only in the private operator
+  # repository, BlueTeam-OU/blueteam-fabric, under
+  # projects/interweave/integration/gh/, read through its read-only
+  # deploy key at the commit .agent-fabric/operator-ref pins.
+  #
+  # THIS JOB ALONE REFERENCES THE KEY, and it runs none of the branch's
+  # code and installs nothing. A secret a job references is handed to
+  # that job's runner for the whole job: removing a checkout and not
+  # persisting credentials only remove copies on disk, and a later step
+  # of the same job (the branch's tools/, a dependency's build script)
+  # could still reach it. So the guard jobs never reference it; they get
+  # the two files from here as job outputs, never an artifact (an
+  # artifact on a public repository is downloadable). An output is
+  # printed wherever a later job expands it (the evaluated env:, with:
+  # and run: of a step are in its log header), so it carries only
+  # ciphertext: each file encrypted under OPERATOR_RULES_KEY, a second
+  # secret that unlocks the rules alone, which the guard jobs hold to
+  # decrypt them and then hold in plaintext on disk for the branch's
+  # code anyway. The plaintext never leaves the step that encrypts it.
+  # The branch is checked out sparse to the pin's one file, and the
+  # operator beside it, sparse to that directory alone.
+  #
+  # A run without either key (a fork's pull request; a Dependabot run
+  # where a key is not also a Dependabot secret) or with a malformed pin is
+  # red here, and the reason is handed on as `refusal`, so both guard
+  # jobs fail saying why. tools/ci/test_operator_tool_rules.sh holds this
+  # job's shape and runs its two run blocks and the guard jobs' one.
+  #
+  # An advisory context: what gates main is the two guard jobs, which
+  # are red whenever this one is not green (AGENTS.md §9).
+  operator-rules:
+    name: operator tool rules
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      refusal: ${{ steps.read.outputs.refusal || steps.copy.outputs.refusal }}
+      collisions: ${{ steps.copy.outputs.collisions }}
+      guards: ${{ steps.copy.outputs.guards }}
+    steps:
+      # Pinned to a commit, for the reason given in the `rust` job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          # Not cone mode: a cone also checks out every file at the
+          # repository's root. Only the pin is read, and nothing of the
+          # branch is run.
+          sparse-checkout: /.agent-fabric/operator-ref
+          sparse-checkout-cone-mode: false
+          path: branch
+      - name: the operator's tool rules — the commit .agent-fabric/operator-ref pins, and its deploy key
+        id: read
+        env:
+          OPERATOR_DEPLOY_KEY: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+        # Each refusal is also written to GITHUB_OUTPUT, so the guard jobs
+        # can say it: a job's log is one click further than its own.
+        run: |
+          refuse() { echo "::error::$1"; echo "refusal=$1" >> "$GITHUB_OUTPUT"; exit 1; }
+          f=branch/.agent-fabric/operator-ref
+          # A link would make the read below print what it points at.
+          [ ! -L "$f" ] || refuse ".agent-fabric/operator-ref is a symbolic link; it must be a file holding one 40-hex blueteam-fabric commit"
+          [ -f "$f" ] || refuse ".agent-fabric/operator-ref is missing: InterWeave's tool rules are read from BlueTeam-OU/blueteam-fabric at the commit it pins"
+          # The file must be byte for byte the hash and one newline: $(cat)
+          # strips every trailing newline, and mapfile ends a line at a NUL,
+          # so either alone lets something else through.
+          mapfile -t lines < "$f"
+          ref="${lines[0]-}"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] && cmp -s "$f" <(printf '%s\n' "$ref") \
+            || refuse ".agent-fabric/operator-ref must hold one line, one 40-hex blueteam-fabric commit; it holds '$(head -c 80 "$f" | tr -c '0-9a-zA-Z' '?')'"
+          [ -n "$OPERATOR_DEPLOY_KEY" ] \
+            || refuse "the secret OPERATOR_DEPLOY_KEY (BlueTeam-OU/blueteam-fabric's read-only deploy key) is empty in this run, so InterWeave's collisions.json and guards.json cannot be read and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"
+          echo "operator pinned at $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BlueTeam-OU/blueteam-fabric
+          ref: ${{ steps.read.outputs.ref }}
+          ssh-key: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+          persist-credentials: false
+          fetch-depth: 1
+          # Not cone mode, as above.
+          sparse-checkout: /projects/interweave/integration/gh/
+          sparse-checkout-cone-mode: false
+          path: operator
+      - name: the operator's tool rules — handed to the guard jobs, encrypted
+        id: copy
+        env:
+          OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
+        # The key reaches openssl through its environment (-pass env:),
+        # never its argv. pipefail: a failed openssl must not hand on the
+        # base64 of nothing (the self-test's stub openssl that fails).
+        run: |
+          set -o pipefail
+          refuse() { echo "::error::$1"; echo "refusal=$1" >> "$GITHUB_OUTPUT"; exit 1; }
+          [ -n "$OPERATOR_RULES_KEY" ] \
+            || refuse "the secret OPERATOR_RULES_KEY (the key InterWeave's tool rules travel under between jobs) is empty in this run, so collisions.json and guards.json cannot be handed to their guards: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"
+          src=operator/projects/interweave/integration/gh
+          for r in collisions guards; do
+            [ -f "$src/$r.json" ] && [ ! -L "$src/$r.json" ] \
+              || refuse "blueteam-fabric at .agent-fabric/operator-ref has no file projects/interweave/integration/gh/$r.json"
+            c="$(openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:OPERATOR_RULES_KEY -in "$src/$r.json" | base64 -w0)" \
+              || refuse "projects/interweave/integration/gh/$r.json could not be encrypted under OPERATOR_RULES_KEY (openssl failed; this job's log has its message)"
+            echo "$r=$c" >> "$GITHUB_OUTPUT"
+          done
+
   tree-checks:
     name: tree checks
     runs-on: ubuntu-26.04
@@ -990,6 +1099,12 @@ jobs:
         ~/.cargo/git
         ~/.rustup
         spikes/**/target
+    # The two files come from the operator tool rules job. !cancelled():
+    # without it a red reader job SKIPS this one, and a skipped required
+    # check reads as passed; with it this job runs, and its step above
+    # the guards fails, saying why.
+    needs: operator-rules
+    if: ${{ !cancelled() }}
     steps:
       # Pinned to a commit, for the reason given in the `rust` job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1011,6 +1126,46 @@ jobs:
           # the guard says so and exits 2 rather than passing, which
           # would turn this job red on every run.
           fetch-depth: 0
+
+      # INTERWEAVE'S OWN TOOL RULES, from the operator tool rules job,
+      # which alone holds the operator's deploy key (its comment says
+      # why). Written outside the workspace, so this repository's own
+      # guards never read them as its files, and named to the forwarders
+      # through their own settings; nothing else of the operator reaches
+      # this job, and the fabric's guards are never pointed at an
+      # operator checkout. That job not green is this job red, saying
+      # why (tools/ci/test_operator_tool_rules.sh runs this step).
+      - name: the operator's tool rules — from the operator tool rules job
+        env:
+          READER_RESULT: ${{ needs.operator-rules.result }}
+          READER_REFUSAL: ${{ needs.operator-rules.outputs.refusal }}
+          RULES_COLLISIONS: ${{ needs.operator-rules.outputs.collisions }}
+          RULES_GUARDS: ${{ needs.operator-rules.outputs.guards }}
+          OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
+        # The two RULES_ values are ciphertext, printed in this step's
+        # header like every env: value; the key is a secret and masked.
+        run: |
+          set -o pipefail
+          if [ "$READER_RESULT" != success ]; then
+            echo "::error::InterWeave's collisions.json and guards.json were not read, so their guards cannot run: the operator tool rules job ended ${READER_RESULT:-unknown}: ${READER_REFUSAL:-its log says why}"
+            exit 1
+          fi
+          [ -n "$OPERATOR_RULES_KEY" ] || { echo "::error::the secret OPERATOR_RULES_KEY is empty in this run, so InterWeave's collisions.json and guards.json cannot be decrypted and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"; exit 1; }
+          dst="$RUNNER_TEMP/interweave-tool-rules"
+          mkdir -p "$dst"
+          for r in collisions guards; do
+            v=RULES_${r^^}
+            [ -n "${!v}" ] || { echo "::error::the operator tool rules job was green but handed on no $r.json"; exit 1; }
+            printf '%s' "${!v}" | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -pass env:OPERATOR_RULES_KEY -out "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt under OPERATOR_RULES_KEY"; exit 1; }
+            # CBC padding is no authentication: a wrong key passes it about
+            # once in 256, so the plaintext must also be JSON.
+            python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt to JSON under OPERATOR_RULES_KEY"; exit 1; }
+          done
+          echo "AGENT_FABRIC_COLLISIONS_CONFIG=$dst/collisions.json" >> "$GITHUB_ENV"
+          echo "AGENT_FABRIC_GUARDS_CONFIG=$dst/guards.json" >> "$GITHUB_ENV"
+
 
       # AGENT-FABRIC, at the commit .agent-fabric/fabric-ref names: the
       # tools/checks forwarders hand over to it (the pinned-SHA check
@@ -1440,11 +1595,57 @@ jobs:
     # Measured 2.6 min over 12 runs, 2026-09-29; the cap is for a hang,
     # which otherwise runs to GitHub's six-hour default.
     timeout-minutes: 15
+    # The two files come from the operator tool rules job. !cancelled():
+    # without it a red reader job SKIPS this one, and a skipped required
+    # check reads as passed; with it this job runs, and its step above
+    # the guards fails, saying why.
+    needs: operator-rules
+    if: ${{ !cancelled() }}
     steps:
       # Pinned to a commit, for the reason given in the `rust` job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # INTERWEAVE'S OWN TOOL RULES, from the operator tool rules job,
+      # which alone holds the operator's deploy key (its comment says
+      # why). Written outside the workspace, so this repository's own
+      # guards never read them as its files, and named to the forwarders
+      # through their own settings; nothing else of the operator reaches
+      # this job, and the fabric's guards are never pointed at an
+      # operator checkout. That job not green is this job red, saying
+      # why (tools/ci/test_operator_tool_rules.sh runs this step).
+      - name: the operator's tool rules — from the operator tool rules job
+        env:
+          READER_RESULT: ${{ needs.operator-rules.result }}
+          READER_REFUSAL: ${{ needs.operator-rules.outputs.refusal }}
+          RULES_COLLISIONS: ${{ needs.operator-rules.outputs.collisions }}
+          RULES_GUARDS: ${{ needs.operator-rules.outputs.guards }}
+          OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
+        # The two RULES_ values are ciphertext, printed in this step's
+        # header like every env: value; the key is a secret and masked.
+        run: |
+          set -o pipefail
+          if [ "$READER_RESULT" != success ]; then
+            echo "::error::InterWeave's collisions.json and guards.json were not read, so their guards cannot run: the operator tool rules job ended ${READER_RESULT:-unknown}: ${READER_REFUSAL:-its log says why}"
+            exit 1
+          fi
+          [ -n "$OPERATOR_RULES_KEY" ] || { echo "::error::the secret OPERATOR_RULES_KEY is empty in this run, so InterWeave's collisions.json and guards.json cannot be decrypted and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"; exit 1; }
+          dst="$RUNNER_TEMP/interweave-tool-rules"
+          mkdir -p "$dst"
+          for r in collisions guards; do
+            v=RULES_${r^^}
+            [ -n "${!v}" ] || { echo "::error::the operator tool rules job was green but handed on no $r.json"; exit 1; }
+            printf '%s' "${!v}" | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -pass env:OPERATOR_RULES_KEY -out "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt under OPERATOR_RULES_KEY"; exit 1; }
+            # CBC padding is no authentication: a wrong key passes it about
+            # once in 256, so the plaintext must also be JSON.
+            python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt to JSON under OPERATOR_RULES_KEY"; exit 1; }
+          done
+          echo "AGENT_FABRIC_COLLISIONS_CONFIG=$dst/collisions.json" >> "$GITHUB_ENV"
+          echo "AGENT_FABRIC_GUARDS_CONFIG=$dst/guards.json" >> "$GITHUB_ENV"
+
 
       # AGENT-FABRIC, as in tree-checks and for the same reasons: every
       # self-test below runs through tools/checks/run_suite.sh, which hands
