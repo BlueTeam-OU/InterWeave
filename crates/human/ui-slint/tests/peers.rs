@@ -4627,6 +4627,41 @@ fn a_kept_peers_models_older_trust_line_does_not_lower_what_the_view_has_said() 
     });
 }
 
+/// `UndoCheckedListed` said under a kept model is not said again when that
+/// model is drawn after a newer one's. Mutation: `undo_listed_seen`
+/// assigned the model's mark instead of raised to it (`peers.rs`).
+#[test]
+fn a_kept_peers_models_older_undo_checked_listed_does_not_lower_what_the_view_has_said() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let a = peer();
+    kept_models_say_nothing_twice(&[added(&a)], |view, model| {
+        let _ = model.peers_input(PeersInput::Remove(at(&a)));
+        model.address_removed(
+            &at(&a),
+            Ok(AddressAnswer {
+                outcome: AddressOutcome::Removed,
+                list: Ok(AddressList::default()),
+            }),
+        );
+        let _ = model.peers_input(PeersInput::Undo);
+        model.addresses_added(
+            &[at(&a)],
+            Err(AddressChangeFailure::Unconfirmed(
+                AddressProblem::Unavailable,
+            )),
+        );
+        model.addresses_read(Err(AddressProblem::Unavailable));
+        let _ = model.peers_input(PeersInput::SnackClosed { from_action: false });
+        view.render(model);
+        let before = announcement_slots(view);
+        model.addresses_read(Ok(AddressList {
+            addresses: vec![added(&a)],
+        }));
+        view.render(model);
+        assert_ne!(announcement_slots(view), before, "control: said");
+    });
+}
+
 /// A snackbar announced under a kept model is not announced again when that
 /// model is drawn after a newer one's. Mutation: `snack_seen` assigned the
 /// model's count instead of raised to it (`peers.rs`).
@@ -4958,6 +4993,145 @@ fn failed_removal_then_dropped(moved: bool) {
         wanted,
         "moved {moved}"
     );
+}
+
+/// An Undo left unknown whose snackbar the person closed, focus put on
+/// Add an address meanwhile, the read that decides it listing the
+/// address (design section 8): `UndoCheckedListed` is announced once, no
+/// line is drawn, and focus stays where it was.
+#[test]
+fn an_undo_a_read_lists_after_its_snackbar_went_is_announced_once_and_moves_no_focus() {
+    use interweave_human_client_api::{
+        AddressAnswer, AddressChangeFailure, AddressOutcome, AddressProblem,
+    };
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a) = (peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a)]);
+    let _ = model.peers_input(PeersInput::Remove(at(&a)));
+    model.address_removed(
+        &at(&a),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList { addresses: vec![] }),
+        }),
+    );
+    let _ = model.peers_input(PeersInput::Undo);
+    model.addresses_added(
+        &[at(&a)],
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    let _ = model.peers_turn();
+    model.addresses_read(Err(AddressProblem::Unavailable));
+    settle_view(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_peers_snack_text().as_str(),
+        text(UiText::UndoUnknown),
+        "control: on show"
+    );
+    focus_on(&mut view, &mut model, "add-address");
+    let id = view.window().get_peers_snack_id();
+    view.window().invoke_peers_snack_closed(id);
+    let _ = intents(&mut view, &mut model);
+    assert!(!view.window().get_peers_snack_shown(), "gone");
+    // The read that decides it is the next one that arrives, as the one a
+    // session becoming ready starts.
+    model.addresses_read(Ok(AddressList {
+        addresses: vec![added(&a)],
+    }));
+    view.render(&model);
+    let slots = |view: &View| {
+        [
+            view.window().get_announcement_a().to_string(),
+            view.window().get_announcement_b().to_string(),
+        ]
+    };
+    let said = slots(&view);
+    let listed = text(UiText::UndoCheckedListed);
+    assert_eq!(
+        said.iter().filter(|s| s.as_str() == listed).count(),
+        1,
+        "said once, alone: {said:?}"
+    );
+    assert!(!view.window().get_peers_snack_shown(), "no visible line");
+    settle_view(&mut view, &mut model);
+    assert_eq!(slots(&view), said, "said once");
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "add-address",
+        "focus stays where it was"
+    );
+}
+
+/// A `RemoveFailed` landing once a failed read has left Peers unreadable
+/// says no `PeerRowGoneAfterAct` when a later read lacks the row, and moves
+/// no focus (design sections 5.7 and 8). `batched`: the failed read, the
+/// answer and the later read all reach the model before the view renders,
+/// with focus still on the row's menu. A pin: it passes without the model's
+/// change too, since the failed read's own focus request for the problem
+/// line is a fresh one in that render and holds back any read back; the
+/// model's `a_failed_removal_landing_on_unreadable_peers_*` tests are what
+/// fail without it.
+#[test]
+fn a_failed_removal_on_unreadable_peers_says_no_row_gone_after_a_later_read() {
+    for batched in [false, true] {
+        failed_removal_on_unreadable_peers(batched);
+    }
+}
+
+fn failed_removal_on_unreadable_peers(batched: bool) {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let case = format!("batched {batched}");
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    // Added rows show newest first: B, A.
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    focus_on(&mut view, &mut model, &menu);
+    // A read on its way as Remove is pressed, and failing before its answer.
+    let _ = model.peers_input(PeersInput::Opened);
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    model.addresses_read(Err(AddressProblem::Unavailable));
+    if !batched {
+        settle_view(&mut view, &mut model);
+    }
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    if !batched {
+        settle_view(&mut view, &mut model);
+        assert!(
+            !view.window().get_peers_snack_shown(),
+            "{case}: no snackbar"
+        );
+    }
+    let focus_before = view.window().get_focus_id().to_string();
+    model.addresses_read(Ok(AddressList {
+        addresses: vec![added(&a)],
+    }));
+    view.render(&model);
+    let slots = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    let after_act = text(UiText::PeerRowGoneAfterAct);
+    assert!(
+        !slots.iter().any(|s| s.contains(after_act)),
+        "{case}: {slots:?}"
+    );
+    assert!(!view.window().get_peers_snack_shown(), "{case}");
+    if !batched {
+        settle_view(&mut view, &mut model);
+        assert_eq!(
+            view.window().get_focus_id().as_str(),
+            focus_before,
+            "{case}: focus not moved"
+        );
+    }
 }
 
 /// Focus on the Try again of a `RemoveFailed` snackbar that a read

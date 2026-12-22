@@ -374,6 +374,9 @@ pub(crate) struct PeerLists {
     add_waits: AddWaits,
     /// The trust line's newest failed Try again said, by its mark.
     trust_line_seen: u64,
+    /// The newest `UndoCheckedListed` announced, by its mark
+    /// (`Peers::undo_checked_listed`).
+    undo_listed_seen: u64,
     /// The newest snackbar drawn, by its mark, and the one timed (by
     /// equality: which one is up, not whether it is new).
     snack_seen: u64,
@@ -552,6 +555,7 @@ impl PeerLists {
             snack_taken_seen: 0,
             note_seen: 0,
             trust_line_seen: 0,
+            undo_listed_seen: 0,
             note_text: String::new(),
             add_waits: AddWaits::default(),
             snack_seen: 0,
@@ -671,6 +675,25 @@ impl View {
                     fill(
                         placeholder_en::text(UiText::AnnounceBoth),
                         &[("first", &rest), ("rest", &line)],
+                    )
+                },
+            ));
+        }
+        // An Undo a read listed after its snackbar had gone, nothing asked
+        // since: announced once, politely, with no line and no focus moved
+        // (design sections 8 and 9). Raised, never lowered
+        // (`a_kept_peers_models_older_undo_checked_listed_does_not_lower_what_the_view_has_said`).
+        let listed = peers.undo_checked_listed();
+        let heard = listed > self.peer_lists.undo_listed_seen;
+        self.peer_lists.undo_listed_seen = self.peer_lists.undo_listed_seen.max(listed);
+        if on_page && heard {
+            let line = placeholder_en::text(UiText::UndoCheckedListed).to_owned();
+            said = Some(said.map_or_else(
+                || line.clone(),
+                |rest| {
+                    fill(
+                        placeholder_en::text(UiText::AnnounceBoth),
+                        &[("first", &line), ("rest", &rest)],
                     )
                 },
             ));
