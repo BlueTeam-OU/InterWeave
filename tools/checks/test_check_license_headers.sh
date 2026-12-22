@@ -12,6 +12,12 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK="$SCRIPT_DIR/check_license_headers.sh"
 
+# The throwaway repos' git reads no account config: a login's global config
+# signs commits (commit.gpgsign, gpg.program) and may carry hooks, so a local
+# run would sign throwaway commits with the account's key, or fail where CI,
+# which has no such config, passes.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
 pass=0
 fail=0
 
