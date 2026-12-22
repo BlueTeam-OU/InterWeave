@@ -114,10 +114,9 @@ fn set_env(value: &std::ffi::OsStr) {
     // SAFETY: no other thread of this process reads or writes the
     // environment while this runs. This binary has one test, on a
     // current-thread runtime. The second call comes after a facade side
-    // has run, and the threads such a side can start (transport-client's
-    // `admin-slot-release` and `close-deadline`, on a connection that
-    // ends without a completed close or at a final close) read no
-    // environment.
+    // has executed `AddAddresses` and turned, nothing else; the threads
+    // that path can start (transport-client's `admin-slot-release` and
+    // `close-deadline`) read no environment.
     unsafe {
         std::env::set_var(PEERS_ANSWER_HOLD_FILE_VARIABLE, value);
     }
