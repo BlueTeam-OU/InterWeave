@@ -23,8 +23,9 @@
 #
 # Contexts reported here and required: `rust`, `tree checks`,
 # `tool self-tests`, `android check (aarch64-linux-android)` and
-# `android apk (assembleDebug)`; and one advisory, `desktop hooked
-# cases`, which the ruleset does not require (AGENTS.md §9).
+# `android apk (assembleDebug)`; and two advisory, which the ruleset
+# does not require (AGENTS.md §9): `desktop hooked cases`, and
+# `operator tool rules`, whose output the two guard jobs take.
 #
 # Deliberately NOT conditional-per-surface. The run's wall clock is
 # `rust`'s, ~10 minutes with its cargo cache warm (2026-10-16; the job's
@@ -1009,7 +1010,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
-      refusal: ${{ steps.read.outputs.refusal }}
+      refusal: ${{ steps.read.outputs.refusal || steps.copy.outputs.refusal }}
       collisions: ${{ steps.copy.outputs.collisions }}
       guards: ${{ steps.copy.outputs.guards }}
     steps:
@@ -1036,10 +1037,12 @@ jobs:
           # A link would make the read below print what it points at.
           [ ! -L "$f" ] || refuse ".agent-fabric/operator-ref is a symbolic link; it must be a file holding one 40-hex blueteam-fabric commit"
           [ -f "$f" ] || refuse ".agent-fabric/operator-ref is missing: InterWeave's tool rules are read from BlueTeam-OU/blueteam-fabric at the commit it pins"
-          # mapfile, not $(cat): a substitution strips every trailing newline, so a pin followed by blank lines would read as one line.
+          # The file must be byte for byte the hash and one newline: $(cat)
+          # strips every trailing newline, and mapfile ends a line at a NUL,
+          # so either alone lets something else through.
           mapfile -t lines < "$f"
           ref="${lines[0]-}"
-          [[ ${#lines[@]} -eq 1 && "$ref" =~ ^[0-9a-f]{40}$ ]] \
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] && cmp -s "$f" <(printf '%s\n' "$ref") \
             || refuse ".agent-fabric/operator-ref must hold one line, one 40-hex blueteam-fabric commit; it holds '$(head -c 80 "$f" | tr -c '0-9a-zA-Z' '?')'"
           [ -n "$OPERATOR_DEPLOY_KEY" ] \
             || refuse "the secret OPERATOR_DEPLOY_KEY (BlueTeam-OU/blueteam-fabric's read-only deploy key) is empty in this run, so InterWeave's collisions.json and guards.json cannot be read and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"

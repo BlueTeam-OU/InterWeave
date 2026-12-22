@@ -75,7 +75,7 @@ reader = jobs.get(READER_JOB) or {}
 steps = reader.get("steps", [])
 if reader.get("name") != "operator tool rules" or "needs" in reader or "if" in reader:
     findings.append(f"{READER_JOB}: not named 'operator tool rules', or it waits on another job or a condition")
-want_outputs = {"refusal": "${{ steps.read.outputs.refusal }}",
+want_outputs = {"refusal": "${{ steps.read.outputs.refusal || steps.copy.outputs.refusal }}",
                 "collisions": "${{ steps.copy.outputs.collisions }}",
                 "guards": "${{ steps.copy.outputs.guards }}"}
 if reader.get("outputs") != want_outputs:
@@ -211,6 +211,14 @@ for bad in "${REF:1}" "${REF}0" "${REF^^}" "${REF:0:20}"$'\n'"${REF:20}" "$REF"$
     if [[ $rc -ne 0 && "$(refusal)" == *"must hold one line, one 40-hex"* && "$(grep -c '^ref=' "$SANDBOX/out")" == 0 ]]; then
         pass "a malformed pin is red: $(printf '%q' "$bad")"
     else fail "a malformed pin is not red: $(printf '%q' "$bad")" "rc=$rc $out"; fi
+done
+# Bytes a shell string cannot hold (a NUL), and no newline at all: each
+# written by its own printf format.
+for fmt in '%s' '%s\0zz\n' '%s\n\0' '%s\0\n'; do
+    fresh; printf "$fmt" "$REF" > "$W/$PIN"; step read.sh OPERATOR_DEPLOY_KEY=k
+    if [[ $rc -ne 0 && "$(refusal)" == *"must hold one line, one 40-hex"* && "$(grep -c '^ref=' "$SANDBOX/out")" == 0 ]]; then
+        pass "a malformed pin is red: printf '$fmt' <pin>"
+    else fail "a malformed pin is not red: printf '$fmt' <pin>" "rc=$rc $out"; fi
 done
 # The pin's text is the branch's: quoted back, it must not become a
 # workflow command of its own, nor a second line of GITHUB_OUTPUT.
