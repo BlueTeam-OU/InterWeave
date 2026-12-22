@@ -2523,6 +2523,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             Update::Started(start) => self.started(*start),
             Update::Page(rows) => self.model.page_arrived(*rows),
             Update::ReplyTarget { ask, stored } => self.model.reply_target_answered(&ask, stored),
+            Update::Newest { ask, newest } => self.model.newest_read(&ask, newest),
             Update::ContactDirectory(answer) => {
                 self.model.contacts_directory(answer.map_err(|_| ()));
             }
@@ -2748,6 +2749,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     Command::Window(WindowCommand::FetchPage(ask)) => self.model.page_failed(ask),
                     Command::Window(WindowCommand::ReadReplyTarget(ask)) => {
                         self.model.reply_target_failed(ask);
+                    }
+                    Command::Window(WindowCommand::ReadNewest(ask)) => {
+                        self.model.newest_failed(ask);
                     }
                     Command::Window(WindowCommand::ReadPhoto(ask)) => {
                         self.model
@@ -3078,6 +3082,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
         for ask in self.model.take_reply_asks() {
             commands.push(Command::Window(WindowCommand::ReadReplyTarget(ask)));
+        }
+        for ask in self.model.take_newest_asks() {
+            commands.push(Command::Window(WindowCommand::ReadNewest(ask)));
         }
     }
 

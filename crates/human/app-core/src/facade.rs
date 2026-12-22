@@ -1585,6 +1585,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 stored: listing::reply_target(store, ask).map_err(|e| store_failure(&e))?,
                 ask: ask.clone(),
             }),
+            WindowCommand::ReadNewest(ask) => {
+                let (newest, read) = listing::newest(store, ask).map_err(|e| store_failure(&e))?;
+                self.rows_read += read;
+                updates.push(Update::Newest {
+                    ask: ask.clone(),
+                    newest,
+                });
+            }
             // A failed read is the list's to say, as the start's is: the
             // command is done either way.
             WindowCommand::ReadContacts => updates.push(Update::ContactDirectory(
