@@ -92,7 +92,7 @@ pub use model::cards::{
 pub use model::directory::{ContactsState, DirectoryContact, PHOTO_CAP, PhotoAsk, PhotoState};
 pub use model::replies::ReplyAsk;
 pub use model::route_move::{MoveConfirmation, MoveDialog, MoveInput, MoveRow};
-pub use model::summaries::{NewestRow, StoredSummary};
+pub use model::summaries::{NewestAsk, NewestRow, StoredSummary};
 pub use model::window::{
     Anchor, DrawnAt, Edge, GapSpan, HELD_ROW_CAP, MarkKind, MarkPlace, PageAsk, PageEnd, PageMark,
     PageOrder, PageRows, WindowEvent, WindowInput, WindowMark,

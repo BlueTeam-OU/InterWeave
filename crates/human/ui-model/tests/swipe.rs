@@ -2328,36 +2328,256 @@ fn a_hidden_newest_message_is_not_the_windowed_rows_preview() {
     );
 }
 
-/// When nothing held can replace the dismissed newest -- the conversation's
-/// other unread rows are only in the store -- the row keeps the preview it
-/// showed, with its time and its badge, before and after the snackbar
-/// closes, never a row with no preview. Mutation: the fallback to the
-/// stored newest removed from `conversations`.
+/// The row of `q` as the list shows it: its last message's key, time and
+/// preview, and its badge.
+fn row_of(model: &UiModel, q: &TransportIdentity) -> (Option<(String, u64, String)>, usize) {
+    let summary = model
+        .conversations()
+        .into_iter()
+        .find(|c| c.key == key(q))
+        .expect("listed");
+    (
+        summary.last.map(|l| {
+            (
+                l.key.to_string(),
+                l.local_at,
+                l.preview.shown().into_owned(),
+            )
+        }),
+        summary.unread,
+    )
+}
+
+/// An older stored row of the conversation, as the store answers an ask.
+fn stored_row(n: i64) -> NewestRow {
+    NewestRow::message(
+        Table::Unread,
+        row(n),
+        u64::try_from(n).expect("small"),
+        "older",
+    )
+}
+
+/// The unread row `n` as `row_of` reports it.
+fn at_row(n: i64, at: u64, text: &str) -> Option<(String, u64, String)> {
+    Some((format!("u{n}"), at, text.to_owned()))
+}
+
+/// The newest row of a windowed conversation is read, then hidden, while an
+/// older unread row is only in the store: the model asks the store for the
+/// conversation's newest, and the answer is the row's preview, time and
+/// badge, before and after the snackbar closes -- never the dismissed
+/// message and never no preview (PR #920 review F5). Mutations:
+/// `row_left_store` not queueing the ask; `newest_read` not replacing the
+/// summary's newest.
 #[test]
-fn a_dismissed_newest_with_nothing_held_keeps_its_preview() {
-    let p = peer();
-    let k = key(&p);
+fn a_dismissed_newest_is_replaced_by_the_stores_next_newest() {
+    let q = peer();
     let mut model = UiModel::new();
-    // Rows 1 and 2 are unread in the store; only row 2 is held, then read.
-    model.started(Vec::new(), vec![summary_of(&p, 2, 0, 2)], None);
-    let newer = read(&mut model, &p, 2, 2);
-    let row_of = |m: &UiModel| {
-        m.conversations()
-            .into_iter()
-            .find(|c| c.key == k)
-            .expect("listed")
-    };
+    model.started(Vec::new(), vec![summary_of(&q, 2, 0, 2)], None);
+    let newer = read(&mut model, &q, 2, 2);
     model.hide(newer);
+    let asks = model.take_newest_asks();
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].conversation, key(&q));
+    assert!(model.take_newest_asks().is_empty(), "taken once");
+    assert_eq!(
+        row_of(&model, &q).0,
+        at_row(2, 2, "hello"),
+        "until the store answers, the stored newest stays"
+    );
+    model.newest_read(&asks[0], Some(stored_row(1)));
     for closed in [false, true] {
         if closed {
             model.snackbar_closed(snack_id(&model));
         }
-        let summary = row_of(&model);
-        let last = summary.last.expect("the stored newest, not no preview");
-        assert_eq!(last.key, newer, "closed {closed}");
-        assert_eq!(last.local_at, 2, "closed {closed}");
-        assert!(summary.unread > 0, "closed {closed}: the badge stays");
+        assert_eq!(
+            row_of(&model, &q),
+            (at_row(1, 1, "older"), 1),
+            "closed {closed}: the stored row, the store's count"
+        );
     }
+}
+
+/// A read of the newest row with no Hide: the ask is queued, and once the
+/// answer is in and the read item is dropped by the session bound the row
+/// previews the answered row, not the one read. Mutation: `read` not
+/// calling `row_left_store`.
+#[test]
+fn a_read_newest_is_replaced_once_the_item_is_dropped() {
+    let (p, q) = (peer(), peer());
+    let mut model = windowed_read(&p, &q);
+    let asks = model.take_newest_asks();
+    assert_eq!(asks.len(), 2, "each conversation's newest was read");
+    let ask = asks
+        .iter()
+        .find(|a| a.conversation == key(&q))
+        .expect("q's");
+    model.newest_read(ask, Some(stored_row(1)));
+    assert_eq!(
+        row_of(&model, &q).0,
+        at_row(2, 2, "hello"),
+        "the read item is held and newer"
+    );
+    for n in 0..SESSION_ITEM_CAP {
+        read(
+            &mut model,
+            &p,
+            100 + i64::try_from(n).expect("small"),
+            100 + n as u64,
+        );
+    }
+    assert!(model.messages(&key(&q)).is_empty(), "evicted");
+    assert_eq!(row_of(&model, &q).0, at_row(1, 1, "older"));
+}
+
+/// A row that is not the summary's newest leaving the store asks nothing.
+/// Mutation: `is_newest` dropped from `row_left_store`.
+#[test]
+fn a_row_that_is_not_the_newest_leaving_asks_nothing() {
+    let q = peer();
+    let mut model = UiModel::new();
+    model.started(Vec::new(), vec![summary_of(&q, 2, 0, 2)], None);
+    read(&mut model, &q, 1, 1);
+    assert!(model.take_newest_asks().is_empty());
+}
+
+/// A Keep removed from the newest kept row asks too, and the answer
+/// replaces it. Mutation: `unkept` not calling `row_left_store`.
+#[test]
+fn an_unkept_newest_kept_row_asks_the_store() {
+    let q = peer();
+    let mut model = UiModel::new();
+    model.started(
+        Vec::new(),
+        vec![StoredSummary {
+            conversation: key(&q),
+            unread: 0,
+            kept: 1,
+            newest: Some(NewestRow::message(Table::Kept, row(20), 2, "kept")),
+        }],
+        None,
+    );
+    let item = read(&mut model, &q, 2, 2);
+    assert!(
+        model.take_newest_asks().is_empty(),
+        "the unread row is not it"
+    );
+    model.kept(item, row(20));
+    model.unkept(row(20));
+    let asks = model.take_newest_asks();
+    assert_eq!(asks.len(), 1);
+    model.newest_read(&asks[0], Some(stored_row(1)));
+    model.hide(item);
+    model.snackbar_closed(snack_id(&model));
+    assert_eq!(row_of(&model, &q).0, at_row(1, 1, "older"));
+}
+
+/// The set-aside card variant: the store still counts an unread row it
+/// cannot show, so an answer of none keeps the row listed with the start's
+/// preview. Mutation: `newest_read` setting `newest` to none whatever the
+/// summary counts.
+#[test]
+fn a_set_aside_newest_keeps_its_preview_when_the_store_answers_none() {
+    let q = peer();
+    let mut model = UiModel::new();
+    model.started(Vec::new(), vec![summary_of(&q, 2, 0, 2)], Some(row(9)));
+    let shown = read(&mut model, &q, 2, 2);
+    model.card_set_aside(&key(&q), row(1));
+    model.hide(shown);
+    let asks = model.take_newest_asks();
+    assert_eq!(asks.len(), 1);
+    model.newest_read(&asks[0], None);
+    for closed in [false, true] {
+        if closed {
+            model.snackbar_closed(snack_id(&model));
+        }
+        let (last, _) = row_of(&model, &q);
+        assert_eq!(last, at_row(2, 2, "hello"), "closed {closed}");
+    }
+}
+
+/// An answer of none with nothing counted empties the summary: the
+/// conversation lists only while something held shows. Mutation:
+/// `newest_read` keeping the newest on none unconditionally.
+#[test]
+fn a_none_answer_with_nothing_counted_lists_only_what_is_held() {
+    let q = peer();
+    let mut model = UiModel::new();
+    model.started(Vec::new(), vec![summary_of(&q, 1, 0, 2)], None);
+    let p = peer();
+    read(&mut model, &q, 2, 2);
+    let asks = model.take_newest_asks();
+    model.newest_read(&asks[0], None);
+    assert!(listed(&model).contains(&key(&q)), "the held item lists it");
+    for n in 0..SESSION_ITEM_CAP {
+        read(
+            &mut model,
+            &p,
+            100 + i64::try_from(n).expect("small"),
+            100 + n as u64,
+        );
+    }
+    assert!(model.messages(&key(&q)).is_empty(), "evicted");
+    assert!(
+        !listed(&model).contains(&key(&q)),
+        "nothing held, nothing stored"
+    );
+}
+
+/// Late answers change nothing: one after a newer row arrived, one after a
+/// failed ask, and one after a re-base (even to a summary naming the same
+/// row). Mutations: `arrived` not clearing the ask; `newest_failed` not
+/// clearing it; `summaries_listed` carrying the asks over.
+#[test]
+fn a_late_answer_changes_nothing() {
+    let q = peer();
+    let started = |model: &mut UiModel| {
+        model.started(Vec::new(), vec![summary_of(&q, 2, 0, 2)], None);
+        read(model, &q, 2, 2);
+        model.take_newest_asks().pop().expect("an ask")
+    };
+
+    let mut model = UiModel::new();
+    let ask = started(&mut model);
+    model.received(received(&q, 4, 40));
+    model.newest_read(&ask, Some(stored_row(1)));
+    assert_eq!(
+        row_of(&model, &q).0,
+        at_row(4, 40, "later"),
+        "the arrival wins"
+    );
+
+    let mut model = UiModel::new();
+    let ask = started(&mut model);
+    model.newest_failed(&ask);
+    model.newest_read(&ask, Some(stored_row(1)));
+    assert_eq!(row_of(&model, &q).0, at_row(2, 2, "hello"), "a failed ask");
+
+    let mut model = UiModel::new();
+    let ask = started(&mut model);
+    model.summaries_listed(vec![summary_of(&q, 2, 0, 2)], None);
+    model.newest_read(&ask, Some(stored_row(1)));
+    assert_eq!(row_of(&model, &q).0, at_row(2, 2, "hello"), "a re-base");
+    assert!(model.take_newest_asks().is_empty());
+}
+
+/// The ask's number runs on across a re-base, so an answer to a
+/// pre-re-base ask is never taken for the latest of a new one. Mutation:
+/// the counter reset by `summaries_listed`.
+#[test]
+fn the_asks_number_survives_a_rebase() {
+    let q = peer();
+    let mut model = UiModel::new();
+    model.started(Vec::new(), vec![summary_of(&q, 2, 0, 2)], None);
+    read(&mut model, &q, 2, 2);
+    let first = model.take_newest_asks().pop().expect("an ask");
+    model.summaries_listed(vec![summary_of(&q, 2, 0, 3)], None);
+    read(&mut model, &q, 3, 3);
+    let second = model.take_newest_asks().pop().expect("an ask");
+    assert_ne!(first.seq, second.seq);
+    model.newest_read(&first, Some(stored_row(1)));
+    assert_eq!(row_of(&model, &q).0, at_row(3, 3, "hello"), "the old ask");
 }
 
 /// In the listed mode the list keeps a conversation that holds a received
