@@ -141,7 +141,7 @@ Sizes are in sp, so they follow the system's font size:
 | title small | 14 / 20 | medium | a channel message's author (§6) |
 | body large | 16 / 24 | regular | a conversation's name in the list; message text |
 | body medium | 14 / 20 | regular | the list's subtitle (last message); Chats' connectivity subtitle (Android review F7) |
-| label large | 14 / 20 | medium | menu items, buttons, the snackbar's Undo |
+| label large | 14 / 20 | medium | menu items, buttons, the snackbar's Undo; an avatar's letters, up to their limit (§5.1) |
 | body small | 12 / 16 | regular | times, statuses |
 | markdown heading, level 1 / 2 / 3 and below | 20 / 28, 18 / 24, 16 / 24 | bold | headings inside a message |
 | table header | as body large | bold | a table's header row inside a message |
@@ -150,7 +150,8 @@ Sizes are in sp, so they follow the system's font size:
 Today `app.slint` sets 12px, 14px (message text) and 16px, and
 markdown headings from 14px up to 22px; whether they follow the system
 font size was not checked. Every size here follows it, up to
-200 % (§8).
+200 % (§8), except an avatar's letters, which stop at their circle's
+limit (§5.1).
 
 ## 5. The Chats screen
 
@@ -300,6 +301,36 @@ From the top:
 - A circle with two characters of the peer id, the last two before any
   "/" endpoint (the same characters the list already shows last in
   "...x6gY6Eri"), in label large.
+- **At large text the circle keeps its size, and the letters stop
+  growing.** The circle is the size its place gives it (40 dp in the
+  list, 36 dp in a conversation's bar, 96 dp on a contact's page),
+  whatever the system font size. The letters follow label large up to
+  40 % of the circle's diameter and never pass it: 14.4 dp on the
+  36 dp circle, 16 dp on the 40 dp one, 38.4 dp on the 96 dp one. One
+  limit per circle size, so every avatar of a size draws its letters at
+  the same size. At 100 % label large (14 sp) is under every limit, so
+  nothing changes there. The bar's letters stop growing just past
+  100 %, and the list's at about 115 %. The letters' ink stays inside the
+  circle at every font size, in both directions, for any two
+  characters an avatar can show. That includes the widest: two
+  full-width characters, the initials of a name in a script such as
+  Chinese or Japanese (contact cards §6.1). At 40 % they stand 80 % of
+  the diameter wide and 40 % tall, so the ink's corners are 0.45 of the
+  diameter from the centre, inside the circle's 0.5. That is arithmetic
+  on a glyph a full em wide, and the test in §11 item 26 checks it.
+  Why: the avatar is decoration and the name beside it is the identity
+  (below), and the name follows the font size. A circle that grew with
+  its letters (about 56 dp at 300 %) would take its width from the
+  name, at the font sizes where §8 already cuts that name with an
+  ellipsis. This sets the avatar's letters apart from WCAG 1.4.4 (resize
+  text), and only them: that criterion asks all text to follow the
+  setting, and these characters are a repeat of the name's or the peer
+  id's, which stay readable at full size in the name and in Details.
+  Until 2026-12-22 this item gave the letters label large with no
+  limit. On the software renderer, rust-ui-dev-02 measured that at
+  200 % their ink passed the bar's 36 dp circle by 1 px right to left.
+  At 300 % the ink was 53 px wide on that circle, and the title's "..."
+  ran into it.
 - Its colour is one of three pairs, picked from the peer id. The same
   id always gets the same pair, on every launch and both platforms:
   - teal: fill `#004d46`, text `#b8fff4` (dark); `#9ff2e5`, `#00201d` (light);
@@ -372,7 +403,11 @@ From the top:
 - **Top app bar**, 64 dp:
   - a back arrow (48 dp target, labelled "Back to conversations"), which
     replaces today's outlined "Back to conversations" box;
-  - the avatar, 36 dp;
+  - the avatar, 36 dp, with its letters held as §5.1 says at large
+    text;
+  - an 8 dp gap between the avatar's circle and the name, at every font
+    size, on the name's start side (its left, or its right in a
+    right-to-left locale);
   - the name in title medium, alone and centred in the bar's height.
     No subtitle: the connectivity line is the device's and moves to
     Chats, and the path line is left out for now (Android review F7).
@@ -643,7 +678,8 @@ From the top:
   rust-ui-dev-02's #941 (13cacca0d) merged on 2026-12-20. Chats'
   connectivity subtitle takes one line, and its short texts fit on that
   line without an ellipsis (Android review F7). Every control keeps its
-  48 dp target.
+  48 dp target. An avatar keeps its circle's size, and its letters stay
+  inside the circle (§5.1).
 - **A very long message.** The bubble wraps. It never widens the list.
 - **A message with no text** (only a part this client cannot show). The
   bubble shows the existing placeholder text, in `on-surface-variant`.
@@ -1113,3 +1149,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     a hardware keyboard, the ring seen in a screenshot at each stop.
     TalkBack's order is blocked, not failed, until the app has an
     accessibility tree (§7).
+26. **An avatar at large text** (§5.1, §6). At 100 %, 200 % and 300 %
+    font size, left to right and right to left, the list's 40 dp
+    avatar, the conversation bar's 36 dp avatar and the contact page's
+    96 dp avatar each keep their circle's size. Their letters' ink lies
+    inside the circle. In the bar, the gap between the circle and the
+    name's box is 8 dp. Check: ui-slint view tests on the desktop's
+    renderer, at each of those sizes and in both directions. Each is
+    run with a pair of the widest Latin letters ("WW") and with "#". It
+    is also run with two full-width characters where the test's fonts
+    draw them; where they do not, the test says that case is not run,
+    and it is never counted as passed. A mutation that removes the
+    40 % limit makes the 200 % bar case fail. A view test is not the
+    phone run. The run on the Pixel 9a, with Android's fonts, is owed,
+    and this item is not met until it is made. On origin/main at
+    c463f348e the letters had no limit (§5.1), and the bar's 8 dp gap
+    was in the build but not in this file.
