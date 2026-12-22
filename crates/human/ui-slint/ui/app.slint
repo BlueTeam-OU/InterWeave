@@ -2877,11 +2877,13 @@ component IdentityScreen inherits FocusScope {
         page-flick.content-y = Reveal.room(page-flick.content-y, top - page-flick.absolute-position.y,
             height, page-flick.height, page-flick.content-height);
     }
-    // The area's ends are the scroll's less the ring's reach it
-    // overhangs by.
+    // Copy is kept in view with its ring when the ring is drawn (Copy
+    // reached by TAB holds focus), so the area scrolls just far enough
+    // for both (j334); pressed, for the button alone.
     function keep-in-view(top: length, height: length) {
-        let below = top + height - (page-flick.absolute-position.y + page-flick.height - FocusMode.ring-reach);
-        let above = page-flick.absolute-position.y + FocusMode.ring-reach - top;
+        let room = FocusMode.keyboard ? FocusMode.ring-reach : 0px;
+        let below = top + height - (page-flick.absolute-position.y + page-flick.height - room);
+        let above = page-flick.absolute-position.y + room - top;
         if (below > 0) {
             page-flick.content-y = max(page-flick.height - page-flick.content-height, page-flick.content-y - below);
         } else if (above > 0) {
@@ -3703,6 +3705,9 @@ component IdentityScreen inherits FocusScope {
         // shows at rest is where it was, and a ring at any edge, the first
         // stop's at the top included, is drawn whole rather than clipped
         // by the scroll (j332 and j334, as the refusal screen in j83).
+        // Not below while `PeerIdCopied` shows: the area then ends 12 px
+        // above the snackbar and covers nothing of the gap (section 5,
+        // peer_id_copied.rs), and keep-in-view gives Copy its room.
         Rectangle {
         vertical-stretch: 1;
         // As tall as its content asks, less the padding that overhangs,
@@ -3714,7 +3719,7 @@ component IdentityScreen inherits FocusScope {
             x: -FocusMode.ring-reach;
             y: -FocusMode.ring-reach;
             width: parent.width + 2 * FocusMode.ring-reach;
-            height: parent.height + 2 * FocusMode.ring-reach;
+            height: parent.height + (root.copied == "" ? 2 : 1) * FocusMode.ring-reach;
             content-height: content.preferred-height;
             content := VerticalLayout {
                 padding: FocusMode.ring-reach;

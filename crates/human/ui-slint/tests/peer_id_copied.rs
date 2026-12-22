@@ -610,9 +610,12 @@ fn it_sits_above_the_actions_and_keeps_copy_in_view() {
         area.top,
         area.bottom
     );
+    // Reached by TAB, Copy holds focus with its ring drawn: just far
+    // enough shows the ring whole too, its reach above the area's end
+    // (j334; before it the ring lost those 5 px to the scroll).
     assert!(
-        (copy.bottom - area.bottom).abs() < 0.5,
-        "scrolled just far enough: {} to {}",
+        (copy.bottom + common::REACH - area.bottom).abs() < 0.5,
+        "scrolled just far enough for Copy and its ring: {} to {}",
         copy.bottom,
         area.bottom
     );
