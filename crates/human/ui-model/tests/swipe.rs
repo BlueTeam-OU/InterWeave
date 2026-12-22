@@ -2527,14 +2527,20 @@ fn a_none_answer_with_nothing_counted_lists_only_what_is_held() {
 
 /// Late answers change nothing: one after a newer row arrived, one after a
 /// failed ask, and one after a re-base (even to a summary naming the same
-/// row). Mutations: `arrived` not clearing the ask; `newest_failed` not
-/// clearing it; `summaries_listed` carrying the asks over.
+/// row). The read row is hidden, so in the second and third cases the row
+/// shows the summary's newest and nothing held stands in for it.
+/// Mutations: `newest_failed` not clearing the ask; `summaries_listed`
+/// carrying the asks over. The first case pins the outcome only: the
+/// arrived row, held and newer, is the preview whatever the summary says,
+/// and reading it to hide it would ask again and replace the ask.
 #[test]
 fn a_late_answer_changes_nothing() {
     let q = peer();
     let started = |model: &mut UiModel| {
         model.started(Vec::new(), vec![summary_of(&q, 2, 0, 2)], None);
-        read(model, &q, 2, 2);
+        let item = read(model, &q, 2, 2);
+        model.hide(item);
+        model.snackbar_closed(snack_id(model));
         model.take_newest_asks().pop().expect("an ask")
     };
 
