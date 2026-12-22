@@ -4816,6 +4816,56 @@ owner's word, being outward); the input-method measurement above,
 which needs the patch built locally and not merged; or the owner asking for the bullet
 before a release.
 
+Found after the close, from rust-ui-dev's desktop case for the
+add-a-peer design's held controls (2026-12-22, OBSERVATION
+01a29e05-2dde; architect-cto's DECISION of the same day): on Linux a
+control the client marks disabled was reported over AT-SPI with the
+Enabled and Sensitive states, as a usable one is, so a screen reader
+was told of a held or disabled button only by its label's words. The
+cause is the toolkit's adapter, not the client's, and architect-cto
+read it in the pinned source: `accesskit_atspi_common` 0.19.1's state
+mapping withheld the two states only from a disabled node whose role
+`accesskit_consumer` 0.38.0 lists as supporting read-only (text
+inputs, check box, radio, slider, switch and the like), giving it
+ReadOnly in their place, and a button's role is not in that list;
+Slint 1.18.1's winit backend did pass the disabled flag down. Upstream
+has fixed it: `accesskit_atspi_common` 0.21.0 (2026-09-25, its
+changelog's "Expose non-disabled nodes as enabled and sensitive on
+Unix") gives the two states to no disabled node, whatever its role,
+and 0.21.2 reads the same; 0.20.0 does not carry the fix. That release
+is not reachable under the pinned toolkit: 0.21 needs `accesskit` 0.25,
+and Slint 1.18.1's winit backend requires `accesskit` 0.24 and
+`accesskit_winit` 0.33, while Slint 1.19.1's requires 0.25 and 0.34,
+whose newest release names `accesskit_unix` 0.24.2 and through it
+`accesskit_atspi_common` 0.21.2 (manifests read; no build of the bump
+was run). Ruled 2026-12-22 (architect-cto): the fix is CARRIED BY THE
+SLINT BUMP, the revisit (14) already names; no upstream report is
+owed, and no vendored copy of the adapter is made. ADR-0051's route is
+for what no registry release would give, and a release gives this one,
+so a fourth tree under `third_party/` with its ADR, its provenance
+rows and its advisory check would be bought against a dependency
+update. A changed role is refused as well: a button declared a menu
+item check box to borrow the read-only branch would tell a screen
+reader a role the control does not have. The design is not changed to
+fit the defect: the add-a-peer design's "read as unavailable (AT-SPI)"
+clauses and every other acceptance row that asks for that state over
+AT-SPI, the identity screens' disabled Continue included, stand as
+written, and are CARRIED to the owner's release gate, by name, as not
+met on Linux and toolkit-limited, until the bump lands; the label's
+words (`RemoveWaiting`, `AddWaitingOther`, the held labels) carry the
+state meanwhile, and a press on such a control is refused, which the
+case proves. The case pins what the adapter reports today
+(`tests/desktop-e2e/tests/human_app/peers_held.rs`,
+`read_usable_though_held`, 3ded55574 on rust-ui-dev's branch, not yet
+on main as this is written), so the bump fails it and whoever lands
+the bump turns it to assert the state's absence. Not measured: a
+screen reader's own speech, and the Windows and macOS adapters. The
+carry ends when the bump is on main and the case reads the state
+absent; architect-cto rules again, on a vendored `accesskit_atspi_common`
+0.19.1 with the 0.21.0 hunk under ADR-0051's route and an ADR of its
+own, if the bump's measurement shows it cannot land, or if the owner
+asks for the rows before a release that still ships Slint 1.18.1.
+
 ## 19. Stage 16 — Claude Code Channel bridge
 
 ### Objective
