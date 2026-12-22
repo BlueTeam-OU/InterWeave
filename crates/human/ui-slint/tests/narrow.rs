@@ -223,6 +223,31 @@ fn filled() -> UiModel {
     model
 }
 
+/// Nothing laid out past the window (`common::assert_inside`), and every
+/// focus ring Tab draws is whole inside it and its scroll areas
+/// (`common::assert_rings_whole`): a control at the window's edge keeps
+/// its ring's reach of room (j332).
+fn inside_and_whole(
+    root: &(impl i_slint_backend_testing::ElementRoot + slint::ComponentHandle),
+    width: f32,
+    what: &str,
+) {
+    common::assert_inside(root, width, what);
+    common::assert_rings_whole(root, what, common::ScrollEnd::Judged);
+}
+
+/// As [`inside_and_whole`], for a surface Tab scrolls: a ring its scroll
+/// area cuts at the top or bottom by the ring's reach is j334's
+/// (`common::ScrollEnd`); the window's edge and the sides are judged.
+fn inside_and_whole_scrolled(
+    root: &(impl i_slint_backend_testing::ElementRoot + slint::ComponentHandle),
+    width: f32,
+    what: &str,
+) {
+    common::assert_inside(root, width, what);
+    common::assert_rings_whole(root, what, common::ScrollEnd::Excused);
+}
+
 /// Each width the window is shown at before it is checked at 360 px: the
 /// narrow width itself, and a desktop's, narrowed (a layout that took its
 /// sizes wide must give them back).
@@ -253,7 +278,7 @@ fn the_chats_list_stays_inside_a_narrow_window() {
             says(view.window(), LONG_CHANNEL),
             "control: the channel's row"
         );
-        common::assert_inside(
+        inside_and_whole(
             view.window(),
             NARROW,
             &format!("Chats from {from}, rtl {rtl}"),
@@ -285,7 +310,7 @@ fn a_conversation_stays_inside_a_narrow_window() {
     each_direction_and_width(|from, rtl| {
         let (view, _model) = conversation(from, rtl, direct(P));
         assert!(says(view.window(), "example.org"), "control: the long word");
-        common::assert_inside(
+        inside_and_whole(
             view.window(),
             NARROW,
             &format!("direct conversation from {from}, rtl {rtl}"),
@@ -297,10 +322,10 @@ fn a_conversation_stays_inside_a_narrow_window() {
         w.set_notice_action(s("Open Peers and add an address"));
         settle();
         assert!(says(w, "any address it holds"), "control: the notice");
-        common::assert_inside(w, NARROW, &format!("a notice, from {from}, rtl {rtl}"));
+        inside_and_whole_scrolled(w, NARROW, &format!("a notice, from {from}, rtl {rtl}"));
 
         let (view, _model) = conversation(from, rtl, ConversationKey::Channel(channel()));
-        common::assert_inside(
+        inside_and_whole(
             view.window(),
             NARROW,
             &format!("channel conversation from {from}, rtl {rtl}"),
@@ -321,14 +346,14 @@ fn the_details_panel_and_the_conversation_menu_stay_inside_a_narrow_window() {
         w.set_details_card(s(&format!("{LONG_NAME}'s card, received from {P}")));
         settle();
         assert!(says(w, "Vastrikivimaan"), "control: the panel");
-        common::assert_inside(w, NARROW, &format!("details, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("details, rtl {rtl}"));
 
         let (view, _model) = conversation(NARROW, rtl, ConversationKey::Channel(channel()));
         let w = view.window();
         w.set_details_open(true);
         w.set_details_channel(s(LONG_CHANNEL));
         settle();
-        common::assert_inside(w, NARROW, &format!("channel details, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("channel details, rtl {rtl}"));
 
         let (view, _model) = conversation(NARROW, rtl, direct(P));
         let w = view.window();
@@ -338,7 +363,7 @@ fn the_details_panel_and_the_conversation_menu_stay_inside_a_narrow_window() {
         w.invoke_open_overflow_menu();
         settle();
         assert!(w.get_menu_open(), "control: the menu");
-        common::assert_inside(w, NARROW, &format!("overflow menu, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("overflow menu, rtl {rtl}"));
     }
 }
 
@@ -364,7 +389,7 @@ fn a_messages_menu_stays_inside_a_narrow_window() {
         bubble.invoke_accessible_default_action();
         settle();
         assert!(w.get_row_menu() >= 0, "control: the menu opened");
-        common::assert_inside(w, NARROW, &format!("message menu, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("message menu, rtl {rtl}"));
     }
 }
 
@@ -377,7 +402,7 @@ fn the_chats_menu_stays_inside_a_narrow_window() {
         view.window().invoke_open_chats_menu();
         settle();
         assert!(view.window().get_chats_menu_open(), "control: the menu");
-        common::assert_inside(view.window(), NARROW, &format!("Chats menu, rtl {rtl}"));
+        inside_and_whole(view.window(), NARROW, &format!("Chats menu, rtl {rtl}"));
     }
 }
 
@@ -416,7 +441,7 @@ fn the_join_page_stays_inside_a_narrow_window() {
         common::set_width(w, NARROW);
         settle();
         assert!(says(w, "Could not join"), "control: the refusal");
-        common::assert_inside(w, NARROW, &format!("join page from {from}, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("join page from {from}, rtl {rtl}"));
     });
 }
 
@@ -441,7 +466,7 @@ fn the_leave_dialog_stays_inside_a_narrow_window() {
         w.set_leave_dialog(dialog);
         settle();
         assert!(says(w, "You stop receiving"), "control: the dialog");
-        common::assert_inside(w, NARROW, &format!("leave dialog, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("leave dialog, rtl {rtl}"));
     }
 }
 
@@ -487,7 +512,7 @@ fn the_trust_page_and_its_pending_sheet_stay_inside_a_narrow_window() {
             !w.get_entry_error().is_empty(),
             "control: the entry's error"
         );
-        common::assert_inside(w, NARROW, &format!("Trust from {from}, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("Trust from {from}, rtl {rtl}"));
 
         let _ = model
             .trust_settings_mut()
@@ -497,7 +522,7 @@ fn the_trust_page_and_its_pending_sheet_stay_inside_a_narrow_window() {
         settle();
         let w = view.window();
         assert!(w.get_has_pending(), "control: the sheet");
-        common::assert_inside(w, NARROW, &format!("pending sheet from {from}, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("pending sheet from {from}, rtl {rtl}"));
     });
 }
 
@@ -524,7 +549,7 @@ fn the_migrated_dialog_stays_inside_a_narrow_window() {
         w.set_migrated_ok_label(s("OK"));
         settle();
         assert!(says(w, "Nothing was removed"), "control: the dialog");
-        common::assert_inside(w, NARROW, &format!("migrated dialog, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("migrated dialog, rtl {rtl}"));
     }
 }
 
@@ -549,7 +574,7 @@ fn the_viewfinder_stays_inside_a_narrow_window() {
         w.set_open_settings_label(s("Open settings"));
         settle();
         assert!(says(w, "not an address code"), "control: the viewfinder");
-        common::assert_inside(w, NARROW, &format!("viewfinder, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("viewfinder, rtl {rtl}"));
     }
 }
 
@@ -572,7 +597,7 @@ fn the_connect_area_stays_inside_a_narrow_window() {
         common::set_width(w, NARROW);
         settle();
         assert!(says(w, "any address it holds"), "control: the line");
-        common::assert_inside(w, NARROW, &format!("connect from {from}, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("connect from {from}, rtl {rtl}"));
     });
 }
 
@@ -590,7 +615,7 @@ fn the_snackbar_stays_inside_a_narrow_window() {
         w.set_snack_shown(true);
         settle();
         assert!(says(w, "route through"), "control: the snackbar");
-        common::assert_inside(w, NARROW, &format!("snackbar, rtl {rtl}"));
+        inside_and_whole(w, NARROW, &format!("snackbar, rtl {rtl}"));
     }
 }
 
@@ -609,6 +634,8 @@ fn the_identity_transition_stays_inside_a_narrow_window() {
         w.set_id_transition(shown);
         settle();
         assert!(says(w, "Switching to"), "control: the transition");
+        // The transition offers no control and holds focus while shown,
+        // so Tab draws no ring: nothing for `assert_rings_whole` to walk.
         common::assert_inside(w, NARROW, &format!("transition, rtl {rtl}"));
     }
 }
@@ -721,11 +748,8 @@ fn the_identity_screens_pages_stay_inside_a_narrow_window() {
             common::set_width(view.window(), NARROW);
             settle();
             assert!(view.window().get_identity_active(), "control: {name} shown");
-            common::assert_inside(
-                view.window(),
-                NARROW,
-                &format!("identity page {name} from {from}, rtl {rtl}"),
-            );
+            let what = format!("identity page {name} from {from}, rtl {rtl}");
+            inside_and_whole_scrolled(view.window(), NARROW, &what);
         }
         let (_, last) = pages.first().expect("a page");
         let view = view(from, rtl);
@@ -751,7 +775,7 @@ fn the_identity_screens_pages_stay_inside_a_narrow_window() {
             says(view.window(), "cannot be brought back"),
             "control: the dialog"
         );
-        common::assert_inside(
+        inside_and_whole(
             view.window(),
             NARROW,
             &format!("identity dialog from {from}, rtl {rtl}"),
@@ -786,7 +810,7 @@ fn the_refusal_window_and_its_dialog_stay_inside_a_narrow_window() {
         common::set_width(w, NARROW);
         settle();
         assert!(says(w, "before_migration"), "control: the path");
-        common::assert_inside(w, NARROW, &format!("refusal from {from}"));
+        inside_and_whole(w, NARROW, &format!("refusal from {from}"));
         w.set_dialog_title(s("Delete stored data?"));
         w.set_dialog_lead(s("Deleting removes from this device:"));
         w.set_dialog_items(strings(&[
@@ -798,6 +822,6 @@ fn the_refusal_window_and_its_dialog_stay_inside_a_narrow_window() {
         w.set_dialog_open(true);
         settle();
         assert!(says(w, "cannot bring them back"), "control: the dialog");
-        common::assert_inside(w, NARROW, &format!("refusal dialog from {from}"));
+        inside_and_whole(w, NARROW, &format!("refusal dialog from {from}"));
     }
 }

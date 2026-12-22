@@ -3657,10 +3657,24 @@ component IdentityScreen inherits FocusScope {
             }
         }
         }
+        // The page's scroll reaches a ring's reach past the layout's 16 px
+        // on each side and pads its content back by as much: what it shows
+        // keeps the 16 px, and a ring at either side is drawn whole rather
+        // than clipped by the scroll (j332, as the refusal screen in j83).
+        Rectangle {
+        vertical-stretch: 1;
+        // As tall as its content asks, as the scroll in the layout was: a
+        // plain Rectangle asks nothing, and the picker below then took
+        // half the scroll's height (trace.rs' held-check cases).
+        preferred-height: content.preferred-height;
         page-flick := Flickable {
-            vertical-stretch: 1;
+            x: -FocusMode.ring-reach;
+            width: parent.width + 2 * FocusMode.ring-reach;
+            height: parent.height;
             content-height: content.preferred-height;
             content := VerticalLayout {
+                padding-left: FocusMode.ring-reach;
+                padding-right: FocusMode.ring-reach;
                 spacing: 12px;
                 alignment: start;
                 // A stop, so focus can go to it when it appears (section 8).
@@ -3991,6 +4005,7 @@ component IdentityScreen inherits FocusScope {
                     }
                 }
             }
+        }
         }
         // The picker (section 4): position, letters, suggestions, keypad.
         if root.page.picker: VerticalLayout {
@@ -7508,29 +7523,34 @@ export component AppWindow inherits Window {
                 // direction; a right-to-left window mirrors the places.
                 chats-bar := Rectangle {
                     property <bool> has-switch: root.id-switch.shown;
+                    // The ⋮'s room from the window's edge: its focus
+                    // ring's reach, so a keyboard-focused ring is drawn
+                    // whole (it was 4 px, and the ring lost its outer
+                    // 1 px at the window, j332).
+                    property <length> end-inset: FocusMode.ring-reach;
                     // The title on one line, and its longest word.
                     out property <length> title-whole: title-measure.preferred-width;
                     out property <length> title-word: title-measure.min-width;
                     out property <bool> two-rows: self.has-switch
-                        && 16px + self.title-whole + 8px + chats-switch.least-any + 8px + 48px + 4px > self.width;
+                        && 16px + self.title-whole + 8px + chats-switch.least-any + 8px + 48px + self.end-inset > self.width;
                     // The switch: as wide as its name asks, within what the
                     // row leaves it, never below its own minimum.
-                    property <length> switch-room: self.two-rows ? self.width - 8px - 8px - 48px - 4px
-                        : self.width - 16px - self.title-whole - 8px - 8px - 48px - 4px;
+                    property <length> switch-room: self.two-rows ? self.width - 8px - 8px - 48px - self.end-inset
+                        : self.width - 16px - self.title-whole - 8px - 8px - 48px - self.end-inset;
                     property <length> switch-w: max(chats-switch.min-width, min(chats-switch.preferred-width, self.switch-room));
                     property <length> switch-h: max(48px, chats-switch.preferred-height);
                     // The title and the network line under it: the whole
                     // width on the first of two rows, what the controls
                     // leave on one.
                     property <length> block-w: self.two-rows ? self.width - 32px
-                        : self.width - 16px - 8px - 48px - 4px - (self.has-switch ? self.switch-w + 8px : 0px);
+                        : self.width - 16px - 8px - 48px - self.end-inset - (self.has-switch ? self.switch-w + 8px : 0px);
                     property <length> block-h: title-block.preferred-height;
                     property <length> row1-h: self.two-rows ? max(64px, self.block-h + 16px)
                         : max(64px, self.block-h, self.switch-h);
                     property <length> row2-h: self.two-rows ? max(56px, self.switch-h + 8px) : 0px;
                     // Each place as left to right; `place` mirrors it.
                     property <length> switch-x: self.two-rows ? 8px
-                        : self.width - 4px - 48px - 8px - self.switch-w;
+                        : self.width - self.end-inset - 48px - 8px - self.switch-w;
                     property <length> controls-y: self.two-rows ? self.row1-h : 0px;
                     property <length> controls-h: self.two-rows ? self.row2-h : self.row1-h;
                     // Where the switcher and the app's options menu hang:
@@ -7644,7 +7664,7 @@ export component AppWindow inherits Window {
                         keyboard-mode(on) => { FocusMode.keyboard = on; }
                     }
                     IconButton {
-                        x: chats-bar.place(chats-bar.width - 4px - 48px, 48px);
+                        x: chats-bar.place(chats-bar.width - chats-bar.end-inset - 48px, 48px);
                         y: chats-bar.controls-y + (chats-bar.controls-h - 48px) / 2;
                         glyph: Glyph.more;
                         label: root.app-options-label;

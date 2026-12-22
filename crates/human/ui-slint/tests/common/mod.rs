@@ -108,45 +108,90 @@ pub(crate) fn ring_overdraws(window: &impl ElementRoot) -> Option<Vec<String>> {
 /// (the refusal screen's path, seen rendered in j83). A scroll area holds
 /// the control when the ring is among its descendants (each `FocusRing`
 /// sits beside its control), so an overlay drawn over another view's list
-/// is not judged by that list (#547 F2). `None` when no ring is shown, as
-/// for [`ring_overdraws`].
-pub(crate) fn ring_cut(window: &impl ElementRoot) -> Option<Vec<String>> {
+/// is not judged by that list (#547 F2). The window cuts a ring too: a
+/// control nearer its edge than the ring's reach draws a ring without its
+/// outer side (the Chats bar's ⋮ at 4 px, j332), reported as `"window"`.
+/// `None` when no ring is shown, as for [`ring_overdraws`].
+/// Mutation (as run): the Chats bar's `end-inset` back to 4px fails
+/// narrow.rs' Chats list, Chats menu, join page and viewfinder cases at
+/// the ⋮, its ring (303, 3)-(361, 61) in a 360 px window.
+pub(crate) fn ring_cut(
+    window: &(impl ElementRoot + slint::ComponentHandle),
+) -> Option<Vec<String>> {
+    Some(ring_cuts(window)?.into_iter().map(|c| c.said).collect())
+}
+
+/// One cut of the shown ring, as [`ring_cut`] reports it.
+pub(crate) struct Cut {
+    pub(crate) said: String,
+    /// A scroll area cuts the ring at its top or bottom only, by no more
+    /// than the ring's reach: the item lies flush with that edge, where
+    /// Tab's scroll leaves it (j334's gap, which `assert_rings_whole`
+    /// can be told to excuse).
+    pub(crate) at_scroll_end: bool,
+}
+
+/// [`ring_cut`]'s cuts, each saying whether it is j334's.
+pub(crate) fn ring_cuts(window: &(impl ElementRoot + slint::ComponentHandle)) -> Option<Vec<Cut>> {
     let ring = Edges::of(&shown_ring(window)?);
+    let size = window
+        .window()
+        .size()
+        .to_logical(window.window().scale_factor());
+    let mut cut: Vec<Cut> = Vec::new();
+    // Half a pixel of slack, as `outside_the_window` gives: a layout's
+    // rounding, never a ring's reach.
+    if ring.left < -0.5
+        || ring.top < -0.5
+        || ring.right > size.width + 0.5
+        || ring.bottom > size.height + 0.5
+    {
+        cut.push(Cut {
+            said: format!(
+                "\"window\" (0, 0)-({}, {}) cuts the ring ({}, {})-({}, {})",
+                size.width, size.height, ring.left, ring.top, ring.right, ring.bottom,
+            ),
+            at_scroll_end: false,
+        });
+    }
     let shown = |e: &ElementHandle| {
         e.type_name().as_deref() == Some("FocusRing") && e.computed_opacity() > 0.0
     };
-    let cut = ElementQuery::from_root(window)
-        .find_all()
-        .into_iter()
-        .filter(|e| e.type_name().as_deref() == Some("Flickable"))
-        .filter(|e| {
-            e.query_descendants()
-                .match_predicate(shown)
-                .find_first()
-                .is_some()
-        })
-        .filter_map(|e| {
-            let area = Edges::of(&e);
-            let inside = ring.left >= area.left
-                && ring.right <= area.right
-                && ring.top >= area.top
-                && ring.bottom <= area.bottom;
-            (!inside).then(|| {
-                format!(
-                    "{:?} ({}, {})-({}, {}) cuts the ring ({}, {})-({}, {})",
-                    e.id(),
-                    area.left,
-                    area.top,
-                    area.right,
-                    area.bottom,
-                    ring.left,
-                    ring.top,
-                    ring.right,
-                    ring.bottom,
-                )
+    cut.extend(
+        ElementQuery::from_root(window)
+            .find_all()
+            .into_iter()
+            .filter(|e| e.type_name().as_deref() == Some("Flickable"))
+            .filter(|e| {
+                e.query_descendants()
+                    .match_predicate(shown)
+                    .find_first()
+                    .is_some()
             })
-        })
-        .collect();
+            .filter_map(|e| {
+                let area = Edges::of(&e);
+                let across = ring.left >= area.left && ring.right <= area.right;
+                let inside = across && ring.top >= area.top && ring.bottom <= area.bottom;
+                let at_scroll_end = across
+                    && ring.top >= area.top - REACH - 0.5
+                    && ring.bottom <= area.bottom + REACH + 0.5;
+                (!inside).then(|| Cut {
+                    said: format!(
+                        "{:?} ({}, {})-({}, {}) cuts the ring ({}, {})-({}, {})",
+                        e.id(),
+                        area.left,
+                        area.top,
+                        area.right,
+                        area.bottom,
+                        ring.left,
+                        ring.top,
+                        ring.right,
+                        ring.bottom,
+                    ),
+                    at_scroll_end,
+                })
+            }),
+    );
     Some(cut)
 }
 
@@ -360,9 +405,8 @@ pub(crate) fn outside_the_window(root: &impl ElementRoot, width: f32) -> Vec<Str
         // Drawn nowhere: a focus ring while focus is not the keyboard's
         // (`FocusRing`'s opacity). Its 5 px reach past a control near the
         // window's edge is a placement question, not a column laid out
-        // too wide, and is not judged here (the Chats bar's edge buttons
-        // reach 1 px past the window, a known gap; `ring_cut` checks
-        // Flickables only).
+        // too wide, and is not judged here: `ring_cut` judges the ring
+        // shown, against the window and every scroll area.
         if e.computed_opacity() <= 0.0 {
             continue;
         }
@@ -403,6 +447,62 @@ pub(crate) fn set_size(root: &impl slint::ComponentHandle, width: f32, height: f
     root.window()
         .set_size(slint::LogicalSize::new(width, height));
     slint::platform::update_timers_and_animations();
+}
+
+/// Tabs through the surface shown and, at each stop that draws a ring,
+/// the ring is whole: inside the window and every scroll area holding it
+/// (`ring_cut`). The walk ends when the ring is back where its first one
+/// was, or after `STOPS` Tabs, and fails when no stop drew a ring, so a
+/// surface Tab cannot reach is never passed unwalked. Tab presses only:
+/// nothing is activated.
+/// Mutation (as run): the identity page's scroll content without its
+/// `ring-reach` padding fails narrow.rs' identity pages at a side, though
+/// they are walked `ScrollEnd::Excused`.
+pub(crate) fn assert_rings_whole(
+    root: &(impl ElementRoot + slint::ComponentHandle),
+    what: &str,
+    gap: ScrollEnd,
+) {
+    const STOPS: usize = 48;
+    let tab: slint::SharedString = slint::platform::Key::Tab.into();
+    let mut first = None;
+    let mut rings = 0;
+    for _ in 0..STOPS {
+        root.window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: tab.clone() });
+        root.window()
+            .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: tab.clone() });
+        slint::platform::update_timers_and_animations();
+        let Some(ring) = shown_ring(root) else {
+            continue;
+        };
+        let ring = Edges::of(&ring);
+        let at = (ring.left, ring.top, ring.right, ring.bottom);
+        if first == Some(at) {
+            break;
+        }
+        first.get_or_insert(at);
+        rings += 1;
+        let cut: Vec<String> = ring_cuts(root)
+            .expect("the ring found above")
+            .into_iter()
+            .filter(|c| !(gap == ScrollEnd::Excused && c.at_scroll_end))
+            .map(|c| c.said)
+            .collect();
+        assert!(cut.is_empty(), "{what}, Tab stop {rings}: {cut:#?}");
+    }
+    assert!(rings > 0, "{what}: no Tab stop drew a ring");
+}
+
+/// Whether [`assert_rings_whole`] fails a ring its scroll area cuts at
+/// the top or bottom only, by at most the ring's reach ([`Cut`]). Tab's
+/// scroll leaves the focused item flush with that edge; until j334 keeps
+/// the reach there, a surface that scrolls under Tab is walked
+/// `Excused`, so the window's edge and the sides are still judged.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScrollEnd {
+    Judged,
+    Excused,
 }
 
 /// Fails naming every element [`outside_the_window`] finds.

@@ -896,7 +896,7 @@ fn the_chats_bar_takes_two_rows_in_the_desktops_list_pane() {
         "at the row's start: {switch:?}"
     );
     assert!(
-        (options.2 - 276.0).abs() < 0.5,
+        (options.2 - (280.0 - common::REACH)).abs() < 0.5,
         "at the row's end: {options:?}"
     );
     assert!(
