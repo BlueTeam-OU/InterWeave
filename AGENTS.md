@@ -328,7 +328,7 @@ Git, branch, commit and pull-request rules are not in this file. Every session i
 
 >  **CI exists and gates `main`** — `.github/workflows/ci.yml` runs fmt, clippy, the workspace tests, every tree check, and every self-test on `pull_request`, `merge_group`, and pushes to `main`. It reports five required contexts, which are the job `name:` values verbatim: **`rust`**, **`tree checks`**, **`tool self-tests`**, **`android check (aarch64-linux-android)`** (`cargo check` of the phone's crates for their target, `tools/ci/check_android_target.sh`), and **`android apk (assembleDebug)`** (the debug APK with its lint and unit tests, then the release APK held to none of the instrumentation's classes, `tools/ci/check_apk_classes.py`). All five are in the ruleset's `required_status_checks`, so the queue gates correctness and not merely ordering. `tools/checks/check_required_contexts.sh` keeps this paragraph and the workflow in agreement; the ruleset itself needs admin API access and is checked by hand. The policy is **non-strict**: a branch need not be up to date with `main` to merge, which is why folding `origin/main` in and re-testing locally (the `pr-lifecycle` skill's integration phase) is still on you rather than on the platform.
 >
-> A job can instead be an **advisory context the ruleset does not require**, named in a sentence of that wording here, while its subject is not yet on `main` or until the owner's word adds it to the ruleset; `check_required_contexts.sh` holds every job to exactly one of the two lists. One is today: **`desktop hooked cases`**, the twenty-one desktop cases that need the client built with its `test-hooks` feature alone (not `migrated.rs`' two, which need `ui-trace` too), an advisory context the ruleset does not require until the owner's word adds it. A job moves between the two lists on the owner's word, here and in the ruleset in one change of devex-tooling's, never by the prose alone.
+> A job can instead be an **advisory context the ruleset does not require**, named in a sentence of that wording here, while its subject is not yet on `main` or until the owner's word adds it to the ruleset; `check_required_contexts.sh` holds every job to exactly one of the two lists. Two are today. **`desktop hooked cases`**, the twenty-one desktop cases that need the client built with its `test-hooks` feature alone (not `migrated.rs`' two, which need `ui-trace` too), an advisory context the ruleset does not require until the owner's word adds it. **`operator tool rules`**, the one job that holds the operator's deploy key (below, "agent-fabric beside the checkout"), an advisory context the ruleset does not require because it never needs to: `tree checks` and `tool self-tests` take its output and are red whenever it is not green. A job moves between the two lists on the owner's word, here and in the ruleset in one change of devex-tooling's, never by the prose alone.
 >
 > A job's `name:` *is* its required-check context, so renaming a job silently blocks every merge — the ruleset goes on requiring a context nothing reports, and every pull request and the queue wait on it forever. Rename a job only together with the ruleset.
 >
@@ -365,14 +365,17 @@ never into the forwarder. InterWeave's rules for two of them
 blueteam-fabric clone beside agent-fabric (`AGENT_FABRIC_OPERATOR`
 overrides), or in a fabric commit from before they moved
 (`tools/gh/fabric-root.sh`). In CI the tree-checks and tool-suites jobs
-check agent-fabric out at `.agent-fabric/fabric-ref`, and read those two
-rules files from the operator at `.agent-fabric/operator-ref` through its
-read-only deploy key (the secret `OPERATOR_DEPLOY_KEY`), removing that
-checkout before any of the branch's code runs and naming the copies in
+check agent-fabric out at `.agent-fabric/fabric-ref`, and take those two
+rules files from the `operator tool rules` job, which alone references
+the operator's read-only deploy key (the secret `OPERATOR_DEPLOY_KEY`),
+reads them at `.agent-fabric/operator-ref` and runs none of the
+branch's code: a secret a job references stays reachable by every later
+step of that job. They arrive as job outputs, never an artifact, and the
+two jobs write them outside the workspace and name them in
 `AGENT_FABRIC_GUARDS_CONFIG` and `AGENT_FABRIC_COLLISIONS_CONFIG`
 (agent-fabric ADR-011 §5 rule 9): a run without the key, a fork's pull
 request or a Dependabot run without its own copy of the secret, turns
-both jobs red and says why.
+the reader and both jobs red and says why.
 
 A clone with no fabric where those paths look is not a working
 development setup: the forwarders exit naming the path they looked in,
