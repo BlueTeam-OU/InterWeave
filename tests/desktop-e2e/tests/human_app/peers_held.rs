@@ -184,9 +184,12 @@ async fn start<'b>(world: &World, bus: &'b Bus) -> Held<'b> {
 /// disabled button keeps `Enabled` and `Sensitive` (its `node.rs`, the
 /// state mapping; measured here 2026-12-22). The design's "read as
 /// unavailable" (section 8) therefore does not reach an AT-SPI screen
-/// reader; the held control's words are all it is told. Pinned so that
-/// an adapter that tells the state fails here, and this becomes the
-/// check that it does.
+/// reader: of Remove, its words (`RemoveWaiting`) say it; of the add
+/// page's held controls, only `AddWaitingOther`'s line does. Fixed
+/// upstream in `accesskit_atspi_common` 0.21.0, which a Slint bump past
+/// 1.18.1 would bring once its lock reaches that release. Pinned so that
+/// an adapter that tells the state fails here, and whoever lands it
+/// turns this into the check that both states are absent.
 async fn read_usable_though_held(window: &Window<'_>, control: &Element, what: &str) {
     assert_eq!(
         window.enabled_now(control).await,
