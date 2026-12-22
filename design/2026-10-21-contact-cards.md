@@ -745,8 +745,10 @@ one is chosen until it ends:
   stop the change. It ends where the person then is, its snackbar
   shown on the screen in front, as every snackbar here names the
   identity while two or more are held. Focus moves when it ends only
-  if it is still on that page's overflow button: to the page's title
-  when the button is then gone (identities §6.2, F31), else it stays.
+  if it is still on that page's overflow button, to the page's title
+  when the button is then gone (identities §6.2, F31), or on a held
+  Undo whose snackbar the end's snackbar replaces, as the second item
+  above gives; else it stays.
 
 It ends in one of four ways:
 
@@ -2951,8 +2953,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | an identity added | its new row in the list | keyboard |
    | Add an identity at the bound | `IdentityLimit` | keyboard |
    | Make default, and its Undo | stays on the overflow button | keyboard |
-   | Make default, Turn off, Turn on or an Undo while it runs (§5.2, "While a change runs") | stays on the overflow button, its accessible name `IdentityChanging`; when the change ends, as the row for its end says if focus is still there (the page's title when the button is gone, identities F31), else it stays where the person moved it | keyboard, with item 25's held run; desktop screen reader: the button read as `IdentityChanging` while it runs |
-   | a snackbar's Undo reached while Make default, Turn off, Turn on or an Undo of one runs (§5.2, "While a change runs") | stays on the Undo, which is shown disabled and named `IdentityUndoWaiting`, nothing announced when the hold starts; a press sends nothing; its Tab stop kept; when the change ends, the snackbar that the end shows replaces it, and focus goes to the new snackbar's Undo when it has one, else to the overflow button of the page shown, else to the page's title (identities F31) | keyboard, with item 25's held Turn on (not run until that hold exists, item 25); desktop screen reader: the Undo read as `IdentityUndoWaiting` and unavailable, except on Linux, where it is not read as unavailable as long as the toolkit reports a disabled button as usable (rust-ui-dev-01's OBSERVATION 01a29e05); TalkBack blocked (§8); the view's part (the name while the Undo is held, and focus when the end's snackbar replaces it) has no test yet, rust-ui-dev's to add |
+   | Make default, Turn off, Turn on or an Undo while it runs (§5.2, "While a change runs") | stays on the overflow button, its accessible name `IdentityChanging`; when the change ends, as the row for its end says if focus is still there (the page's title when the button is gone, identities F31), or as the next row says if it is on a held Undo, else it stays where the person moved it | keyboard, with item 25's held run; desktop screen reader: the button read as `IdentityChanging` while it runs |
+   | a snackbar's Undo reached while Make default, Turn off, Turn on or an Undo of one runs (§5.2, "While a change runs") | stays on the Undo, which is shown disabled and named `IdentityUndoWaiting`, nothing announced when the hold starts; a press sends nothing; its Tab stop kept; when the change ends, the snackbar that the end shows replaces it, and focus goes to the new snackbar's Undo when it has one, else to the overflow button of the page shown, else to the page's title (identities F31) | keyboard and desktop screen reader, both blocked, not passed, until a hook can hold Turn on's answer (item 25); then, keyboard: the run of item 25; desktop screen reader: the Undo read as `IdentityUndoWaiting` and unavailable, except on Linux, where it is not read as unavailable as long as the toolkit reports a disabled button as usable (rust-ui-dev-01's OBSERVATION 01a29e05); TalkBack blocked (§8); the view's part (the name while the Undo is held, and focus when the end's snackbar replaces it) has no test yet, rust-ui-dev's to add |
    | a change that ends unknown (§5.2) | the identity page's overflow button, as after a refusal | keyboard, with item 25's run whose list is held too |
    | Remove this identity: the dialog opens / is cancelled | Cancel / the overflow button | keyboard |
    | an identity removed, two or more left (in front or not) | the next row, else the previous | keyboard |
@@ -3277,13 +3279,13 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     change goes on, its snackbar shown on the screen in front; with two
     identities held, the first one turned off on its page, and
     `ConfirmIdentityOff`'s snackbar still shown, Turn on chosen on the
-    same page with its answer held as Make default's is above, focus
+    same page with its answer held, focus
     moved to the snackbar's Undo before its time ends finds it disabled,
     named `IdentityUndoWaiting` and reached by Tab, and a press on it
     sends nothing; once the answer is released, `ConfirmIdentityOn`
     replaces that snackbar and focus is on the page's overflow button.
-    This part needs a hold of Turn on's answer, which no method here
-    records; it is not run until one exists, rust-ui-dev's to add; with
+    This part is blocked, not passed, until a hook can hold Turn on's
+    answer, which no build has (rust-ui-dev's to add); with
     the answer made `Internal`, the list read back decides, done when
     it shows the new default and `IdentityChangeFailed` when it does
     not; with the list held past the add's wait as well,
