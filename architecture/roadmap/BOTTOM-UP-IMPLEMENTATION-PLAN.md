@@ -4852,12 +4852,16 @@ fit the defect: the add-a-peer design's rows that ask for that state
 over AT-SPI stand as written, and are CARRIED to the owner's release
 gate, by name, as not met on Linux and toolkit-limited, until the bump
 lands: **§8 item 10's held Add, Scan and Open or Paste an image "read
-as unavailable (AT-SPI)", and the focus table's row of a menu opened
+as unavailable (AT-SPI)"; the focus table's row of a menu opened
 while a change awaits its answer, its Remove read "unavailable" by a
-screen reader on the desktop**. No other design names AT-SPI for this
-state; the identity screens' disabled Continue is not among the
-carried rows, since the desktop client does not show those screens
-and their own check is already recorded as blocked on that. What
+screen reader on the desktop; and the focus table's row of a
+snackbar's Undo or Try again pressed while a change awaits its
+answer, "the action read as unavailable (desktop AT-SPI)"**. These
+three are every row of the designs that names AT-SPI for this state;
+the identity screens' disabled Continue is not among them, since the
+desktop client does not show those screens (the identity design
+records its desktop screen-reader check of R2's letter keys as
+blocked on that). What
 tells the state meanwhile is not the same on every held control:
 Remove's label reads `RemoveWaiting`; the add page's held controls
 keep their own labels, and the page's `AddWaitingOther` line says the
