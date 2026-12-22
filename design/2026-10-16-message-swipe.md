@@ -586,8 +586,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     answered to a second Cancel had not been read. rust-ui-dev-01
     reported it in INFO 01a29e95: the second Cancel never reaches the
     facade, so the facade gives no answer to it.)
-    - The sprung-back row still offers Cancel, by swipe and from its
-      menu. A second Cancel is the same Cancel as the first, not a new
+    - While its first Cancel waits, the row still offers Cancel, by
+      swipe and from its menu, whether it slid out and sprang back or
+      never slid (a first Cancel chosen from the menu; read from the
+      code, where the in-flight check applies to a Cancel from any
+      source, commit 508eb7c69; no view test lists the menu). A second Cancel is the same Cancel as the first, not a new
       one: nothing more is sent, and it brings no snackbar, announcement
       or result of its own. The first Cancel's answer is the one answer
       for both.
@@ -617,8 +620,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     a hypothesis: a person who chose Retry after a Cancel accepts the
     Cancel's result, with its Undo, as the answer. It is disproved if a
     person is seen to expect the message to be sent.
-  - **A commit that brings no answer** waits the whole bound before the
-    row springs back, because nothing else ends the hold. Three cases
+  - **A commit that brings no answer** of its own is held until the
+    bound, unless another result ends the hold first, or, for a second
+    Cancel, the first Cancel's answer. Three cases
     are known: a second Cancel (above); a Cancel the client refuses
     because too many Cancels are already waiting; and a row that stopped
     offering Cancel between being drawn and the commit. What the person
