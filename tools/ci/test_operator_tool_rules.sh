@@ -140,7 +140,7 @@ fresh; rm "$W/.agent-fabric/operator-ref"; step read.sh OPERATOR_DEPLOY_KEY=k
 if [[ $rc -ne 0 && "$out" == *"operator-ref is missing"* && ! -s "$SANDBOX/out" ]]; then
     pass "no pin: red, naming it"
 else fail "no pin is not red" "rc=$rc $out"; fi
-for bad in "${REF:1}" "${REF}0" "${REF^^}" "${REF:0:20}"$'\n'"${REF:20}" "$REF"$'\n'"$REF" " $REF" ""; do
+for bad in "${REF:1}" "${REF}0" "${REF^^}" "${REF:0:20}"$'\n'"${REF:20}" "$REF"$'\n'"$REF" "$REF"$'\n' "$REF"$'\n\n' "$REF"$'\r' " $REF" ""; do
     fresh; printf '%s\n' "$bad" > "$W/.agent-fabric/operator-ref"; step read.sh OPERATOR_DEPLOY_KEY=k
     if [[ $rc -ne 0 && "$out" == *"must hold one line, one 40-hex"* && ! -s "$SANDBOX/out" ]]; then
         pass "a malformed pin is red: $(printf '%q' "$bad")"

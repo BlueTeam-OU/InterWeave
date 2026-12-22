@@ -46,9 +46,11 @@ interweave_project_rules() {  # interweave_project_rules <fabric root> <file in 
     # the forwarders take before calling it (ci.yml, agent-fabric ADR-011
     # §5 rule 9).
     #
-    # The fabric's own copy is read only in that pinned layout: no
+    # The fabric's own copy is read only in the pre-move layout: no
     # AGENT_FABRIC_OPERATOR and no blueteam-fabric directory beside the
-    # fabric. An operator that is there, named or found, is the authority:
+    # fabric. Nothing in CI reaches it any more; what still does is a
+    # local fabric checkout older than the move with no operator beside
+    # it. An operator that is there, named or found, is the authority:
     # a file it lacks is a failure, never a fallback to the pre-move copy
     # (as agent-fabric's roots.py: a missing root is not a fallback to
     # another tree). Prints the path found; else, returning 1, where it

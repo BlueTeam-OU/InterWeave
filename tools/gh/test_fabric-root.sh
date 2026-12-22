@@ -80,7 +80,8 @@ mkdir -p "$SANDBOX/plain/tools/gh"
 echo "fabric-root: InterWeave's rules, the operator's before the fabric's"
 # interweave_project_rules: AGENT_FABRIC_OPERATOR, else blueteam-fabric beside
 # the fabric (agent-fabric ADR-045), else, only with neither there, the
-# fabric's own projects/ (the commit CI pins, from before the move). Only the
+# fabric's own projects/ (a fabric checkout from before the move; CI names
+# both files in AGENT_FABRIC_*_CONFIG instead). Only the
 # fabric was looked in, so every local run exited 2. An operator that is
 # there but lacks the file fails, never falling back to the pre-move copy
 # (review F1 on PR 918); a failure says where it looked.
@@ -99,7 +100,7 @@ rm -f "$RO/$rel"
 [[ "$(rules)" == "$RO/$rel (blueteam-fabric beside agent-fabric) rc=1" ]] \
     && pass "an operator beside the fabric without the file: status 1, not the fabric's copy" || fail "beside lacks it" "$(rules)"
 rm -rf "$RO"
-[[ "$(rules)" == "$RF/$rel rc=0" ]] && pass "no operator at all: the fabric's own (a pinned pre-move commit)" || fail "fabric's own" "$(rules)"
+[[ "$(rules)" == "$RF/$rel rc=0" ]] && pass "no operator at all: the fabric's own (a fabric checkout from before the move)" || fail "fabric's own" "$(rules)"
 rm -f "$RF/$rel"
 [[ "$(rules)" == "$RF/$rel (agent-fabric's own; no blueteam-fabric at $RO) rc=1" ]] \
     && pass "nowhere: both places named, status 1" || fail "nowhere" "$(rules)"

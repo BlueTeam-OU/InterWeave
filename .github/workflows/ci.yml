@@ -1047,8 +1047,10 @@ jobs:
           fi
           f=.agent-fabric/operator-ref
           [ -f "$f" ] || { echo "::error::$f is missing: InterWeave's tool rules are read from BlueTeam-OU/blueteam-fabric at the commit it pins"; exit 1; }
-          ref="$(cat "$f")"
-          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] \
+          # mapfile, not $(cat): a substitution strips every trailing newline, so a pin followed by blank lines would read as one line.
+          mapfile -t lines < "$f"
+          ref="${lines[0]-}"
+          [[ ${#lines[@]} -eq 1 && "$ref" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "::error file=$f::$f must hold one line, one 40-hex blueteam-fabric commit; it holds '$(head -c 80 "$f")'"; exit 1; }
           if [ -z "$OPERATOR_DEPLOY_KEY" ]; then
             echo "::error::the secret OPERATOR_DEPLOY_KEY (BlueTeam-OU/blueteam-fabric's read-only deploy key) is empty in this run, so InterWeave's collisions.json and guards.json cannot be read and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"
@@ -1539,8 +1541,10 @@ jobs:
           fi
           f=.agent-fabric/operator-ref
           [ -f "$f" ] || { echo "::error::$f is missing: InterWeave's tool rules are read from BlueTeam-OU/blueteam-fabric at the commit it pins"; exit 1; }
-          ref="$(cat "$f")"
-          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] \
+          # mapfile, not $(cat): a substitution strips every trailing newline, so a pin followed by blank lines would read as one line.
+          mapfile -t lines < "$f"
+          ref="${lines[0]-}"
+          [[ ${#lines[@]} -eq 1 && "$ref" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "::error file=$f::$f must hold one line, one 40-hex blueteam-fabric commit; it holds '$(head -c 80 "$f")'"; exit 1; }
           if [ -z "$OPERATOR_DEPLOY_KEY" ]; then
             echo "::error::the secret OPERATOR_DEPLOY_KEY (BlueTeam-OU/blueteam-fabric's read-only deploy key) is empty in this run, so InterWeave's collisions.json and guards.json cannot be read and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"
