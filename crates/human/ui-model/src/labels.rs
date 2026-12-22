@@ -1623,6 +1623,12 @@ ui_texts! {
     /// its answer: says it is under way, claims no outcome.
     // PLACEHOLDER (en)
     AddWaiting => "Adding…",
+    /// Under Add, in its own line before any note, while another change
+    /// of the address list awaits its answer with the add page open
+    /// (add-a-peer §5.2, §9): Add cannot be used yet and why, the wait
+    /// ending by itself, nothing for the person to do; claims no outcome.
+    // PLACEHOLDER (en)
+    AddWaitingOther => "A change to the list of addresses is in progress. Add can be used when that change ends. You do not need to do anything.",
     /// Under the field: the add stored nothing. `{line}` the line,
     /// `{reason}` one Refused* value.
     AddRefused => "Not added: {line}. {reason}",
