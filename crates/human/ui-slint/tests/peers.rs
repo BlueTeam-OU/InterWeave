@@ -5548,12 +5548,109 @@ fn a_snackbars_action_is_held_while_its_change_is_awaited() {
         view.window().get_peers_snack_shown(),
         "drawn until the answer"
     );
-    let undo = labelled(&view, text(UiText::Undo));
-    assert_eq!(undo.len(), 1, "under its own label");
+    assert_eq!(
+        view.window().get_peers_snack_action().as_str(),
+        text(UiText::Undo),
+        "drawn under its own label"
+    );
+    let undo = labelled(&view, &held_name(UiText::SnackActionUnderWay, UiText::Undo));
+    assert_eq!(undo.len(), 1, "named by its own change's hold");
     assert_eq!(undo[0].accessible_enabled(), Some(false), "unavailable");
     undo[0].invoke_accessible_default_action();
     settle_view(&mut view, &mut model);
     assert!(intents(&mut view, &mut model).is_empty(), "nothing sent");
+}
+
+/// A held snackbar action's accessible name: its label, then which
+/// change holds it.
+fn held_name(hold: UiText, action: UiText) -> String {
+    fill(text(hold), &[("action", text(action))])
+}
+
+/// The snackbar's action named by the change that holds it (design
+/// section 5.2, `SnackActionUnderWay`, `SnackActionWaitingOther`): its
+/// label alone while free; `SnackActionWaitingOther` while another change
+/// -- an add Back left out -- awaits its answer, back to its label when
+/// that wait ends with the same snackbar kept; `SnackActionUnderWay`
+/// while its own Undo awaits, through the read back of a lost answer.
+/// Its drawn label is `Undo` throughout, and no announcement carries the
+/// name: the screen reader speaks the focused node's name as it changes.
+/// Mutations: the name set only as a new snackbar shows (no hold's name
+/// reaches the snackbar on show); the two holds swapped.
+#[test]
+fn a_held_snackbar_actions_name_says_which_change_holds_it() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let (mut view, mut model, _clock) = removed();
+    let id = view.window().get_peers_snack_id();
+    focus_on(&mut view, &mut model, "peers-snack-action");
+    let undo = text(UiText::Undo);
+    let other = held_name(UiText::SnackActionWaitingOther, UiText::Undo);
+    let own = held_name(UiText::SnackActionUnderWay, UiText::Undo);
+    let drawn = |view: &View| view.window().get_peers_snack_action().to_string();
+    assert_eq!(labelled(&view, undo).len(), 1, "control: its label alone");
+    let before = announcements(&view);
+
+    // Another change: an add Back left out.
+    let c = at(&peer());
+    let mut asked = model.peers_input(PeersInput::OpenAdd);
+    asked.extend(model.peers_input(PeersInput::FieldChanged(c.clone())));
+    asked.extend(model.peers_input(PeersInput::Add));
+    asked.extend(model.peers_input(PeersInput::Close));
+    assert_eq!(asked, vec![Intent::AddAddresses(vec![c.clone()])]);
+    focus_on(&mut view, &mut model, "peers-snack-action");
+    let held = labelled(&view, &other);
+    assert_eq!(held.len(), 1, "another change's hold");
+    assert_eq!(held[0].accessible_enabled(), Some(false));
+    assert!(labelled(&view, undo).is_empty(), "not its label alone");
+    assert_eq!(drawn(&view), undo, "drawn as ever");
+    let said = announcements(&view);
+    assert!(
+        !said.iter().any(|s| s.contains(&other)),
+        "the name is not announced: {said:?} (before {before:?})"
+    );
+
+    // That wait ends, the same snackbar kept: its label alone again.
+    model.addresses_added(
+        std::slice::from_ref(&c),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added { peer: None },
+            list: Ok(AddressList {
+                addresses: vec![PeerAddress {
+                    address: c.clone(),
+                    ..added(&peer())
+                }],
+            }),
+        }),
+    );
+    settle_view(&mut view, &mut model);
+    assert_eq!(view.window().get_peers_snack_id(), id, "control: the same");
+    assert!(labelled(&view, &other).is_empty(), "the hold's name went");
+    let free = labelled(&view, undo);
+    assert_eq!(free.len(), 1, "its label alone");
+    assert_eq!(free[0].accessible_enabled(), Some(true));
+
+    // Its own Undo, through a lost answer's read back.
+    press(&view, undo);
+    let sent = intents(&mut view, &mut model);
+    assert_eq!(sent.len(), 1, "the Undo sent: {sent:?}");
+    settle_view(&mut view, &mut model);
+    assert_eq!(labelled(&view, &own).len(), 1, "its own change's hold");
+    assert!(labelled(&view, &other).is_empty());
+    assert_eq!(drawn(&view), undo, "drawn as ever");
+    let Intent::AddAddresses(lines) = &sent[0] else {
+        panic!("an add: {sent:?}")
+    };
+    model.addresses_added(
+        lines,
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    assert_eq!(model.peers_turn(), Some(Intent::ReadAddresses));
+    settle_view(&mut view, &mut model);
+    assert!(model.peers().busy(), "control: the read back");
+    assert_eq!(view.window().get_peers_snack_id(), id, "control: the same");
+    assert_eq!(labelled(&view, &own).len(), 1, "through the read back");
 }
 
 /// The moment-2 class rule (j430): a control the render makes for a

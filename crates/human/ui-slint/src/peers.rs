@@ -14,7 +14,7 @@ use interweave_human_client_api::{AddressOrigin, TrustProblem};
 use interweave_human_ui_model::{
     ADDRESS_BOUND, AddNote, AddResult, Barred, BlockHeld, BlockProblem, BlockState, CODE_LINES,
     HostText, LineSelection, ListProblem, Peers, PeersFocus, PeersInput, PeersSnack, Refusal,
-    RowState, RuntimeHost, ScanControl, ShowProblem, ShowState, TYPED_LINES, TrustLine,
+    RowState, RuntimeHost, ScanControl, ShowProblem, ShowState, SnackHold, TYPED_LINES, TrustLine,
     TrustSettings, UiModel, UiText, fill, placeholder_en, short_peer,
 };
 use interweave_transport_api::TransportIdentity;
@@ -1488,6 +1488,22 @@ impl View {
             let action = snack_action(s);
             window.set_peers_snack_action_shown(action.is_some());
             window.set_peers_snack_action(action.map(text).unwrap_or_default().into());
+            // Which change holds it, in its accessible name alone, set at
+            // every render so a replacement on the same instance keeps no
+            // stale one; the screen reader speaks the focused node's name
+            // as it changes, so no announcement goes with it (add-a-peer
+            // section 5.2; `a_held_snackbar_actions_name_says_which_change_holds_it`).
+            let name = match (action, peers.snack_hold()) {
+                (Some(label), Some(by)) => fill(
+                    text(match by {
+                        SnackHold::UnderWay => UiText::SnackActionUnderWay,
+                        SnackHold::WaitingOther => UiText::SnackActionWaitingOther,
+                    }),
+                    &[("action", text(label))],
+                ),
+                _ => String::new(),
+            };
+            window.set_peers_snack_action_name(name.into());
             if self.peer_lists.snack_timed != snacks {
                 self.peer_lists.snack_timed = snacks;
                 // A new snackbar's action holds no focus until it says so:

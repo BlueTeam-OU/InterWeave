@@ -15,7 +15,7 @@ use interweave_human_client_api::{
 use interweave_human_ui_model::{
     AddNote, AddResult, Barred, BlockHeld, BlockProblem, BlockState, BlockView, CODE_LINES, Intent,
     LineSelection, ListProblem, PeersFocus, PeersInput, PeersSnack, Refusal, RowReadBack, RowState,
-    ScanControl, ScanVerdict, TYPED_LINES, TrustChange, TrustLine, UiModel,
+    ScanControl, ScanVerdict, SnackHold, TYPED_LINES, TrustChange, TrustLine, UiModel,
 };
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
@@ -4810,6 +4810,109 @@ fn an_add_left_out_by_back_holds_every_other_change() {
         vec![Intent::AddAddresses(vec![at(&x)])],
         "free again"
     );
+}
+
+/// What holds the snackbar's action names the change its own press sent,
+/// through the read back a lost answer starts, apart from every other
+/// change (§5.2, `SnackActionUnderWay` and `SnackActionWaitingOther`):
+/// an Undo, a removal's Try again and an Undo's Try again are the
+/// snackbar's own; a row's Remove of the same address, another row's and
+/// an add Back left out are not; nothing holds it once the wait ends.
+/// Mutation: `snack_hold` without its `removal_from` check reads the
+/// menu's Remove of A as the Try again's own.
+#[test]
+fn a_snackbars_hold_names_the_change_its_own_action_sent() {
+    let (me, a, b) = (peer(), peer(), peer());
+    let hold = |m: &UiModel| m.peers().snack_hold();
+    let lost = || {
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        ))
+    };
+
+    // Undo, its own, through its lost answer's read back; then nothing.
+    let mut m = opened(&me, &[], &[added(&a), added(&b)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    assert_eq!(hold(&m), None, "no snackbar yet");
+    m.address_removed(&at(&a), answer(AddressOutcome::Removed, &[added(&b)]));
+    assert_eq!(hold(&m), None, "free");
+    let _ = input(&mut m, PeersInput::Undo);
+    assert_eq!(hold(&m), Some(SnackHold::UnderWay), "its own Undo");
+    m.addresses_added(&[at(&a)], lost());
+    assert!(m.peers().busy(), "the read back holds it");
+    assert_eq!(hold(&m), Some(SnackHold::UnderWay), "through the read back");
+    assert_eq!(m.peers_turn(), Some(Intent::ReadAddresses));
+    m.addresses_read(Ok(list(&[added(&b)])));
+    assert!(!m.peers().busy());
+    assert_eq!(hold(&m), None, "the wait ended");
+
+    // Another row's Remove holds the Undo as another change's.
+    let mut m = opened(&me, &[], &[added(&a), added(&b)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    m.address_removed(&at(&a), answer(AddressOutcome::Removed, &[added(&b)]));
+    let _ = input(&mut m, PeersInput::Remove(at(&b)));
+    assert!(matches!(
+        m.peers().snack().0,
+        Some(PeersSnack::Removed { .. })
+    ));
+    assert_eq!(hold(&m), Some(SnackHold::WaitingOther), "B's removal");
+
+    // A removal's Try again is its own; the row's Remove of the same
+    // address, with the same snackbar on show, is not.
+    let failed = |m: &mut UiModel| {
+        let _ = input(m, PeersInput::Remove(at(&a)));
+        m.address_removed(
+            &at(&a),
+            Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+        );
+        assert_eq!(
+            m.peers().snack().0,
+            Some(&PeersSnack::RemoveFailed { address: at(&a) })
+        );
+    };
+    let mut m = opened(&me, &[], &[added(&a)]);
+    failed(&mut m);
+    assert_eq!(hold(&m), None);
+    assert_eq!(
+        input(&mut m, PeersInput::TryAgain),
+        vec![Intent::RemoveAddress(at(&a))]
+    );
+    assert_eq!(hold(&m), Some(SnackHold::UnderWay), "its Try again");
+    let mut m = opened(&me, &[], &[added(&a)]);
+    failed(&mut m);
+    assert_eq!(
+        input(&mut m, PeersInput::Remove(at(&a))),
+        vec![Intent::RemoveAddress(at(&a))]
+    );
+    assert_eq!(
+        m.peers().snack().0,
+        Some(&PeersSnack::RemoveFailed { address: at(&a) }),
+        "control: the same snackbar on show"
+    );
+    assert_eq!(hold(&m), Some(SnackHold::WaitingOther), "the menu's Remove");
+
+    // An Undo's Try again is its own.
+    let mut m = opened(&me, &[], &[added(&a)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    m.address_removed(&at(&a), answer(AddressOutcome::Removed, &[]));
+    let _ = input(&mut m, PeersInput::Undo);
+    m.addresses_added(
+        &[at(&a)],
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    assert_eq!(hold(&m), None);
+    let _ = input(&mut m, PeersInput::TryAgain);
+    assert_eq!(hold(&m), Some(SnackHold::UnderWay), "the Undo's Try again");
+
+    // An add Back left out is another change.
+    let mut m = opened(&me, &[], &[added(&a), added(&b)]);
+    let _ = input(&mut m, PeersInput::Remove(at(&a)));
+    m.address_removed(&at(&a), answer(AddressOutcome::Removed, &[added(&b)]));
+    let _ = input(&mut m, PeersInput::OpenAdd);
+    let _ = input(&mut m, PeersInput::FieldChanged(at(&a)));
+    let _ = input(&mut m, PeersInput::Add);
+    let _ = input(&mut m, PeersInput::Close);
+    assert_eq!(hold(&m), Some(SnackHold::WaitingOther), "the add left out");
 }
 
 /// A barred answer to an add Back left out, a page opened since, asks no

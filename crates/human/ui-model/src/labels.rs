@@ -1591,6 +1591,17 @@ ui_texts! {
     /// (add-a-peer §5.2, §9): Remove cannot be used yet and why, the wait
     /// ending by itself; claims no outcome.
     RemoveWaiting => "Remove (can be used when the change in progress ends)",
+    /// Peers' snackbar Undo or Try again's accessible name, never drawn,
+    /// while the change its own press sent awaits its answer, through
+    /// the read back a lost answer starts (add-a-peer §5.2, §9,
+    /// `SnackHold::UnderWay`): `{action}` its visible label, first; says
+    /// the change is under way and claims no outcome. language-culture's
+    /// English (881818942).
+    SnackActionUnderWay => "{action} (in progress)",
+    /// The same while any other change of the address list holds it
+    /// (`SnackHold::WaitingOther`): it cannot be used yet, a change is
+    /// why, and the wait ends by itself; claims no outcome.
+    SnackActionWaitingOther => "{action} (cannot be used until another change to the list of addresses ends)",
     /// A configuration row's menu, in place of Remove.
     PeerConfigNotRemovable => "Set in this device's configuration, so it cannot be removed here.",
     /// Peers with no address.
@@ -3465,6 +3476,7 @@ mod tests {
             ("char", "é"),
             ("position", "5"),
             ("left", "4"),
+            ("action", "Undo"),
             (
                 "path",
                 "/home/ada/.local/state/interweave/default/identity-keys",

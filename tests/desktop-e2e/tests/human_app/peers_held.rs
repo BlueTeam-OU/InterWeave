@@ -3,9 +3,10 @@
 //! A Remove awaiting its answer in the shipped window
 //! (`design/2026-10-22-add-a-peer.md` §5.2 and §8 item 1's rows "Remove
 //! pressed, its answer awaited", "a row's menu opened while any address
-//! change awaits its answer" and "the add page opened while another
-//! change awaits its answer"), read over AT-SPI as a screen reader reads
-//! it, the keys the display's (XTEST).
+//! change awaits its answer", "the add page opened while another
+//! change awaits its answer" and "a snackbar's Undo or Try again pressed
+//! while a change awaits its answer", the last with item 10), read over
+//! AT-SPI as a screen reader reads it, the keys the display's (XTEST).
 //!
 //! The client is the hooked build ([`hooked_binary`]): while the file
 //! `INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE` names exists, an address
@@ -19,7 +20,8 @@
 //! window goes on as without the hook.
 //!
 //! What this does NOT prove: a screen reader's own speech (the
-//! announcements are the adapter's events, not what Orca says), the
+//! announcements are the adapter's events, not what Orca says; a held
+//! snackbar action's name is read as a value, never heard spoken), the
 //! wait's look (its contrast is ui-slint's
 //! `the_held_controls_are_drawn_at_full_contrast_during_another_changes_wait`),
 //! that a held control is read unavailable (the adapter does not tell
@@ -59,6 +61,15 @@ fn fresh() -> (String, String) {
     (
         format!("/ip4/192.168.1.20/tcp/4001/p2p/{peer}"),
         short_peer(&peer),
+    )
+}
+
+/// A snackbar's Undo while another change holds it, as its accessible
+/// name reads (§5.2).
+fn undo_waiting_other() -> String {
+    fill(
+        text(UiText::SnackActionWaitingOther),
+        &[("action", text(UiText::Undo))],
     )
 }
 
@@ -132,10 +143,12 @@ impl Held<'_> {
             self.log()
         );
         // A snackbar counted by its Undo, described by its line: the
-        // line's own text is also the live region's that said it.
+        // line's own text is also the live region's that said it. The
+        // removal held, an earlier snackbar's Undo is named by that hold.
+        let held = undo_waiting_other();
         assert_eq!(
             tree.iter()
-                .filter(|e| e.name == text(UiText::Undo)
+                .filter(|e| (e.name == text(UiText::Undo) || e.name == held)
                     && e.description == text(UiText::ConfirmAddressRemoved))
                 .count(),
             snackbars,
@@ -498,14 +511,18 @@ async fn an_add_page_opened_during_a_held_removal_says_its_wait_once() {
 
 /// Item 10's Undo held behind another change: A removed and answered, its
 /// snackbar showing with Undo; a Remove of B held; Undo pressed (its
-/// accessible action) sends nothing. B's answer released within 30 s of
-/// the Undo (the hold's line, item 10), A is still absent from the
-/// daemon's list, B's row is gone, and a removal's snackbar shows.
+/// accessible action) sends nothing, and the Undo reads
+/// `SnackActionWaitingOther` before and after the press (§5.2). B's
+/// answer released within 30 s of the Undo (the hold's line, item 10), A
+/// is still absent from the daemon's list, B's row is gone, and a
+/// removal's snackbar shows, its Undo named by its label alone.
 /// Mutation (2026-12-22, the hooked client rebuilt): the snackbar's
 /// action left enabled while busy (app.slint) and ui-model's `re_add`
 /// without its busy check, together -- either alone keeps the Undo from
 /// being sent -- failed it: the Undo waited behind B's held removal and
-/// A was listed again once B's answer was released.
+/// A was listed again once B's answer was released. And (j447) ui-slint's
+/// Peers snackbar action name left empty failed it: no Undo named by B's
+/// hold was ever in the tree.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
 async fn an_undo_pressed_during_a_held_removal_sends_nothing() {
@@ -529,13 +546,29 @@ async fn an_undo_pressed_during_a_held_removal_sends_nothing() {
     run.lay();
     remove_by_action(&run, &run.b.1).await;
     run.until_held(&world, &run.b, 1).await;
-    let pressed = run.window.until("A's Undo", undo, &log).await;
+    let held = press(undo_waiting_other());
+    let pressed = run
+        .window
+        .until("A's Undo named by B's hold", &held, &log)
+        .await;
     run.window.activate(&pressed, "click").await;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     while tokio::time::Instant::now() < deadline {
         assert!(!listed(&world.a, &run.a.0), "the held Undo sent nothing");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+    let tree = run.window.read().await;
+    assert_eq!(
+        tree.iter().filter(|e| held(e)).count(),
+        1,
+        "the pressed Undo still named by B's hold\n{}",
+        describe(&tree)
+    );
+    assert!(
+        !tree.iter().any(undo),
+        "no Undo by its label alone while held\n{}",
+        describe(&tree)
+    );
 
     run.release();
     let deadline = tokio::time::Instant::now() + PATIENCE;
@@ -553,6 +586,9 @@ async fn an_undo_pressed_during_a_held_removal_sends_nothing() {
             |e: &Element| e.name == text(UiText::ConfirmAddressRemoved),
             &log,
         )
+        .await;
+    run.window
+        .until("its Undo by its label alone, the wait over", undo, &log)
         .await;
     // An Undo sent at the press would wait behind B's held removal and go
     // once its answer is handed over: A is watched past that.

@@ -517,6 +517,17 @@ pub enum PeersSnack {
     PeerTrusted,
 }
 
+/// Which change holds the snackbar's action while one awaits its answer
+/// (§5.2): its accessible name says which, its visible label unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnackHold {
+    /// The change this snackbar's own action sent, through the read back
+    /// a lost answer starts: `SnackActionUnderWay`.
+    UnderWay,
+    /// Any other change: `SnackActionWaitingOther`.
+    WaitingOther,
+}
+
 /// Which of the field's lines to select.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LineSelection {
@@ -3660,6 +3671,46 @@ impl Peers {
     #[must_use]
     pub const fn busy(&self) -> bool {
         self.in_flight.is_some() || self.check.is_some() || self.orphan.is_some()
+    }
+
+    /// What holds the snackbar's action, if a change awaits its answer
+    /// (§5.2): the change that action sent -- an Undo, or a Try again of
+    /// a removal or of an Undo, its read back after a lost answer
+    /// included -- or any other. Derived from the change on its way and
+    /// the snackbar on show, never kept, so it ends with the wait. An
+    /// Undo is sent by a snackbar alone; a removal is the snackbar's only
+    /// when its Try again sent it (`removal_from`), since a row's menu
+    /// sends the same removal (`a_snackbars_hold_names_the_change_its_own_action_sent`).
+    #[must_use]
+    pub fn snack_hold(&self) -> Option<SnackHold> {
+        if !self.busy() {
+            return None;
+        }
+        let snack = self.snack.as_ref()?;
+        let undone = match (&self.in_flight, &self.check) {
+            (Some(InFlight::Undo(a)), _) | (None, Some(Check::Undo(a))) => Some((a, true)),
+            (Some(InFlight::Remove { address, .. }), _)
+            | (None, Some(Check::Remove { address, .. })) => Some((address, false)),
+            _ => None,
+        };
+        let own = undone.is_some_and(|(address, undo)| match snack {
+            PeersSnack::Removed {
+                address: a,
+                undo: true,
+                ..
+            }
+            | PeersSnack::UndoFailed { address: a }
+            | PeersSnack::UndoUnknown { address: a } => undo && a == address,
+            PeersSnack::RemoveFailed { address: a } | PeersSnack::RemoveUnknown { address: a } => {
+                !undo && a == address && self.removal_from == SentFrom::Snack
+            }
+            _ => false,
+        });
+        Some(if own {
+            SnackHold::UnderWay
+        } else {
+            SnackHold::WaitingOther
+        })
     }
 
     /// The snackbar, and a mark renewed with each.
