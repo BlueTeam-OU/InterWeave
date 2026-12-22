@@ -370,12 +370,15 @@ rules files from the `operator tool rules` job, which alone references
 the operator's read-only deploy key (the secret `OPERATOR_DEPLOY_KEY`),
 reads them at `.agent-fabric/operator-ref` and runs none of the
 branch's code: a secret a job references stays reachable by every later
-step of that job. They arrive as job outputs, never an artifact, and the
-two jobs write them outside the workspace and name them in
-`AGENT_FABRIC_GUARDS_CONFIG` and `AGENT_FABRIC_COLLISIONS_CONFIG`
-(agent-fabric ADR-011 §5 rule 9): a run without the key, a fork's pull
-request or a Dependabot run without its own copy of the secret, turns
-the reader and both jobs red and says why.
+step of that job. They arrive as job outputs, never an artifact, and
+only as ciphertext under a second secret, `OPERATOR_RULES_KEY`, which
+unlocks the rules alone: a job's outputs are printed in the log of
+every step that expands them. The two jobs decrypt them outside the
+workspace and name them in `AGENT_FABRIC_GUARDS_CONFIG` and
+`AGENT_FABRIC_COLLISIONS_CONFIG` (agent-fabric ADR-011 §5 rule 9): a
+run without either key, a fork's pull request or a Dependabot run
+without its own copies of the secrets, turns the reader and both jobs
+red and says why.
 
 A clone with no fabric where those paths look is not a working
 development setup: the forwarders exit naming the path they looked in,

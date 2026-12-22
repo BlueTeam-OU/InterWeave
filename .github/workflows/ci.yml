@@ -992,13 +992,19 @@ jobs:
   # persisting credentials only remove copies on disk, and a later step
   # of the same job (the branch's tools/, a dependency's build script)
   # could still reach it. So the guard jobs never reference it; they get
-  # the two files from here as job outputs (base64, never echoed, and
-  # never an artifact: an artifact on a public repository is
-  # downloadable). The branch is checked out sparse to the pin's one
-  # file, and the operator beside it, sparse to that directory alone.
+  # the two files from here as job outputs, never an artifact (an
+  # artifact on a public repository is downloadable). An output is
+  # printed wherever a later job expands it (the evaluated env:, with:
+  # and run: of a step are in its log header), so it carries only
+  # ciphertext: each file encrypted under OPERATOR_RULES_KEY, a second
+  # secret that unlocks the rules alone, which the guard jobs hold to
+  # decrypt them and then hold in plaintext on disk for the branch's
+  # code anyway. The plaintext never leaves the step that encrypts it.
+  # The branch is checked out sparse to the pin's one file, and the
+  # operator beside it, sparse to that directory alone.
   #
-  # A run without the key (a fork's pull request; a Dependabot run where
-  # the key is not also a Dependabot secret) or with a malformed pin is
+  # A run without either key (a fork's pull request; a Dependabot run
+  # where a key is not also a Dependabot secret) or with a malformed pin is
   # red here, and the reason is handed on as `refusal`, so both guard
   # jobs fail saying why. tools/ci/test_operator_tool_rules.sh holds this
   # job's shape and runs its two run blocks and the guard jobs' one.
@@ -1059,16 +1065,24 @@ jobs:
           sparse-checkout: /projects/interweave/integration/gh/
           sparse-checkout-cone-mode: false
           path: operator
-      - name: the operator's tool rules — handed to the guard jobs
+      - name: the operator's tool rules — handed to the guard jobs, encrypted
         id: copy
+        env:
+          OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
+        # The key reaches openssl through its environment (-pass env:),
+        # never its argv. pipefail: a failed openssl must not hand on the
+        # base64 of nothing.
         run: |
+          set -o pipefail
+          refuse() { echo "::error::$1"; echo "refusal=$1" >> "$GITHUB_OUTPUT"; exit 1; }
+          [ -n "$OPERATOR_RULES_KEY" ] \
+            || refuse "the secret OPERATOR_RULES_KEY (the key InterWeave's tool rules travel under between jobs) is empty in this run, so collisions.json and guards.json cannot be handed to their guards: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"
           src=operator/projects/interweave/integration/gh
           for r in collisions guards; do
-            [ -f "$src/$r.json" ] && [ ! -L "$src/$r.json" ] || {
-              m="blueteam-fabric at .agent-fabric/operator-ref has no file projects/interweave/integration/gh/$r.json"
-              echo "::error::$m"; echo "refusal=$m" >> "$GITHUB_OUTPUT"; exit 1
-            }
-            echo "$r=$(base64 -w0 < "$src/$r.json")" >> "$GITHUB_OUTPUT"
+            [ -f "$src/$r.json" ] && [ ! -L "$src/$r.json" ] \
+              || refuse "blueteam-fabric at .agent-fabric/operator-ref has no file projects/interweave/integration/gh/$r.json"
+            c="$(openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:OPERATOR_RULES_KEY -in "$src/$r.json" | base64 -w0)"
+            echo "$r=$c" >> "$GITHUB_OUTPUT"
           done
 
   tree-checks:
@@ -1126,18 +1140,27 @@ jobs:
           READER_REFUSAL: ${{ needs.operator-rules.outputs.refusal }}
           RULES_COLLISIONS: ${{ needs.operator-rules.outputs.collisions }}
           RULES_GUARDS: ${{ needs.operator-rules.outputs.guards }}
+          OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
+        # The two RULES_ values are ciphertext, printed in this step's
+        # header like every env: value; the key is a secret and masked.
         run: |
+          set -o pipefail
           if [ "$READER_RESULT" != success ]; then
             echo "::error::InterWeave's collisions.json and guards.json were not read, so their guards cannot run: the operator tool rules job ended ${READER_RESULT:-unknown}: ${READER_REFUSAL:-its log says why}"
             exit 1
           fi
+          [ -n "$OPERATOR_RULES_KEY" ] || { echo "::error::the secret OPERATOR_RULES_KEY is empty in this run, so InterWeave's collisions.json and guards.json cannot be decrypted and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"; exit 1; }
           dst="$RUNNER_TEMP/interweave-tool-rules"
           mkdir -p "$dst"
           for r in collisions guards; do
             v=RULES_${r^^}
             [ -n "${!v}" ] || { echo "::error::the operator tool rules job was green but handed on no $r.json"; exit 1; }
-            printf '%s' "${!v}" | base64 -d > "$dst/$r.json" \
-              || { echo "::error::the operator tool rules job handed on a $r.json that is not base64"; exit 1; }
+            printf '%s' "${!v}" | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -pass env:OPERATOR_RULES_KEY -out "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt under OPERATOR_RULES_KEY"; exit 1; }
+            # CBC padding is no authentication: a wrong key passes it about
+            # once in 256, so the plaintext must also be JSON.
+            python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt to JSON under OPERATOR_RULES_KEY"; exit 1; }
           done
           echo "AGENT_FABRIC_COLLISIONS_CONFIG=$dst/collisions.json" >> "$GITHUB_ENV"
           echo "AGENT_FABRIC_GUARDS_CONFIG=$dst/guards.json" >> "$GITHUB_ENV"
@@ -1597,18 +1620,27 @@ jobs:
           READER_REFUSAL: ${{ needs.operator-rules.outputs.refusal }}
           RULES_COLLISIONS: ${{ needs.operator-rules.outputs.collisions }}
           RULES_GUARDS: ${{ needs.operator-rules.outputs.guards }}
+          OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
+        # The two RULES_ values are ciphertext, printed in this step's
+        # header like every env: value; the key is a secret and masked.
         run: |
+          set -o pipefail
           if [ "$READER_RESULT" != success ]; then
             echo "::error::InterWeave's collisions.json and guards.json were not read, so their guards cannot run: the operator tool rules job ended ${READER_RESULT:-unknown}: ${READER_REFUSAL:-its log says why}"
             exit 1
           fi
+          [ -n "$OPERATOR_RULES_KEY" ] || { echo "::error::the secret OPERATOR_RULES_KEY is empty in this run, so InterWeave's collisions.json and guards.json cannot be decrypted and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"; exit 1; }
           dst="$RUNNER_TEMP/interweave-tool-rules"
           mkdir -p "$dst"
           for r in collisions guards; do
             v=RULES_${r^^}
             [ -n "${!v}" ] || { echo "::error::the operator tool rules job was green but handed on no $r.json"; exit 1; }
-            printf '%s' "${!v}" | base64 -d > "$dst/$r.json" \
-              || { echo "::error::the operator tool rules job handed on a $r.json that is not base64"; exit 1; }
+            printf '%s' "${!v}" | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -pass env:OPERATOR_RULES_KEY -out "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt under OPERATOR_RULES_KEY"; exit 1; }
+            # CBC padding is no authentication: a wrong key passes it about
+            # once in 256, so the plaintext must also be JSON.
+            python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt to JSON under OPERATOR_RULES_KEY"; exit 1; }
           done
           echo "AGENT_FABRIC_COLLISIONS_CONFIG=$dst/collisions.json" >> "$GITHUB_ENV"
           echo "AGENT_FABRIC_GUARDS_CONFIG=$dst/guards.json" >> "$GITHUB_ENV"

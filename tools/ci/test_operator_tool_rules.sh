@@ -49,10 +49,11 @@ text = open(sys.argv[1]).read()
 out = sys.argv[2]
 READER_JOB = "operator-rules"
 READ = "the operator's tool rules — the commit .agent-fabric/operator-ref pins, and its deploy key"
-COPY = "the operator's tool rules — handed to the guard jobs"
+COPY = "the operator's tool rules — handed to the guard jobs, encrypted"
 TAKE = "the operator's tool rules — from the operator tool rules job"
 CHECKOUT = "actions/checkout@"
 KEY = "${{ secrets.OPERATOR_DEPLOY_KEY }}"
+RULES_KEY = "${{ secrets.OPERATOR_RULES_KEY }}"
 findings, ok = [], []
 jobs = wf["jobs"]
 
@@ -103,16 +104,37 @@ if steps:
                "path": "operator"}
     if set(operator) != {"uses", "with"} or operator["with"] != want_op:
         findings.append(f"{READER_JOB}: the operator checkout asks for {operator.get('with')}, not {want_op}")
-    if set(copy) != {"name", "id", "run"} or copy["id"] != "copy":
-        findings.append(f"{READER_JOB}: the copy step is not id copy with no env: {sorted(copy)}")
+    if set(copy) != {"name", "id", "env", "run"} or copy["id"] != "copy" \
+            or copy["env"] != {"OPERATOR_RULES_KEY": RULES_KEY}:
+        findings.append(f"{READER_JOB}: the copy step is not id copy with the rules key alone in its env: {sorted(copy)}")
     if not any(f.startswith(READER_JOB) for f in findings):
         ok.append(f"{READER_JOB}: the checkouts persist no credential and are sparse to the pin and the rules directory")
 
+# The rules key: the reader's copy step and each guard job's take step,
+# nowhere else. The outputs: expanded only in a take step's env, since an
+# expansion anywhere is printed in that step's log header.
+places = []
+for k, j in jobs.items():
+    for i, st in enumerate(j.get("steps", [])):
+        d = yaml.safe_dump(st)
+        if "OPERATOR_RULES_KEY" in d:
+            places.append((k, str(st.get("name") or st.get("uses") or f"step {i}")))
+        if "needs.operator-rules.outputs" in d and st.get("name") != TAKE:
+            findings.append(f"{k}: step {i} ({st.get('name')}) expands the operator tool rules job's outputs")
+want_places = sorted([(READER_JOB, COPY)] + [(g, TAKE) for g in guard_jobs])
+if sorted(places) == want_places:
+    ok.append("OPERATOR_RULES_KEY is named by the copy step and the take steps alone")
+else:
+    findings.append(f"OPERATOR_RULES_KEY is named by {sorted(places)}, not {want_places}")
+for k, j in jobs.items():
+    if "needs.operator-rules.outputs" in yaml.safe_dump({kk: vv for kk, vv in j.items() if kk != "steps"}):
+        findings.append(f"{k}: expands the operator tool rules job's outputs outside a step")
 take_text = None
 want_env = {"READER_RESULT": "${{ needs.operator-rules.result }}",
             "READER_REFUSAL": "${{ needs.operator-rules.outputs.refusal }}",
             "RULES_COLLISIONS": "${{ needs.operator-rules.outputs.collisions }}",
-            "RULES_GUARDS": "${{ needs.operator-rules.outputs.guards }}"}
+            "RULES_GUARDS": "${{ needs.operator-rules.outputs.guards }}",
+            "OPERATOR_RULES_KEY": RULES_KEY}
 first = None
 for name in guard_jobs:
     j = jobs[name]
@@ -228,65 +250,97 @@ if [[ $rc -ne 0 && "$out" != *"::warning"* && "$(wc -l < "$SANDBOX/out")" == 1 \
     pass "a pin holding a workflow command and an output line is quoted back inert"
 else fail "a pin's text reaches the log or GITHUB_OUTPUT as its own" "rc=$rc $out"$'\n'"$(cat "$SANDBOX/out")"; fi
 
-echo "handing the rules on (the reader job):"
+echo "handing the rules on, encrypted (the reader job):"
+RK=rules-key-for-the-test
 # What the sparse checkout leaves: the two files, and a third that is not read.
 checkout() {
     mkdir -p "$W/$GH" "$W/operator/.git"
     printf '{"c":1}\n' > "$W/$GH/collisions.json"; printf '{"g":[2]}\n' > "$W/$GH/guards.json"; printf 'x\n' > "$W/$GH/other.json"
 }
-fresh; checkout; step copy.sh
-want_out="collisions=$(base64 -w0 < "$W/$GH/collisions.json")"$'\n'"guards=$(base64 -w0 < "$W/$GH/guards.json")"
-if [[ $rc -eq 0 && "$(cat "$SANDBOX/out")" == "$want_out" ]]; then
-    pass "green, and its outputs are the two files' base64 and nothing else"
-else fail "the hand-on is not green with the two outputs alone" "rc=$rc $out"$'\n'"$(cat "$SANDBOX/out")"; fi
-if [[ "$out" != *'"c"'* && "$out" != *'"g"'* && "$out" != *"$(base64 -w0 < "$W/$GH/guards.json")"* ]]; then
-    pass "the rules reach the log neither as text nor as base64"
-else fail "the step prints the rules" "$out"; fi
+dec() { printf '%s' "$1" | base64 -d | OPERATOR_RULES_KEY="$2" openssl enc -d -aes-256-cbc -pbkdf2 -pass env:OPERATOR_RULES_KEY 2>/dev/null; }
+fresh; checkout; step copy.sh OPERATOR_RULES_KEY="$RK"
+c="$(sed -n 's/^collisions=//p' "$SANDBOX/out")"; g="$(sed -n 's/^guards=//p' "$SANDBOX/out")"
+if [[ $rc -eq 0 && "$(wc -l < "$SANDBOX/out")" == 2 && -n "$c" && -n "$g" \
+        && "$(dec "$c" "$RK")" == '{"c":1}' && "$(dec "$g" "$RK")" == '{"g":[2]}' ]]; then
+    pass "green, and its two outputs decrypt under the rules key to the operator's files"
+else fail "the hand-on is not green with two outputs that decrypt" "rc=$rc $out"$'\n'"$(cat "$SANDBOX/out")"; fi
+plain_b64="$(base64 -w0 < "$W/$GH/guards.json")"
+if [[ "$(cat "$SANDBOX/out")" != *'"g"'* && "$(cat "$SANDBOX/out")" != *"$plain_b64"* \
+        && "$out" != *'"g"'* && "$out" != *"$plain_b64"* && "$(dec "$g" wrong-key)" != '{"g":[2]}' ]]; then
+    pass "neither the outputs nor the log carry the plaintext, as text or base64; another key does not open them"
+else fail "the plaintext leaves the step" "$out"$'\n'"$(cat "$SANDBOX/out")"; fi
+fresh; checkout; step copy.sh OPERATOR_RULES_KEY="$RK"
+if [[ "$(sed -n 's/^guards=//p' "$SANDBOX/out")" != "$g" ]]; then pass "salted: the same file encrypts differently each run"
+else fail "two runs give the same ciphertext (no salt)"; fi
+for key in "" unset; do
+    fresh; checkout
+    if [[ $key == unset ]]; then step copy.sh; else step copy.sh OPERATOR_RULES_KEY=; fi
+    if [[ $rc -ne 0 && "$(refusal)" == *"OPERATOR_RULES_KEY"*"empty"*"fork's pull request"*"Dependabot secret"* \
+            && "$(grep -c '^\(collisions\|guards\)=' "$SANDBOX/out")" == 0 ]]; then
+        pass "an ${key:-empty} rules key: red, the refusal saying why, and no output"
+    else fail "an ${key:-empty} rules key is not red with its refusal" "rc=$rc $out"; fi
+done
 for missing in collisions guards; do
-    fresh; checkout; rm "$W/$GH/$missing.json"; step copy.sh
+    fresh; checkout; rm "$W/$GH/$missing.json"; step copy.sh OPERATOR_RULES_KEY="$RK"
     if [[ $rc -ne 0 && "$(refusal)" == *"has no file projects/interweave/integration/gh/$missing.json"* ]]; then
         pass "no $missing.json at the pin: red, the refusal naming it"
     else fail "no $missing.json is not red with its refusal" "rc=$rc $out"; fi
 done
-fresh; checkout; mv "$W/$GH/guards.json" "$W/$GH/g"; ln -s g "$W/$GH/guards.json"; step copy.sh
+fresh; checkout; mv "$W/$GH/guards.json" "$W/$GH/g"; ln -s g "$W/$GH/guards.json"; step copy.sh OPERATOR_RULES_KEY="$RK"
 if [[ $rc -ne 0 && "$(refusal)" == *"guards.json"* ]]; then pass "a rules file that is a link: red"
 else fail "a linked rules file is not red" "rc=$rc $out"; fi
 
 echo "taking the rules (each guard job):"
 R="$T/interweave-tool-rules"
 want_env="AGENT_FABRIC_COLLISIONS_CONFIG=$R/collisions.json"$'\n'"AGENT_FABRIC_GUARDS_CONFIG=$R/guards.json"
-# End to end: the reader's outputs, as the guard jobs' env names them.
-fresh; checkout; step copy.sh
-c="$(sed -n 's/^collisions=//p' "$SANDBOX/out")"; g="$(sed -n 's/^guards=//p' "$SANDBOX/out")"
-fresh; step take.sh READER_RESULT=success READER_REFUSAL= RULES_COLLISIONS="$c" RULES_GUARDS="$g"
+# End to end: the reader's outputs ($c, $g above), as the guard jobs' env names them.
+take() { step take.sh READER_RESULT="$1" READER_REFUSAL="$2" RULES_COLLISIONS="$3" RULES_GUARDS="$4" OPERATOR_RULES_KEY="$5"; }
+fresh; take success "" "$c" "$g" "$RK"
 if [[ $rc -eq 0 && "$(cat "$SANDBOX/env")" == "$want_env" ]]; then
     pass "a green reader: green, and GITHUB_ENV carries the two settings and nothing else"
 else fail "a green reader does not give the two settings alone" "rc=$rc $out"$'\n'"$(cat "$SANDBOX/env")"; fi
 if [[ "$(cat "$R/collisions.json" 2>&1)" == '{"c":1}' && "$(cat "$R/guards.json" 2>&1)" == '{"g":[2]}' \
         && "$(ls "$R" 2>&1 | paste -sd' ')" == "collisions.json guards.json" ]]; then
-    pass "the two files are written to RUNNER_TEMP, byte for byte the operator's"
+    pass "the two files are decrypted to RUNNER_TEMP, byte for byte the operator's"
 else fail "RUNNER_TEMP does not hold exactly the operator's two files" "$(ls -la "$R" 2>&1)"; fi
+if [[ "$out" != *'"g"'* && "$out" != *'"c"'* ]]; then pass "and the step prints neither file"
+else fail "the take step prints the rules" "$out"; fi
 for result in failure skipped cancelled ""; do
-    fresh; step take.sh READER_RESULT="$result" READER_REFUSAL="the secret is empty" RULES_COLLISIONS="$c" RULES_GUARDS="$g"
+    fresh; take "$result" "the secret is empty" "$c" "$g" "$RK"
     if [[ $rc -ne 0 && "$out" == *"guards cannot run"*"ended ${result:-unknown}: the secret is empty"* && ! -s "$SANDBOX/env" ]]; then
         pass "a reader that ended ${result:-<nothing>}: red, quoting its refusal, and no setting"
     else fail "a reader that ended ${result:-<nothing>} is not red with its refusal" "rc=$rc $out"; fi
 done
-fresh; step take.sh READER_RESULT=failure READER_REFUSAL=
+fresh; take failure "" "" "" "$RK"
 if [[ $rc -ne 0 && "$out" == *"ended failure: its log says why"* && ! -s "$SANDBOX/env" ]]; then
     pass "a red reader with no refusal: red, pointing at its log"
 else fail "a red reader with no refusal is not red" "rc=$rc $out"; fi
+fresh; take success "" "$c" "$g" ""
+if [[ $rc -ne 0 && "$out" == *"OPERATOR_RULES_KEY is empty"*"fork's pull request"* && ! -s "$SANDBOX/env" && ! -e "$R/guards.json" ]]; then
+    pass "an empty rules key: red, saying why, and nothing decrypted"
+else fail "an empty rules key is not red" "rc=$rc $out"; fi
+fresh; take success "" "$c" "$g" not-the-key
+if [[ $rc -ne 0 && "$out" == *"does not decrypt"* && ! -s "$SANDBOX/env" && ! -e "$R/collisions.json" ]]; then
+    pass "another key: red, and no file left behind"
+else fail "another key is not red with no file left" "rc=$rc $out $(ls "$R" 2>&1)"; fi
 for gone in collisions guards; do
     if [[ $gone == collisions ]]; then cc=""; gg="$g"; else cc="$c"; gg=""; fi
-    fresh; step take.sh READER_RESULT=success READER_REFUSAL= RULES_COLLISIONS="$cc" RULES_GUARDS="$gg"
+    fresh; take success "" "$cc" "$gg" "$RK"
     if [[ $rc -ne 0 && "$out" == *"handed on no $gone.json"* && ! -s "$SANDBOX/env" ]]; then
         pass "a green reader that handed on no $gone.json: red, naming it"
     else fail "a missing $gone output is not red" "rc=$rc $out"; fi
 done
-fresh; step take.sh READER_RESULT=success READER_REFUSAL= RULES_COLLISIONS="$c" RULES_GUARDS='not*base64'
-if [[ $rc -ne 0 && "$out" == *"guards.json that is not base64"* && ! -s "$SANDBOX/env" ]]; then
+fresh; take success "" "$c" 'not*base64' "$RK"
+if [[ $rc -ne 0 && "$out" == *"guards.json that does not decrypt"* && ! -s "$SANDBOX/env" ]]; then
     pass "an output that is not base64: red, and no setting"
 else fail "an output that is not base64 is not red" "rc=$rc $out"; fi
+# Ciphertext of something that is not JSON, under the right key: what a
+# wrong key looks like the one time in 256 CBC padding lets it through.
+nj="$(printf 'not json' | OPERATOR_RULES_KEY="$RK" openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:OPERATOR_RULES_KEY | base64 -w0)"
+fresh; take success "" "$c" "$nj" "$RK"
+if [[ $rc -ne 0 && "$out" == *"guards.json that does not decrypt to JSON"* && ! -s "$SANDBOX/env" && ! -e "$R/guards.json" ]]; then
+    pass "a plaintext that is not JSON: red, and no file left behind"
+else fail "a plaintext that is not JSON is not red" "rc=$rc $out"; fi
 
 if [[ $failures -eq 0 ]]; then echo "test_operator_tool_rules: all passed"; exit 0; fi
 echo "test_operator_tool_rules: $failures failed" >&2
