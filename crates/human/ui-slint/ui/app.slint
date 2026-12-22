@@ -2284,7 +2284,11 @@ component Avatar inherits Rectangle {
     background: hue == 1 ? Palette.avatar-amber : hue == 2 ? Palette.avatar-navy : Palette.avatar-teal;
     Text {
         text: root.letters;
-        font-size: Type.label-large;
+        // Label large up to 40 % of the circle, which keeps its size at
+        // any font size (android look section 5.1): uncapped, at 200 % the
+        // ink passed the bar's 36 px circle, at 300 % it ran into the
+        // title. tests/avatar_large_text.rs holds the ink inside the circle.
+        font-size: min(Type.label-large, root.size * 0.4);
         font-weight: 500;
         color: hue == 1 ? Palette.on-avatar-amber : hue == 2 ? Palette.on-avatar-navy : Palette.on-avatar-teal;
         horizontal-alignment: center;
