@@ -4856,7 +4856,7 @@ as unavailable (AT-SPI)"; the focus table's row of a menu opened
 while a change awaits its answer, its Remove read "unavailable" by a
 screen reader on the desktop; and the focus table's row of a
 snackbar's Undo or Try again pressed while a change awaits its
-answer, "the action read as unavailable (desktop AT-SPI)"**. These
+answer, its action read as unavailable over the desktop's AT-SPI**. These
 three are every row of the designs that names AT-SPI for this state;
 the identity screens' disabled Continue is not among them, since the
 desktop client does not show those screens (the identity design
