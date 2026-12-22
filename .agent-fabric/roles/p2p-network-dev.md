@@ -69,8 +69,9 @@ The merge queue stays on for this repository (the owner,
 2026-09-17). The review is the review class's blind review of the
 finished head, dispatched by the session and posted on the PR; there is
 no automated reviewer to summon (#114, 2026-09-25). The repository's git
-rules (`fabric-git-rules`, given at session start) and its
-`pr-lifecycle` skill carry the procedure.
+rules (`fabric-git-rules`, given at session start), the fleet's
+`pull-requests` skill and this repository's `pr-lifecycle` skill carry
+the procedure.
 
 **Where the work is.** Not restated here: `workspace.metadata.interweave.status`
 in `Cargo.toml` is the one machine-readable statement of which stage is
