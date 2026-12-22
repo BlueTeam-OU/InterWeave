@@ -576,7 +576,9 @@ jobs:
     # read from INTERWEAVE_TEST_SHARE_HOLD_FILE,
     # INTERWEAVE_TEST_SHARE_START_HOLD_FILE and
     # INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE, app-core's test-hooks, which
-    # human-desktop's turns on too), each
+    # human-desktop's turns on too) and peers_held.rs' four (a peer's
+    # Remove held by INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE, app-core's
+    # test-hooks too), each
     # #[ignore]d in the Tests run,
     # which starts the shipped client, and panicking without
     # INTERWEAVE_HOOKED_DESKTOP (moving_races.rs, hooked_binary).
@@ -585,7 +587,7 @@ jobs:
     # are not run here. A job
     # of its own, not steps of `rust`: that job ran 27 to 32 minutes on
     # main on 2026-12-11 against its then 35-minute cap, and a second build of
-    # the client plus twenty-one windowed cases does not fit beside it.
+    # the client plus twenty-five windowed cases does not fit beside it.
     #
     # The hooked client is not a shipped one: tree-checks'
     # check_shipped_test_hooks.sh holds the release command lines to no
@@ -604,6 +606,9 @@ jobs:
     # fourteen, main's run on 2026-12-19 took 13m09s, the cases 8m55s of
     # it; card_share.rs' seven took 6 to 18 s each, about 90 s together,
     # measured outside CI (not here), so 25 still leaves room.
+    # peers_held.rs' four took 9 to 16 s each, about 55 s together, also
+    # measured outside CI (develop-qzapp, Xvfb through with_display.sh,
+    # 2026-12-22), not on a runner.
     timeout-minutes: 25
     env:
       CARGO_INCREMENTAL: "0"
@@ -678,7 +683,7 @@ jobs:
         run: cargo build -p interweave-human-desktop --features test-hooks --target-dir target/hooked --locked
 
       # One run per case, each named whole: a filter matching nothing
-      # fails (--no-tests=fail), and in one filter ORing the twenty-one a
+      # fails (--no-tests=fail), and in one filter ORing the twenty-five a
       # renamed case would leave the others matching and the step green
       # (the rust job's rollback row says the same). The selection is
       # Tests' own (--workspace --all-targets), so the first run builds
@@ -686,7 +691,7 @@ jobs:
       # A failing case does not stop the loop: every case runs and the
       # step names each one that failed, as .config/nextest.toml's
       # fail-fast = false does for Tests.
-      - name: The twenty-one hooked desktop cases
+      - name: The twenty-five hooked desktop cases
         env:
           INTERWEAVE_HOOKED_DESKTOP: ${{ github.workspace }}/target/hooked/debug/human-desktop
         run: |
@@ -713,7 +718,11 @@ jobs:
             card_share::a_share_over_a_lowered_limit_shows_the_new_form_and_its_changed_line \
             card_share::after_a_share_that_sent_nothing_cancel_returns_to_the_title_once_the_offer_went \
             card_share::a_share_held_from_starting_ends_at_5_seconds_and_is_never_written \
-            card_share::a_kill_while_a_share_is_held_leaves_no_row_after_a_restart
+            card_share::a_kill_while_a_share_is_held_leaves_no_row_after_a_restart \
+            peers_held::a_held_remove_keeps_its_row_drawn_and_focus_on_its_menu_button \
+            peers_held::another_rows_remove_waits_while_a_removal_is_held_and_returns_in_place \
+            peers_held::an_add_page_opened_during_a_held_removal_says_its_wait_once \
+            peers_held::an_undo_pressed_during_a_held_removal_sends_nothing
           do
             bash tools/ci/with_display.sh cargo nextest run --workspace --all-targets --locked --profile ci \
               --run-ignored only --no-tests=fail \
