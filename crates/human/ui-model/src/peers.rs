@@ -882,7 +882,7 @@ pub struct Peers {
     /// A new mark when a read listed the address of an Undo left unknown
     /// whose snackbar had gone, nothing asked since: `UndoCheckedListed`
     /// is announced, with no visible line (§8)
-    /// (`a_read_deciding_an_unknown_undo_after_its_snackbar_went_asks_no_focus`).
+    /// (`a_read_listing_an_undo_left_unknown_after_its_snackbar_went_asks_no_focus`).
     undo_checked_listed: u64,
     /// The lines of an add whose page Back closed while it was on its way:
     /// its answer is no page's to show, whatever page is open by then
