@@ -286,6 +286,14 @@ for missing in collisions guards; do
         pass "no $missing.json at the pin: red, the refusal naming it"
     else fail "no $missing.json is not red with its refusal" "rc=$rc $out"; fi
 done
+# An openssl that fails, first on PATH: red with its own refusal, and no
+# output, not the base64 of nothing (the step's pipefail).
+mkdir -p "$SANDBOX/bad-openssl"; printf '#!/bin/sh\necho "stub openssl: refused" >&2\nexit 1\n' > "$SANDBOX/bad-openssl/openssl"
+chmod +x "$SANDBOX/bad-openssl/openssl"
+fresh; checkout; PATH="$SANDBOX/bad-openssl:$PATH" step copy.sh OPERATOR_RULES_KEY="$RK"
+if [[ $rc -ne 0 && "$(refusal)" == *"could not be encrypted"* && "$(grep -c '^\(collisions\|guards\)=' "$SANDBOX/out")" == 0 ]]; then
+    pass "a failed openssl: red, the refusal saying so, and no output"
+else fail "a failed openssl is not red with no output" "rc=$rc $out"$'\n'"$(cat "$SANDBOX/out")"; fi
 fresh; checkout; mv "$W/$GH/guards.json" "$W/$GH/g"; ln -s g "$W/$GH/guards.json"; step copy.sh OPERATOR_RULES_KEY="$RK"
 if [[ $rc -ne 0 && "$(refusal)" == *"guards.json"* ]]; then pass "a rules file that is a link: red"
 else fail "a linked rules file is not red" "rc=$rc $out"; fi

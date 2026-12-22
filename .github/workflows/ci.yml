@@ -1071,7 +1071,7 @@ jobs:
           OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
         # The key reaches openssl through its environment (-pass env:),
         # never its argv. pipefail: a failed openssl must not hand on the
-        # base64 of nothing.
+        # base64 of nothing (the self-test's stub openssl that fails).
         run: |
           set -o pipefail
           refuse() { echo "::error::$1"; echo "refusal=$1" >> "$GITHUB_OUTPUT"; exit 1; }
@@ -1081,7 +1081,8 @@ jobs:
           for r in collisions guards; do
             [ -f "$src/$r.json" ] && [ ! -L "$src/$r.json" ] \
               || refuse "blueteam-fabric at .agent-fabric/operator-ref has no file projects/interweave/integration/gh/$r.json"
-            c="$(openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:OPERATOR_RULES_KEY -in "$src/$r.json" | base64 -w0)"
+            c="$(openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:OPERATOR_RULES_KEY -in "$src/$r.json" | base64 -w0)" \
+              || refuse "projects/interweave/integration/gh/$r.json could not be encrypted under OPERATOR_RULES_KEY (openssl failed; this job's log has its message)"
             echo "$r=$c" >> "$GITHUB_OUTPUT"
           done
 
