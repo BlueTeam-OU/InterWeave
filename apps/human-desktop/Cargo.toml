@@ -67,8 +67,10 @@ ui-trace = ["interweave-human-ui-slint/ui-trace", "dep:rustix"]
 # It also turns on app-core's `test-hooks`, whose Leave race and send
 # hold the environment names (`INTERWEAVE_TEST_LEAVE_RACE`,
 # `INTERWEAVE_TEST_SEND_HOLD_FILE`, app-core's src/test_hooks.rs), for
-# design/2026-12-03-channel-join-leave.md acceptance 9d on the desktop:
-# unset, they do nothing.
+# design/2026-12-03-channel-join-leave.md acceptance 9d on the desktop,
+# and the address changes' answer hold
+# (`INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE`, design/2026-10-22-add-a-peer.md
+# section 8): unset, they do nothing.
 test-hooks = [
     "interweave-human-store/test-hooks",
     "interweave-human-app-core/test-hooks",
