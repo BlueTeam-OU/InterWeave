@@ -35,7 +35,11 @@
 //! ([`SHARE_START_HOLD_FILE_VARIABLE`], [`SHARE_HOLD_FILE_VARIABLE`],
 //! [`PAYLOAD_LIMIT_FILE_VARIABLE`]): a Share held from starting, a started
 //! one held and released as made or as sending nothing, and the payload
-//! limit lowered under an open sheet, for its acceptance 31. Nothing that
+//! limit lowered under an open sheet, for its acceptance 31. And the
+//! address list's changes ([`PEERS_ANSWER_HOLD_FILE_VARIABLE`]): an add's or
+//! a remove's answer held while a file exists, for
+//! design/2026-10-22-add-a-peer.md section 8's windows of a change awaiting
+//! its answer. Nothing that
 //! ships builds this module
 //! (architect-cto's A1 for j68).
 
@@ -300,6 +304,34 @@ pub const LEAVE_RACE_VARIABLE: &str = "INTERWEAVE_TEST_LEAVE_RACE";
 /// a file [`name_send_hold_file`] named is used in its place.
 pub const SEND_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SEND_HOLD_FILE";
 
+/// The variable naming a file whose existence holds the answer of the
+/// address list's changes (`Command::AddAddresses`,
+/// `Command::RemoveAddress`), for design/2026-10-22-add-a-peer.md section 8
+/// items 1 and 10: the write is sent and reaches the daemon as always, and
+/// once its act has an answer, while a file exists at that path the answer
+/// and the command's `Done` are not handed over -- the window keeps the
+/// change awaiting its answer -- and the turns do all else they do. Removed
+/// the file, or [`PEERS_ANSWER_HOLD_LIMIT`] passed since the answer came, the
+/// next turn hands both over as without the hook. The answer is held after
+/// the act ended, not before it sends: an act queued or polled late meets
+/// `ADD_WAIT_MS` and is answered not sent, a different state. A held change
+/// is the front of the queue, so the acts behind it wait as behind any
+/// running act (one change at a time, as in the real client), and one
+/// still waiting `ADD_WAIT_MS` after it was asked is answered not sent. Reads are never
+/// held. Unset or empty, nothing is held. Read once, when the identity's
+/// facade is built; a test of the facade side lays one with
+/// `FacadeSide::hold_peers_answers_while`; a read is never held
+/// (`tests/silent_settings.rs`,
+/// `a_read_is_answered_at_once_with_the_hold_file_there`).
+pub const PEERS_ANSWER_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE";
+
+/// The longest a held answer waits, from when it came: longer than a
+/// test's window checks, bounded so a test that forgets the file does not
+/// wedge the client for good
+/// (`a_held_answer_is_released_past_the_limit_with_the_file_still_there`
+/// in `tests/silent_settings.rs`).
+pub const PEERS_ANSWER_HOLD_LIMIT: Duration = Duration::from_secs(120);
+
 /// The variable naming a file that holds the own card's photo
 /// preparations, for contact-cards design acceptance 28 (b) to (d2): a
 /// preparation that ends while a file exists at that path holds its
@@ -425,6 +457,19 @@ fn env_file(variable: &str) -> Option<PathBuf> {
     std::env::var_os(variable)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
+}
+
+/// The address changes' hold file, from [`PEERS_ANSWER_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_peers_answer_hold_file() -> Option<PathBuf> {
+    env_file(PEERS_ANSWER_HOLD_FILE_VARIABLE)
+}
+
+/// Whether an address change's answer that came `waited_ms` ago is still
+/// held under `file`: a file named and there, and [`PEERS_ANSWER_HOLD_LIMIT`]
+/// not yet passed. `waited_ms` is the caller's clock, not the wall's.
+pub(crate) fn peers_answer_held(file: Option<&std::path::Path>, waited_ms: u64) -> bool {
+    file.is_some_and(std::path::Path::exists)
+        && u128::from(waited_ms) < PEERS_ANSWER_HOLD_LIMIT.as_millis()
 }
 
 /// The own photo's hold file, from [`OWN_PHOTO_HOLD_FILE_VARIABLE`].

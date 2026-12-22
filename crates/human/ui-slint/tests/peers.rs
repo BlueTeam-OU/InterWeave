@@ -5662,3 +5662,294 @@ fn a_stale_focus_id_alone_moves_no_focus_from_the_snackbars_action() {
         "focus not moved to the row after"
     );
 }
+
+fn announcements(view: &View) -> [String; 2] {
+    [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ]
+}
+
+fn address_field(view: &View) -> ElementHandle {
+    ElementHandle::find_by_element_id(view.window(), "AppWindow::address-input")
+        .next()
+        .expect("the address field")
+}
+
+fn wait_mark(view: &View) -> bool {
+    ElementHandle::find_by_element_id(view.window(), "AppWindow::add-wait-mark")
+        .next()
+        .is_some()
+}
+
+/// The page opened while another change awaits its answer (design 5.2,
+/// `AddWaitingOther`): the line stands under Add, said once and not as a
+/// live region, the field read-only and focused as on any open, Add and
+/// the scan controls unavailable and pressing nothing; the wait ending
+/// takes the line away, says nothing and moves no focus, and Add takes a
+/// press again.
+#[test]
+fn a_page_opened_during_another_change_says_its_wait_once() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (a, b) = removal_awaited(&mut view, &mut model);
+    view.offer_scans(true, true, true);
+    let before = announcements(&view);
+    press(&view, text(UiText::AddAddress));
+    let _ = intents(&mut view, &mut model);
+    settle_view(&mut view, &mut model);
+    let other = text(UiText::AddWaitingOther);
+    assert!(view.window().get_add_waiting_other());
+    assert!(!view.window().get_add_waiting(), "not its own add");
+    assert_eq!(labelled(&view, other).len(), 1, "the line, one node");
+    let said = announcements(&view);
+    assert_ne!(said, before, "said as the page opened");
+    assert_eq!(
+        said.iter().filter(|s| s.starts_with(other)).count(),
+        1,
+        "{said:?}"
+    );
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "address-field",
+        "the field takes focus as on any open"
+    );
+    settle_view(&mut view, &mut model);
+    assert_eq!(announcements(&view), said, "said once");
+    assert_eq!(
+        address_field(&view).accessible_read_only(),
+        Some(true),
+        "the field is read-only during the wait"
+    );
+
+    // Held: unavailable, labelled as ever, pressing nothing.
+    for label in [
+        text(UiText::AddAction),
+        text(UiText::ScanCode),
+        text(UiText::OpenCodeImage),
+        text(UiText::PasteCodeImage),
+    ] {
+        let held = labelled(&view, label);
+        assert_eq!(held.len(), 1, "{label} keeps its own label");
+        assert_eq!(held[0].accessible_enabled(), Some(false), "{label}");
+        held[0].invoke_accessible_default_action();
+        settle_view(&mut view, &mut model);
+        assert!(intents(&mut view, &mut model).is_empty(), "{label}");
+    }
+    assert!(!wait_mark(&view), "no mark: it is not Add's own wait");
+
+    // The wait ends: the line goes, nothing said, focus unmoved.
+    removed_done(&mut model, &b, vec![added(&a)]);
+    settle_view(&mut view, &mut model);
+    assert!(!view.window().get_add_waiting_other());
+    assert!(labelled(&view, other).is_empty(), "the line went");
+    assert_eq!(
+        address_field(&view).accessible_read_only(),
+        Some(false),
+        "the field is free again"
+    );
+    // The removal's own answer is said as ever; the wait's end adds none.
+    assert!(
+        !announcements(&view).iter().any(|s| s.contains(other)),
+        "its end says nothing of the wait: {:?}",
+        announcements(&view)
+    );
+    assert_eq!(view.window().get_focus_id().as_str(), "address-field");
+    let add = labelled(&view, text(UiText::AddAction));
+    assert_eq!(add[0].accessible_enabled(), Some(true), "Add free again");
+}
+
+/// Held is not dimmed (add-a-peer section 6: only a snackbar's held
+/// action may dim): Add, Scan a code, Open an image and Paste an image
+/// are drawn at full opacity through another change's wait, themselves
+/// and everything drawn in them, though unavailable. Mutation:
+/// `ActionButton`'s drawn opacity read from `acts` instead of
+/// `enabled-action` -- each held control is drawn at 38 %.
+#[test]
+fn the_held_controls_are_drawn_at_full_contrast_during_another_changes_wait() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let _ = removal_awaited(&mut view, &mut model);
+    view.offer_scans(true, true, true);
+    press(&view, text(UiText::AddAddress));
+    let _ = intents(&mut view, &mut model);
+    settle_view(&mut view, &mut model);
+    assert!(view.window().get_add_waiting_other());
+    for label in [
+        text(UiText::AddAction),
+        text(UiText::ScanCode),
+        text(UiText::OpenCodeImage),
+        text(UiText::PasteCodeImage),
+    ] {
+        let held = labelled(&view, label);
+        assert_eq!(held.len(), 1, "{label}");
+        assert_eq!(held[0].accessible_enabled(), Some(false), "{label} held");
+        // What it draws: the parts not hidden outright (a hidden one
+        // reads 0), as `tests/look.rs` takes them.
+        let drawn: Vec<_> = held[0]
+            .query_descendants()
+            .find_all()
+            .into_iter()
+            .filter(|part| part.computed_opacity() > 0.0)
+            .collect();
+        assert!(!drawn.is_empty(), "{label} draws something");
+        for part in &drawn {
+            assert!(
+                (part.computed_opacity() - 1.0).abs() < f32::EPSILON,
+                "{label}: {:?} drawn at {}",
+                part.type_name(),
+                part.computed_opacity()
+            );
+        }
+    }
+}
+
+/// The wait begun with the page open: said once as it begins, focus
+/// where it was.
+#[test]
+fn another_change_begun_under_the_open_page_is_said_once() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    // A removal done, its snackbar's Undo on screen: the snackbar stays
+    // with the page open (§5.2), and its Undo is how a wait starts under
+    // the page -- the rows a Remove is pressed on are covered by it.
+    let _ = model.peers_input(PeersInput::Remove(at(&a)));
+    removed_done(&mut model, &a, vec![added(&b)]);
+    settle_view(&mut view, &mut model);
+    let _ = model.peers_input(PeersInput::OpenAdd);
+    settle_view(&mut view, &mut model);
+    assert!(!view.window().get_add_waiting_other(), "nothing awaited");
+    let before = announcements(&view);
+    let focus = view.window().get_focus_id().to_string();
+    let sent = model.peers_input(PeersInput::Undo);
+    assert_eq!(
+        sent,
+        vec![Intent::AddAddresses(vec![at(&a)])],
+        "Undo sent under the page"
+    );
+    settle_view(&mut view, &mut model);
+    let other = text(UiText::AddWaitingOther);
+    assert!(view.window().get_add_waiting_other());
+    let said = announcements(&view);
+    assert_ne!(said, before);
+    assert_eq!(said.iter().filter(|s| s.starts_with(other)).count(), 1);
+    assert_eq!(view.window().get_focus_id().as_str(), focus, "unmoved");
+    settle_view(&mut view, &mut model);
+    assert_eq!(announcements(&view), said, "said once");
+    model.addresses_added(
+        &[at(&a)],
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added {
+                peer: Some(a.clone()),
+            },
+            list: Ok(AddressList {
+                addresses: vec![added(&a), added(&b)],
+            }),
+        }),
+    );
+    settle_view(&mut view, &mut model);
+    assert!(!view.window().get_add_waiting_other(), "the Undo answered");
+    // The Undo answered under the page says nothing of its own, so the
+    // slots are exactly as the wait's start left them: its end said
+    // nothing, the wait not said again.
+    assert_eq!(announcements(&view), said, "its end says nothing");
+    assert_eq!(view.window().get_focus_id().as_str(), focus, "unmoved");
+}
+
+/// A code holding addresses that the camera reads during another
+/// change's wait is not taken, and "the viewfinder goes on as it was,
+/// nothing said" (§5.2): the note a non-address code left stays on show
+/// and is not said a second time, the viewfinder open. Mutation: the
+/// address code clearing the viewfinder's flag in `camera_read` -- the next
+/// render blanks the note and the next non-address code says it again.
+#[test]
+fn an_address_code_read_during_another_changes_wait_leaves_the_viewfinder_as_it_was() {
+    let mut view = view();
+    view.camera_hook(|_| {});
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let _ = model.peers_input(PeersInput::Remove(at(&a)));
+    removed_done(&mut model, &a, vec![added(&b)]);
+    settle_view(&mut view, &mut model);
+    press(&view, text(UiText::AddAddress));
+    let _ = intents(&mut view, &mut model);
+    view.offer_scans(true, false, false);
+    view.render(&model);
+    press(&view, text(UiText::ScanCode));
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_viewfinder_open());
+    let note = text(UiText::ScanNotAddress);
+
+    view.camera_read("https://example.org");
+    view.render(&model);
+    assert_eq!(view.window().get_viewfinder_note().as_str(), note);
+
+    let sent = model.peers_input(PeersInput::Undo);
+    assert_eq!(sent, vec![Intent::AddAddresses(vec![at(&a)])]);
+    settle_view(&mut view, &mut model);
+    assert!(view.window().get_add_waiting_other());
+    assert!(view.window().get_viewfinder_open());
+
+    view.camera_read(&at(&peer()));
+    assert_eq!(intents(&mut view, &mut model), Vec::<Intent>::new());
+    assert!(view.window().get_viewfinder_open(), "stays open");
+    assert_eq!(
+        view.window().get_viewfinder_note().as_str(),
+        note,
+        "the note stays on show, not blanked to be said again"
+    );
+    view.camera_read("https://example.org");
+    view.render(&model);
+    assert_eq!(view.window().get_viewfinder_note().as_str(), note);
+    assert!(view.window().get_viewfinder_open());
+}
+
+/// The page's own add is Add's own wait, `AddWaiting` and its mark, from
+/// the press through the read back of a lost answer to the outcome: said
+/// once in all, focus on Add, and never the other-change line.
+#[test]
+fn the_pages_own_add_through_its_read_back_is_one_wait() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, them) = (peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[]);
+    let _ = model.peers_input(PeersInput::OpenAdd);
+    let _ = model.peers_input(PeersInput::FieldChanged(at(&them)));
+    settle_view(&mut view, &mut model);
+    focus_on(&mut view, &mut model, "add-action");
+    let _ = model.peers_input(PeersInput::Add);
+    settle_view(&mut view, &mut model);
+    let waiting = text(UiText::AddWaiting);
+    let said = announcements(&view);
+    assert_eq!(said.iter().filter(|s| s.starts_with(waiting)).count(), 1);
+    assert!(!view.window().get_add_waiting_other());
+    model.addresses_added(
+        &[at(&them)],
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    settle_view(&mut view, &mut model);
+    assert!(view.window().get_add_waiting(), "the read back is owed");
+    assert!(wait_mark(&view));
+    assert_eq!(
+        labelled(&view, waiting).len(),
+        1,
+        "Add still reads {waiting}"
+    );
+    assert!(!view.window().get_add_waiting_other());
+    assert_eq!(model.peers_turn(), Some(Intent::ReadAddresses));
+    settle_view(&mut view, &mut model);
+    assert!(view.window().get_add_waiting(), "the read going");
+    assert!(wait_mark(&view));
+    assert_eq!(announcements(&view), said, "nothing said as it starts");
+    assert_eq!(view.window().get_focus_id().as_str(), "add-action");
+    assert!(
+        labelled(&view, text(UiText::AddWaitingOther)).is_empty(),
+        "never the other-change line"
+    );
+}

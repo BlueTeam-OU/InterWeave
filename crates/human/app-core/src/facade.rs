@@ -242,6 +242,11 @@ struct HeldAct {
     /// Whether it has been polled, so has run: an act not yet polled has
     /// sent nothing and opened no connection, since its future is lazy.
     running: bool,
+    /// TEST/DEBUG BUILDS ONLY: an address change's answer the hook holds
+    /// ([`crate::test_hooks::PEERS_ANSWER_HOLD_FILE_VARIABLE`]), and the
+    /// turn's clock when it came.
+    #[cfg(feature = "test-hooks")]
+    answered: Option<(Update, u64)>,
 }
 
 /// The facade side of the root.
@@ -386,6 +391,10 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// admitted in. At most [`SETTINGS_ACT_CAP`], running and queued; all
     /// dropped -- the running one's connection with it -- by a close.
     settings_acts: VecDeque<HeldAct>,
+    /// TEST/DEBUG BUILDS ONLY: the file whose existence holds an address
+    /// change's answer ([`crate::test_hooks::PEERS_ANSWER_HOLD_FILE_VARIABLE`]).
+    #[cfg(feature = "test-hooks")]
+    peers_answer_hold: Option<std::path::PathBuf>,
     /// [`Command::ForgetMigrated`] was carried out here, or by another
     /// side the same roster holds ([`Self::acknowledge_migrated`]): the
     /// person pressed OK, so a later start of this side carries no counts,
@@ -760,6 +769,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             rows_read: 0,
             told_set_aside: ToldRows::default(),
             settings_acts: VecDeque::new(),
+            #[cfg(feature = "test-hooks")]
+            peers_answer_hold: crate::test_hooks::env_peers_answer_hold_file(),
             migrated_acknowledged: false,
             configured: Vec::new(),
             joins_asked: BTreeMap::new(),
@@ -862,6 +873,16 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     #[cfg(feature = "test-hooks")]
     pub fn lay_store_faults(&mut self, faults: std::sync::Arc<crate::test_hooks::StoreFaults>) {
         self.faults = Some(faults);
+    }
+
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while a
+    /// file exists at `file`, an address change's answer and `Done` are
+    /// not handed over; `None` lifts it. What
+    /// [`crate::test_hooks::PEERS_ANSWER_HOLD_FILE_VARIABLE`] sets when the
+    /// side is built.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_peers_answers_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.peers_answer_hold = file;
     }
 
     /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while
@@ -1697,12 +1718,39 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// (`a_queued_act_whose_bound_passed_in_line_is_answered_not_sent`).
     fn settings_acts_due(&mut self, now: u64, updates: &mut Vec<Update>) {
         while let Some(front) = self.settings_acts.front_mut() {
+            #[cfg(feature = "test-hooks")]
+            let mut released = None;
+            #[cfg(feature = "test-hooks")]
+            if let Some((_, came)) = &front.answered {
+                if crate::test_hooks::peers_answer_held(
+                    self.peers_answer_hold.as_deref(),
+                    now.saturating_sub(*came),
+                ) {
+                    return;
+                }
+                released = front.answered.take().map(|(answer, _)| answer);
+            }
+            #[cfg(feature = "test-hooks")]
+            let ended = released;
+            #[cfg(not(feature = "test-hooks"))]
+            let ended: Option<Update> = None;
             // `None`: queued past its bound, never to be polled.
-            let answer = if front.running || now.saturating_sub(front.asked) < ADD_WAIT_MS {
+            let answer = if ended.is_some() {
+                ended
+            } else if front.running || now.saturating_sub(front.asked) < ADD_WAIT_MS {
                 front.running = true;
                 let Some(answer) = front.act.poll(&self.client, now) else {
                     return;
                 };
+                #[cfg(feature = "test-hooks")]
+                if matches!(
+                    answer,
+                    Update::AddressesAdded { .. } | Update::AddressRemoved { .. }
+                ) && crate::test_hooks::peers_answer_held(self.peers_answer_hold.as_deref(), 0)
+                {
+                    front.answered = Some((answer, now));
+                    return;
+                }
                 Some(answer)
             } else {
                 None
@@ -1739,6 +1787,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             act,
             asked: now,
             running: false,
+            #[cfg(feature = "test-hooks")]
+            answered: None,
         });
         // With one running, the new act waits for the turns: polling the
         // running one here would tell a command's answer by another's

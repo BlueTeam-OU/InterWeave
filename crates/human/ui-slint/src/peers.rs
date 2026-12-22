@@ -321,6 +321,14 @@ impl AddressHandles {
     }
 }
 
+/// Which of the add page's two waits the last render drew: its own add's
+/// (`AddWaiting`) and another change's (`AddWaitingOther`).
+#[derive(Default, Clone, Copy)]
+struct AddWaits {
+    own: bool,
+    other: bool,
+}
+
 /// The models the window's Peers lists are drawn from.
 pub(crate) struct PeerLists {
     rows: Rc<VecModel<PeerAddressRow>>,
@@ -361,9 +369,9 @@ pub(crate) struct PeerLists {
     /// The add page's newest note drawn, by its mark, and its text.
     note_seen: u64,
     note_text: String,
-    /// The page's add was awaiting its answer when last drawn: its wait
-    /// is announced once, as it begins.
-    add_waiting: bool,
+    /// The waits the add page showed when last drawn: each is announced
+    /// once, on its rising edge, and its falling edge says nothing.
+    add_waits: AddWaits,
     /// The trust line's newest failed Try again said, by its mark.
     trust_line_seen: u64,
     /// The newest snackbar drawn, by its mark, and the one timed (by
@@ -380,7 +388,11 @@ pub(crate) struct PeerLists {
     /// The platform's camera, asked to start (`true`) or stop, where it
     /// has one.
     pub(crate) camera: Option<Rc<dyn Fn(bool)>>,
-    /// The last code the camera read is no address list (§5.5).
+    /// `ScanNotAddress` is on show in the open viewfinder (§5.5): set by a
+    /// code that is no address list, cleared only as the viewfinder
+    /// closes (`render_scan`), so an address code the model does not take
+    /// during another change's wait leaves it as it was (§5.2;
+    /// `an_address_code_read_during_another_changes_wait_leaves_the_viewfinder_as_it_was`).
     pub(crate) viewfinder_not_address: bool,
     /// What of onboarding's Connect, which opens these pages, was drawn.
     pub(crate) connect: crate::connect::ConnectDrawn,
@@ -508,6 +520,7 @@ impl PeerLists {
         window.set_paste_image_label(set(UiText::PasteCodeImage));
         window.set_add_action_label(set(UiText::AddAction));
         window.set_add_waiting_label(set(UiText::AddWaiting));
+        window.set_add_waiting_other_label(set(UiText::AddWaitingOther));
         window.set_trust_step_body(set(UiText::TrustStepBody));
         window.set_trust_step_both(set(UiText::TrustStepBoth));
         window.set_not_now_label(set(UiText::NotNow));
@@ -540,7 +553,7 @@ impl PeerLists {
             note_seen: 0,
             trust_line_seen: 0,
             note_text: String::new(),
-            add_waiting: false,
+            add_waits: AddWaits::default(),
             snack_seen: 0,
             snack_timed: 0,
             wait_timer: slint::Timer::default(),
@@ -554,6 +567,43 @@ impl PeerLists {
 }
 
 impl View {
+    /// The add page's waits, each said once as it begins, claiming no
+    /// outcome (design 5.3, 5.2; `an_add_on_its_way_reads_adding_and_is_said_once`,
+    /// `a_page_opened_during_another_change_says_its_wait_once`): the
+    /// page's own add through its read back, and another change's, which
+    /// begins as the page opens during it too. Their end says nothing.
+    fn add_waits_said(
+        &mut self,
+        peers: &Peers,
+        on_page: bool,
+        said: Option<String>,
+    ) -> Option<String> {
+        let now = AddWaits {
+            own: peers.add_waiting(),
+            other: peers.add_waiting_other(),
+        };
+        let before = std::mem::replace(&mut self.peer_lists.add_waits, now);
+        let mut said = said;
+        for (begun, label) in [
+            (now.own && !before.own, UiText::AddWaiting),
+            (now.other && !before.other, UiText::AddWaitingOther),
+        ] {
+            if begun && on_page {
+                let wait = text(label).to_owned();
+                said = Some(said.map_or_else(
+                    || wait.clone(),
+                    |rest| {
+                        fill(
+                            text(UiText::AnnounceBoth),
+                            &[("first", &wait), ("rest", &rest)],
+                        )
+                    },
+                ));
+            }
+        }
+        said
+    }
+
     /// Peers and its add page, and Chats' no-reach notice: what changed
     /// is returned once, for the render's one announcement.
     pub(crate) fn render_peers(&mut self, model: &UiModel) -> Option<String> {
@@ -584,25 +634,7 @@ impl View {
         self.render_add_page(peers, trust);
         self.render_show(peers);
         let said = self.render_peers_snack(peers, on_page);
-        // The add's wait, said once as it begins, claiming no outcome
-        // (design 5.3; `an_add_on_its_way_reads_adding_and_is_said_once`).
-        let waiting = peers.add_waiting();
-        let begun = waiting && !self.peer_lists.add_waiting;
-        self.peer_lists.add_waiting = waiting;
-        let said = if begun && on_page {
-            let wait = text(UiText::AddWaiting).to_owned();
-            Some(said.map_or_else(
-                || wait.clone(),
-                |rest| {
-                    fill(
-                        text(UiText::AnnounceBoth),
-                        &[("first", &wait), ("rest", &rest)],
-                    )
-                },
-            ))
-        } else {
-            said
-        };
+        let said = self.add_waits_said(model.peers(), on_page, said);
         // A note under the field -- focus kept on the field, which no
         // longer carries it as its description -- is said once each time it
         // is set (design section 5.3); any other set again with the same
@@ -1236,6 +1268,7 @@ impl View {
         let host = self.host;
         window.set_peers_add_open(peers.add_open());
         window.set_add_waiting(peers.add_waiting());
+        window.set_add_waiting_other(peers.add_waiting_other());
         // The page that covers the list closes a row's menu too, whatever
         // opened the page, or Back would close a menu no one sees and
         // leave the page open (design section 5.3;
