@@ -2218,6 +2218,78 @@ fn a_read_deciding_an_unknown_undo_on_show_announces_no_checked_listed() {
     assert_eq!(m.peers().undo_checked_listed(), said);
 }
 
+/// A `RemoveFailed` that lands once a failed read has left Peers
+/// unreadable (section 5.7) shows no snackbar, asks no focus and arms no
+/// read back: a later read, with or without the row, says no row gone,
+/// and listing it shows it with nothing said.
+#[test]
+fn a_failed_removal_landing_on_unreadable_peers_asks_nothing_and_says_nothing_then_a_read_without_its_row()
+ {
+    failed_removal_on_unreadable_peers(false, false);
+}
+
+#[test]
+fn a_failed_removal_landing_on_unreadable_peers_asks_nothing_and_says_nothing_then_a_read_with_its_row()
+ {
+    failed_removal_on_unreadable_peers(true, false);
+}
+
+/// As above, but the Remove is the Try again of a `RemoveFailed` already
+/// on show, whose read back was armed for the same row's menu: the later
+/// removal that lands with no list leaves that one saying no row gone.
+#[test]
+fn a_failed_removals_try_again_landing_on_unreadable_peers_leaves_no_row_gone_for_a_later_read() {
+    failed_removal_on_unreadable_peers(false, true);
+}
+
+fn failed_removal_on_unreadable_peers(row_listed: bool, after_try_again: bool) {
+    let case = format!("row listed {row_listed}, after try again {after_try_again}");
+    let (me, a, b) = (peer(), peer(), peer());
+    let mut m = opened(&me, &[], &[added(&a), added(&b)]);
+    let not_made = || Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable));
+    if after_try_again {
+        let _ = input(&mut m, PeersInput::Remove(at(&b)));
+        m.address_removed(&at(&b), not_made());
+        assert_eq!(
+            m.peers().snack().0,
+            Some(&PeersSnack::RemoveFailed { address: at(&b) }),
+            "{case}: control: on show"
+        );
+        let _ = input(&mut m, PeersInput::TryAgain);
+    } else {
+        let _ = input(&mut m, PeersInput::Opened);
+        let _ = input(&mut m, PeersInput::Remove(at(&b)));
+    }
+    m.addresses_read(Err(AddressProblem::Unavailable));
+    assert!(m.peers().list().is_none(), "{case}: unreadable");
+    let before = (
+        m.peers().focus(),
+        m.peers().read_back(),
+        m.peers().snack().1,
+    );
+    m.address_removed(&at(&b), not_made());
+    assert_eq!(m.peers().snack().0, None, "{case}: no snackbar");
+    assert_eq!(m.peers().focus(), before.0, "{case}: no focus asked");
+    assert_eq!(m.peers().snack().1, before.2, "{case}: nothing said");
+    if !after_try_again {
+        assert_eq!(m.peers().read_back(), before.1, "{case}: no read back");
+    }
+    let rows = if row_listed {
+        vec![added(&a), added(&b)]
+    } else {
+        vec![added(&a)]
+    };
+    m.addresses_read(Ok(list(&rows)));
+    assert!(!m.peers().read_back_row_gone(), "{case}: no row gone");
+    assert!(!m.peers().focus_row_gone(), "{case}");
+    assert_eq!(m.peers().snack().0, None, "{case}: nothing said");
+    assert_eq!(
+        m.peers().list().map(|l| l.addresses.len()),
+        Some(rows.len()),
+        "{case}"
+    );
+}
+
 /// A block a trust read shows trusted is decided as its own Trust would
 /// be: a row's trust step opened with trust unread closes once its read
 /// lists the peer, focus on that row; and an add's block made before the

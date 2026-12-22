@@ -5065,6 +5065,75 @@ fn an_undo_a_read_lists_after_its_snackbar_went_is_announced_once_and_moves_no_f
     );
 }
 
+/// A `RemoveFailed` landing once a failed read has left Peers unreadable
+/// says no `PeerRowGoneAfterAct` when a later read lacks the row, and moves
+/// no focus (design sections 5.7 and 8). `batched`: the failed read, the
+/// answer and the later read all reach the model before the view renders,
+/// with focus still on the row's menu. A pin: it passes without the model's
+/// change too, since the failed read's own focus request for the problem
+/// line is a fresh one in that render and holds back any read back; the
+/// model's `a_failed_removal_landing_on_unreadable_peers_*` tests are what
+/// fail without it.
+#[test]
+fn a_failed_removal_on_unreadable_peers_says_no_row_gone_after_a_later_read() {
+    for batched in [false, true] {
+        failed_removal_on_unreadable_peers(batched);
+    }
+}
+
+fn failed_removal_on_unreadable_peers(batched: bool) {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let case = format!("batched {batched}");
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    // Added rows show newest first: B, A.
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    focus_on(&mut view, &mut model, &menu);
+    // A read on its way as Remove is pressed, and failing before its answer.
+    let _ = model.peers_input(PeersInput::Opened);
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    model.addresses_read(Err(AddressProblem::Unavailable));
+    if !batched {
+        settle_view(&mut view, &mut model);
+    }
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    if !batched {
+        settle_view(&mut view, &mut model);
+        assert!(
+            !view.window().get_peers_snack_shown(),
+            "{case}: no snackbar"
+        );
+    }
+    let focus_before = view.window().get_focus_id().to_string();
+    model.addresses_read(Ok(AddressList {
+        addresses: vec![added(&a)],
+    }));
+    view.render(&model);
+    let slots = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    let after_act = text(UiText::PeerRowGoneAfterAct);
+    assert!(
+        !slots.iter().any(|s| s.contains(after_act)),
+        "{case}: {slots:?}"
+    );
+    assert!(!view.window().get_peers_snack_shown(), "{case}");
+    if !batched {
+        settle_view(&mut view, &mut model);
+        assert_eq!(
+            view.window().get_focus_id().as_str(),
+            focus_before,
+            "{case}: focus not moved"
+        );
+    }
+}
+
 /// Focus on the Try again of a `RemoveFailed` snackbar that a read
 /// takes away with its row: the snackbar goes, focus goes to the row
 /// drawn after the row's place, `PeerRowGoneAfterAct` said first (design

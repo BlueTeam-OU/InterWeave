@@ -920,7 +920,8 @@ pub struct Peers {
     read_back: Option<RowReadBack>,
     read_backs: u64,
     /// `Act` where `read_back` is the person's own Remove answered
-    /// `RemoveFailed` or `RemoveSuperseded`, aimed at its row's menu,
+    /// `RemoveFailed` (with a list on show) or `RemoveSuperseded`, aimed at
+    /// its row's menu,
     /// whatever decided it -- the read back after `RemoveUnknown`'s
     /// snackbar leaves included, when it lists the row: the act §8's
     /// first row-gone row names. Not Remove done, nor an Undo's
@@ -2696,9 +2697,23 @@ impl Peers {
 
     fn remove_failed(&mut self, address: &str) {
         let snack = self.removal_snack(address);
-        self.say(PeersSnack::RemoveFailed {
+        let failed = PeersSnack::RemoveFailed {
             address: address.to_owned(),
-        });
+        };
+        let no_list = matches!(self.no_room_for(&failed), Some(NoRoom::NoList));
+        self.say(failed);
+        if no_list {
+            // Peers is unreadable: no list shows the row, so no focus is
+            // asked for its menu and nothing is said, whatever a later read
+            // shows (§5.7). It still counts as an act for
+            // `moved_since_unknown`, and a read back armed for this row by
+            // an earlier answer would otherwise say it gone
+            // (`a_failed_removals_try_again_landing_on_unreadable_peers_leaves_no_row_gone_for_a_later_read`).
+            self.landings = self.landings.wrapping_add(1);
+            self.read_back = None;
+            self.read_back_by = FocusBy::App;
+            return;
+        }
         self.removal_lands(address, PeersFocus::RowMenu(address.to_owned()), snack);
     }
 
