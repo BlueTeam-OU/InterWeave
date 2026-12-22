@@ -588,12 +588,14 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     facade, so the facade gives no answer to it.)
     - While its first Cancel waits, the row still offers Cancel, by
       swipe and from its menu, whether it slid out and sprang back or
-      never slid (a first Cancel chosen from the menu; read from the
-      code, where the in-flight check applies to a Cancel from any
-      source, commit 508eb7c69; no view test lists the menu). A second Cancel is the same Cancel as the first, not a new
-      one: nothing more is sent, and it brings no snackbar, announcement
-      or result of its own. The first Cancel's answer is the one answer
-      for both.
+      never slid because its first Cancel was chosen from the menu.
+      This was read from the code at commit 508eb7c69: the model's
+      `offers` check lets a second Cancel through from any source, and
+      only the in-flight check after it drops the command. No view test
+      checks the menu. A second Cancel is the same Cancel as the first,
+      not a new one: nothing more is sent, and it brings no snackbar,
+      announcement or result of its own. The first Cancel's answer is
+      the one answer for both.
     - By swipe, the row slides out again and holds its space, as for a
       first Cancel. This hold ends as the first hold does: at the
       first Cancel's answer, at another result, or at the bound,
@@ -622,8 +624,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     person is seen to expect the message to be sent.
   - **A commit that brings no answer** of its own is held until the
     bound, unless another result ends the hold first, or, for a second
-    Cancel, the first Cancel's answer. Three cases
-    are known: a second Cancel (above); a Cancel the client refuses
+    Cancel, the first Cancel's answer. Three cases are known: a second
+    Cancel (above); a Cancel the client refuses
     because too many Cancels are already waiting; and a row that stopped
     offering Cancel between being drawn and the commit. What the person
     is told when a first Cancel is refused because too many are
