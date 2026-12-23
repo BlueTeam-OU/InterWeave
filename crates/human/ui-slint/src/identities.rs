@@ -131,6 +131,9 @@ pub(crate) struct IdentityViews {
     composer: Rc<RefCell<Option<IdentityKey>>>,
     /// The model's focus request last carried out.
     focus_seen: Option<u64>,
+    /// The newest going of a change's Undo acted on
+    /// (`Identities::undo_went`).
+    undo_went_seen: Option<u64>,
     /// The switch's snackbar whose time runs, by id.
     snack_timed: Option<u64>,
     /// Polls the clock of an identity snackbar with an action
@@ -363,6 +366,7 @@ impl IdentityViews {
             rows,
             composer,
             focus_seen: None,
+            undo_went_seen: None,
             snack_timed: None,
             wait_timer: slint::Timer::default(),
             snack_announced: None,
@@ -497,13 +501,46 @@ impl IdentityViews {
         }
     }
 
+    /// Where focus goes from the change's Undo that went, by anything but
+    /// its press, since the last render: from `placed`, this render's page
+    /// focus and whether its control is new, kept when it names one or a
+    /// switch focus was `taken`; else the page's button while it is drawn,
+    /// else the title (cards §5.2, "When a snackbar goes while its Undo
+    /// has focus"). Read before the draw drops the Undo, so its key is
+    /// still the focus id.
+    fn went_to(
+        &mut self,
+        window: &AppWindow,
+        model: &UiModel,
+        placed: (Option<String>, bool),
+        taken: bool,
+    ) -> (Option<String>, bool) {
+        let went = model.identities().undo_went();
+        if went.is_none_or(|w| self.undo_went_seen.is_some_and(|seen| w <= seen)) {
+            return placed;
+        }
+        self.undo_went_seen = went;
+        if placed.0.is_some()
+            || taken
+            || window.get_focus_id() != CHANGE_UNDO_FOCUS
+            || window.get_cards_page() != crate::generated::CardsPage::OwnCard
+        {
+            return placed;
+        }
+        if window.get_own_overflow_shown() {
+            (Some(OVERFLOW_FOCUS.to_owned()), true)
+        } else {
+            (Some(LIST_TITLE_FOCUS.to_owned()), false)
+        }
+    }
+
     /// Where the model's focus request for a page puts focus, and whether
     /// the control may be one this render makes: Your identities' title
     /// (F4), the row Done or a Remove named (F6, F9, F11), the limit (F8);
     /// the Remove dialog's Cancel (F10); the overflow button (F29, F31's
     /// Undo); the page's title once the button is gone under focus (F31);
-    /// from a held Undo whose snackbar a change's end replaced or its time
-    /// closed, the new Undo, the button or the title (cards §5.2);
+    /// from an Undo, held or not, whose snackbar a change's end replaced,
+    /// the new Undo, the button or the title (cards §5.2);
     /// Chats' title (F11, F22); the row in place of one that left, when
     /// focus was on it (F22). `drawn` is the rows of the list and of the
     /// switcher as the render before this one drew them.
@@ -554,18 +591,6 @@ impl IdentityViews {
                     CHANGE_UNDO_FOCUS => Some((LIST_TITLE_FOCUS.to_owned(), false)),
                     _ => None,
                 }
-            }
-            // A held Undo's snackbar closed under focus at its time: the
-            // button while the page draws it, else the page's title.
-            IdentityFocus::HeldUndoClosed
-                if on.as_str() == CHANGE_UNDO_FOCUS
-                    && window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
-            {
-                Some(if window.get_own_overflow_shown() {
-                    (OVERFLOW_FOCUS.to_owned(), true)
-                } else {
-                    (LIST_TITLE_FOCUS.to_owned(), false)
-                })
             }
             IdentityFocus::ChatsTitle => Some((CHATS_TITLE_FOCUS.to_owned(), true)),
             // Replace with a new identity (identity-key §8): the dialog's
@@ -979,6 +1004,7 @@ impl IdentityViews {
                 appears = made;
             }
         }
+        (page_focus, appears) = self.went_to(window, model, (page_focus, appears), focus.is_some());
         Rendered {
             said,
             focus,

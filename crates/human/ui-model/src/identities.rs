@@ -574,11 +574,6 @@ pub enum IdentityFocus {
         /// Whether the end's snackbar offers an Undo.
         undo: bool,
     },
-    /// A held Undo's snackbar closed while the change that holds it runs
-    /// (at its 2 minutes, message-swipe §6): focus on that Undo goes to
-    /// the overflow button of the page shown, else to the page's title
-    /// (cards §5.2, "While a change runs"). Focus anywhere else stays.
-    HeldUndoClosed,
     /// Chats' title: a Remove left one identity (F11, F22).
     ChatsTitle,
     /// An identity left the list by the rule (F22): focus goes to the row
@@ -1029,6 +1024,9 @@ struct ChangeState {
     running: Option<RunningChange>,
     /// The Undo the change's snackbar offers, while it is up.
     undo: Option<UndoOffer>,
+    /// The mark of the newest time that Undo went by anything but its
+    /// press: [`Identities::undo_went`].
+    undo_went: Option<u64>,
     /// The page the newest change of the default ran on, which a focus
     /// request of it names.
     changed_page: Option<IdentityKey>,
@@ -1320,12 +1318,14 @@ impl Identities {
     }
 
     /// The Undo of the change's snackbar is withdrawn: its snackbar
-    /// closes.
+    /// closes, and focus on the Undo moves (cards §5.2;
+    /// [`Self::undo_went`]).
     fn withdraw_undo(&mut self) {
         if let Some(undo) = self.change.undo.take()
             && self.change.snackbar.as_ref().map(|(id, _)| *id) == Some(undo.snackbar)
         {
             self.change.snackbar = None;
+            self.undo_gone();
         }
     }
 
@@ -1514,8 +1514,8 @@ impl Identities {
                 }
                 if self.change.snackbar.as_ref().map(|(seq, _)| *seq) == Some(id) {
                     self.change.snackbar = None;
-                    if self.change.undo.take().is_some() && self.change.running.is_some() {
-                        self.ask_focus(IdentityFocus::HeldUndoClosed);
+                    if self.change.undo.take().is_some() {
+                        self.undo_gone();
                     }
                 }
                 FrontOutcome::Unchanged
@@ -2714,9 +2714,10 @@ impl Identities {
         }
         // A Turn off's Undo still up is a Turn on, which the first
         // identity is not offered while a record names it with its mark
-        // unset: it is withdrawn with its snackbar as the step starts, the
-        // Turn off stands, and focus, which was never in the snackbar,
-        // does not move (identity-key §5.3, Q12;
+        // unset: it is withdrawn with its snackbar as the step starts and
+        // the Turn off stands. Nothing in the snackbar takes focus, so
+        // focus moves only from its Undo, as `withdraw_undo` says
+        // (identity-key §5.3, §5.4, Q12;
         // `a_turn_offs_undo_is_withdrawn_when_the_replacement_starts`).
         // The same as a finished replacement's settle starts, during which
         // Turn on is disabled with the rest of the overflow (§5.4;
@@ -2939,8 +2940,14 @@ impl Identities {
         self.change.replace_page.as_ref()
     }
 
-    /// A change's snackbar: it replaces whatever snackbar is up.
+    /// A change's snackbar: it replaces whatever snackbar is up. An Undo
+    /// it replaces went ([`Self::undo_went`]); a change's end also asks
+    /// [`IdentityFocus::ChangeEnded`], which knows whether the new
+    /// snackbar has an Undo, and that request decides.
     fn show_change(&mut self, said: Said) {
+        if self.change_undo().is_some() {
+            self.undo_gone();
+        }
         self.snackbar_seq = crate::mark::next_mark();
         self.snackbar = None;
         self.confirm = None;
@@ -3111,6 +3118,28 @@ impl Identities {
     #[must_use]
     pub const fn focus_request(&self) -> Option<(u64, IdentityFocus)> {
         self.focus
+    }
+
+    /// The mark of the newest time the Undo of a change's snackbar went,
+    /// held or not, by anything but a press of it: its 2 minutes
+    /// (message-swipe §6), a list or a settle withdrawing it, or a
+    /// snackbar replacing it. Focus on that Undo goes to the overflow
+    /// button of the page shown, else to the page's title (cards §5.2,
+    /// "When a snackbar goes while its Undo has focus"); focus anywhere
+    /// else stays. Apart from [`Self::focus_request`] because the act
+    /// that withdraws it may ask focus of its own from elsewhere -- an
+    /// identity leaving asks [`IdentityFocus::RowIfOnLeft`] from its row
+    /// -- and the view acts on this only where that request put focus
+    /// nowhere; a change's end asks [`IdentityFocus::ChangeEnded`],
+    /// which moves focus from the Undo itself
+    /// (`an_undo_withdrawn_or_replaced_says_it_went`).
+    #[must_use]
+    pub const fn undo_went(&self) -> Option<u64> {
+        self.change.undo_went
+    }
+
+    fn undo_gone(&mut self) {
+        self.change.undo_went = Some(crate::mark::next_mark());
     }
 
     /// The row an [`IdentityFocus::Row`] request names.
