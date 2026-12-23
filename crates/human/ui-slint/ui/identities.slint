@@ -1349,6 +1349,9 @@ export component YourIdentities inherits VerticalLayout {
     callback try-again(int);
     callback add();
     callback focused(string);
+    // A stop in it took focus, at `top` and `height` in the window: for
+    // the scroll it is in, which gives a ring the reach of room it needs.
+    callback took(top: length, height: length);
     callback keyboard-mode(bool);
     spacing: 12px;
     IdNote {
@@ -1359,7 +1362,7 @@ export component YourIdentities inherits VerticalLayout {
         rtl: root.rtl;
         focus-seq: root.focus-seq;
         focus-wanted: root.focus-target == "identities-statement";
-        focused(k) => { root.focused(k); }
+        focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
         keyboard-mode(on) => { root.keyboard-mode(on); }
     }
     IdNote {
@@ -1371,7 +1374,7 @@ export component YourIdentities inherits VerticalLayout {
         rtl: root.rtl;
         focus-seq: root.focus-seq;
         focus-wanted: root.focus-target == "identities-unlisted";
-        focused(k) => { root.focused(k); }
+        focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
         keyboard-mode(on) => { root.keyboard-mode(on); }
     }
     if root.view.no-default != "": IdNote {
@@ -1382,7 +1385,7 @@ export component YourIdentities inherits VerticalLayout {
         rtl: root.rtl;
         focus-seq: root.focus-seq;
         focus-wanted: root.focus-target == "identities-no-default";
-        focused(k) => { root.focused(k); }
+        focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
         keyboard-mode(on) => { root.keyboard-mode(on); }
     }
     for item[i] in root.view.rows: VerticalLayout {
@@ -1395,7 +1398,7 @@ export component YourIdentities inherits VerticalLayout {
             focus-seq: root.focus-seq;
             focus-wanted: root.focus-target == "identities-row:" + i;
             chosen(n) => { root.chosen(n); }
-            focused(k) => { root.focused(k); }
+            focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
             keyboard-mode(on) => { root.keyboard-mode(on); }
         }
         if item.try-again != "": HorizontalLayout {
@@ -1412,7 +1415,7 @@ export component YourIdentities inherits VerticalLayout {
                 focus-seq: root.focus-seq;
                 focus-wanted: root.focus-target == "identities-try-again:" + i;
                 pressed => { root.try-again(i); }
-                focused(k) => { root.focused(k); }
+                focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
                 keyboard-mode(on) => { root.keyboard-mode(on); }
             }
         }
@@ -1431,7 +1434,7 @@ export component YourIdentities inherits VerticalLayout {
                 focus-seq: root.focus-seq;
                 focus-wanted: root.focus-target == "identities-add";
                 pressed => { root.add(); }
-                focused(k) => { root.focused(k); }
+                focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
                 keyboard-mode(on) => { root.keyboard-mode(on); }
             }
         }
@@ -1443,7 +1446,7 @@ export component YourIdentities inherits VerticalLayout {
             rtl: root.rtl;
             focus-seq: root.focus-seq;
             focus-wanted: root.focus-target == "identities-limit";
-            focused(k) => { root.focused(k); }
+            focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
             keyboard-mode(on) => { root.keyboard-mode(on); }
         }
     }

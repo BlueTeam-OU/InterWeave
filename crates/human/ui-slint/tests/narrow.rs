@@ -278,6 +278,205 @@ fn the_chats_list_stays_inside_a_narrow_window() {
     });
 }
 
+/// How many of a list's items make it scroll at a phone's 560 px: more
+/// than fit, few enough that a walk of them and of the page's other stops
+/// comes round within `assert_rings_whole`'s stops.
+const MANY: usize = 14;
+
+/// `MANY` peers, each its own: the lists below hold one row per peer.
+fn many_peers() -> Vec<TransportIdentity> {
+    (0..MANY)
+        .map(|_| {
+            interweave_profile_identity::ProfileIdentity::generate()
+                .transport_identity()
+                .expect("a peer")
+        })
+        .collect()
+}
+
+/// The control a press reaches by its label, as a screen reader's
+/// activate presses it.
+fn press(view: &View, label: interweave_human_ui_model::UiText) {
+    use interweave_human_ui_model::placeholder_en;
+    ElementHandle::find_by_accessible_label(view.window(), placeholder_en::text(label))
+        .next()
+        .unwrap_or_else(|| panic!("{label:?}"))
+        .invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+}
+
+/// A list that scrolls at a phone's 560 px, walked with Tab and with
+/// Shift+Tab: every ring a stop draws whole, the stops Tab scrolls to
+/// and from included -- the first and the last item at the scroll's
+/// ends, the ones between at its edges (j334's rule, review F1 on #958).
+/// `items` are what the list's items say: some in the testing tree at
+/// rest and some not, since it drops what a Flickable clips, so the list
+/// is shown and does scroll.
+fn scrolled_whole(
+    root: &(impl i_slint_backend_testing::ElementRoot + slint::ComponentHandle),
+    items: &[String],
+    what: &str,
+) {
+    common::set_size(root, NARROW, 560.0);
+    settle();
+    assert!(
+        items.iter().any(|i| says(root, i)),
+        "control: {what} shows its items"
+    );
+    assert!(
+        items.iter().any(|i| !says(root, i)),
+        "control: {what} scrolls at 560 px"
+    );
+    common::assert_rings_whole(root, &format!("{what}, 560 tall"));
+    common::assert_rings_whole_backward(root, &format!("{what}, 560 tall"));
+}
+
+/// The Chats list holding more conversations than a phone shows: a row
+/// Tab scrolls to keeps its ring's reach of room at the list's top and
+/// bottom, either way. Mutation (as run): the row's `chats-flick.ring-room`
+/// call removed fails it at Tab stop 9, the first row Tab brings in from
+/// below, which the toolkit's reveal leaves flush with the list's bottom
+/// and the window's, its ring's lower 5 px cut by both.
+#[test]
+fn the_chats_list_keeps_a_rings_room_where_tab_scrolls_it() {
+    for rtl in [false, true] {
+        let mut view = view(NARROW, rtl);
+        let mut model = filled();
+        let peers = many_peers();
+        let previews: Vec<String> = (0..MANY).map(|n| format!("message {n:02}")).collect();
+        for (n, (p, preview)) in peers.iter().zip(&previews).enumerate() {
+            model.received(received(
+                100 + i64::try_from(n).expect("small"),
+                p.as_str(),
+                preview,
+            ));
+        }
+        view.render(&model);
+        settle();
+        // A row's name is its label, its preview only in its description.
+        let titles: Vec<String> = peers
+            .iter()
+            .map(|p| interweave_human_ui_model::short_peer(p.as_str()))
+            .collect();
+        scrolled_whole(view.window(), &titles, &format!("Chats, rtl {rtl}"));
+    }
+}
+
+/// Trust, its list of trusted peers longer than a phone shows: each
+/// row's `PeerId` field and Remove keep their rings' room where Tab scrolls
+/// to them. Mutation (as run): both `trusted-flick.ring-room` calls
+/// removed fails it at Tab stop 14, cut at the list's bottom.
+#[test]
+fn the_trust_list_keeps_a_rings_room_where_tab_scrolls_it() {
+    use interweave_human_client_api::{TrustList, TrustRow};
+    use interweave_human_ui_model::UiText;
+    for rtl in [false, true] {
+        let mut view = view(NARROW, rtl);
+        let mut model = filled();
+        view.render(&model);
+        press(&view, UiText::AppOptions);
+        press(&view, UiText::TrustHeading);
+        let _ = take(&mut view, &mut model);
+        let peers = many_peers();
+        model.trust_settings_mut().read(Ok(TrustList {
+            local_peer: Some(peer(P)),
+            allowed: peers.iter().cloned().map(TrustRow::added_here).collect(),
+        }));
+        view.render(&model);
+        settle();
+        assert!(view.window().get_trust_page(), "control: the page");
+        let items: Vec<String> = peers.iter().map(|p| p.as_str().to_owned()).collect();
+        scrolled_whole(view.window(), &items, &format!("Trust, rtl {rtl}"));
+    }
+}
+
+/// Peers, its list of addresses longer than a phone shows: each row and
+/// its controls keep their rings' room where Tab scrolls to them.
+/// Mutation (as run): the row's `peers-flick.ring-room` call removed
+/// fails it at Tab stop 7, a row cut at the list's bottom.
+#[test]
+fn the_peers_list_keeps_a_rings_room_where_tab_scrolls_it() {
+    use interweave_human_client_api::{
+        AddressList, AddressOrigin, PeerAddress, TrustList, TrustRow,
+    };
+    use interweave_human_ui_model::{Intent, UiText};
+    for rtl in [false, true] {
+        let mut view = view(NARROW, rtl);
+        let mut model = filled();
+        view.render(&model);
+        press(&view, UiText::AppOptions);
+        press(&view, UiText::PeersTitle);
+        let asked = take(&mut view, &mut model);
+        assert!(
+            asked.contains(&Intent::ReadAddresses),
+            "control: Peers asks its list: {asked:?}"
+        );
+        let peers = many_peers();
+        model.trust_settings_mut().read(Ok(TrustList {
+            local_peer: Some(peer(P)),
+            allowed: peers.iter().cloned().map(TrustRow::added_here).collect(),
+        }));
+        let addresses = peers
+            .iter()
+            .enumerate()
+            .map(|(n, p)| PeerAddress {
+                address: format!("/ip4/192.168.1.{}/tcp/4001/p2p/{}", 20 + n, p.as_str()),
+                peer: Some(p.clone()),
+                origin: AddressOrigin::AddedHere,
+                dialled: true,
+            })
+            .collect();
+        model.addresses_read(Ok(AddressList { addresses }));
+        view.render(&model);
+        settle();
+        let items: Vec<String> = peers
+            .iter()
+            .map(|p| interweave_human_ui_model::short_peer(p.as_str()))
+            .collect();
+        scrolled_whole(view.window(), &items, &format!("Peers, rtl {rtl}"));
+    }
+}
+
+/// Contacts, longer than a phone shows: each contact's row keeps its
+/// ring's room where Tab scrolls to it. Mutation (as run): the rows'
+/// `cards-flick.ring-room` call removed fails it at Tab stop 8, a row cut
+/// at the list's bottom.
+#[test]
+fn the_contacts_list_keeps_a_rings_room_where_tab_scrolls_it() {
+    use interweave_human_ui_model::{ContactView, RouteView, UiText};
+    for rtl in [false, true] {
+        let mut view = view(NARROW, rtl);
+        let mut model = filled();
+        let peers = many_peers();
+        let contacts = peers
+            .iter()
+            .enumerate()
+            .map(|(n, p)| ContactView {
+                contact_id: format!("c{n}"),
+                name: format!("Contact {n:02}"),
+                name_from_card: true,
+                name_at: Some(NOW),
+                photo_from_card: None,
+                photo_at: None,
+                photo: None,
+                routes: vec![RouteView {
+                    peer: p.clone(),
+                    endpoint: human(),
+                    fingerprint: Some("0123456789abcdef".to_owned()),
+                }],
+            })
+            .collect();
+        model.contacts_listed(contacts);
+        view.render(&model);
+        press(&view, UiText::AppOptions);
+        press(&view, UiText::ContactsTitle);
+        let _ = take(&mut view, &mut model);
+        settle();
+        let items: Vec<String> = (0..MANY).map(|n| format!("Contact {n:02}")).collect();
+        scrolled_whole(view.window(), &items, &format!("Contacts, rtl {rtl}"));
+    }
+}
+
 fn conversation(from: f32, rtl: bool, key: ConversationKey) -> (View, UiModel) {
     let mut view = view(from, rtl);
     let mut model = filled();

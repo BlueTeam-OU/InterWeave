@@ -457,8 +457,30 @@ pub(crate) fn set_size(root: &impl slint::ComponentHandle, width: f32, height: f
 /// five narrow cases, four in the conversation's list at 560 px tall and
 /// R2's page.
 pub(crate) fn assert_rings_whole(root: &(impl ElementRoot + slint::ComponentHandle), what: &str) {
+    walk_rings(root, what, slint::platform::Key::Tab);
+}
+
+/// [`assert_rings_whole`] walked with Shift+Tab: a scroll Tab moves up
+/// shows each stop flush with its top, where a forward walk meets only
+/// the first stop as it wraps round.
+pub(crate) fn assert_rings_whole_backward(
+    root: &(impl ElementRoot + slint::ComponentHandle),
+    what: &str,
+) {
+    walk_rings(
+        root,
+        &format!("{what}, Shift+Tab"),
+        slint::platform::Key::Backtab,
+    );
+}
+
+fn walk_rings(
+    root: &(impl ElementRoot + slint::ComponentHandle),
+    what: &str,
+    key: slint::platform::Key,
+) {
     const STOPS: usize = 48;
-    let tab: slint::SharedString = slint::platform::Key::Tab.into();
+    let tab: slint::SharedString = key.into();
     let mut first = None;
     let mut rings = 0;
     for _ in 0..STOPS {
