@@ -1635,7 +1635,13 @@ mod tests {
                 "{standing:?}"
             );
             assert_eq!(m.change_undo(), None, "{standing:?}: no Undo");
-            assert_eq!(focus(&m), Some(IdentityFocus::TitleIfOnOverflow));
+            assert_eq!(
+                focus(&m),
+                Some(IdentityFocus::ChangeEnded {
+                    button_left: false,
+                    undo: false
+                })
+            );
             assert!(m.overflow(&key("a")).is_empty(), "{standing:?}");
         }
         for standing in [

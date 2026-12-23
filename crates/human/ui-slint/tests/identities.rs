@@ -2843,6 +2843,128 @@ fn a_turn_off_snackbar_waits_while_focus_is_on_its_disabled_undo() {
     assert!(!view.identity_snack_clock_running(), "its poll stops");
 }
 
+/// The announcements in the window's two live-region slots.
+fn announcements(view: &View) -> [String; 2] {
+    [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ]
+}
+
+/// `turned_off`, then Turn on chosen with its answer held, and Shift+Tab
+/// from the overflow button to the snackbar's Undo: focus on the held
+/// Undo.
+fn on_a_held_undo() -> (View, UiModel, Clock) {
+    let (mut view, mut model, clock) = turned_off();
+    open_overflow(&view);
+    one(&view, en(UiText::TurnOnIdentity)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::TurnOn(key("a"))]
+    );
+    settle_focus();
+    assert_eq!(focus_id(&view), "own-options", "control: on the button");
+    press(&view, Key::Backtab);
+    settle_focus();
+    assert_eq!(
+        focus_id(&view),
+        "identity-change-undo",
+        "Shift+Tab: the Undo"
+    );
+    (view, model, clock)
+}
+
+/// Cards §5.2, "While a change runs", and §9 item 1's held-Undo row: a
+/// shown snackbar's Undo held by Turn on is named `IdentityUndoWaiting`
+/// and read as unavailable, its visible label `Undo`; nothing is
+/// announced as the hold starts; it keeps its Tab stop and focus, and
+/// Return on it sends nothing. When Turn on ends -- done or refused --
+/// its snackbar, which has no Undo, replaces the held one and focus on
+/// the Undo goes to the page's overflow button. Mutations: the name left
+/// empty while held; the held-Undo arm of the end's focus dropped (focus
+/// lost with the Undo).
+#[test]
+fn a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end() {
+    let waiting = en(UiText::IdentityUndoWaiting);
+    for ending in [
+        interweave_human_ui_model::DefaultEnding::Done,
+        interweave_human_ui_model::DefaultEnding::Refused,
+    ] {
+        let (mut view, mut model, _clock) = on_a_held_undo();
+        let said = announcements(&view);
+        let undo = one(&view, waiting);
+        assert_eq!(undo.accessible_enabled(), Some(false), "unavailable");
+        assert!(labelled(&view, en(UiText::Undo)).is_empty(), "one name");
+        assert_eq!(
+            view.window().get_id_snack_action(),
+            en(UiText::Undo),
+            "its visible label unchanged"
+        );
+        press(&view, Key::Return);
+        assert!(
+            turn(&mut view, &mut model).is_empty(),
+            "a press sends nothing"
+        );
+        settle_focus();
+        assert_eq!(focus_id(&view), "identity-change-undo", "focus kept");
+        assert_eq!(announcements(&view), said, "nothing announced");
+
+        let off: &[&str] = match ending {
+            interweave_human_ui_model::DefaultEnding::Done => &[],
+            _ => &["a"],
+        };
+        model
+            .identities_mut()
+            .profile_told(facts_of(&["a", "b"], off, "b"))
+            .expect("told");
+        model
+            .identities_mut()
+            .enabled_ended(&key("a"), true, ending);
+        turn(&mut view, &mut model);
+        settle_focus();
+        assert!(
+            view.window().get_id_snack_shown(),
+            "{ending:?}: its snackbar"
+        );
+        assert_eq!(
+            view.window().get_id_snack_action(),
+            "",
+            "{ending:?}: no Undo of its own"
+        );
+        assert!(labelled(&view, waiting).is_empty(), "{ending:?}");
+        assert_eq!(focus_id(&view), "own-options", "{ending:?}: the button");
+    }
+}
+
+/// Cards §5.2, "While a change runs", and item 25's run at the
+/// snackbar's 2 minutes: with focus on a held Undo, the snackbar closes
+/// at its 2 minutes and focus goes to the page's overflow button; the
+/// change then ends not known, `IdentityChangeUnknown` shows, and focus
+/// stays on the button. Mutation: the close's focus ask dropped (focus
+/// lost with the snackbar).
+#[test]
+fn a_held_undos_snackbar_closing_at_two_minutes_moves_focus_to_the_button() {
+    let (mut view, mut model, clock) = on_a_held_undo();
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "control: up 10 s later");
+    let taken = wait(&mut view, &mut model, &clock, 111);
+    assert!(closed_once(&taken), "at two minutes: {taken:?}");
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(!view.window().get_id_snack_shown());
+    assert_eq!(focus_id(&view), "own-options", "the button");
+    model.identities_mut().enabled_ended(
+        &key("a"),
+        true,
+        interweave_human_ui_model::DefaultEnding::Unknown,
+    );
+    turn(&mut view, &mut model);
+    settle_focus();
+    let text = view.window().get_id_snack_text().to_string();
+    assert!(text.starts_with("Could not tell"), "{text:?}");
+    assert_eq!(focus_id(&view), "own-options", "stays on the button");
+}
+
 /// Acceptance 24 on an identity's page, reading order as app.slint
 /// declares it: the overflow button is declared after the page and the
 /// snackbar, so with focus on it as the Undo appears the span is the Undo

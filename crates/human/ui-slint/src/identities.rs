@@ -52,6 +52,8 @@ pub(crate) const fn item_key(item: PageItem) -> &'static str {
 
 /// The overflow button of the card editor and of an identity's page.
 pub(crate) const OVERFLOW_FOCUS: &str = "own-options";
+/// An identity change's snackbar's Undo, on the card page in front.
+const CHANGE_UNDO_FOCUS: &str = "identity-change-undo";
 
 /// The Remove dialog's Cancel, its first focus (F10).
 const REMOVE_CANCEL_FOCUS: &str = "id-remove-cancel";
@@ -500,6 +502,8 @@ impl IdentityViews {
     /// (F4), the row Done or a Remove named (F6, F9, F11), the limit (F8);
     /// the Remove dialog's Cancel (F10); the overflow button (F29, F31's
     /// Undo); the page's title once the button is gone under focus (F31);
+    /// from a held Undo whose snackbar a change's end replaced or its time
+    /// closed, the new Undo, the button or the title (cards §5.2);
     /// Chats' title (F11, F22); the row in place of one that left, when
     /// focus was on it (F22). `drawn` is the rows of the list and of the
     /// switcher as the render before this one drew them.
@@ -535,15 +539,33 @@ impl IdentityViews {
                 Some((OVERFLOW_FOCUS.to_owned(), true))
             }
             // Only if focus is still where the button was, on the page the
-            // change ran on: focus anywhere else stays (cards §5.2, "While
-            // a change runs").
-            IdentityFocus::TitleIfOnOverflow
-                if on.as_str() == OVERFLOW_FOCUS
-                    && window.get_cards_page() == crate::generated::CardsPage::OwnCard
+            // change ran on, or on a held Undo the end's snackbar replaced:
+            // focus anywhere else stays (cards §5.2, "While a change
+            // runs").
+            IdentityFocus::ChangeEnded { button_left, undo }
+                if window.get_cards_page() == crate::generated::CardsPage::OwnCard
                     && ids.changed_page().is_some()
                     && self.overflow_key.borrow().as_ref() == ids.changed_page() =>
             {
-                Some((LIST_TITLE_FOCUS.to_owned(), false))
+                match on.as_str() {
+                    OVERFLOW_FOCUS if !button_left => Some((LIST_TITLE_FOCUS.to_owned(), false)),
+                    CHANGE_UNDO_FOCUS if undo => Some((CHANGE_UNDO_FOCUS.to_owned(), true)),
+                    CHANGE_UNDO_FOCUS if button_left => Some((OVERFLOW_FOCUS.to_owned(), true)),
+                    CHANGE_UNDO_FOCUS => Some((LIST_TITLE_FOCUS.to_owned(), false)),
+                    _ => None,
+                }
+            }
+            // A held Undo's snackbar closed under focus at its time: the
+            // button while the page draws it, else the page's title.
+            IdentityFocus::HeldUndoClosed
+                if on.as_str() == CHANGE_UNDO_FOCUS
+                    && window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
+            {
+                Some(if window.get_own_overflow_shown() {
+                    (OVERFLOW_FOCUS.to_owned(), true)
+                } else {
+                    (LIST_TITLE_FOCUS.to_owned(), false)
+                })
             }
             IdentityFocus::ChatsTitle => Some((CHATS_TITLE_FOCUS.to_owned(), true)),
             // Replace with a new identity (identity-key §8): the dialog's
@@ -1096,6 +1118,13 @@ impl IdentityViews {
             window.set_id_snack_text(text.into());
             window.set_id_snack_action(action.into());
             window.set_id_snack_action_enabled(enabled);
+            // Disabled only while a change holds it: its name says why,
+            // its label stays (cards §5.2, "While a change runs").
+            window.set_id_snack_action_name(if enabled {
+                SharedString::new()
+            } else {
+                placeholder_en::text(UiText::IdentityUndoWaiting).into()
+            });
         }
         said
     }

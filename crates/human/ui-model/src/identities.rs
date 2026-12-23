@@ -560,12 +560,25 @@ pub enum IdentityFocus {
     /// default runs on ([`Identities::changed_page`]): its Undo was
     /// chosen.
     OverflowButton,
-    /// The title of the page a change of the default ran on
-    /// ([`Identities::changed_page`]), when focus is still on its
-    /// overflow button: the change ended and left that page's overflow
-    /// with no item, so no button is drawn (identities F31). Focus
-    /// anywhere else stays (cards §5.2, "While a change runs").
-    TitleIfOnOverflow,
+    /// A change of the default ended on [`Identities::changed_page`].
+    /// Focus moves in two cases only (cards §5.2, "While a change runs"):
+    /// still on that page's overflow button, to the page's title when the
+    /// end left the button with no item, so no button is drawn
+    /// (`button_left` false; identities F31); on a held Undo whose
+    /// snackbar the end's replaced, to the new snackbar's Undo when it has
+    /// one (`undo`), else to the overflow button while the page draws it,
+    /// else to the page's title. Focus anywhere else stays.
+    ChangeEnded {
+        /// Whether the page's overflow button is still drawn.
+        button_left: bool,
+        /// Whether the end's snackbar offers an Undo.
+        undo: bool,
+    },
+    /// A held Undo's snackbar closed while the change that holds it runs
+    /// (at its 2 minutes, message-swipe §6): focus on that Undo goes to
+    /// the overflow button of the page shown, else to the page's title
+    /// (cards §5.2, "While a change runs"). Focus anywhere else stays.
+    HeldUndoClosed,
     /// Chats' title: a Remove left one identity (F11, F22).
     ChatsTitle,
     /// An identity left the list by the rule (F22): focus goes to the row
@@ -1501,7 +1514,9 @@ impl Identities {
                 }
                 if self.change.snackbar.as_ref().map(|(seq, _)| *seq) == Some(id) {
                     self.change.snackbar = None;
-                    self.change.undo = None;
+                    if self.change.undo.take().is_some() && self.change.running.is_some() {
+                        self.ask_focus(IdentityFocus::HeldUndoClosed);
+                    }
                 }
                 FrontOutcome::Unchanged
             }
@@ -2041,6 +2056,10 @@ impl Identities {
     /// focus on the page's title when its overflow is left empty.
     fn change_ended(&mut self, change: &RunningChange, ending: DefaultEnding) {
         let one_held = self.held.len() == 1;
+        // An Undo shown now is held by this change (cards §5.2): an Undo
+        // of one closes its own snackbar as it is pressed, so this is an
+        // earlier change's.
+        let held_undo = self.change_undo().is_some();
         if let Some(said) = change.end_said(ending, one_held) {
             self.show_change(said);
             // A Turn off's Undo is a Turn on, which an unfinished first
@@ -2080,8 +2099,11 @@ impl Identities {
         } else {
             !self.overflow(&change.page).is_empty()
         };
-        if !button_left {
-            self.ask_focus(IdentityFocus::TitleIfOnOverflow);
+        if !button_left || held_undo {
+            self.ask_focus(IdentityFocus::ChangeEnded {
+                button_left,
+                undo: self.change_undo().is_some(),
+            });
         }
     }
 
@@ -2100,7 +2122,7 @@ impl Identities {
 
     /// The page the newest change of the default ran on, which
     /// [`IdentityFocus::OverflowButton`] after an Undo and
-    /// [`IdentityFocus::TitleIfOnOverflow`] name.
+    /// [`IdentityFocus::ChangeEnded`] name.
     #[must_use]
     pub fn changed_page(&self) -> Option<&IdentityKey> {
         self.change.changed_page.as_ref()

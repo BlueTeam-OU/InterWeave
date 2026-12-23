@@ -2368,6 +2368,10 @@ component Snackbar inherits Rectangle {
     in property <string> text;
     in property <bool> undo;
     in property <string> undo-label;
+    // The action's accessible name when it differs from its label: an
+    // identity change's held Undo, `IdentityUndoWaiting` (cards section
+    // 5.2, "While a change runs"), its visible label unchanged.
+    in property <string> undo-name;
     in property <int> snack-id;
     in property <int> focus-seq;
     // The action is where a focus request wants to go (Peers' Try
@@ -2443,6 +2447,7 @@ component Snackbar inherits Rectangle {
             width: root.undo-width;
             height: 48px;
             text: root.undo-label;
+            name: root.undo-name;
             detail: root.text;
             target: 48px;
             // A text button in inverse-primary, its ring the inverse one.
@@ -5996,6 +6001,9 @@ export component AppWindow inherits Window {
     }
     // Its action can be chosen: an Undo is disabled while a change runs.
     in property <bool> id-snack-action-enabled: true;
+    // The action's accessible name while it is held (cards section 5.2,
+    // "While a change runs"); empty, its label.
+    in property <string> id-snack-action-name;
     // A switcher row the window asks focus for, "row:<n>" (identities
     // F22), by a new `id-switcher-focus-seq`.
     in property <string> id-switcher-focus;
@@ -8160,6 +8168,7 @@ export component AppWindow inherits Window {
                     undo: root.id-snack-action != "";
                     undo-label: root.id-snack-action;
                     action-enabled: root.id-snack-action-enabled;
+                    undo-name: root.id-snack-action-name;
                     snack-id: root.id-snack-id;
                     action-key: "identity-switch-back";
                     rtl: root.rtl;
@@ -10688,8 +10697,15 @@ export component AppWindow inherits Window {
                     undo: root.id-snack-action != "";
                     undo-label: root.id-snack-action;
                     action-enabled: root.id-snack-action-enabled;
+                    undo-name: root.id-snack-action-name;
                     snack-id: root.id-snack-id;
                     action-key: "identity-change-undo";
+                    // Focus asked to the Undo when the end of a change
+                    // replaces the snackbar of the Undo it held (section
+                    // 5.2).
+                    focus-seq: root.focus-seq;
+                    action-focus-wanted: root.focus-target == "identity-change-undo";
+                    action-focus-pending: root.pending("identity-change-undo");
                     rtl: root.rtl;
                     init => { root.id-snack-pointer-on = self.pointer-on; }
                     changed pointer-on => { root.id-snack-pointer-on = self.pointer-on; }

@@ -2131,6 +2131,10 @@ ui_texts! {
     /// The same with one identity held, reached by Make default and its
     /// Undo alone: names no identity.
     IdentityChangingOne => "Setting the default",
+    /// A shown snackbar's Undo's accessible name while Make default, Turn
+    /// off, Turn on or an Undo of one runs (cards §5.2, "While a change
+    /// runs", §10); its visible label stays `Undo`, which comes first.
+    IdentityUndoWaiting => "Undo (cannot be used until another change ends)",
     /// The snackbar when Make default's answer was lost and the list read
     /// back did not answer, one identity held, no Undo: says neither that
     /// nothing was changed nor that it was
