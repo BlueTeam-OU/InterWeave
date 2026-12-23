@@ -298,15 +298,15 @@ rustix = { version = "1.1.5", default-features = false, features = ["std", "even
 # advisory and skia's native build. Exact pins, because the i-slint-*
 # crates make no semver promise, and the testing backend must be the
 # same version as the toolkit it inspects (agreed with rust-ui-dev, U1a).
-slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-2"] }
-slint-build = { version = "=1.18.1", default-features = false, features = ["compat-1-18"] }
-i-slint-backend-testing = { version = "=1.18.1", default-features = false }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2"] }
+slint-build = { version = "=1.19.1", default-features = false, features = ["compat-1-18"] }
+i-slint-backend-testing = { version = "=1.19.1", default-features = false }
 # The toolkit's compiler, already in the graph under slint-build, named
 # so a ui-slint test can compile the views and fail on any warning: the
 # build prints a warning and goes on, and a binding loop it warns of "may
 # cause panic at runtime". Same exact pin as the toolkit; `spin_on` drives
 # its compile future, as slint-build does.
-i-slint-compiler = { version = "=1.18.1", default-features = false }
+i-slint-compiler = { version = "=1.19.1", default-features = false, features = ["std"] }
 spin_on = { version = "0.1", default-features = false }
 # Named to turn on `fontconfig-dlopen`, which `slint` does not
 # forward: the toolkit's font stack (fontique, always present) otherwise
@@ -317,13 +317,13 @@ spin_on = { version = "0.1", default-features = false }
 # views also call its font stack (`shared-fontique`, under their `desktop`
 # feature) to name the platform's monospaced family, which the toolkit's
 # `font-family` cannot ask for by its generic name.
-i-slint-common = { version = "=1.18.1", default-features = false, features = ["fontconfig-dlopen"] }
+i-slint-common = { version = "=1.19.1", default-features = false, features = ["fontconfig-dlopen"] }
 # Named to turn on `image-decoders`, which `slint` does not forward: the
 # views embed the window icon (a PNG), and without a decoder ui-slint
 # compiles only when a backend feature (desktop, android, or the testing
 # backend) brings one along. Every backend already enables it, so this
 # adds no crate to the graph. Same exact pin as the toolkit.
-i-slint-core = { version = "=1.18.1", default-features = false, features = ["image-decoders"] }
+i-slint-core = { version = "=1.19.1", default-features = false, features = ["image-decoders"] }
 # The local time zone the human client's list reads a message's time in
 # (design/2026-10-16-android-look.md section 5.2): on Android from the
 # platform's own tzdata, on the desktop from the system's. The toolkit

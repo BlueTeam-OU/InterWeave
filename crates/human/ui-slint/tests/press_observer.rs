@@ -26,6 +26,13 @@ use slint::{ComponentHandle as _, LogicalPosition};
 
 mod window {
     #![allow(missing_docs)]
+    // Slint 1.19 warns, as a deprecation, on a `slint!` with no
+    // `#[edition]` or one older than 1.19. The probe stands for the views,
+    // which build.rs compiles with no edition and so with 1.18's language
+    // behaviour. Raising both to 1.19 changes layout, Flickable, default
+    // geometry and states, so it is a migration of its own, not part of
+    // the toolkit bump.
+    #![allow(deprecated)]
     slint::slint! {
         export component Probe inherits Window {
             width: 300px;
@@ -93,6 +100,9 @@ fn touch(p: &Probe, phase: TouchPhase, x: f32, y: f32) {
             id: 0,
             position: i_slint_core::lengths::LogicalPoint::new(x, y),
             phase,
+            // No sample time: the runtime takes the current animation tick, as for a mouse event.
+            event_time: None,
+            history: i_slint_core::input::TouchHistory::default(),
         }));
 }
 
