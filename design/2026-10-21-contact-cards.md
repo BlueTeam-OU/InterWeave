@@ -743,8 +743,8 @@ one is chosen until it ends:
   snackbar has an Undo is disabled until it ends. So when the change
   ends first, each of its four ends below shows a snackbar of its own,
   which replaces the held Undo's snackbar (§6.2, one at a time). The
-  snackbar can also close first, and the change then ends with no snackbar
-  to replace. The snackbar closes at its 2 minutes (message-swipe §6:
+  snackbar can also close first, and the change then ends with no held
+  Undo's snackbar to replace. The snackbar closes at its 2 minutes (message-swipe §6:
   whatever focus does, it closes then), or by anything else that closes
   or replaces a snackbar on that page, such as a settle of a finished
   first identity's record that starts while the change runs
