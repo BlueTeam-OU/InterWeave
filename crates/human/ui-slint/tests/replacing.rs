@@ -1718,3 +1718,46 @@ fn key_replace_new_unknown_is_read_after_key_cannot_share_and_tab_passes_it() {
         "no stop of the block: {stops:?}"
     );
 }
+
+/// At 360 px in both directions, shown narrow and shown wide then
+/// narrowed, an identity's page whose key folder is unsafe (its whole
+/// path under the reason, one long word at its end) and the replace
+/// dialog of a lost key: nothing lies outside the window
+/// (`common::outside_the_window`). It passed before any change here.
+/// Mutation (as run): `PathField`'s `char-wrap` made `word-wrap`, 1
+/// element outside on the unsafe folder's page.
+#[test]
+fn the_key_block_and_the_replace_dialog_stay_inside_a_narrow_window() {
+    let folder = "/home/someone/.local/state/interweave/profiles/desk/\
+                  endpoint_keys_kept_for_the_release_working_group_identity";
+    for rtl in [false, true] {
+        for from in [360.0, 1000.0] {
+            let at = |what: &str| format!("{what} from {from}, rtl {rtl}");
+            let (mut view, mut model) = lost_b_at(
+                KeyProblem::DirUnsafe {
+                    folder: folder.to_owned(),
+                },
+                (from, 2000.0),
+            );
+            view.window().set_rtl(rtl);
+            common::set_size(view.window(), 360.0, 2000.0);
+            turn(&mut view, &mut model);
+            settle();
+            assert_eq!(
+                view.window().get_own_key_path(),
+                folder,
+                "control: the folder drawn"
+            );
+            common::assert_inside(view.window(), 360.0, &at("an unsafe key folder"));
+
+            let (mut view, mut model) = lost_b_at(KeyProblem::Missing, (from, 2000.0));
+            view.window().set_rtl(rtl);
+            common::set_size(view.window(), 360.0, 2000.0);
+            turn(&mut view, &mut model);
+            common::assert_inside(view.window(), 360.0, &at("a lost key's page"));
+            open_dialog(&mut view, &mut model, Some(3));
+            settle();
+            common::assert_inside(view.window(), 360.0, &at("the replace dialog"));
+        }
+    }
+}

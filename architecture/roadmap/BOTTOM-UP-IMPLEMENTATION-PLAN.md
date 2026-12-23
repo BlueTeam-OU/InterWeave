@@ -4854,10 +4854,16 @@ gate, by name, as not met on Linux and toolkit-limited, until the bump
 lands: **§8 item 10's held Add, Scan and Open or Paste an image "read
 as unavailable (AT-SPI)"; the focus table's row of a menu opened
 while a change awaits its answer, its Remove read "unavailable" by a
-screen reader on the desktop; and the focus table's row of a
+screen reader on the desktop; the focus table's row of a
 snackbar's Undo or Try again pressed while a change awaits its
-answer, its action read as unavailable over the desktop's AT-SPI**. These
-three are every row of the designs that names AT-SPI for this state;
+answer, its action read as unavailable over the desktop's AT-SPI; and
+the contact-cards design's §9 item 1 row of a snackbar's Undo reached
+while Make default, Turn off, Turn on or an Undo of one runs, its Undo
+read as unavailable by a screen reader on the desktop**. These four
+are every row of the designs that asks the desktop's screen reader,
+AT-SPI on Linux, for this state (the first three were the count as the
+ruling was written; the fourth came with the row itself, #962, which
+writes the Linux exception into it);
 the identity screens' disabled Continue is not among them, since the
 desktop client does not show those screens (the identity design
 records its desktop screen-reader check of R2's letter keys as
@@ -4865,9 +4871,17 @@ blocked on that). What
 tells the state meanwhile is not the same on every held control:
 Remove's label reads `RemoveWaiting`; the add page's held controls
 keep their own labels, and the page's `AddWaitingOther` line says the
-wait; a snackbar's held Undo or Try again has no words for it, being
-marked by dimming alone, so a screen reader is told nothing of that
-hold. A press on any of them is refused, which the case proves for
+wait; a snackbar's held Undo or Try again is given words by the
+designs in its accessible name, and none in visible text, where
+dimming alone marks it: add-a-peer's `SnackActionUnderWay` while its
+own change is under way and `SnackActionWaitingOther` while another
+change holds it, and contact-cards' `IdentityUndoWaiting` for its held
+Undo (#962; as the ruling was written the designs had no words for
+that hold). No build has those names yet: none of the three is in
+`crates/` on main (read 2026-12-22), and each design row records its
+view test as rust-ui-dev's to add, so until they are built a screen
+reader is still told nothing of that hold. A press on any of them is
+refused, which the case proves for
 the ones it reaches. The case pins what the adapter reports today
 (`tests/desktop-e2e/tests/human_app/peers_held.rs`,
 `read_usable_though_held`, 3ded55574 on rust-ui-dev's branch, not yet

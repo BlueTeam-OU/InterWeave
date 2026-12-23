@@ -93,10 +93,15 @@ fn pending(model: &mut UiModel, row: i64, to: &TransportIdentity, text: &str) {
 thread_local! {
     /// The view's monotonic clock, which [`elapse`] steps with Slint's.
     static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// Where that clock starts, taken once: the view never reads the wall
+    /// time, so a loaded host cannot age a snackbar past what a test
+    /// elapsed (`the_snackbar_closes_after_its_time` closed early under
+    /// the workspace suite when the clock was `Instant::now()` plus this).
+    static START: std::time::Instant = std::time::Instant::now();
 }
 
-/// Let `ms` pass for the view's timers and its monotonic clock alike: the
-/// real time, which a test that sleeps lets pass, and what was elapsed.
+/// Let `ms` pass for the view's timers and its monotonic clock alike:
+/// only what was elapsed, never the real time.
 fn elapse(ms: u64) {
     CLOCK.with(|c| c.set(c.get() + Duration::from_millis(ms)));
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
@@ -105,7 +110,7 @@ fn elapse(ms: u64) {
 fn view() -> View {
     i_slint_backend_testing::init_no_event_loop();
     let mut view = View::new(RuntimeHost::Embedded).expect("a window");
-    view.set_monotonic(|| std::time::Instant::now() + CLOCK.with(Cell::get));
+    view.set_monotonic(|| START.with(|start| *start) + CLOCK.with(Cell::get));
     view.window().show().expect("shown");
     view
 }
@@ -485,9 +490,92 @@ fn a_leaving_rows_space_closes_and_then_it_goes() {
     let rows = view.window().get_messages();
     assert_eq!(rows.row_count(), 2, "kept while its space closes");
     assert!(rows.row_data(0).expect("row").leaving);
-    std::thread::sleep(Duration::from_millis(200));
+    elapse(200);
     view.render(&model);
     assert_eq!(view.window().get_messages().row_count(), 1, "then gone");
+}
+
+/// What a screen reader can read of the page, as the toolkit's tree gives
+/// it: every element with a label, by that label.
+fn readable(view: &View) -> Vec<String> {
+    i_slint_backend_testing::ElementQuery::from_root(view.window())
+        .find_all()
+        .iter()
+        .filter_map(|e| e.accessible_label().map(|l| l.to_string()))
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// A row that leaves is out of the accessible tree from the render that
+/// removes it, while its space still closes (channel design 9e: gone at
+/// once; j270): read as last drawn, a cancelled post went on saying it
+/// was waiting for as long as the close ran, seconds on a loaded host. A
+/// Dismiss from the menu, which does not slide the row out first.
+#[test]
+fn a_leaving_message_is_not_read_while_its_space_closes() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    read(&mut model, 1, &alice, "first leaving");
+    read(&mut model, 2, &alice, "second");
+    open(&mut view, &mut model, &direct(&alice));
+    let label = view
+        .window()
+        .get_messages()
+        .row_data(0)
+        .expect("row")
+        .label
+        .to_string();
+    let said = |view: &View| {
+        readable(view)
+            .into_iter()
+            .filter(|l| l.contains("first leaving") || *l == label)
+            .collect::<Vec<_>>()
+    };
+    assert!(!said(&view).is_empty(), "control: read before it leaves");
+    choose(&view, text(UiText::Dismiss));
+    let _ = turn(&mut view, &mut model);
+    let rows = view.window().get_messages();
+    assert!(
+        rows.row_data(0).expect("row").leaving,
+        "control: still drawn, its space closing"
+    );
+    assert_eq!(said(&view), Vec::<String>::new(), "nothing of it is read");
+    assert_eq!(labelled(&view, "second").len(), 1, "the row below is");
+}
+
+/// The same for a conversation's row in the list, hidden from its header.
+#[test]
+fn a_leaving_conversation_is_not_read_while_its_space_closes() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (alice, bob) = (peer(), peer());
+    read(&mut model, 1, &alice, "a");
+    read(&mut model, 2, &bob, "b");
+    let _ = turn(&mut view, &mut model);
+    let rows = view.window().get_conversations();
+    let (title, other) = (
+        rows.row_data(0).expect("a row").title.to_string(),
+        rows.row_data(1).expect("a row").title.to_string(),
+    );
+    assert_eq!(labelled(&view, &title).len(), 1, "control: read before");
+    let key = model.conversations()[0].key.clone();
+    open(&mut view, &mut model, &key);
+    tab_to(&view, "more-options");
+    press_focused(&view);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(10));
+    assert_eq!(view.window().get_focus_id().as_str(), "hide-conversation");
+    press_focused(&view);
+    let _ = turn(&mut view, &mut model);
+    let rows = view.window().get_conversations();
+    assert!(
+        (0..rows.row_count()).any(|i| rows
+            .row_data(i)
+            .is_some_and(|r| r.leaving && r.title == title)),
+        "control: still drawn, its space closing"
+    );
+    assert!(labelled(&view, &title).is_empty(), "nothing of it is read");
+    assert_eq!(labelled(&view, &other).len(), 1, "the other row is");
 }
 
 #[test]
@@ -540,6 +628,10 @@ fn the_snackbar_closes_after_its_time() {
     // clock's first look.
     view.window().set_focus_id("".into());
     elapse(100);
+    // A second of real time between the poll that starts its span and the
+    // next, more than the 0.9 s left: the snackbar ages by what was
+    // elapsed alone, as on a loaded host.
+    std::thread::sleep(Duration::from_secs(1));
     elapse(5_000);
     let _ = turn(&mut view, &mut model);
     assert!(view.window().get_snack_shown(), "up for 6 s");
@@ -735,7 +827,7 @@ fn a_snackbar_made_after_coming_back_stays_up() {
     let _ = turn(&mut view, &mut model);
     let before = model.snackbar().expect("control: one up").id;
     // The dismissed row is held while its space closes; then it goes.
-    std::thread::sleep(Duration::from_millis(200));
+    elapse(200);
     view.render(&model);
     labelled(&view, text(UiText::BackToConversations))[0].invoke_accessible_default_action();
     view.select(direct(&alice));

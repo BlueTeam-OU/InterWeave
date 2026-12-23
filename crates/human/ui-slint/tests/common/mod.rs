@@ -108,45 +108,82 @@ pub(crate) fn ring_overdraws(window: &impl ElementRoot) -> Option<Vec<String>> {
 /// (the refusal screen's path, seen rendered in j83). A scroll area holds
 /// the control when the ring is among its descendants (each `FocusRing`
 /// sits beside its control), so an overlay drawn over another view's list
-/// is not judged by that list (#547 F2). `None` when no ring is shown, as
-/// for [`ring_overdraws`].
-pub(crate) fn ring_cut(window: &impl ElementRoot) -> Option<Vec<String>> {
+/// is not judged by that list (#547 F2). The window cuts a ring too: a
+/// control nearer its edge than the ring's reach draws a ring without its
+/// outer side (the Chats bar's ⋮ at 4 px, j332), reported as `"window"`.
+/// `None` when no ring is shown, as for [`ring_overdraws`].
+/// Mutation (as run): the Chats bar's `end-inset` back to 4px fails
+/// narrow.rs' Chats list, Chats menu, join page and viewfinder cases at
+/// the ⋮, its ring (303, 3)-(361, 61) in a 360 px window.
+pub(crate) fn ring_cut(
+    window: &(impl ElementRoot + slint::ComponentHandle),
+) -> Option<Vec<String>> {
+    Some(ring_cuts(window)?.into_iter().map(|c| c.said).collect())
+}
+
+/// One cut of the shown ring, as [`ring_cut`] reports it.
+pub(crate) struct Cut {
+    pub(crate) said: String,
+}
+
+/// [`ring_cut`]'s cuts.
+pub(crate) fn ring_cuts(window: &(impl ElementRoot + slint::ComponentHandle)) -> Option<Vec<Cut>> {
     let ring = Edges::of(&shown_ring(window)?);
+    let size = window
+        .window()
+        .size()
+        .to_logical(window.window().scale_factor());
+    let mut cut: Vec<Cut> = Vec::new();
+    // Half a pixel of slack, as `outside_the_window` gives: a layout's
+    // rounding, never a ring's reach.
+    if ring.left < -0.5
+        || ring.top < -0.5
+        || ring.right > size.width + 0.5
+        || ring.bottom > size.height + 0.5
+    {
+        cut.push(Cut {
+            said: format!(
+                "\"window\" (0, 0)-({}, {}) cuts the ring ({}, {})-({}, {})",
+                size.width, size.height, ring.left, ring.top, ring.right, ring.bottom,
+            ),
+        });
+    }
     let shown = |e: &ElementHandle| {
         e.type_name().as_deref() == Some("FocusRing") && e.computed_opacity() > 0.0
     };
-    let cut = ElementQuery::from_root(window)
-        .find_all()
-        .into_iter()
-        .filter(|e| e.type_name().as_deref() == Some("Flickable"))
-        .filter(|e| {
-            e.query_descendants()
-                .match_predicate(shown)
-                .find_first()
-                .is_some()
-        })
-        .filter_map(|e| {
-            let area = Edges::of(&e);
-            let inside = ring.left >= area.left
-                && ring.right <= area.right
-                && ring.top >= area.top
-                && ring.bottom <= area.bottom;
-            (!inside).then(|| {
-                format!(
-                    "{:?} ({}, {})-({}, {}) cuts the ring ({}, {})-({}, {})",
-                    e.id(),
-                    area.left,
-                    area.top,
-                    area.right,
-                    area.bottom,
-                    ring.left,
-                    ring.top,
-                    ring.right,
-                    ring.bottom,
-                )
+    cut.extend(
+        ElementQuery::from_root(window)
+            .find_all()
+            .into_iter()
+            .filter(|e| e.type_name().as_deref() == Some("Flickable"))
+            .filter(|e| {
+                e.query_descendants()
+                    .match_predicate(shown)
+                    .find_first()
+                    .is_some()
             })
-        })
-        .collect();
+            .filter_map(|e| {
+                let area = Edges::of(&e);
+                let inside = ring.left >= area.left
+                    && ring.right <= area.right
+                    && ring.top >= area.top
+                    && ring.bottom <= area.bottom;
+                (!inside).then(|| Cut {
+                    said: format!(
+                        "{:?} ({}, {})-({}, {}) cuts the ring ({}, {})-({}, {})",
+                        e.id(),
+                        area.left,
+                        area.top,
+                        area.right,
+                        area.bottom,
+                        ring.left,
+                        ring.top,
+                        ring.right,
+                        ring.bottom,
+                    ),
+                })
+            }),
+    );
     Some(cut)
 }
 
@@ -336,4 +373,151 @@ pub(crate) fn assert_tab_order_unmirrored(ltr: &TabWalk, rtl: &TabWalk, expected
             .unwrap_or_else(|| panic!("{stop:?} after position {at} of {line:?}"));
         at += found + 1;
     }
+}
+
+/// Every element of the window with a size lies inside it, in a narrow
+/// window: a `wrap: word-wrap` Text's implicit minimum width is its
+/// LONGEST WORD, and a peer's 52-character `PeerId` is one word, so a
+/// column holding such a Text widened past the window and cut its Name
+/// field and route lines at the right edge. The word-wrapped Texts take
+/// `min-width: 0px` (see `ui/app.slint`); a `char-wrap` Text keeps no
+/// lower bound of its own (i-slint-core 1.18 `items/text.rs`). The only
+/// elements excused are what is drawn nowhere (opacity 0, a resting focus
+/// ring), and the 1 px screen-reader points named below.
+/// Mutation: remove the contact page's route title's `min-width: 0px`
+/// (its `DirectTitle` holds the whole `PeerId`) and cards.rs'
+/// `the_contact_page_stays_inside_a_narrow_window` fails.
+pub(crate) fn outside_the_window(root: &impl ElementRoot, width: f32) -> Vec<String> {
+    let mut offenders = Vec::new();
+    for e in ElementQuery::from_root(root).find_all() {
+        let edges = Edges::of(&e);
+        if e.size().width <= 0.0 || e.size().height <= 0.0 {
+            continue;
+        }
+        // Drawn nowhere: a focus ring while focus is not the keyboard's
+        // (`FocusRing`'s opacity). Its 5 px reach past a control near the
+        // window's edge is a placement question, not a column laid out
+        // too wide, and is not judged here: `ring_cut` judges the ring
+        // shown, against the window and every scroll area.
+        if e.computed_opacity() <= 0.0 {
+            continue;
+        }
+        // The two live-region Texts and the message list's heading sit in
+        // a 1 px clipped Rectangle: deliberately a point, drawn nowhere
+        // and kept in the accessibility tree for a screen reader
+        // (`ui/app.slint`, `announce-a`, `messages-heading-text`).
+        if e.id().is_some_and(|id| {
+            id.ends_with("::announce-a")
+                || id.ends_with("::announce-b")
+                || id.ends_with("::messages-heading-text")
+        }) {
+            continue;
+        }
+        if edges.left < -0.5 || edges.right > width + 0.5 {
+            offenders.push(format!(
+                "{} id {:?} label {:?}: left {} right {} (window {width})",
+                e.type_name().unwrap_or_default(),
+                e.id(),
+                e.accessible_label(),
+                edges.left,
+                edges.right,
+            ));
+        }
+    }
+    offenders
+}
+
+/// Sizes the window `width` wide and 900 tall, and lays it out again.
+pub(crate) fn set_width(root: &impl slint::ComponentHandle, width: f32) {
+    set_size(root, width, 900.0);
+}
+
+/// Sizes the window, and lays it out again. A page checked whole wants a
+/// window taller than it: the testing tree leaves out what a Flickable
+/// clips, so what is scrolled out of view is checked by no one.
+pub(crate) fn set_size(root: &impl slint::ComponentHandle, width: f32, height: f32) {
+    root.window()
+        .set_size(slint::LogicalSize::new(width, height));
+    slint::platform::update_timers_and_animations();
+}
+
+/// Tabs through the surface shown and, at each stop that draws a ring,
+/// the ring is whole: inside the window and every scroll area holding it
+/// (`ring_cut`). The walk ends when the ring is back where its first one
+/// was, or after `STOPS` Tabs, and fails when no stop drew a ring, so a
+/// surface Tab cannot reach is never passed unwalked. Tab presses only:
+/// nothing is activated.
+/// A stop Tab scrolls to is judged as any other: Slint's own reveal
+/// leaves it flush with the scroll's edge, and the client gives it the
+/// ring's reach of room (`Reveal.room`, j334).
+/// Mutations (as run): the identity page's scroll content without its
+/// `ring-reach` padding fails narrow.rs' identity pages at a side, and
+/// without its top and bottom padding fails R2's first grid row at the
+/// scroll's top (j334); `Reveal.room` returning its `at` unchanged failed
+/// five narrow cases when j334 landed, four in the conversation's list at
+/// 560 px tall and R2's page, and the four list walks added since
+/// (narrow.rs `scrolled_whole`: Chats, Trust, Peers, Contacts) rest on it
+/// too, each recording its own mutation.
+pub(crate) fn assert_rings_whole(root: &(impl ElementRoot + slint::ComponentHandle), what: &str) {
+    walk_rings(root, what, slint::platform::Key::Tab);
+}
+
+/// [`assert_rings_whole`] walked with Shift+Tab: a scroll Tab moves up
+/// shows each stop flush with its top, where a forward walk meets only
+/// the first stop as it wraps round.
+pub(crate) fn assert_rings_whole_backward(
+    root: &(impl ElementRoot + slint::ComponentHandle),
+    what: &str,
+) {
+    walk_rings(
+        root,
+        &format!("{what}, Shift+Tab"),
+        slint::platform::Key::Backtab,
+    );
+}
+
+fn walk_rings(
+    root: &(impl ElementRoot + slint::ComponentHandle),
+    what: &str,
+    key: slint::platform::Key,
+) {
+    const STOPS: usize = 48;
+    let tab: slint::SharedString = key.into();
+    let mut first = None;
+    let mut rings = 0;
+    for _ in 0..STOPS {
+        root.window()
+            .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: tab.clone() });
+        root.window()
+            .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: tab.clone() });
+        slint::platform::update_timers_and_animations();
+        let Some(ring) = shown_ring(root) else {
+            continue;
+        };
+        let ring = Edges::of(&ring);
+        let at = (ring.left, ring.top, ring.right, ring.bottom);
+        if first == Some(at) {
+            break;
+        }
+        first.get_or_insert(at);
+        rings += 1;
+        let cut: Vec<String> = ring_cuts(root)
+            .expect("the ring found above")
+            .into_iter()
+            .map(|c| c.said)
+            .collect();
+        assert!(cut.is_empty(), "{what}, Tab stop {rings}: {cut:#?}");
+    }
+    assert!(rings > 0, "{what}: no Tab stop drew a ring");
+}
+
+/// Fails naming every element [`outside_the_window`] finds.
+pub(crate) fn assert_inside(root: &impl ElementRoot, width: f32, what: &str) {
+    let offenders = outside_the_window(root, width);
+    assert!(
+        offenders.is_empty(),
+        "{what} at {width}: {} outside:\n{}",
+        offenders.len(),
+        offenders.join("\n")
+    );
 }

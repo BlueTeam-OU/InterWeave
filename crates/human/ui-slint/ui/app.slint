@@ -900,16 +900,40 @@ export { Layers } from "identities.slint";
 global Reveal {
     // The scroll that shows an item from its top: the item's top `y`
     // within the list's view, `h` its height, a view `view` tall over
-    // content `content` tall at scroll `at` (a negative y). Unchanged for
-    // an item that fits the view, which the toolkit reveals. Focus that
-    // came by TAB (`keyed`) is shown from the item's top even when part of
-    // the item is in view, since the person reads on from there; a press
+    // content `content` tall at scroll `at` (a negative y). An item that
+    // fits the view is the toolkit's to reveal, unchanged here when
+    // pressed and given its ring's room when reached by TAB (`room`). A
+    // taller one reached by TAB (`keyed`) is shown from its top even when
+    // part of it is in view, since the person reads on from there; a press
     // on the part in view leaves the list where it is, so the item does
     // not move from under the finger
     // (`tab_onto_a_tall_message_in_view_in_part_shows_its_top`).
     public pure function tall(at: length, y: length, h: length, view: length, content: length, keyed: bool) -> length {
-        if (h <= view || (!keyed && y < view && y + h > 0px)) { return at; }
+        if (h <= view) { return keyed ? Reveal.room(at, y, h, view, content) : at; }
+        if (!keyed && y < view && y + h > 0px) { return at; }
         max(min(0px, view - content), min(0px, at - y))
+    }
+    // The scroll that shows an item with its ring's reach of room on
+    // either side, from the same `at`, `y`, `h`, `view` and `content`
+    // as `tall`; unchanged for one that has it. The toolkit's own reveal,
+    // which runs after the item's focus-gained, stops at the item's edge,
+    // where the scroll cut its ring by the reach (j334). Called before
+    // that reveal, from focus-gained, it leaves the toolkit nothing to
+    // do; called after it, from a `changed has-focus`, it moves the item
+    // the reach further. Where both sides cannot have it, the top does,
+    // where the item is read from; the scroll's ends bound it, so the
+    // content's padding gives the first and the last item theirs.
+    // narrow.rs walks the surfaces it fills at 900 and 560 px tall, and
+    // the Chats, Trust, Peers and Contacts lists filled past 560 px with
+    // Tab and with Shift+Tab (`scrolled_whole`). Not walked past their
+    // height: a contact's page, the own card and Your identities in the
+    // same scroll as Contacts, and the Peers add page. The identity
+    // switcher's sheet (identities.slint) and the reader's list do not
+    // call it.
+    public pure function room(at: length, y: length, h: length, view: length, content: length) -> length {
+        let low = max(min(0px, view - content), at - max(0px, y + h + FocusMode.ring-reach - view));
+        let top = y + low - at;
+        top < FocusMode.ring-reach ? min(0px, low - top + FocusMode.ring-reach) : low
     }
 }
 
@@ -2268,7 +2292,11 @@ component Avatar inherits Rectangle {
     background: hue == 1 ? Palette.avatar-amber : hue == 2 ? Palette.avatar-navy : Palette.avatar-teal;
     Text {
         text: root.letters;
-        font-size: Type.label-large;
+        // Label large up to 40 % of the circle, which keeps its size at
+        // any font size (android look section 5.1): uncapped, at 200 % the
+        // ink passed the bar's 36 px circle, at 300 % it ran into the
+        // title. tests/avatar_large_text.rs holds the ink inside the circle.
+        font-size: min(Type.label-large, root.size * 0.4);
         font-weight: 500;
         color: hue == 1 ? Palette.on-avatar-amber : hue == 2 ? Palette.on-avatar-navy : Palette.on-avatar-teal;
         horizontal-alignment: center;
@@ -2637,6 +2665,7 @@ component NoticeCard inherits Rectangle {
         spacing: 8px;
         Text {
             text: root.message;
+            min-width: 0px;
             color: Palette.notice-text;
             wrap: word-wrap;
             min-height: self.preferred-height;
@@ -2749,7 +2778,12 @@ component IdentityStop inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
+        root.gained();
     }
+    // Focus arrived, before the toolkit scrolls the stop into view:
+    // where its scroll gives its ring room (`Reveal.room`).
+    // `focus-taken` comes of a change handler, after that scroll.
+    callback gained();
     in property <string> label;
     in property <bool> enabled-action: true;
     in property <length> radius: 4px;
@@ -2853,9 +2887,22 @@ component IdentityScreen inherits FocusScope {
     // The page's area ends 12 px above the snackbar while it shows; when
     // Copy PeerId, at `top` and `height` in the window, would then sit
     // past either end, the area scrolls just far enough to show it whole.
+    // A stop in the page's scroll took focus with its ring drawn: at
+    // `top` and `height` in the window, it is shown with its ring's
+    // reach of room, before the toolkit's own reveal (`Reveal.room`). A
+    // press leaves the page where it is, as the conversation's list does.
+    function ring-room(top: length, height: length) {
+        if (!FocusMode.keyboard) { return; }
+        page-flick.content-y = Reveal.room(page-flick.content-y, top - page-flick.absolute-position.y,
+            height, page-flick.height, page-flick.content-height);
+    }
+    // Copy is kept in view with its ring when the ring is drawn (Copy
+    // reached by TAB holds focus), so the area scrolls just far enough
+    // for both (j334); pressed, for the button alone.
     function keep-in-view(top: length, height: length) {
-        let below = top + height - (page-flick.absolute-position.y + page-flick.height);
-        let above = page-flick.absolute-position.y - top;
+        let room = FocusMode.keyboard ? FocusMode.ring-reach : 0px;
+        let below = top + height - (page-flick.absolute-position.y + page-flick.height - room);
+        let above = page-flick.absolute-position.y + room - top;
         if (below > 0) {
             page-flick.content-y = max(page-flick.height - page-flick.content-height, page-flick.content-y - below);
         } else if (above > 0) {
@@ -3671,10 +3718,30 @@ component IdentityScreen inherits FocusScope {
             }
         }
         }
+        // The page's scroll reaches a ring's reach past its place on every
+        // side -- the layout's 16 px at the sides, its 12 px gaps above
+        // and below -- and pads its content back by as much: what it
+        // shows at rest is where it was, and a ring at any edge, the first
+        // stop's at the top included, is drawn whole rather than clipped
+        // by the scroll (j332 and j334, as the refusal screen in j83).
+        // Not below while `PeerIdCopied` shows: the area then ends 12 px
+        // above the snackbar and covers nothing of the gap (section 5,
+        // peer_id_copied.rs), and keep-in-view gives Copy its room.
+        Rectangle {
+        vertical-stretch: 1;
+        // As tall as its content asks, less the padding that overhangs,
+        // as the scroll in the layout was: a plain Rectangle asks
+        // nothing, and the picker below then took half the scroll's
+        // height (trace.rs' held-check cases).
+        preferred-height: content.preferred-height - 2 * FocusMode.ring-reach;
         page-flick := Flickable {
-            vertical-stretch: 1;
+            x: -FocusMode.ring-reach;
+            y: -FocusMode.ring-reach;
+            width: parent.width + 2 * FocusMode.ring-reach;
+            height: parent.height + (root.copied == "" ? 2 : 1) * FocusMode.ring-reach;
             content-height: content.preferred-height;
             content := VerticalLayout {
+                padding: FocusMode.ring-reach;
                 spacing: 12px;
                 alignment: start;
                 // A stop, so focus can go to it when it appears (section 8).
@@ -3698,7 +3765,7 @@ component IdentityScreen inherits FocusScope {
                                     self.absolute-position, self.width, self.height);
                             }
                             focus-wanted: root.want-seg == 0 && root.want-idx == root.banner-idx();
-                            focused(k) => { root.took(k, 0, root.banner-idx()); }
+                            focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 0, root.banner-idx()); }
                         }
                         // The PeerId the notice names, in full, text only:
                         // no stop and no Copy (section 5).
@@ -3733,7 +3800,7 @@ component IdentityScreen inherits FocusScope {
                                 }
                                 focus-wanted: root.want-seg == 0 && root.want-idx == root.notice-action-idx();
                                 pressed => { root.typing = false; root.notice-action(); }
-                                focused(k) => { root.took(k, 0, root.notice-action-idx()); }
+                                focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 0, root.notice-action-idx()); }
                             }
                         }
                         // `ConnectStarting` under `IdRestoreOther`'s held
@@ -3774,7 +3841,7 @@ component IdentityScreen inherits FocusScope {
                             self.absolute-position, self.width, self.height);
                     }
                     focus-wanted: root.want-seg == 0 && root.want-idx == root.question-idx();
-                    focused(k) => { root.took(k, 0, root.question-idx()); }
+                    focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 0, root.question-idx()); }
                 }
                 // Under the question, text with no stop (section 3.3).
                 if root.page.question-note != "": Text {
@@ -3897,7 +3964,7 @@ component IdentityScreen inherits FocusScope {
                             // (section 5); it keeps its stop.
                             enabled-action: root.page.waiting == "";
                             pressed => { root.typing = false; root.copy(root.page.peer-id); }
-                            focused(k) => { root.took(k, 0, root.copy-idx()); }
+                            focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 0, root.copy-idx()); }
                             // The snackbar shrinks the area above it: Copy
                             // stays in view (section 5).
                             property <bool> snack: root.copied != "";
@@ -3946,7 +4013,7 @@ component IdentityScreen inherits FocusScope {
                     }
                     focus-wanted: root.want-seg == 1;
                     pressed => { root.mode(false); root.review(true); }
-                    focused(k) => { root.took(k, 1, 0); }
+                    focused(k) => { root.ring-room(self.absolute-position.y, self.height); root.took(k, 1, 0); }
                 }
                 // R2's phrase so far: four columns of six (section 4.4).
                 if root.page.grid.length > 0 && !root.large-text: GridLayout {
@@ -3972,6 +4039,7 @@ component IdentityScreen inherits FocusScope {
                         // A position chosen returns typing (section 8);
                         // the page that shows it moves focus to the keypad.
                         pressed => { root.mode(true); root.slot(i); }
+                        gained => { root.ring-room(self.absolute-position.y, self.height); }
                         focus-taken => { root.took("identity-slot:" + i, 1, i); }
                         // Held, the position and its word dim together, as
                         // a disabled key's; the ring does not (section 8).
@@ -4005,6 +4073,7 @@ component IdentityScreen inherits FocusScope {
                     }
                 }
             }
+        }
         }
         // The picker (section 4): position, letters, suggestions, keypad.
         if root.page.picker: VerticalLayout {
@@ -4357,58 +4426,78 @@ component IdentityScreen inherits FocusScope {
                 }
             }
             }
-            list-flick := Flickable {
+            // As the page's scroll, the list's reaches a ring's reach past
+            // its place on every side and pads its rows back by as much
+            // (j334).
+            Rectangle {
                 vertical-stretch: 1;
-                content-height: list.preferred-height;
-                list := VerticalLayout {
-                    spacing: 4px;
-                    alignment: start;
-                    for slot[i] in root.page.grid: IdentityStop {
-                        // Above its neighbours while focused: they sit 4 px
-                        // away and draw their borders over its ring's 5 px.
-                        z: self.has-focus ? 1 : 0;
-                        min-height: max(48px, row-word.preferred-height + 16px);
-                        label: slot.number + (slot.word != "" ? " " + slot.word : "");
-                        focus-seq: root.focus-seq;
-                        property <int> arrow: root.arrow-seq;
-                        changed arrow => { root.source(1, i, 1, 2, self.absolute-position, self.width, self.height); }
-                        property <int> probe: root.probe-seq;
-                        changed probe => {
-                            root.offer(1, i, 1, 2, self.absolute-position.y + self.height / 2 >= list-flick.absolute-position.y && self.absolute-position.y + self.height / 2 <= list-flick.absolute-position.y + list-flick.height,
-                                self.absolute-position, self.width, self.height);
-                        }
-                        focus-wanted: root.want-seg == 1 && root.want-idx == i;
-                        pressed => {
-                            root.typing = false;
-                            root.row-chosen = true;
-                            root.slot(i);
-                        }
-                        focus-taken => { root.took("identity-slot:" + i, 1, i); }
-                        Rectangle {
-                            border-width: slot.current ? 2px : 1px;
-                            border-color: slot.current ? Palette.primary : Palette.outline;
-                            border-radius: 4px;
-                        }
-                        // The words stay left to right in RTL (section 4).
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            spacing: 12px;
-                            alignment: start;
-                            Text {
-                                text: slot.number;
-                                min-width: 2.5rem;
-                                font-size: Type.body-medium;
-                                color: Palette.on-surface-variant;
-                                vertical-alignment: center;
-                                accessible-role: none;
+                preferred-height: list.preferred-height - 2 * FocusMode.ring-reach;
+                list-flick := Flickable {
+                    x: -FocusMode.ring-reach;
+                    y: -FocusMode.ring-reach;
+                    width: parent.width + 2 * FocusMode.ring-reach;
+                    height: parent.height + 2 * FocusMode.ring-reach;
+                    content-height: list.preferred-height;
+                    list := VerticalLayout {
+                        padding: FocusMode.ring-reach;
+                        spacing: 4px;
+                        alignment: start;
+                        for slot[i] in root.page.grid: IdentityStop {
+                            // Above its neighbours while focused: they sit 4 px
+                            // away and draw their borders over its ring's 5 px.
+                            z: self.has-focus ? 1 : 0;
+                            min-height: max(48px, row-word.preferred-height + 16px);
+                            label: slot.number + (slot.word != "" ? " " + slot.word : "");
+                            focus-seq: root.focus-seq;
+                            property <int> arrow: root.arrow-seq;
+                            changed arrow => { root.source(1, i, 1, 2, self.absolute-position, self.width, self.height); }
+                            property <int> probe: root.probe-seq;
+                            changed probe => {
+                                root.offer(1, i, 1, 2, self.absolute-position.y + self.height / 2 >= list-flick.absolute-position.y && self.absolute-position.y + self.height / 2 <= list-flick.absolute-position.y + list-flick.height,
+                                    self.absolute-position, self.width, self.height);
                             }
-                            row-word := Text {
-                                text: slot.word;
-                                font-size: Type.body-large;
-                                color: Palette.on-surface;
-                                vertical-alignment: center;
-                                accessible-role: none;
+                            focus-wanted: root.want-seg == 1 && root.want-idx == i;
+                            pressed => {
+                                root.typing = false;
+                                root.row-chosen = true;
+                                root.slot(i);
+                            }
+                            // As `ring-room`, in the list's scroll, which only
+                            // what the list holds can name.
+                            gained => {
+                                if (FocusMode.keyboard) {
+                                    list-flick.content-y = Reveal.room(list-flick.content-y,
+                                        self.absolute-position.y - list-flick.absolute-position.y,
+                                        self.height, list-flick.height, list-flick.content-height);
+                                }
+                            }
+                            focus-taken => { root.took("identity-slot:" + i, 1, i); }
+                            Rectangle {
+                                border-width: slot.current ? 2px : 1px;
+                                border-color: slot.current ? Palette.primary : Palette.outline;
+                                border-radius: 4px;
+                            }
+                            // The words stay left to right in RTL (section 4).
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 12px;
+                                alignment: start;
+                                Text {
+                                    text: slot.number;
+                                    min-width: 2.5rem;
+                                    font-size: Type.body-medium;
+                                    color: Palette.on-surface-variant;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
+                                row-word := Text {
+                                    text: slot.word;
+                                    font-size: Type.body-large;
+                                    color: Palette.on-surface;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
                             }
                         }
                     }
@@ -4465,6 +4554,7 @@ component IdentityScreen inherits FocusScope {
                     }
                     Text {
                         text: item;
+                        min-width: 0px;
                         font-size: Type.body-medium;
                         color: Palette.on-surface;
                         wrap: word-wrap;
@@ -4554,6 +4644,10 @@ component NameField inherits VerticalLayout {
     in property <bool> inert;
     callback focused(string);
     callback accepted();
+    // The box its ring is drawn around, in the window: what a scroll
+    // holding the field gives the ring's room (`Reveal.room`).
+    out property <length> ring-top: box.absolute-position.y;
+    out property <length> ring-height: box.height;
     changed focus-seq => {
         if (root.focus-wanted) { input.focus(); }
     }
@@ -4843,6 +4937,9 @@ component PathField {
         if (root.focus-wanted) { input.focus(); }
     }
     callback focused(string);
+    // As NameField's.
+    out property <length> ring-top: box.absolute-position.y;
+    out property <length> ring-height: box.height;
     VerticalLayout {
         spacing: FocusMode.ring-reach;
         Text {
@@ -7534,29 +7631,34 @@ export component AppWindow inherits Window {
                 // direction; a right-to-left window mirrors the places.
                 chats-bar := Rectangle {
                     property <bool> has-switch: root.id-switch.shown;
+                    // The ⋮'s room from the window's edge: its focus
+                    // ring's reach, so a keyboard-focused ring is drawn
+                    // whole (it was 4 px, and the ring lost its outer
+                    // 1 px at the window, j332).
+                    property <length> end-inset: FocusMode.ring-reach;
                     // The title on one line, and its longest word.
                     out property <length> title-whole: title-measure.preferred-width;
                     out property <length> title-word: title-measure.min-width;
                     out property <bool> two-rows: self.has-switch
-                        && 16px + self.title-whole + 8px + chats-switch.least-any + 8px + 48px + 4px > self.width;
+                        && 16px + self.title-whole + 8px + chats-switch.least-any + 8px + 48px + self.end-inset > self.width;
                     // The switch: as wide as its name asks, within what the
                     // row leaves it, never below its own minimum.
-                    property <length> switch-room: self.two-rows ? self.width - 8px - 8px - 48px - 4px
-                        : self.width - 16px - self.title-whole - 8px - 8px - 48px - 4px;
+                    property <length> switch-room: self.two-rows ? self.width - 8px - 8px - 48px - self.end-inset
+                        : self.width - 16px - self.title-whole - 8px - 8px - 48px - self.end-inset;
                     property <length> switch-w: max(chats-switch.min-width, min(chats-switch.preferred-width, self.switch-room));
                     property <length> switch-h: max(48px, chats-switch.preferred-height);
                     // The title and the network line under it: the whole
                     // width on the first of two rows, what the controls
                     // leave on one.
                     property <length> block-w: self.two-rows ? self.width - 32px
-                        : self.width - 16px - 8px - 48px - 4px - (self.has-switch ? self.switch-w + 8px : 0px);
+                        : self.width - 16px - 8px - 48px - self.end-inset - (self.has-switch ? self.switch-w + 8px : 0px);
                     property <length> block-h: title-block.preferred-height;
                     property <length> row1-h: self.two-rows ? max(64px, self.block-h + 16px)
                         : max(64px, self.block-h, self.switch-h);
                     property <length> row2-h: self.two-rows ? max(56px, self.switch-h + 8px) : 0px;
                     // Each place as left to right; `place` mirrors it.
                     property <length> switch-x: self.two-rows ? 8px
-                        : self.width - 4px - 48px - 8px - self.switch-w;
+                        : self.width - self.end-inset - 48px - 8px - self.switch-w;
                     property <length> controls-y: self.two-rows ? self.row1-h : 0px;
                     property <length> controls-h: self.two-rows ? self.row2-h : self.row1-h;
                     // Where the switcher and the app's options menu hang:
@@ -7670,7 +7772,7 @@ export component AppWindow inherits Window {
                         keyboard-mode(on) => { FocusMode.keyboard = on; }
                     }
                     IconButton {
-                        x: chats-bar.place(chats-bar.width - 4px - 48px, 48px);
+                        x: chats-bar.place(chats-bar.width - chats-bar.end-inset - 48px, 48px);
                         y: chats-bar.controls-y + (chats-bar.controls-h - 48px) / 2;
                         glyph: Glyph.more;
                         label: root.app-options-label;
@@ -7753,11 +7855,24 @@ export component AppWindow inherits Window {
                 // Any number of conversations: the list scrolls rather than
                 // raising the window's minimum height past the screen. A row
                 // keyboard focus reaches is brought into view by the toolkit,
-                // which reveals an item when it takes focus.
-                Flickable {
+                // which reveals an item when it takes focus, flush with the
+                // list's edge; a stop Tab reaches is first given its ring's
+                // reach of room (`ring-room`), the column's padding giving
+                // the first and the last row theirs (j334's rule, narrow.rs
+                // `the_chats_list_keeps_a_rings_room_where_tab_scrolls_it`).
+                chats-flick := Flickable {
                     vertical-stretch: 1;
                     content-height: conversations-column.preferred-height;
                     interactive: !root.swipe-tracking;
+                    // A stop in the list took focus, at `top` and `height` in
+                    // the window: with its ring drawn it is shown with the
+                    // ring's reach of room (`Reveal.room`); a press leaves the
+                    // list where it is.
+                    function ring-room(top: length, height: length) {
+                        if (!FocusMode.keyboard) { return; }
+                        self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
+                            height, self.height, self.content-height);
+                    }
                 conversations-column := VerticalLayout {
                     width: parent.width;
                     // Room for a row's focus ring, which the list would clip.
@@ -7765,11 +7880,20 @@ export component AppWindow inherits Window {
                     alignment: start;
                 for row[index] in root.conversations: conversation := FocusScope {
                     focus-on-click: false;
+                    // A leaving row is out of the accessible tree from the
+                    // render that removes it, its space still closing: the
+                    // toolkit hides what is not visible from a screen reader
+                    // and the role cannot change (j270,
+                    // `a_leaving_conversation_is_not_read_while_its_space_closes`).
+                    // Its drawing goes in that render too: an empty gap
+                    // closes, where the row was once clipped as it shrank.
+                    visible: !row.leaving;
                     // Above the rows after it while focused: they sit with no
                     // gap and paint opaque fills over the ring's lower 5 px.
                     z: self.has-focus ? 1 : 0;
                     focus-gained(reason) => {
                         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
+                        chats-flick.ring-room(self.absolute-position.y, self.height);
                     }
                     property <string> swipe-key: "c:" + row.handle;
                     // A selection is drawn only beside its open conversation: on
@@ -8006,7 +8130,7 @@ export component AppWindow inherits Window {
                     focus-key: "rows-not-shown";
                     focus-seq: root.focus-seq;
                     focus-wanted: root.focus-target == "rows-not-shown";
-                    focused(k) => { root.focus-id = k; }
+                    focused(k) => { chats-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                 }
                 }
                 }
@@ -8319,9 +8443,15 @@ export component AppWindow inherits Window {
                     accessible-role: text;
                     accessible-label: Drawn.spoken(self.text);
                 }
-                Flickable {
+                trusted-flick := Flickable {
                     vertical-stretch: 1;
                     content-height: trusted-column.preferred-height;
+                    // As the Chats list's (`chats-flick`).
+                    function ring-room(top: length, height: length) {
+                        if (!FocusMode.keyboard) { return; }
+                        self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
+                            height, self.height, self.content-height);
+                    }
                 trusted-column := VerticalLayout {
                     width: parent.width;
                     spacing: 6px;
@@ -8359,7 +8489,10 @@ export component AppWindow inherits Window {
                                 accessible-label: Drawn.spoken(row.peer);
                                 accessible-value: self.text;
                                 changed has-focus => {
-                                    if (self.has-focus) { root.focus-id = "peer:" + row.handle; }
+                                    if (self.has-focus) {
+                                        trusted-flick.ring-room(peer-box.absolute-position.y, peer-box.height);
+                                        root.focus-id = "peer:" + row.handle;
+                                    }
                                 }
                             }
                             FocusRing {
@@ -8383,7 +8516,7 @@ export component AppWindow inherits Window {
                         focus-seq: root.focus-seq;
                         focus-wanted: root.focus-target == "remove:" + row.handle;
                         pressed => { root.trust-remove(row.handle); }
-                        focused(k) => { root.focus-id = k; }
+                        focused(k) => { trusted-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                     }
                 }
                 }
@@ -8470,9 +8603,15 @@ export component AppWindow inherits Window {
                         }
                     }
                     }
-                    Flickable {
+                    peers-flick := Flickable {
                         vertical-stretch: 1;
                         content-height: peers-column.preferred-height;
+                        // As the Chats list's (`chats-flick`).
+                        function ring-room(top: length, height: length) {
+                            if (!FocusMode.keyboard) { return; }
+                            self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
+                                height, self.height, self.content-height);
+                        }
                     peers-column := VerticalLayout {
                         width: parent.width;
                         // Room for a control's focus ring, which the list would clip.
@@ -8492,7 +8631,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "show-my-address";
                                 pressed => { root.peers-open-show(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         // Show (section 5.4): the warning before anything else,
@@ -8503,7 +8642,7 @@ export component AppWindow inherits Window {
                             focus-key: "show-warning";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "show-warning";
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         // The code: dark on white with its quiet zone in both
                         // themes, never themed, at least 240 px a side and not
@@ -8565,7 +8704,7 @@ export component AppWindow inherits Window {
                                     peers-copy.copy();
                                     peers-copy.clear-selection();
                                 }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         // The PeerId alone, for the other person to compare at
@@ -8594,7 +8733,7 @@ export component AppWindow inherits Window {
                                     peers-copy.copy();
                                     peers-copy.clear-selection();
                                 }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         // No address another device can reach: what, and what
@@ -8619,7 +8758,7 @@ export component AppWindow inherits Window {
                             focus-key: "show-problem";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "show-problem";
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.peers-show-open && root.show-problem != "" && root.show-problem-retry: HorizontalLayout {
                             alignment: start;
@@ -8628,7 +8767,7 @@ export component AppWindow inherits Window {
                                 target: 48px;
                                 focus-key: "show-retry";
                                 pressed => { root.peers-show-again(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         // The list unreadable (section 5.7): its line and, where a
@@ -8640,7 +8779,7 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "peers-problem";
                             focus-pending: root.pending("peers-problem");
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.peers-list-shown && root.peers-problem != "" && root.peers-problem-retry: HorizontalLayout {
                             alignment: start;
@@ -8649,7 +8788,7 @@ export component AppWindow inherits Window {
                                 target: 48px;
                                 focus-key: "peers-retry";
                                 pressed => { root.peers-read-again(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         if root.peers-list-shown && root.peers-list-read: HorizontalLayout {
@@ -8663,7 +8802,7 @@ export component AppWindow inherits Window {
                                 focus-wanted: root.focus-target == "add-address";
                                 focus-pending: root.pending("add-address");
                                 pressed => { root.peers-open-add(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         // At the bound, or with the list off: why Add an address
@@ -8674,7 +8813,7 @@ export component AppWindow inherits Window {
                             focus-key: "add-address-note";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "add-address-note";
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.peers-list-shown && root.peers-list-read && root.peers-trust-line != "": FocusNote {
                             text: root.peers-trust-line;
@@ -8682,7 +8821,7 @@ export component AppWindow inherits Window {
                             focus-key: "trust-line";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "trust-line";
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.peers-list-shown && root.peers-list-read && root.peers-trust-line != "" && root.peers-trust-retry: HorizontalLayout {
                             alignment: start;
@@ -8693,7 +8832,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "trust-retry";
                                 pressed => { root.peers-trust-read-again(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         if root.peers-list-shown && root.peers-list-read && root.peers-trust-line == "": Text {
@@ -8726,6 +8865,7 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     focus-gained(reason) => {
                                         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
+                                        peers-flick.ring-room(self.absolute-position.y, self.height);
                                     }
                                     property <int> focus-seq: root.focus-seq;
                                     changed focus-seq => {
@@ -8836,7 +8976,7 @@ export component AppWindow inherits Window {
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "row-trust:" + row.handle;
                                         pressed => { root.row-trust(row.handle); }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                                 VerticalLayout {
@@ -8851,7 +8991,7 @@ export component AppWindow inherits Window {
                                         pressed => {
                                             root.peer-menu = root.peer-menu == row.handle ? -1 : row.handle;
                                         }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                             }
@@ -8878,7 +9018,7 @@ export component AppWindow inherits Window {
                                         root.focus-target = "row-menu:" + row.handle;
                                         root.focus-seq += 1;
                                     }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 // Held while any address change awaits its
                                 // answer: read as RemoveWaiting, a press
@@ -8907,7 +9047,7 @@ export component AppWindow inherits Window {
                                         root.focus-target = "row-menu:" + row.handle;
                                         root.focus-seq += 1;
                                     }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 if !row.removable: Text {
                                     text: root.not-removable-label;
@@ -8965,7 +9105,10 @@ export component AppWindow inherits Window {
                                     root.address-edited(self.text);
                                 }
                                 changed has-focus => {
-                                    if (self.has-focus) { root.focus-id = "address-field"; }
+                                    if (self.has-focus) {
+                                        peers-flick.ring-room(address-box.absolute-position.y, address-box.height);
+                                        root.focus-id = "address-field";
+                                    }
                                 }
                                 property <int> focus-seq: root.focus-seq;
                                 changed focus-seq => {
@@ -9027,7 +9170,7 @@ export component AppWindow inherits Window {
                                 focus-wanted: root.focus-target == "scan-code";
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-scan(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.scan-images: ActionButton {
                                 text: root.open-image-label;
@@ -9037,7 +9180,7 @@ export component AppWindow inherits Window {
                                 focus-wanted: root.focus-target == "open-image";
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-open-image(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.scan-paste: ActionButton {
                                 text: root.paste-image-label;
@@ -9047,7 +9190,7 @@ export component AppWindow inherits Window {
                                 focus-wanted: root.focus-target == "paste-image";
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-paste-image(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         // About the scan controls: read after them, focus on it.
@@ -9061,7 +9204,7 @@ export component AppWindow inherits Window {
                             focus-key: "add-page-note";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "add-page-note";
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.add-step-one && root.open-settings-shown: HorizontalLayout {
                             alignment: start;
@@ -9070,7 +9213,7 @@ export component AppWindow inherits Window {
                                 target: 48px;
                                 focus-key: "open-settings";
                                 pressed => { root.peers-open-settings(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         if root.add-step-one: HorizontalLayout {
@@ -9089,7 +9232,7 @@ export component AppWindow inherits Window {
                                 // change waits it is held instead.
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-add(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.add-waiting: add-wait-mark := WaitMark {
                                 y: (parent.height - self.height) / 2;
@@ -9118,7 +9261,7 @@ export component AppWindow inherits Window {
                             focus-key: "add-note";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "add-note";
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         // Step one done: one line naming what was added, then step
                         // two, one block per PeerId not trusted yet.
@@ -9142,7 +9285,7 @@ export component AppWindow inherits Window {
                                 focus-key: "block:" + block.handle;
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "block:" + block.handle;
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             // The full PeerId in the code font, whole, never cut:
                             // the characters the person compares.
@@ -9169,7 +9312,7 @@ export component AppWindow inherits Window {
                                         peers-copy.copy();
                                         peers-copy.clear-selection();
                                     }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
                             Text {
@@ -9198,7 +9341,7 @@ export component AppWindow inherits Window {
                                     target: 48px;
                                     focus-key: "block-trust:" + block.handle;
                                     pressed => { root.block-trust(block.handle); }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 if block.undecided: ActionButton {
                                     text: root.not-now-label;
@@ -9207,7 +9350,7 @@ export component AppWindow inherits Window {
                                     target: 48px;
                                     focus-key: "block-later:" + block.handle;
                                     pressed => { root.block-not-now(block.handle); }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
                             if block.problem != "": FocusNote {
@@ -9216,7 +9359,7 @@ export component AppWindow inherits Window {
                                 focus-key: "block-problem:" + block.handle;
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "block-problem:" + block.handle;
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             // Focusable: a Trust awaited or unconfirmed sends
                             // focus here (design section 8).
@@ -9231,7 +9374,7 @@ export component AppWindow inherits Window {
                                 focus-key: "block-state:" + block.handle;
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "block-state:" + block.handle;
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         }
@@ -9244,7 +9387,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "peers-done";
                                 pressed => { root.peers-done(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                     }
@@ -9411,6 +9554,14 @@ export component AppWindow inherits Window {
                 cards-flick := Flickable {
                     vertical-stretch: 1;
                     content-height: cards-column.preferred-height;
+                    // As the Chats list's (`chats-flick`). A field is given
+                    // it for the box its ring is drawn around (`ring-top`),
+                    // the identities' list for the stop in it (`took`).
+                    function ring-room(top: length, height: length) {
+                        if (!FocusMode.keyboard) { return; }
+                        self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
+                            height, self.height, self.content-height);
+                    }
                     cards-column := VerticalLayout {
                         width: parent.width;
                         padding: 5px;
@@ -9439,7 +9590,7 @@ export component AppWindow inherits Window {
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "contacts-try-again";
                                     pressed => { root.contacts-try-again(); }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
                         }
@@ -9464,7 +9615,7 @@ export component AppWindow inherits Window {
                             focus-key: "contacts-empty";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "contacts-empty";
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.cards-page == CardsPage.contacts: contacts-list := VerticalLayout {
                             spacing: FocusMode.ring-reach;
@@ -9492,7 +9643,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "contact:" + row.handle;
                                 pressed => { root.contact-chosen(row.handle); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         // A contact: the photo and where it came from, the name
@@ -9531,7 +9682,7 @@ export component AppWindow inherits Window {
                                             focus-seq: root.focus-seq;
                                             focus-wanted: root.focus-target == "contact-remove-photo";
                                             pressed => { root.contact-remove-photo(); }
-                                            focused(k) => { root.focus-id = k; }
+                                            focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                         }
                                     }
                                 }
@@ -9544,7 +9695,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "contact-name";
                                 accepted => { root.contact-save(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             // None when the store holds no time for the name
                             // (cards section 6.3): no line, and no room (tests/cards.rs
@@ -9567,7 +9718,7 @@ export component AppWindow inherits Window {
                                     target: 48px;
                                     focus-key: "contact-save";
                                     pressed => { root.contact-save(); }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
                             Text {
@@ -9630,7 +9781,7 @@ export component AppWindow inherits Window {
                                             focus-seq: root.focus-seq;
                                             focus-wanted: root.focus-target == "route-open:" + route.handle;
                                             pressed => { root.route-open(i); }
-                                            focused(k) => { root.focus-id = k; }
+                                            focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                         }
                                     }
                                     if route.menu: VerticalLayout {
@@ -9645,7 +9796,7 @@ export component AppWindow inherits Window {
                                             pressed => {
                                                 root.route-menu = root.route-menu == route.handle ? -1 : route.handle;
                                             }
-                                            focused(k) => { root.focus-id = k; }
+                                            focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                         }
                                     }
                                 }
@@ -9668,7 +9819,7 @@ export component AppWindow inherits Window {
                                             root.focus-target = "route-menu:" + route.handle;
                                             root.focus-seq += 1;
                                         }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                     if route.can-remove: MenuItem {
                                         text: root.remove-route-label;
@@ -9685,7 +9836,7 @@ export component AppWindow inherits Window {
                                             root.focus-target = "route-menu:" + route.handle;
                                             root.focus-seq += 1;
                                         }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                                 Text {
@@ -9758,6 +9909,7 @@ export component AppWindow inherits Window {
                             try-again(i) => { root.id-list-try-again(i); }
                             add => { root.id-list-add(); }
                             focused(k) => { root.focus-id = k; }
+                            took(top, height) => { cards-flick.ring-room(top, height); }
                             keyboard-mode(on) => { FocusMode.keyboard = on; }
                         }
                         // The add form (identities section 6.2): the card
@@ -9808,7 +9960,7 @@ export component AppWindow inherits Window {
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "add-choose-photo";
                                         pressed => { root.add-choose-photo(); }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                                 if root.add-form.has-photo: HorizontalLayout {
@@ -9823,7 +9975,7 @@ export component AppWindow inherits Window {
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "add-remove-photo";
                                         pressed => { root.add-remove-photo(); }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                                 if root.add-form.photo-unusable != "": Text {
@@ -9846,7 +9998,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-name";
                                 accepted => { root.add-create(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             NameField {
                                 label: root.surname-label;
@@ -9857,7 +10009,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-surname";
                                 accepted => { root.add-create(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             FocusNote {
                                 text: root.add-form.note;
@@ -9866,7 +10018,7 @@ export component AppWindow inherits Window {
                                 focus-key: "add-note";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-note";
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.add-form.line-above != "": FocusNote {
                                 text: root.add-form.line-above;
@@ -9875,7 +10027,7 @@ export component AppWindow inherits Window {
                                 focus-key: "add-line-above";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-line-above";
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.add-form.create-shown: HorizontalLayout {
                                 alignment: start;
@@ -9890,7 +10042,7 @@ export component AppWindow inherits Window {
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "add-create";
                                     pressed => { root.add-create(); }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
                             if root.add-form.in-place != "": FocusNote {
@@ -9899,7 +10051,7 @@ export component AppWindow inherits Window {
                                 focus-key: "add-in-place";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-in-place";
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.add-form.try-again != "": HorizontalLayout {
                                 alignment: start;
@@ -9914,7 +10066,7 @@ export component AppWindow inherits Window {
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "add-try-again";
                                     pressed => { root.add-try-again(); }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 if root.add-form.try-progress: VerticalLayout {
                                     alignment: center;
@@ -9937,7 +10089,7 @@ export component AppWindow inherits Window {
                                 focus-key: "page-not-in-front";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "page-not-in-front";
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             // A partly removed identity's page (identities
                             // section 7): KeyMissing, then only the alias
@@ -9951,7 +10103,7 @@ export component AppWindow inherits Window {
                                 focus-key: "page-key-missing";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "page-key-missing";
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             // Field 1 (design 5.2): the circle, and under it its
                             // buttons, one a line, then what could not be used.
@@ -10013,7 +10165,7 @@ export component AppWindow inherits Window {
                                             focus-seq: root.focus-seq;
                                             focus-wanted: root.focus-target == "own-choose-photo";
                                             pressed => { root.own-card-choose-photo(); }
-                                            focused(k) => { root.focus-id = k; }
+                                            focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                         }
                                     }
                                     if root.own-edit-has-photo: HorizontalLayout {
@@ -10029,7 +10181,7 @@ export component AppWindow inherits Window {
                                             focus-seq: root.focus-seq;
                                             focus-wanted: root.focus-target == "own-remove-photo";
                                             pressed => { root.own-card-remove-photo(); }
-                                            focused(k) => { root.focus-id = k; }
+                                            focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                         }
                                     }
                                     // Read after the circle; not a stop of its
@@ -10054,7 +10206,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-given";
                                 accepted => { root.own-card-save(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             if root.page-key-missing == "": NameField {
                                 label: root.surname-label;
@@ -10065,7 +10217,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-surname";
                                 accepted => { root.own-card-save(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             // Field 4 (cards section 5.2): the default's
                             // line, or why this identity offers no Remove or
@@ -10146,7 +10298,7 @@ export component AppWindow inherits Window {
                                 focus-key: "own-not-saved";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-not-saved";
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             // While Save runs, its progress in place of its
                             // label and named CardSaving; a press then is
@@ -10164,7 +10316,7 @@ export component AppWindow inherits Window {
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-save";
                                     pressed => { root.own-card-save(); }
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
                             // The identity: its key's fingerprint beside the
@@ -10188,7 +10340,7 @@ export component AppWindow inherits Window {
                                     focus-key: "own-key-fingerprint";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-key-fingerprint";
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
                             // KeyReplaced, this session's, announced by being
@@ -10204,7 +10356,7 @@ export component AppWindow inherits Window {
                                 focus-key: "own-key-replaced";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-key-replaced";
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             // The key cannot be used (design/2026-10-24-identity-key.md
                             // section 4.1): the warning, the reason, what it
@@ -10253,7 +10405,7 @@ export component AppWindow inherits Window {
                                     focus-key: "own-key-path";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-key-path";
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                                 }
                                 Text {
                                     text: root.own-key-cannot-share;
@@ -10285,7 +10437,7 @@ export component AppWindow inherits Window {
                                         focus-key: "own-key-before:" + i;
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "own-key-before:" + i;
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                     if !line.stop && !line.focus-only: Text {
                                         text: line.text;
@@ -10316,7 +10468,7 @@ export component AppWindow inherits Window {
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "own-key-try";
                                         pressed => { root.own-key-try-again(); }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                     if root.own-key-replace != "": ActionButton {
                                         text: root.own-key-replace;
@@ -10328,7 +10480,7 @@ export component AppWindow inherits Window {
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "own-key-replace";
                                         pressed => { root.own-key-replace-pressed(); }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                                 // Where Replace would stand: under Try again's
@@ -10364,7 +10516,7 @@ export component AppWindow inherits Window {
                                         focus-key: "own-key-progress";
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "own-key-progress";
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                                 if root.own-key-failure != "": FocusLine {
@@ -10374,7 +10526,7 @@ export component AppWindow inherits Window {
                                     focus-key: "own-key-failure";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-key-failure";
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 // KeyReplaceRefused (section 5.4): under the
                                 // actions, before KeyReplaceUnknown; focused as
@@ -10391,7 +10543,7 @@ export component AppWindow inherits Window {
                                     focus-key: "own-key-refused";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-key-refused";
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 // Under the actions (section 5.4): in `error`
                                 // for KeyReplaceFailed alone. Focused as it
@@ -10409,7 +10561,7 @@ export component AppWindow inherits Window {
                                     focus-key: "own-key-after";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-key-after";
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
                             // The share-again list (section 5.4), on the new
@@ -10446,7 +10598,7 @@ export component AppWindow inherits Window {
                                                 root.own-share-row(i);
                                             }
                                         }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                                 HorizontalLayout {
@@ -10459,7 +10611,7 @@ export component AppWindow inherits Window {
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "own-share-done";
                                         pressed => { root.own-share-done-pressed(); }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                             }
@@ -10497,7 +10649,7 @@ export component AppWindow inherits Window {
                                     focus-key: "page-alias-line";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "page-alias-line";
-                                    focused(k) => { root.focus-id = k; }
+                                    focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 HorizontalLayout {
                                     alignment: start;
@@ -10510,7 +10662,7 @@ export component AppWindow inherits Window {
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "page-alias-copy";
                                         pressed => { root.page-alias-copy(); }
-                                        focused(k) => { root.focus-id = k; }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                 }
                             }
@@ -10760,7 +10912,7 @@ export component AppWindow inherits Window {
                         width: 1px;
                         height: 1px;
                         clip: true;
-                        Text {
+                        messages-heading-text := Text {
                             text: root.messages-heading;
                             accessible-role: text;
                             accessible-label: Drawn.spoken(self.text);
@@ -11065,7 +11217,9 @@ export component AppWindow inherits Window {
                 // A leaving row's content fills its closing box, as every
                 // row's once did: given its own height there, the box's clip
                 // hid all of it from its first frame
-                // (`a_leaving_message_closes_its_space_without_a_jump`).
+                // (`a_leaving_message_closes_its_space_without_a_jump`). Its
+                // bubble is not drawn while the box closes (`item`'s
+                // `visible`, below): what closes is the space alone.
                 row-content := VerticalLayout {
                     // The list's padding as it sets it: its per-side
                     // properties read 0 when only `padding` is given, and
@@ -11118,7 +11272,20 @@ export component AppWindow inherits Window {
                         min-height: self.preferred-height;
                         accessible-role: none;
                     }
+                    // A leaving message is out of the accessible tree from
+                    // the render that removes it, while its space closes: read
+                    // as last drawn, a cancelled post said it was waiting for
+                    // as long as the close ran, seconds on a loaded host
+                    // (channel design 9e, "gone ... at once"; j270). The
+                    // toolkit hides from a screen reader only what is not
+                    // visible -- a role must be constant -- and visibility
+                    // leaves the layout, so the space closes as before
+                    // (`a_leaving_message_is_not_read_while_its_space_closes`).
+                    // The bubble's drawing goes with it in that render: an
+                    // empty gap closes over the 150 ms, where the bubble was
+                    // once clipped away as the gap shrank.
                     item := FocusScope {
+                        visible: !row.leaving;
                         focus-on-click: false;
                         focus-gained(reason) => {
                             if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
@@ -12533,9 +12700,15 @@ export component AppWindow inherits Window {
                 padding-left: root.safe-area-insets.left + 16px;
                 padding-right: root.safe-area-insets.right + 16px;
                 spacing: 12px;
-                Flickable {
+                connect-flick := Flickable {
                     vertical-stretch: 1;
                     content-height: connect-column.preferred-height;
+                    // As the Chats list's (`chats-flick`).
+                    function ring-room(top: length, height: length) {
+                        if (!FocusMode.keyboard) { return; }
+                        self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
+                            height, self.height, self.content-height);
+                    }
                     connect-column := VerticalLayout {
                         width: parent.width;
                         // Room for a control's focus ring, which the
@@ -12552,7 +12725,7 @@ export component AppWindow inherits Window {
                             focus-key: "connect-title";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "connect-title";
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { connect-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         Text {
                             text: root.connect-body;
@@ -12578,7 +12751,7 @@ export component AppWindow inherits Window {
                             focus-key: "connect-line";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "connect-line";
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { connect-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.connect-line != "" && root.connect-line-trust: HorizontalLayout {
                             alignment: start;
@@ -12589,7 +12762,7 @@ export component AppWindow inherits Window {
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "connect-trust";
                                 pressed => { root.connect-trust(); }
-                                focused(k) => { root.focus-id = k; }
+                                focused(k) => { connect-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
                         ActionButton {
@@ -12601,7 +12774,7 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "connect-add";
                             pressed => { root.connect-add(); }
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { connect-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         ActionButton {
                             text: root.show-my-address-label;
@@ -12612,7 +12785,7 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "connect-show";
                             pressed => { root.connect-show(); }
-                            focused(k) => { root.focus-id = k; }
+                            focused(k) => { connect-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                     }
                 }
@@ -12976,13 +13149,8 @@ export component AppWindow inherits Window {
                         // at the line's edge, where the scroll cut the ring
                         // (seen at 360 px and 200 %).
                         function reveal(y: length, h: length) {
-                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
-                                self.content-y = max(self.height - self.content-height,
-                                    self.height - y - h - FocusMode.ring-reach);
-                            }
-                            if (y - FocusMode.ring-reach < -self.content-y) {
-                                self.content-y = min(0px, FocusMode.ring-reach - y);
-                            }
+                            self.content-y = Reveal.room(self.content-y, y + self.content-y, h,
+                                self.height, self.content-height);
                         }
                         remove-lines := VerticalLayout {
                             width: parent.width;
@@ -13123,13 +13291,8 @@ export component AppWindow inherits Window {
                         content-height: replace-lines.preferred-height;
                         interactive: replace-lines.preferred-height > self.height;
                         function reveal(y: length, h: length) {
-                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
-                                self.content-y = max(self.height - self.content-height,
-                                    self.height - y - h - FocusMode.ring-reach);
-                            }
-                            if (y - FocusMode.ring-reach < -self.content-y) {
-                                self.content-y = min(0px, FocusMode.ring-reach - y);
-                            }
+                            self.content-y = Reveal.room(self.content-y, y + self.content-y, h,
+                                self.height, self.content-height);
                         }
                         replace-lines := VerticalLayout {
                             width: parent.width;
@@ -14633,6 +14796,7 @@ export component AppWindow inherits Window {
                             spacing: 8px;
                             for line in root.migrated-lines: Text {
                                 text: line;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface;
                                 wrap: word-wrap;
@@ -14643,6 +14807,7 @@ export component AppWindow inherits Window {
                             }
                             Text {
                                 text: root.migrated-why;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 wrap: word-wrap;
@@ -14653,6 +14818,7 @@ export component AppWindow inherits Window {
                             }
                             Text {
                                 text: root.migrated-kept-what;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 wrap: word-wrap;
@@ -15614,6 +15780,7 @@ export component RefusalWindow inherits Window {
                             spacing: 8px;
                             if root.dialog-lead != "": Text {
                                 text: root.dialog-lead;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface;
                                 wrap: word-wrap;
@@ -15633,6 +15800,7 @@ export component RefusalWindow inherits Window {
                                 }
                                 Text {
                                     text: item;
+                                    min-width: 0px;
                                     font-size: Type.body-medium;
                                     color: Palette.on-surface;
                                     wrap: word-wrap;
@@ -15643,6 +15811,7 @@ export component RefusalWindow inherits Window {
                             }
                             if root.dialog-note-a != "": Text {
                                 text: root.dialog-note-a;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 wrap: word-wrap;
@@ -15652,6 +15821,7 @@ export component RefusalWindow inherits Window {
                             }
                             if root.dialog-note-b != "": Text {
                                 text: root.dialog-note-b;
+                                min-width: 0px;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface-variant;
                                 wrap: word-wrap;
