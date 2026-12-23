@@ -659,6 +659,59 @@ From the top:
   left), never beside the back arrow: a contact's page, an identity's
   page and a conversation alike. A dialog's buttons stand at its end
   edge in mirrored places and keep their Tab order. Acceptance 25.
+  The window's panes mirror as well. Wherever two panes are shown, the
+  list stands at the start edge (the right), the divider beside it,
+  and the second pane at the end edge (the left), whatever it holds: a
+  conversation, a card page, or the empty-pane placeholder. Inside each
+  pane everything mirrors as above. Tab still goes from the list's pane
+  to the second pane, as it does left to right. A card page (a
+  contact's page, an identity's page, the add-identity form) mirrors
+  its body, not only its bar: the avatar, Add a photo, Save, Open
+  conversation and every other control in the body stand at the start
+  edge, and so do its labels and captions. Every "left", "right",
+  "left-hand" and "right-hand" in the design notes describes the
+  left-to-right layout. Right to left it is mirrored, unless the note
+  says that it stays. Acceptance 27.
+  Text keeps its own direction. Android does this by default: the first
+  strong character sets a paragraph's direction, and the paragraph's
+  alignment follows that direction (`android:textDirection` and
+  `android:textAlignment` at their defaults). Material's
+  bidirectionality guidance says the same: numbers and untranslated
+  text are not mirrored. So:
+  - The app's own words stand at the start edge, aligned by the
+    window's direction and not by their first character (Android's
+    `viewStart`). This one is a choice, not Android's default. With
+    it, a string not yet translated still lines up with the translated
+    words beside it. A right-to-left check made with English words
+    also shows the whole mirror.
+  - A machine string runs left to right and stands at the left, in
+    either direction, isolated from the text around it. A machine
+    string is any identifier or code the app shows: a PeerId, a key
+    fingerprint, a ChannelId, an address, a conversation's id line.
+    Where it wraps, every line starts at the left, so its groups are
+    read and compared in the same order on every screen (identity note
+    §5). Its label is the app's own words and stands at the start edge.
+    Right to left, the label and its value therefore stand at opposite
+    sides, as they do in other Android apps, and the value keeps its
+    place on the line under the label.
+  - Text a person typed or received (a name, a message, a draft) takes
+    the direction of its first strong character, whatever the window's
+    direction: Latin text runs left to right and stands at the left;
+    Arabic or Hebrew text runs right to left and stands at the right.
+    Text with no strong character (only digits, punctuation or emoji)
+    takes the window's direction. This holds wherever the text is: in a
+    text field (the composer included), a bubble, a row's preview, a
+    card's name. A field's direction follows its text as the text
+    changes. An empty field's caret and placeholder stand at the start
+    edge.
+  - A field for a machine string (an address, a pasted PeerId) runs
+    left to right from its first character: its text and caret stand at
+    the left. While it is empty, its placeholder, which is the app's
+    own words, stands at the start edge.
+  A received name stays inside its bidirectional isolate wherever it is
+  shown (contact cards §3). Which digits a locale draws is
+  language-culture's, not this note's. Acceptance 27 checks these
+  text rules too.
 
 ## 8. Edge cases
 
@@ -1180,3 +1233,51 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     and this item is not met until it is made. On origin/main at
     c463f348e the letters had no limit (§5.1), and the bar's 8 dp gap
     was in the build but not in this file.
+27. **Right to left, the panes, a card page's body and the direction
+    of text** (§7's RTL item). With the layout set right to left:
+    - **Panes.** In a window wide enough for two panes, the list's pane
+      stands at the right, inside the window's safe-area inset, with
+      the divider at its left and the second pane filling the rest at
+      the left. This holds with each of these in the second pane: a
+      conversation, a contact's page, an identity's page, the
+      add-identity form and the empty-pane placeholder. Tab from the
+      list pane's last stop reaches the second pane's first stop, as
+      it does left to right.
+    - **A card page's body.** On a contact's page, an identity's page
+      and the add-identity form, in a phone-wide window and in the
+      second pane: the avatar, Add a photo, Save, Open conversation
+      and every other control in the body stand with their right edge
+      at the body's right content edge, and every label and caption
+      is aligned right.
+    - **Machine strings.** A contact page's PeerId, an identity page's
+      key fingerprint, a ChannelId, an address and a conversation's id
+      line in Details each stand with their left edge at the left
+      content edge, with their characters left to right, in both
+      directions. A value long enough to wrap starts every line at
+      that same edge.
+    - **Typed and received text.** In a name field and in the
+      composer, Latin text stands at the left, Hebrew text at the
+      right, and digits alone at the right (the window's start edge);
+      once the field is emptied, its caret stands at the right. In an
+      address field, text stands at the left from its first
+      character. A received message of two lines or more stands at its
+      bubble's left text edge when it is Latin, and at its right text
+      edge when it is Hebrew.
+    Check: ui-slint view tests committed in the tree, at a phone width
+    and a two-pane width, assert each edge; a frame kept only in a
+    session is not a check. The typed and received cases each run with
+    Latin text, with Hebrew text, and with a mixed paragraph that
+    starts with a Hebrew word and goes on in Latin words (it stands at
+    the right). The Hebrew and mixed cases are ignored by default, as
+    item 26's full-width case is: a default run, CI's included,
+    reports them as ignored and never counts them as passed. They are
+    run with `--ignored` on a host whose fonts draw Hebrew, and fail on
+    a host whose fonts do not. A mutation that stops the panes
+    mirroring makes the panes case fail. A view test is not the phone
+    run. The same edges, seen in screenshots on the Pixel 9a in a
+    right-to-left locale, are owed, and this item is not met until
+    that run is made. On origin/main at 5d717989d the panes did not
+    mirror, a card page's body did not mirror (only its bar did), and
+    an identity page's key fingerprint was aligned right while its
+    label was aligned left (rust-ui-dev-02's measurement in their
+    QUESTION 01a2a429, at 412×915 and 1100×750 with Latin text).
