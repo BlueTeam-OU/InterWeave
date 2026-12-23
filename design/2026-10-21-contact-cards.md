@@ -3306,7 +3306,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     unknown, `IdentityChangeUnknown` shows, and focus stays on the
     overflow button. These
     Turn on runs are blocked, not passed, until a hook can hold Turn on's
-    answer, which no build has (rust-ui-dev's to add). With Make
+    answer, and, for the run at the snackbar's 2 minutes, the endpoint
+    list read back too; no build has either (rust-ui-dev's to add). With Make
     default's answer made `Internal`, the list read back decides, done when
     it shows the new default and `IdentityChangeFailed` when it does
     not; with the list held past the add's wait as well,
