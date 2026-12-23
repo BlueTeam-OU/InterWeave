@@ -5453,9 +5453,9 @@ fn removed_done(model: &mut UiModel, b: &TransportIdentity, rows: Vec<PeerAddres
 
 /// One address change at a time (design section 5.2): while one awaits
 /// its answer, Remove in any row's menu reads `RemoveWaiting`, is marked
-/// unavailable in its accessible state (which Linux's AT-SPI adapter does
-/// not pass on today: desktop-e2e `peers_held.rs`,
-/// `read_usable_though_held`), and a press -- Enter or its
+/// unavailable in its accessible state (read so over Linux's AT-SPI:
+/// desktop-e2e `peers_held.rs`, `read_unavailable_while_held`), and a
+/// press -- Enter or its
 /// accessible action -- sends nothing, the menu staying open and focus
 /// on it; when the answer ends the wait it reads Remove again where it
 /// is, focus unmoved, since it is not the removal's place.

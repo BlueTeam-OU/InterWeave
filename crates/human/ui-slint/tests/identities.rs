@@ -1112,13 +1112,15 @@ fn with_one_identity_the_chats_bar_is_one_row_without_a_switch() {
 /// row, the app's options beside the title with their 48 dp target, the
 /// row grown to hold the wrapped title, nothing overlapping. Both widths
 /// are asserted to be ones where the word is wider than its line, so the
-/// break is what is tested. Mutation: the title's `wraps` back to
-/// `chats-bar.two-rows` (one elided line).
+/// break is what is tested: at 32 px, a little over twice the text, since
+/// at 28 px Slint 1.19's text measure (parley 0.12) fits the word in the
+/// phone's line (280 of 283 px) and nothing breaks. Mutation: the title's
+/// `wraps` back to `chats-bar.two-rows` (one elided line).
 #[test]
 fn with_one_identity_at_twice_the_text_the_title_wraps_never_cut() {
     let (mut model, _) = model_with(&["a"]);
     let mut view = view(1000.0);
-    text_size(&view, 28.0);
+    text_size(&view, 32.0);
     turn(&mut view, &mut model);
     // One line of the title's type at this size, from a title that fits.
     view.window().set_conversations_heading("Ab".into());

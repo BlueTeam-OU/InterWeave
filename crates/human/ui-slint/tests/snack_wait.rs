@@ -1177,21 +1177,19 @@ fn a_wheel_that_keeps_the_focused_row_in_view_leaves_focus_on_it() {
 /// model is the shipped one (started windowed), the notches small and
 /// many, the pointer then off the list.
 ///
-/// FAILS, and is ignored, because the toolkit does it: i-slint-core
-/// 1.18.1 `window.rs` drops the focus item at the start of every pointer
-/// event (line 846) and key event (line 1306) while it is clipped out of
-/// view, a row scrolled out of a Flickable included, though the same
-/// crate lets Tab walk onto such a row (`is_visible_or_clipped_by_flickable`,
-/// line 1608). The row's element is alive; no code of ours drops it.
-/// Decided 2026-12-14 (architect-cto): the vendored patch of
-/// i-slint-core is deferred, the design stands, and this clause of
-/// acceptance 24 is carried to the owner's release gate as not met and
-/// toolkit-limited; the record is the plan's section 18 ("Found after the
-/// close, from ux-designer's run of the message-swipe design's acceptance
-/// 24"). Un-ignore when the toolkit keeps focus on a control clipped out
-/// of view, by a Slint release or a vendored patch.
+/// Ignored until Slint 1.19.1, because the toolkit did it: i-slint-core
+/// 1.18.1 `window.rs` dropped the focus item at the start of every
+/// pointer event and key event while it was clipped out of view, a row
+/// scrolled out of a Flickable included, though the same crate let Tab
+/// walk onto such a row (`is_visible_or_clipped_by_flickable`). Decided
+/// 2026-12-14 (architect-cto): the vendored patch of i-slint-core was
+/// deferred and this clause of acceptance 24 carried to the owner's
+/// release gate as not met and toolkit-limited (the plan's section 18,
+/// "Found after the close, from ux-designer's run of the message-swipe
+/// design's acceptance 24"). i-slint-core 1.19.1 asks
+/// `is_visible_or_clipped_by_flickable` on both paths, and this case
+/// passes on it unpatched (2026-12-23).
 #[test]
-#[ignore = "Slint 1.18.1 drops focus from a control clipped out of view at the next input event (window.rs:846, :1306); carried to the release gate as not met and toolkit-limited (plan section 18, ruled 2026-12-14); un-ignore when the toolkit keeps that focus"]
 fn the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it() {
     let (shown, landed) = wheel_then_tab(8, 120.0);
     assert!(!shown, "control: the wheel took its row out of view");

@@ -4768,8 +4768,12 @@ fn every_peer_id_on_trust_reads_whole_on_a_phone() {
 }
 
 /// #304 F4: the entry's error sits under its field, and "Trust this peer"
-/// sits beside the field while both fit, under it when they do not -- a
-/// narrow window here, the same rule that 200 % font meets on a phone.
+/// sits beside the field while both fit, under it when they do not. Here
+/// "do not" is a 360 px phone at twice the default font, the case the
+/// rule meets on a phone. At 100 % the label fits beside a 160 px field
+/// even in the narrowest 320 px window since Slint 1.19's text measure
+/// (parley 0.12) drew it narrower, so a narrow window alone no longer
+/// reaches "under".
 #[test]
 fn the_trust_field_keeps_its_error_under_it_and_its_button_where_it_fits() {
     let mut view = view();
@@ -4781,7 +4785,10 @@ fn the_trust_field_keeps_its_error_under_it_and_its_button_where_it_fits() {
     the(&view, text(UiText::TrustPeer)).invoke_accessible_default_action();
     let _ = intents(&mut view, &mut model);
     view.render(&model);
-    for (width, beside) in [(390.0, true), (320.0, false)] {
+    for (width, font, beside) in [(390.0, None, true), (360.0, Some(28.0), false)] {
+        i_slint_core::window::WindowInner::from_pub(view.window().window())
+            .context()
+            .set_platform_default_font_size(font.map(i_slint_core::lengths::LogicalLength::new));
         resize(&view, width);
         slint::platform::update_timers_and_animations();
         let field = the(&view, text(UiText::PeerIdToTrust));
@@ -4804,9 +4811,13 @@ fn the_trust_field_keeps_its_error_under_it_and_its_button_where_it_fits() {
             beside,
             "{width}: the button beside the field, or under it"
         );
+        // Drawn elements only: the announcement's copy of the error is
+        // placed off the screen's left and, at twice the font, runs wider
+        // than the window.
         assert!(
             all(&view)
                 .iter()
+                .filter(|e| e.absolute_position().x >= 0.0)
                 .all(|e| e.absolute_position().x + e.size().width <= width + 0.5),
             "{width}: nothing past the edge"
         );
