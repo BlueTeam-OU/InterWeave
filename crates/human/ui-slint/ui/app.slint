@@ -15,7 +15,7 @@
 // take focus and does not report it would leave a stale row named there.
 
 import { Palette as Style } from "std-widgets.slint";
-import { IdLook, IdSwitch, IdSwitcherView, IdComposer, IdListView, IdentitySwitch, IdentitySwitcher, ComposerAs, YourIdentities } from "identities.slint";
+import { Reveal, IdLook, IdSwitch, IdSwitcherView, IdComposer, IdListView, IdentitySwitch, IdentitySwitcher, ComposerAs, YourIdentities } from "identities.slint";
 import { IdTransition, IdentityTransition, Layers, PressArea, Touch } from "identities.slint";
 
 // What a row's swipe does in one direction (design/2026-10-16-message-
@@ -845,8 +845,9 @@ export global FocusMode {
     // its `FocusRing` 5 px out, a 2 px gap and the 3 px stroke. Text laid
     // out nearer a focusable control than this is drawn over when it
     // holds focus, so this is the space beside one; the tests walk the
-    // screens they reach for it (`common::ring_overdraws`), not all.
-    out property <length> ring-reach: 5px;
+    // screens they reach for it (`common::ring_overdraws`), not all. The
+    // value is `Reveal`'s (identities.slint), which the switcher reads.
+    out property <length> ring-reach: Reveal.ring-reach;
     // A Tab that moves focus: Tab or Shift+Tab with no Ctrl, Alt or Meta,
     // as Slint's own navigation takes it. The scope that sets keyboard
     // mode and every handler that moves focus on Tab ask this one rule, so
@@ -883,60 +884,6 @@ export { Layers } from "identities.slint";
 // renderer keeps an item's geometry in 16 bits of physical px, so four
 // times this is under its ceiling and the bound holds to scale 4 by
 // construction; an item that may grow with a body is drawn in pieces.
-// Slint 1.18 scrolls a focused item into view only when the whole of it
-// fits: for one taller than its Flickable it asks the top and the bottom
-// in view at once, finds no such scroll and moves nothing
-// (`Flickable::choose_min_move`). An item that took focus out of view
-// so stays out of it, and the next key event, its own release included,
-// drops the focus of an item it finds not visible
-// (`WindowInner::process_key_input`): TAB from a message taller than the
-// list ended with no focus, and the next TAB began again at the top
-// (tests/long_message.rs, `tab_crosses_messages_taller_than_the_list`,
-// `tab_crosses_a_link_control_taller_than_the_list`).
-// So such an item in the conversation's list is shown from its top as it
-// gains focus, before the toolkit's own scroll, which then has nothing to
-// do. The reader's list lays out only the rows near its view, so a link
-// there wholly out of view is not in the focus chain at all.
-global Reveal {
-    // The scroll that shows an item from its top: the item's top `y`
-    // within the list's view, `h` its height, a view `view` tall over
-    // content `content` tall at scroll `at` (a negative y). An item that
-    // fits the view is the toolkit's to reveal, unchanged here when
-    // pressed and given its ring's room when reached by TAB (`room`). A
-    // taller one reached by TAB (`keyed`) is shown from its top even when
-    // part of it is in view, since the person reads on from there; a press
-    // on the part in view leaves the list where it is, so the item does
-    // not move from under the finger
-    // (`tab_onto_a_tall_message_in_view_in_part_shows_its_top`).
-    public pure function tall(at: length, y: length, h: length, view: length, content: length, keyed: bool) -> length {
-        if (h <= view) { return keyed ? Reveal.room(at, y, h, view, content) : at; }
-        if (!keyed && y < view && y + h > 0px) { return at; }
-        max(min(0px, view - content), min(0px, at - y))
-    }
-    // The scroll that shows an item with its ring's reach of room on
-    // either side, from the same `at`, `y`, `h`, `view` and `content`
-    // as `tall`; unchanged for one that has it. The toolkit's own reveal,
-    // which runs after the item's focus-gained, stops at the item's edge,
-    // where the scroll cut its ring by the reach (j334). Called before
-    // that reveal, from focus-gained, it leaves the toolkit nothing to
-    // do; called after it, from a `changed has-focus`, it moves the item
-    // the reach further. Where both sides cannot have it, the top does,
-    // where the item is read from; the scroll's ends bound it, so the
-    // content's padding gives the first and the last item theirs.
-    // narrow.rs walks the surfaces it fills at 900 and 560 px tall, and
-    // the Chats, Trust, Peers and Contacts lists filled past 560 px with
-    // Tab and with Shift+Tab (`scrolled_whole`). Not walked past their
-    // height: a contact's page, the own card and Your identities in the
-    // same scroll as Contacts, and the Peers add page. The identity
-    // switcher's sheet (identities.slint) and the reader's list do not
-    // call it.
-    public pure function room(at: length, y: length, h: length, view: length, content: length) -> length {
-        let low = max(min(0px, view - content), at - max(0px, y + h + FocusMode.ring-reach - view));
-        let top = y + low - at;
-        top < FocusMode.ring-reach ? min(0px, low - top + FocusMode.ring-reach) : low
-    }
-}
-
 export global Tile {
     out property <length> extent: 8000px;
     // The most a press's ripple grows from its point. The renderer draws a
@@ -2102,10 +2049,13 @@ component ListView inherits Rectangle {
     // The person's own wheel, drag or fling.
     callback flicked <=> flick.flicked;
     // The item whose top is at `item-y` (window coordinates) shown from
-    // its top, as far as the content goes.
+    // its top, as far as the content goes, its focus ring's reach of room
+    // above it: the view's edge would cut the ring (j338). The sent line
+    // is the first row, above any link; the last row's padding gives the
+    // room below the last.
     public function show-top(item-y: length) {
         flick.content-y = max(min(0px, flick.height - flick.content-height),
-            min(0px, flick.content-y - (item-y - flick.absolute-position.y)));
+            min(0px, flick.content-y - (item-y - FocusMode.ring-reach - flick.absolute-position.y)));
     }
     // About row `row` of `count` in view, by the content's proportion:
     // what can be said of a row not laid out.
@@ -2368,6 +2318,10 @@ component Snackbar inherits Rectangle {
     in property <string> text;
     in property <bool> undo;
     in property <string> undo-label;
+    // The action's accessible name when it differs from its label: an
+    // identity change's held Undo, `IdentityUndoWaiting` (cards section
+    // 5.2, "While a change runs"), its visible label unchanged.
+    in property <string> undo-name;
     in property <int> snack-id;
     in property <int> focus-seq;
     // The action is where a focus request wants to go (Peers' Try
@@ -2443,6 +2397,7 @@ component Snackbar inherits Rectangle {
             width: root.undo-width;
             height: 48px;
             text: root.undo-label;
+            name: root.undo-name;
             detail: root.text;
             target: 48px;
             // A text button in inverse-primary, its ring the inverse one.
@@ -5996,6 +5951,9 @@ export component AppWindow inherits Window {
     }
     // Its action can be chosen: an Undo is disabled while a change runs.
     in property <bool> id-snack-action-enabled: true;
+    // The action's accessible name while it is held (cards section 5.2,
+    // "While a change runs"); empty, its label.
+    in property <string> id-snack-action-name;
     // A switcher row the window asks focus for, "row:<n>" (identities
     // F22), by a new `id-switcher-focus-seq`.
     in property <string> id-switcher-focus;
@@ -8160,6 +8118,7 @@ export component AppWindow inherits Window {
                     undo: root.id-snack-action != "";
                     undo-label: root.id-snack-action;
                     action-enabled: root.id-snack-action-enabled;
+                    undo-name: root.id-snack-action-name;
                     snack-id: root.id-snack-id;
                     action-key: "identity-switch-back";
                     rtl: root.rtl;
@@ -10688,8 +10647,15 @@ export component AppWindow inherits Window {
                     undo: root.id-snack-action != "";
                     undo-label: root.id-snack-action;
                     action-enabled: root.id-snack-action-enabled;
+                    undo-name: root.id-snack-action-name;
                     snack-id: root.id-snack-id;
                     action-key: "identity-change-undo";
+                    // Focus asked to the Undo when the end of a change
+                    // replaces the snackbar of the Undo it held (section
+                    // 5.2).
+                    focus-seq: root.focus-seq;
+                    action-focus-wanted: root.focus-target == "identity-change-undo";
+                    action-focus-pending: root.pending("identity-change-undo");
                     rtl: root.rtl;
                     init => { root.id-snack-pointer-on = self.pointer-on; }
                     changed pointer-on => { root.id-snack-pointer-on = self.pointer-on; }
@@ -12458,8 +12424,12 @@ export component AppWindow inherits Window {
                             }
                             accessible-role: list;
                             accessible-label: Drawn.spoken(root.reader-title);
+                            // Over the area's start by a ring's reach, its rows
+                            // padded back: a link starts at the line's start,
+                            // where the list's edge cut its ring (j338).
                             reader-list := ListView {
-                                width: parent.width;
+                                x: -FocusMode.ring-reach;
+                                width: parent.width + FocusMode.ring-reach;
                                 height: parent.height;
                                 flicked => { reader-scroll.held-at-end = false; }
                                 for r[i] in root.reader-rows: reader-row := VerticalLayout {
@@ -12470,7 +12440,7 @@ export component AppWindow inherits Window {
                                         running: reader-scroll.reveal-row == i;
                                         triggered => {
                                             reader-scroll.reveal-row = -1;
-                                            reader-list.show-top(reader-row.absolute-position.y);
+                                            reader-list.show-top(reader-row.absolute-position.y + reader-row.padding-top);
                                         }
                                     }
                                     // Asked by a TAB: the row covering the view's top
@@ -12488,6 +12458,10 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     padding-top: r.kind == ReaderRowKind.line && r.line.joined ? 0px : 4px;
+                                    // The last row leaves a link's ring its reach
+                                    // inside the list (`show-top`).
+                                    padding-bottom: i == root.reader-rows.length - 1 ? FocusMode.ring-reach : 0px;
+                                    padding-left: FocusMode.ring-reach;
                                     padding-right: 12px;
                                     if r.kind == ReaderRowKind.sent: Text {
                                         text: r.text;

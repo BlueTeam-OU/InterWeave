@@ -430,7 +430,13 @@ mod tests {
         // offers Make default, so take `b`'s page.
         make_default_done(&mut m, &ab, "b");
         assert!(m.identity_page().unwrap().overflow.is_empty());
-        assert_eq!(focus(&m), Some(IdentityFocus::TitleIfOnOverflow));
+        assert_eq!(
+            focus(&m),
+            Some(IdentityFocus::ChangeEnded {
+                button_left: false,
+                undo: true
+            })
+        );
         assert_eq!(m.changed_page(), Some(&key("b")));
 
         let (id, _) = m.change_snackbar().unwrap();
@@ -530,7 +536,13 @@ mod tests {
             ))
         );
         assert!(m.identity_page().unwrap().overflow.is_empty());
-        assert_eq!(focus(&m), Some(IdentityFocus::TitleIfOnOverflow));
+        assert_eq!(
+            focus(&m),
+            Some(IdentityFocus::ChangeEnded {
+                button_left: false,
+                undo: false
+            })
+        );
 
         let mut m = model(&["a"], None);
         m.act(IdentityIntent::MakeDefault(key("a")), false);
@@ -1064,5 +1076,181 @@ mod tests {
         assert!(!m.can_make_default(&key("a")));
         assert_eq!(offered(&mut m, "b"), vec![], "nor Remove of `b`");
         assert!(!m.can_remove(&key("b")));
+    }
+
+    /// Cards §5.2, "While a change runs": a change that ends while a
+    /// snackbar's Undo is held asks focus from that Undo, naming whether
+    /// the end's snackbar has an Undo of its own (Turn on's has none, Make
+    /// default's has) and whether the page's button is left; a change that
+    /// ends with no Undo shown and its button left asks nothing, focus
+    /// staying where it is. Mutations: `held_undo` dropped from the ask;
+    /// `undo` read before the end's snackbar replaced the held one.
+    #[test]
+    fn a_change_ending_under_a_held_undo_asks_focus_from_it() {
+        let ab = ["a", "b"];
+        for ending in [DefaultEnding::Done, DefaultEnding::Refused] {
+            let mut m = model(&ab, Some("b"));
+            m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+            turn_off_done(&mut m, &ab, "b");
+            assert!(m.change_undo().is_some_and(|u| u.enabled), "control");
+            m.act(IdentityIntent::TurnOn(key("a")), false);
+            assert_eq!(m.change_undo().map(|u| u.enabled), Some(false), "held");
+            let off = if ending == DefaultEnding::Done {
+                &[][..]
+            } else {
+                &["a"][..]
+            };
+            m.profile_told(facts(&ab, off, Some("b"))).unwrap();
+            m.enabled_ended(&key("a"), true, ending);
+            assert_eq!(m.change_undo(), None, "{ending:?}: no Undo of its own");
+            assert_eq!(
+                focus(&m),
+                Some(IdentityFocus::ChangeEnded {
+                    button_left: true,
+                    undo: false
+                }),
+                "{ending:?}"
+            );
+        }
+
+        let abc = ["a", "b", "c"];
+        let mut m = model(&abc, Some("a"));
+        make_default_done(&mut m, &abc, "b");
+        open_page(&mut m, "c");
+        m.act(IdentityIntent::MakeDefault(key("c")), false);
+        assert_eq!(m.change_undo().map(|u| u.enabled), Some(false), "held");
+        m.held_changed(holding(&abc, Some("c"))).unwrap();
+        m.default_ended(&key("c"), DefaultEnding::Done);
+        assert!(m.change_undo().is_some_and(|u| u.enabled), "its own Undo");
+        assert!(
+            matches!(
+                focus(&m),
+                Some(IdentityFocus::ChangeEnded { undo: true, .. })
+            ),
+            "{:?}",
+            focus(&m)
+        );
+
+        // No Undo shown, the button left: nothing asked.
+        let mut m = model(&ab, Some("b"));
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        open_page(&mut m, "a");
+        m.act(IdentityIntent::TurnOff(key("a")), false);
+        let asked = m.focus_request();
+        m.profile_told(facts(&ab, &["a"], Some("b"))).unwrap();
+        m.enabled_ended(&key("a"), false, DefaultEnding::Done);
+        assert!(m.change_undo().is_some(), "control: it ended done");
+        assert_eq!(m.focus_request(), asked, "focus stays");
+    }
+
+    /// Cards §5.2, "When a snackbar goes while its Undo has focus": an
+    /// Undo's snackbar closing at its 2 minutes says the Undo went, held
+    /// (its change running) or not; a snackbar with no Undo closing says
+    /// nothing. Mutations: said only while a change runs (the j337 rule);
+    /// said for any change snackbar.
+    #[test]
+    fn an_undos_snackbar_closing_at_its_time_says_it_went_held_or_not() {
+        let ab = ["a", "b"];
+        for held in [true, false] {
+            let mut m = model(&ab, Some("b"));
+            m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+            turn_off_done(&mut m, &ab, "b");
+            if held {
+                m.act(IdentityIntent::TurnOn(key("a")), false);
+            }
+            assert_eq!(m.change_undo().map(|u| u.enabled), Some(!held));
+            let before = m.undo_went();
+            let (id, _) = m.change_snackbar().unwrap();
+            m.act(IdentityIntent::SnackbarClosed(id), false);
+            assert_eq!(m.change_snackbar(), None);
+            assert!(m.undo_went() > before, "held {held}");
+        }
+
+        // Turn on's snackbar has no Undo: its close says nothing.
+        let mut m = model(&ab, Some("b"));
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        turn_off_done(&mut m, &ab, "b");
+        m.act(IdentityIntent::TurnOn(key("a")), false);
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        m.enabled_ended(&key("a"), true, DefaultEnding::Done);
+        assert_eq!(m.change_undo(), None, "control: no Undo");
+        let (before, asked) = (m.undo_went(), m.focus_request());
+        let (id, _) = m.change_snackbar().unwrap();
+        m.act(IdentityIntent::SnackbarClosed(id), false);
+        assert_eq!(m.change_snackbar(), None, "control: closed");
+        assert_eq!(m.undo_went(), before, "no Undo: nothing went");
+        assert_eq!(m.focus_request(), asked, "nor asked");
+    }
+
+    /// Cards §5.2, "When a snackbar goes while its Undo has focus": a Make
+    /// default's Undo withdrawn by a held list -- the previous default, in
+    /// front, removed outside the app, whose leaving's snackbar then shows
+    /// (§5.2, "Where it lands") -- or by an endpoint list that answers
+    /// says it went, and so does the leaving's snackbar replacing it while
+    /// the Undo still stands. With the list open under the page, the leaving also
+    /// asks `RowIfOnLeft` (F22), which would have overwritten a focus
+    /// request of the going: the reason it is a signal of its own.
+    /// Mutations: dropped from `withdraw_undo`; dropped from
+    /// `show_change`.
+    #[test]
+    fn an_undo_withdrawn_or_replaced_says_it_went() {
+        let abc = ["a", "b", "c"];
+        // The previous default, in front, removed outside the app: the
+        // held list withdraws the Undo, then the leaving's snackbar shows
+        // and its focus is asked from the rows.
+        let mut m = model(&abc, Some("b"));
+        make_default_done(&mut m, &abc, "c");
+        assert!(m.change_undo().is_some(), "control");
+        let before = m.undo_went();
+        let without_b: Vec<_> = holding(&abc, Some("c"))
+            .into_iter()
+            .filter(|h| h.key != key("b"))
+            .collect();
+        m.held_changed(without_b).unwrap();
+        m.left(&key("b"));
+        assert_eq!(m.change_undo(), None, "withdrawn");
+        assert!(m.undo_went() > before, "it went");
+        assert!(
+            snackbar(&m).is_some_and(|t| t.contains("removed")),
+            "replaced"
+        );
+        assert_eq!(focus(&m), Some(IdentityFocus::RowIfOnLeft), "F22 asks too");
+        assert_eq!(
+            m.identity_page().map(|p| p.key),
+            Some(key("c")),
+            "the page stays"
+        );
+
+        // Replaced, not withdrawn: the identity in front removed outside
+        // the app while the Undo's previous default stays held, so only
+        // the leaving's snackbar takes the Undo away.
+        // `a` in front and the default; `b` made it, then `c`, whose Undo
+        // makes `b` the default again.
+        let mut m = model(&abc, Some("a"));
+        make_default_done(&mut m, &abc, "b");
+        make_default_done(&mut m, &abc, "c");
+        assert!(m.change_undo().is_some(), "control");
+        let before = m.undo_went();
+        let without_a: Vec<_> = holding(&abc, Some("c"))
+            .into_iter()
+            .filter(|h| h.key != key("a"))
+            .collect();
+        m.held_changed(without_a).unwrap();
+        assert!(m.change_undo().is_some(), "control: not withdrawn");
+        m.left(&key("a"));
+        assert!(snackbar(&m).is_some_and(|t| t.contains("removed")));
+        assert_eq!(m.identity_page().map(|p| p.key), Some(key("c")));
+        assert_eq!(m.change_undo(), None, "replaced");
+        assert!(m.undo_went() > before, "it went");
+
+        // An endpoint list with the previous default off.
+        let mut m = model(&abc, Some("c"));
+        make_default_done(&mut m, &abc, "b");
+        m.profile_told(facts(&abc, &[], Some("b"))).unwrap();
+        let before = m.undo_went();
+        assert!(m.change_undo().is_some(), "control: on, kept");
+        m.profile_told(facts(&abc, &["c"], Some("b"))).unwrap();
+        assert_eq!(m.change_snackbar(), None, "withdrawn");
+        assert!(m.undo_went() > before, "it went");
     }
 }

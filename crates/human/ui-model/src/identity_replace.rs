@@ -1635,7 +1635,13 @@ mod tests {
                 "{standing:?}"
             );
             assert_eq!(m.change_undo(), None, "{standing:?}: no Undo");
-            assert_eq!(focus(&m), Some(IdentityFocus::TitleIfOnOverflow));
+            assert_eq!(
+                focus(&m),
+                Some(IdentityFocus::ChangeEnded {
+                    button_left: false,
+                    undo: false
+                })
+            );
             assert!(m.overflow(&key("a")).is_empty(), "{standing:?}");
         }
         for standing in [
@@ -1653,7 +1659,7 @@ mod tests {
 
     /// §5.3 (Q12) and acceptance 46 (j): a Turn off's Undo still up when
     /// Replace starts on that identity is withdrawn with its snackbar;
-    /// the Turn off stands and the withdrawal moves no focus, which goes
+    /// the Turn off stands and the withdrawal asks no focus, which goes
     /// to the progress line as at any run's start. Mutation: the
     /// withdrawal dropped from `replace_told`.
     #[test]
@@ -1696,7 +1702,9 @@ mod tests {
     /// the button stays and so does the focus on it; the settle, started
     /// at a list moment, asks no focus as it starts or ends. A Turn off's
     /// Undo still up is withdrawn with its snackbar as the settle starts,
-    /// moving no focus. Once it ends, Turn on is enabled again.
+    /// asking no focus: it says the Undo went, which moves focus from the
+    /// Undo alone, to the button (§5.4; cards §5.2, "When a snackbar goes
+    /// while its Undo has focus"). Once it ends, Turn on is enabled again.
     /// Mutations: the settle counted unfinished (`first_unfinished`) --
     /// the overflow is empty; the standing left out of
     /// `replacement_runs` -- Turn on enabled while it runs; the
@@ -1736,11 +1744,12 @@ mod tests {
             crate::identity_default::DefaultEnding::Done,
         );
         assert!(m.change_undo().is_some(), "control: Undo offered");
-        let asked = m.focus_request();
+        let (asked, went) = (m.focus_request(), m.undo_went());
         m.replace_told(&key("a"), settling);
         assert_eq!(m.change_snackbar(), None, "the snackbar withdrawn");
         assert_eq!(m.change_undo(), None);
-        assert_eq!(m.focus_request(), asked, "the withdrawal moves no focus");
+        assert_eq!(m.focus_request(), asked, "the withdrawal asks no focus");
+        assert!(m.undo_went() > went, "but says the Undo went (cards §5.2)");
         assert_eq!(items_of(&m, "a"), [(PageItem::TurnOn, true)]);
         m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
         assert_eq!(items_of(&m, "a"), [(PageItem::TurnOn, false)]);

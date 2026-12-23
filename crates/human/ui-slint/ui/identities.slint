@@ -18,11 +18,11 @@
 // to `focus-id`, and the keyboard mode a press sets through
 // `keyboard-mode`, which app.slint writes to `FocusMode.keyboard`.
 //
-// Two things here are not the identities' alone, because app.slint's
-// press areas need them and this file is the one they can both import:
-// the `Touch` global (the platform's slop, which Rust sets, and the
-// long-press time) and `PressArea`, the one touch area that acts on a
-// press. app.slint re-exports `Touch`, so Rust's `generated::Touch` is
+// Three things here are not the identities' alone, because app.slint
+// needs them and this file is the one they can both import: the `Touch`
+// global (the platform's slop, which Rust sets, and the long-press time),
+// `PressArea`, the one touch area that acts on a press, and `Reveal`, the
+// scroll that shows a focused item with its ring's room. app.slint re-exports `Touch`, so Rust's `generated::Touch` is
 // unchanged.
 
 export global Touch {
@@ -65,6 +65,67 @@ export global Layers {
         layer >= root.top()
     }
 }
+
+// Slint 1.18 scrolls a focused item into view only when the whole of it
+// fits: for one taller than its Flickable it asks the top and the bottom
+// in view at once, finds no such scroll and moves nothing
+// (`Flickable::choose_min_move`). An item that took focus out of view
+// so stays out of it, and the next key event, its own release included,
+// drops the focus of an item it finds not visible
+// (`WindowInner::process_key_input`): TAB from a message taller than the
+// list ended with no focus, and the next TAB began again at the top
+// (tests/long_message.rs, `tab_crosses_messages_taller_than_the_list`,
+// `tab_crosses_a_link_control_taller_than_the_list`).
+// So such an item in the conversation's list is shown from its top as it
+// gains focus, before the toolkit's own scroll, which then has nothing to
+// do. The reader's list lays out only the rows near its view, so a link
+// there wholly out of view is not in the focus chain at all.
+export global Reveal {
+    // How far a focus ring reaches outside its control, as app.slint's
+    // `FocusMode.ring-reach` explains it; held here, the one file both
+    // import, so the switcher's sheet gives the same room.
+    out property <length> ring-reach: 5px;
+    // The scroll that shows an item from its top: the item's top `y`
+    // within the list's view, `h` its height, a view `view` tall over
+    // content `content` tall at scroll `at` (a negative y). An item that
+    // fits the view is the toolkit's to reveal, unchanged here when
+    // pressed and given its ring's room when reached by TAB (`room`). A
+    // taller one reached by TAB (`keyed`) is shown from its top even when
+    // part of it is in view, since the person reads on from there; a press
+    // on the part in view leaves the list where it is, so the item does
+    // not move from under the finger
+    // (`tab_onto_a_tall_message_in_view_in_part_shows_its_top`).
+    public pure function tall(at: length, y: length, h: length, view: length, content: length, keyed: bool) -> length {
+        if (h <= view) { return keyed ? Reveal.room(at, y, h, view, content) : at; }
+        if (!keyed && y < view && y + h > 0px) { return at; }
+        max(min(0px, view - content), min(0px, at - y))
+    }
+    // The scroll that shows an item with its ring's reach of room on
+    // either side, from the same `at`, `y`, `h`, `view` and `content`
+    // as `tall`; unchanged for one that has it. The toolkit's own reveal,
+    // which runs after the item's focus-gained, stops at the item's edge,
+    // where the scroll cut its ring by the reach (j334). Called before
+    // that reveal, from focus-gained, it leaves the toolkit nothing to
+    // do; called after it, from a `changed has-focus`, it moves the item
+    // the reach further. Where both sides cannot have it, the top does,
+    // where the item is read from; the scroll's ends bound it, so the
+    // content's padding gives the first and the last item theirs.
+    // narrow.rs walks the surfaces it fills at 900 and 560 px tall, and
+    // the Chats, Trust, Peers and Contacts lists filled past 560 px with
+    // Tab and with Shift+Tab (`scrolled_whole`). Not walked past their
+    // height: a contact's page, the own card and Your identities in the
+    // same scroll as Contacts, and the Peers add page. The identity
+    // switcher's sheet is walked holding 64 identities, its most
+    // (identities.rs `the_switchers_sheet_keeps_a_rings_room_where_tab_
+    // scrolls_it`). The reader's list shows a link from its top instead,
+    // the reach below the view's (app.slint's `ListView.show-top`).
+    public pure function room(at: length, y: length, h: length, view: length, content: length) -> length {
+        let low = max(min(0px, view - content), at - max(0px, y + h + Reveal.ring-reach - view));
+        let top = y + low - at;
+        top < Reveal.ring-reach ? min(0px, low - top + Reveal.ring-reach) : low
+    }
+}
+
 
 // The one touch area every press-to-act area in the client is: a press
 // acts only as a tap released within the slop of where it went down,
@@ -547,9 +608,15 @@ export component IdentitySwitch inherits FocusScope {
         visible: false;
         accessible-role: none;
     }
+    // One line per held identity, measured for its width alone: a hidden
+    // Text still gives the switch its own heights, and 64 lines made the
+    // Chats bar taller than the window (`height` alone does not take it
+    // out; `the_switch_keeps_its_height_with_every_identity_held`).
     leasts-measure := Text {
         text: root.view.leasts;
         font-size: root.look.body-large;
+        min-height: 0px;
+        preferred-height: 0px;
         visible: false;
         accessible-role: none;
     }
@@ -911,11 +978,21 @@ export component IdentitySwitcher inherits Rectangle {
             clip: true;
             // A press on the panel is the panel's, not the scrim's.
             TouchArea { }
-            Flickable {
+            sheet-flick := Flickable {
                 width: parent.width;
                 height: parent.height;
                 content-height: body.preferred-height;
                 interactive: body.preferred-height > self.height;
+                // A stop took focus, at `top` and `height` in the window:
+                // with its ring drawn it is shown with the ring's reach of
+                // room (`Reveal.room`), where the toolkit's reveal leaves it
+                // flush with the sheet's edge; a press leaves the sheet
+                // where it is.
+                function ring-room(top: length, height: length) {
+                    if (!root.look.keyboard) { return; }
+                    self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
+                        height, self.height, self.content-height);
+                }
                 // The rings reach 5 px past their controls: padded by that,
                 // so the Flickable does not cut them.
                 body := VerticalLayout {
@@ -931,7 +1008,10 @@ export component IdentitySwitcher inherits Rectangle {
                             if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
                         }
                         changed has-focus => {
-                            if (self.has-focus) { root.focused("identity-switcher-title"); }
+                            if (self.has-focus) {
+                                sheet-flick.ring-room(self.absolute-position.y, self.height);
+                                root.focused("identity-switcher-title");
+                            }
                         }
                         property <int> seq: root.seq;
                         changed seq => {
@@ -995,7 +1075,7 @@ export component IdentitySwitcher inherits Rectangle {
                             moved(n) => {
                                 if (n >= 0 && n < root.view.rows.length) { root.go("row:" + n); }
                             }
-                            focused(k) => { root.focused(k); }
+                            focused(k) => { sheet-flick.ring-room(self.absolute-position.y, self.height); root.focused(k); }
                             keyboard-mode(on) => { root.keyboard-mode(on); }
                         }
                         if item.try-again != "": HorizontalLayout {
@@ -1011,7 +1091,7 @@ export component IdentitySwitcher inherits Rectangle {
                                 enabled-action: item.try-enabled;
                                 progress: item.try-progress;
                                 pressed => { root.try-again(i); }
-                                focused(k) => { root.focused(k); }
+                                focused(k) => { sheet-flick.ring-room(self.absolute-position.y, self.height); root.focused(k); }
                                 keyboard-mode(on) => { root.keyboard-mode(on); }
                             }
                         }
@@ -1026,7 +1106,7 @@ export component IdentitySwitcher inherits Rectangle {
                             label: root.view.identities;
                             focus-key: "identity-your-identities";
                             pressed => { root.identities(); }
-                            focused(k) => { root.focused(k); }
+                            focused(k) => { sheet-flick.ring-room(self.absolute-position.y, self.height); root.focused(k); }
                             keyboard-mode(on) => { root.keyboard-mode(on); }
                             focus-seq: root.seq;
                             focus-wanted: root.want == "identities";
