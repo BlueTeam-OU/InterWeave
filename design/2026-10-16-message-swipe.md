@@ -134,11 +134,15 @@ a Cancel's answer). From that moment
 its content is no longer drawn and a screen reader no longer finds
 it, so what the screen shows and what is read change together. Only
 its space stays, empty, with the list's background showing, and it
-closes over 150 ms, at once under reduced motion. Nothing is drawn in
-the closing space. A swiped row has already slid out, so its leaving
-looks as before. A row removed without a slide (Dismiss or Cancel
-from the menu, or a conversation hidden from its header, §10) has
-its content go at once, and the gap then closes. "When the row leaves"
+closes over 150 ms, at once under reduced motion. Nothing of the row
+is drawn in the closing space. A day's separator that the row heads
+is not the row's: when the next row takes it over, it stays, drawn and
+read, and the space closes up to it; when no row takes it over, it
+stays drawn but is no longer read, and closes with the space. A
+swiped row has already slid out, so its leaving looks as before. A
+row removed without a slide (Dismiss or Cancel from the menu, or a
+conversation hidden from its header, §10) has its content go at once,
+and the gap then closes. "When the row leaves"
 means this moment wherever it is used: an anchor leaving the page
 (§6), and focus inside the row moving (§7, §10). Why: the rows below
 moving up still shows a sighted person where the row was, and the
