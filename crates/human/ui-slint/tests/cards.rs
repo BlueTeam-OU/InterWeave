@@ -11427,77 +11427,18 @@ fn the_offer_scrolls_and_share_a_card_is_reached_in_a_short_pane_at_large_text()
     );
 }
 
-/// Every element of the window with a size lies inside it, in a narrow
-/// window: a `wrap: word-wrap` Text's implicit minimum width is its
-/// LONGEST WORD, and a peer's 52-character `PeerId` is one word, so a
-/// column holding such a Text widened past the window and cut its Name
-/// field and route lines at the right edge. The word-wrapped Texts take
-/// `min-width: 0px` (see `ui/app.slint`); a `char-wrap` Text keeps no
-/// lower bound of its own (i-slint-core 1.18 `items/text.rs`). No
-/// element is excused here: the pages checked have no horizontally
-/// scrolled or deliberately off-screen content. Mutation: remove the
-/// route title's `min-width: 0px` (its `DirectTitle` holds the whole
-/// `PeerId`).
-fn outside_the_window(view: &View, width: f32) -> Vec<String> {
-    use i_slint_backend_testing::ElementQuery;
-    let mut offenders = Vec::new();
-    for e in ElementQuery::from_root(view.window()).find_all() {
-        let edges = common::Edges::of(&e);
-        if e.size().width <= 0.0 || e.size().height <= 0.0 {
-            continue;
-        }
-        // The two live-region Texts sit in a 1 px clipped Rectangle at
-        // the window's corner: deliberately a point, drawn nowhere and
-        // kept in the accessibility tree for a screen reader
-        // (`ui/app.slint`, `announce-a`).
-        if e.id()
-            .is_some_and(|id| id.ends_with("::announce-a") || id.ends_with("::announce-b"))
-        {
-            continue;
-        }
-        if edges.left < -0.5 || edges.right > width + 0.5 {
-            offenders.push(format!(
-                "{} id {:?} label {:?}: left {} right {} (window {width})",
-                e.type_name().unwrap_or_default(),
-                e.id(),
-                e.accessible_label(),
-                edges.left,
-                edges.right,
-            ));
-        }
-    }
-    offenders
-}
-
-fn set_width(view: &View, width: f32) {
-    view.window()
-        .window()
-        .set_size(slint::LogicalSize::new(width, 900.0));
-    slint::platform::update_timers_and_animations();
-}
-
-fn assert_inside(view: &View, width: f32, what: &str) {
-    let offenders = outside_the_window(view, width);
-    assert!(
-        offenders.is_empty(),
-        "{what} at {width}: {} outside:\n{}",
-        offenders.len(),
-        offenders.join("\n")
-    );
-}
-
 #[test]
 fn the_contact_page_stays_inside_a_narrow_window() {
     for width in [360.0, 400.0] {
         for rtl in [false, true] {
             let mut view = second_view();
             view.window().set_rtl(rtl);
-            set_width(&view, width);
+            common::set_width(view.window(), width);
             let mut model = UiModel::new();
             model.contacts_listed(vec![contact("c1", "Ada", P)]);
             view.render(&model);
             open_contact(&mut view, &mut model, "Ada");
-            assert_inside(&view, width, &format!("contact page, rtl {rtl}"));
+            common::assert_inside(view.window(), width, &format!("contact page, rtl {rtl}"));
         }
     }
 }
@@ -11508,13 +11449,17 @@ fn the_contact_page_opened_wide_and_narrowed_stays_inside() {
         for rtl in [false, true] {
             let mut view = second_view();
             view.window().set_rtl(rtl);
-            set_width(&view, 1000.0);
+            common::set_width(view.window(), 1000.0);
             let mut model = UiModel::new();
             model.contacts_listed(vec![contact("c1", "Ada", P)]);
             view.render(&model);
             open_contact(&mut view, &mut model, "Ada");
-            set_width(&view, width);
-            assert_inside(&view, width, &format!("narrowed contact page, rtl {rtl}"));
+            common::set_width(view.window(), width);
+            common::assert_inside(
+                view.window(),
+                width,
+                &format!("narrowed contact page, rtl {rtl}"),
+            );
         }
     }
 }
@@ -11526,7 +11471,7 @@ fn the_own_card_page_stays_inside_a_narrow_window() {
         for rtl in [false, true] {
             let mut view = second_view();
             view.window().set_rtl(rtl);
-            set_width(&view, width);
+            common::set_width(view.window(), width);
             let mut model = UiModel::new();
             model.identity_shown(IdentityView {
                 key: OwnKey::Ready {
@@ -11535,7 +11480,7 @@ fn the_own_card_page_stays_inside_a_narrow_window() {
                 ..keyless(KeyProblem::Damaged)
             });
             own_card(&mut view, &mut model);
-            assert_inside(&view, width, &format!("own card page, rtl {rtl}"));
+            common::assert_inside(view.window(), width, &format!("own card page, rtl {rtl}"));
         }
     }
 }
@@ -11566,10 +11511,14 @@ fn the_line_above_save_and_save_running_stay_inside_360_px_at_200_percent() {
         settle();
         assert!(view.window().get_own_saving(), "control: running");
         let running = bounds(&view, text(UiText::CardSaving));
-        assert_inside(&view, 360.0, &format!("Save running, rtl {rtl}"));
+        common::assert_inside(view.window(), 360.0, &format!("Save running, rtl {rtl}"));
 
         save_ends(&mut view, &mut model, OwnSaveEnd::PhotoUnusable);
-        assert_inside(&view, 360.0, &format!("the photo's line, rtl {rtl}"));
+        common::assert_inside(
+            view.window(),
+            360.0,
+            &format!("the photo's line, rtl {rtl}"),
+        );
         let line = bounds(&view, text(UiText::CardNotSavedPhoto));
         let save = bounds(&view, text(UiText::Save));
         assert!(
@@ -11593,8 +11542,12 @@ fn the_add_contact_form_stays_inside_a_narrow_window() {
             for from in [AddFrom::Identities, AddFrom::Card] {
                 let (view, _model, _root) = add_form(from, true, width);
                 view.window().set_rtl(rtl);
-                set_width(&view, width);
-                assert_inside(&view, width, &format!("add form {from:?}, rtl {rtl}"));
+                common::set_width(view.window(), width);
+                common::assert_inside(
+                    view.window(),
+                    width,
+                    &format!("add form {from:?}, rtl {rtl}"),
+                );
             }
         }
     }
@@ -11606,12 +11559,215 @@ fn the_contacts_list_stays_inside_a_narrow_window() {
         for rtl in [false, true] {
             let mut view = second_view();
             view.window().set_rtl(rtl);
-            set_width(&view, width);
+            common::set_width(view.window(), width);
             let mut model = UiModel::new();
             model.contacts_listed(vec![contact("c1", "Ada", P), contact("c2", "Bo", Q)]);
             view.render(&model);
             open_contacts(&mut view, &mut model);
-            assert_inside(&view, width, &format!("contacts list, rtl {rtl}"));
+            common::assert_inside(view.window(), width, &format!("contacts list, rtl {rtl}"));
+        }
+    }
+}
+
+/// A made-up name whose surname is one word of 35 letters.
+const LONG_NAME: &str = "Annika Vastrikivimaanlahdenpohjoisrantalai";
+
+/// The window `from` wide and tall enough that no page's scroll clips
+/// what is checked (the testing tree leaves out what a Flickable clips),
+/// in `rtl`.
+fn narrow_view(from: f32, rtl: bool) -> View {
+    let view = second_view();
+    view.window().set_rtl(rtl);
+    common::set_size(view.window(), from, 2000.0);
+    view
+}
+
+/// Narrowed to 360 px, the window's height kept.
+fn narrowed(view: &View) {
+    common::set_size(view.window(), 360.0, 2000.0);
+    settle();
+}
+
+/// A received card in its conversation -- the claimed long name beside
+/// the whole `PeerId` -- and the card's menu, at 360 px in both
+/// directions, shown narrow and shown wide then narrowed: nothing lies
+/// outside the window. It passed before any change here. Mutation (as
+/// run): `ProposalCard`'s `PeerId` line `word-wrap` in place of
+/// `char-wrap`, 53 elements outside.
+#[test]
+fn a_received_card_and_its_menu_stay_inside_a_narrow_window() {
+    for rtl in [false, true] {
+        for from in [360.0, 1000.0] {
+            let at = |what: &str| format!("{what} from {from}, rtl {rtl}");
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", LONG_NAME, Q)]);
+            let mut context = context();
+            context.same_name = vec![ContactRef {
+                contact_id: "c1".to_owned(),
+                name: LONG_NAME.to_owned(),
+            }];
+            model.card_received(proposal(1, P, card(LONG_NAME, true), context));
+            let _ = shown(&mut view, &mut model, P);
+            settle();
+            narrowed(&view);
+            assert!(shows(&view, P), "control: the card");
+            common::assert_inside(view.window(), 360.0, &at("a received card"));
+            let mut on_card = false;
+            for _ in 0..200 {
+                key(&view, slint::platform::Key::Tab);
+                if view.window().get_focus_id().starts_with("proposal-") {
+                    on_card = true;
+                    break;
+                }
+            }
+            assert!(on_card, "control: a proposal's control takes focus");
+            key(&view, slint::platform::Key::Menu);
+            settle();
+            assert!(view.window().get_card_menu() >= 0, "control: the menu");
+            common::assert_inside(view.window(), 360.0, &at("a card's menu"));
+        }
+    }
+}
+
+/// A contact's page with two routes and a long name, its overflow menu,
+/// a route's menu, and Move's picker and its confirmation naming another
+/// long-named contact, at 360 px in both directions, shown narrow and
+/// shown wide then narrowed: nothing lies outside the window. It passed
+/// before any change here. Mutations (as run): the confirmation's
+/// `PeerId` line `word-wrap` without its `min-width: 0`, 8 outside;
+/// `OneLine`'s `overflow: elide` made `clip`, the picker 10 outside.
+#[test]
+fn a_contacts_menus_and_move_stay_inside_a_narrow_window() {
+    let bea = || ContactView {
+        routes: [R, S]
+            .iter()
+            .map(|p| RouteView {
+                peer: peer(p),
+                endpoint: human(),
+                fingerprint: None,
+            })
+            .collect(),
+        ..contact("c2", &format!("{LONG_NAME}junior"), R)
+    };
+    let ada = || ContactView {
+        name: LONG_NAME.to_owned(),
+        ..ada_on(&[P, Q])
+    };
+    for rtl in [false, true] {
+        for from in [360.0, 1000.0] {
+            let at = |what: &str| format!("{what} from {from}, rtl {rtl}");
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![ada(), bea()]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, LONG_NAME);
+            narrowed(&view);
+            common::assert_inside(view.window(), 360.0, &at("the contact page"));
+
+            press(&view, text(UiText::ContactOptions));
+            settle();
+            assert!(view.window().get_contact_menu_open(), "control: its menu");
+            common::assert_inside(view.window(), 360.0, &at("the contact's menu"));
+            key(&view, slint::platform::Key::Escape);
+            settle();
+
+            press(&view, &route_menu_name(P));
+            settle();
+            common::assert_inside(view.window(), 360.0, &at("a route's menu"));
+            press(&view, text(UiText::MoveRoute));
+            let _ = intents(&mut view, &mut model);
+            settle();
+            assert!(
+                view.window().get_move_dialog().picker,
+                "control: the picker"
+            );
+            common::assert_inside(view.window(), 360.0, &at("Move's picker"));
+            key(&view, slint::platform::Key::Return);
+            let _ = intents(&mut view, &mut model);
+            settle();
+            let dialog = view.window().get_move_dialog();
+            assert!(dialog.open && !dialog.picker, "control: the confirmation");
+            common::assert_inside(view.window(), 360.0, &at("Move's confirmation"));
+        }
+    }
+}
+
+/// Your card's editor with a long name typed and its overflow menu, the
+/// discard dialog over it, and the share sheet of a conversation with a
+/// long-named card, at 360 px in both directions, shown narrow and shown
+/// wide then narrowed, and the sheet again for a card whose key folder is
+/// unsafe: nothing lies outside the window. It passed before any change
+/// here, and the mutations tried (the preview heading's `min-width: 0px`
+/// removed; `PathField`'s `char-wrap` made `word-wrap`) do not fail it:
+/// it guards later changes rather than a fix made here.
+#[test]
+fn the_own_card_menu_discard_and_share_sheet_stay_inside_a_narrow_window() {
+    let long_card = || IdentityView {
+        name: LONG_NAME.to_owned(),
+        given: "Annika".to_owned(),
+        surname: Some("Vastrikivimaanlahdenpohjoisrantalai".to_owned()),
+        ..sharer()
+    };
+    for rtl in [false, true] {
+        for from in [360.0, 1000.0] {
+            let at = |what: &str| format!("{what} from {from}, rtl {rtl}");
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.identity_shown(long_card());
+            own_card(&mut view, &mut model);
+            narrowed(&view);
+            view.window()
+                .set_own_given("Hubertus-Maximilian-Konstantin".into());
+            settle();
+            common::assert_inside(view.window(), 360.0, &at("your card, edited"));
+            if view.window().get_own_overflow_shown() {
+                labelled(&view, text(UiText::IdentityOptions))[0]
+                    .invoke_accessible_default_action();
+                settle();
+                assert!(view.window().get_own_menu_open(), "control: its menu");
+                common::assert_inside(view.window(), 360.0, &at("your card's menu"));
+                key(&view, slint::platform::Key::Escape);
+                settle();
+            }
+            let window = view.window();
+            window.set_focus_target("own-given".into());
+            window.set_focus_seq(window.get_focus_seq() + 1);
+            settle();
+            key(&view, slint::platform::Key::Escape);
+            settle();
+            assert!(view.window().get_own_discard_open(), "control: asked");
+            common::assert_inside(view.window(), 360.0, &at("the discard dialog"));
+
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.identity_shown(long_card());
+            model.received(message(1, &format!("{LONG_NAME} {P}"), NOW - MINUTE));
+            sheet_from_the_overflow(&mut view, &mut model);
+            narrowed(&view);
+            common::assert_inside(view.window(), 360.0, &at("the share sheet"));
+
+            // The sheet of a card whose key folder is unsafe: the reason
+            // and the folder's whole path in its place.
+            let folder = "/home/someone/.local/state/interweave/profiles/desk/\
+                          endpoint_keys_kept_for_the_release_working_group_identity";
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.identity_shown(IdentityView {
+                name: LONG_NAME.to_owned(),
+                ..keyless(interweave_human_ui_model::KeyProblem::DirUnsafe {
+                    folder: folder.to_owned(),
+                })
+            });
+            model.received(message(1, "hello", NOW - MINUTE));
+            sheet_from_the_overflow(&mut view, &mut model);
+            narrowed(&view);
+            assert_eq!(
+                view.window().get_share_key_path(),
+                folder,
+                "control: the path"
+            );
+            common::assert_inside(view.window(), 360.0, &at("the share sheet, key folder"));
         }
     }
 }

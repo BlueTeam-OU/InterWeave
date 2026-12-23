@@ -127,6 +127,33 @@ committed swipe except Retry shows the snackbar (§6).
 | C right, Retry now | `Intent::Retry(row)` | slides back to rest. Its status is what the facade reports, shown as its waiting status (`waiting_text`): "Still sending, started {age}" while Sending, or "May have reached the peer. Still sending, started {age}" while Unconfirmed, for a row an earlier attempt may have reached (`may_have_reached`). Either text adds the last attempt's problem when one is known, and a post in a channel's conversation shows the channel form of its waiting status (§9, a waiting post). This is the same status as after Retry from the menu | none (nothing to undo) | — |
 | C left, Cancel send | `Intent::Cancel(row)`, at once | slides out at once and holds its space; the space closes when the Cancel succeeds, and the row springs back to rest if the hold ends before the Cancel succeeds (§8, a Cancel's answer) | "Sending canceled", or §8's may-have-reached text when `may_have_reached` is true | restores the cancelled pending record itself: everything §8 lists unchanged (both ids, destination, media type, stored payload bytes, attempt count), never a re-serialised copy. It is shown in its old place and sent as a retry of that record (§8) |
 
+**How a row that leaves is drawn.** A message row or a conversation
+row leaves the page at one moment: when Dismiss or Hide is committed
+(once its slide has ended, for a swipe), or when a Cancel succeeds (§8,
+a Cancel's answer). From that moment
+its content is no longer drawn and a screen reader no longer finds
+it, so what the screen shows and what is read change together. Only
+its space stays, empty, with the list's background showing, and it
+closes over 150 ms, at once under reduced motion. Nothing of the row
+is drawn in the closing space. A day's separator that the row heads
+is not the row's: when the next row takes it over, it stays, drawn and
+read, and the space closes up to it; when no row takes it over, it
+stays drawn but is no longer read, and closes with the space. A
+swiped row has already slid out, so its leaving looks as before. A
+row removed without a slide (Dismiss or Cancel from the menu, or a
+conversation hidden from its header, §10) has its content go at once,
+and the gap then closes. "When the row leaves"
+means this moment wherever it is used: an anchor leaving the page
+(§6), and focus inside the row moving (§7, §10). Why: the rows below
+moving up still shows a sighted person where the row was, and the
+content and the reading order leave together, as channel-join-leave
+acceptance 9e asks ("gone from the conversation at once"). The
+alternative built until #958, clipping the content away as its space
+shrank, left the row readable for as long as the close ran: a
+cancelled post was still read as "Not sent" for 2.3 to 3.5 s on a
+loaded host (j263, #894). Undo puts the row back in
+its place, as the table says.
+
 **The rule: after any interruption, the state is what the person last
 saw confirmed.** Every action runs on commit. Undo is the reverse
 action, not a cancelled delay. If the app is killed while a snackbar is
@@ -544,8 +571,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     stays in the list
     and in the reading order until the Cancel succeeds. A Cancel
     chosen from the menu does not slide the row.
-  - **Success** closes the space (150 ms, instant under reduced
-    motion), and the row leaves the page. The Cancel's snackbar (either
+  - **Success**: the row leaves the page, and its space closes, as
+    §5 says (how a row that leaves is drawn). The Cancel's snackbar (either
     text of the point "Cancel of an attempt already in flight", above)
     is shown only now, as §6's first bullet says.
   - **The hold ends** at the first of three events: the store refuses
@@ -827,7 +854,8 @@ snackbar Undo; right = nothing."
 - **Gesture** as §4: the same slop, angle rule, threshold, fling, haptic
   tick and edge-inset rule. The revealed label reads "Hide", beside
   Dismiss's icon.
-- **On commit** the conversation leaves the list and the space closes.
+- **On commit** the conversation leaves the list and the space closes,
+  drawn as §5 says (how a row that leaves is drawn).
   Its messages are dropped from the session as Dismiss drops one
   (§8): nothing is written to the store, and none of them can be kept
   any more. The snackbar reads "Conversation hidden", with Undo.

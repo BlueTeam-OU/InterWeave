@@ -678,7 +678,9 @@ async fn set_aside_in_a(world: &World, client: &App, window: &Window<'_>) {
     until_rows(&world.a, "unread_inbound", 2, || client.log()).await;
     let mut heard = window.announcements().await;
     the_cards_page(window, client, 1).await;
-    let said = heard.within(Duration::from_secs(1)).await;
+    let said = heard
+        .within_apart_from_connectivity(Duration::from_secs(1))
+        .await;
     assert!(said.is_empty(), "the card set aside announced {said:?}");
     // Never shown, never read: the card is still stored unread, beside
     // B's text.

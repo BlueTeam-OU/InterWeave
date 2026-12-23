@@ -205,7 +205,10 @@ async fn a_conversation_opens_at_its_newest_and_its_unloaded_unread_rows_survive
         || client.log(),
     )
     .await;
-    let said = heard.within(Duration::from_secs(1)).await;
+    // Nothing announced, the connectivity line's own changes apart.
+    let said = heard
+        .within_apart_from_connectivity(Duration::from_secs(1))
+        .await;
     assert!(said.is_empty(), "the opening announced {said:?}");
     assert!(client.terminate().success(), "{}", client.log());
 
