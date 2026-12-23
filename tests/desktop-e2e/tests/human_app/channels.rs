@@ -883,6 +883,12 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
     let deadline = tokio::time::Instant::now() + PATIENCE;
     let tree = loop {
         let tree = window.read().await;
+        // On every read, partial or whole: a cancelled status is never shown.
+        assert!(
+            !tree.iter().any(outbound_row(&cancelled)),
+            "no cancelled row after the Leave:\n{}",
+            crate::a11y::describe(&tree)
+        );
         let whole = ["seeded 193", "seeded 194"].iter().all(|said| {
             tree.iter()
                 .any(|e| e.role == "list item" && e.name.contains(said))
