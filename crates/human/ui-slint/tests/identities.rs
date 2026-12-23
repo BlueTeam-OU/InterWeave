@@ -500,6 +500,52 @@ fn a_narrow_switcher_is_a_bottom_sheet_and_a_wide_one_hangs_under_the_bar() {
     }
 }
 
+/// The switch on Chats' bar is its own height however many identities
+/// are held: the hidden measure of their names, one line each, once made
+/// it 1,196 px tall with 64 and the bar taller than the window, the wide
+/// switcher hanging from its foot. Mutation (as run): the measure's
+/// `height: 0px` removed fails it at both widths.
+#[test]
+fn the_switch_keeps_its_height_with_every_identity_held() {
+    let tags: Vec<String> = (0..IDENTITY_CAP).map(|i| format!("{i:02}")).collect();
+    let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+    for width in [390.0_f32, 1000.0] {
+        let (mut model, _) = model_with(&tags);
+        let mut view = view(width);
+        turn(&mut view, &mut model);
+        let switch = one(&view, &switch_label("00"));
+        assert_eq!(switch.size().height, 48.0, "{width}: the switch's height");
+    }
+}
+
+/// The switcher holding as many identities as a node may, as a sheet
+/// and as a dialog: a stop Tab or Shift+Tab scrolls to keeps its ring's
+/// reach of room at the sheet's top and bottom (look section 7, j338).
+/// Mutation (as run): the stops' `sheet-flick.ring-room` calls removed
+/// fail it at the first row Tab brings in from below, which the
+/// toolkit's reveal leaves flush with the sheet's edge.
+#[test]
+fn the_switchers_sheet_keeps_a_rings_room_where_tab_scrolls_it() {
+    let tags: Vec<String> = (0..IDENTITY_CAP).map(|i| format!("{i:02}")).collect();
+    let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+    for width in [390.0_f32, 1000.0] {
+        let (mut model, _) = model_with(&tags);
+        let mut view = view(width);
+        turn(&mut view, &mut model);
+        one(&view, &switch_label("00")).invoke_accessible_default_action();
+        turn(&mut view, &mut model);
+        // The last row starts below the window: drawn there, or not at all.
+        let last = labelled(&view, "Name 63");
+        assert!(
+            !labelled(&view, "Name 01").is_empty()
+                && last.iter().all(|e| e.absolute_position().y > 800.0),
+            "control: {width}: the switcher scrolls"
+        );
+        common::assert_rings_whole(view.window(), &format!("the switcher at {width}"));
+        common::assert_rings_whole_backward(view.window(), &format!("the switcher at {width}"));
+    }
+}
+
 #[test]
 fn the_as_line_and_send_as_follow_the_identity_in_front() {
     let (mut model, conversation) = model_with(&["a", "b"]);
@@ -2845,6 +2891,382 @@ fn a_turn_off_snackbar_waits_while_focus_is_on_its_disabled_undo() {
     assert!(!view.identity_snack_clock_running(), "its poll stops");
 }
 
+/// The announcements in the window's two live-region slots.
+fn announcements(view: &View) -> [String; 2] {
+    [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ]
+}
+
+/// `turned_off`, then Turn on chosen with its answer held, and Shift+Tab
+/// from the overflow button to the snackbar's Undo: focus on the held
+/// Undo.
+fn on_a_held_undo() -> (View, UiModel, Clock) {
+    let (mut view, mut model, clock) = turned_off();
+    open_overflow(&view);
+    one(&view, en(UiText::TurnOnIdentity)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::TurnOn(key("a"))]
+    );
+    settle_focus();
+    assert_eq!(focus_id(&view), "own-options", "control: on the button");
+    press(&view, Key::Backtab);
+    settle_focus();
+    assert_eq!(
+        focus_id(&view),
+        "identity-change-undo",
+        "Shift+Tab: the Undo"
+    );
+    (view, model, clock)
+}
+
+/// Cards §5.2, "While a change runs", and §9 item 1's held-Undo row: a
+/// shown snackbar's Undo held by Turn on is named `IdentityUndoWaiting`
+/// and read as unavailable, its visible label `Undo`; nothing is
+/// announced as the hold starts; it keeps its Tab stop and focus, and
+/// Return on it sends nothing. When Turn on ends -- done or refused --
+/// its snackbar, which has no Undo, replaces the held one and focus on
+/// the Undo goes to the page's overflow button. Mutations: the name left
+/// empty while held; the held-Undo arm of the end's focus dropped (focus
+/// lost with the Undo).
+#[test]
+fn a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end() {
+    let waiting = en(UiText::IdentityUndoWaiting);
+    for ending in [
+        interweave_human_ui_model::DefaultEnding::Done,
+        interweave_human_ui_model::DefaultEnding::Refused,
+    ] {
+        let (mut view, mut model, _clock) = on_a_held_undo();
+        let said = announcements(&view);
+        let undo = one(&view, waiting);
+        assert_eq!(undo.accessible_enabled(), Some(false), "unavailable");
+        assert!(labelled(&view, en(UiText::Undo)).is_empty(), "one name");
+        assert_eq!(
+            view.window().get_id_snack_action(),
+            en(UiText::Undo),
+            "its visible label unchanged"
+        );
+        press(&view, Key::Return);
+        assert!(
+            turn(&mut view, &mut model).is_empty(),
+            "a press sends nothing"
+        );
+        settle_focus();
+        assert_eq!(focus_id(&view), "identity-change-undo", "focus kept");
+        assert_eq!(announcements(&view), said, "nothing announced");
+
+        let off: &[&str] = match ending {
+            interweave_human_ui_model::DefaultEnding::Done => &[],
+            _ => &["a"],
+        };
+        model
+            .identities_mut()
+            .profile_told(facts_of(&["a", "b"], off, "b"))
+            .expect("told");
+        model
+            .identities_mut()
+            .enabled_ended(&key("a"), true, ending);
+        turn(&mut view, &mut model);
+        settle_focus();
+        assert!(
+            view.window().get_id_snack_shown(),
+            "{ending:?}: its snackbar"
+        );
+        assert_eq!(
+            view.window().get_id_snack_action(),
+            "",
+            "{ending:?}: no Undo of its own"
+        );
+        assert!(labelled(&view, waiting).is_empty(), "{ending:?}");
+        assert_eq!(focus_id(&view), "own-options", "{ending:?}: the button");
+    }
+}
+
+/// Cards §5.2, "While a change runs", and item 25's run at the
+/// snackbar's 2 minutes: with focus on a held Undo, the snackbar closes
+/// at its 2 minutes and focus goes to the page's overflow button; the
+/// change then ends not known, `IdentityChangeUnknown` shows, and focus
+/// stays on the button. Mutation: the close's focus ask dropped (focus
+/// lost with the snackbar).
+#[test]
+fn a_held_undos_snackbar_closing_at_two_minutes_moves_focus_to_the_button() {
+    let (mut view, mut model, clock) = on_a_held_undo();
+    assert!(wait(&mut view, &mut model, &clock, 10).is_empty());
+    assert!(view.window().get_id_snack_shown(), "control: up 10 s later");
+    let taken = wait(&mut view, &mut model, &clock, 111);
+    assert!(closed_once(&taken), "at two minutes: {taken:?}");
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(!view.window().get_id_snack_shown());
+    assert_eq!(focus_id(&view), "own-options", "the button");
+    model.identities_mut().enabled_ended(
+        &key("a"),
+        true,
+        interweave_human_ui_model::DefaultEnding::Unknown,
+    );
+    turn(&mut view, &mut model);
+    settle_focus();
+    let text = view.window().get_id_snack_text().to_string();
+    assert!(text.starts_with("Could not tell"), "{text:?}");
+    assert_eq!(focus_id(&view), "own-options", "stays on the button");
+}
+
+/// Cards §5.2, "While a change runs", from a page other than the one the
+/// change ran on ("whichever screen is in front"): three held, the
+/// second the default; Make default done on the third's page, its Undo
+/// up; Make default chosen on the first's page, holding that Undo; then
+/// the second's page opened, the snackbar still drawn there, and Tab to
+/// the held Undo. Make default ends done, its snackbar with an Undo of
+/// its own replaces the held one, and focus goes to that Undo. Mutation:
+/// the changed page's guard over the held-Undo arms (focus to the
+/// overflow button).
+#[test]
+fn a_held_undo_on_another_page_gives_focus_to_the_new_undo() {
+    let abc = ["a", "b", "c"];
+    let defaulted = |at: usize| {
+        let mut identities = held(&abc);
+        for (i, h) in identities.iter_mut().enumerate() {
+            h.is_default = i == at;
+        }
+        identities
+    };
+    let (mut view, mut model) = paged(&abc, "c", 1000.0);
+    hold(&mut model, defaulted(1));
+    turn(&mut view, &mut model);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    hold(&mut model, defaulted(2));
+    model
+        .identities_mut()
+        .default_ended(&key("c"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(
+        view.window().get_id_snack_action(),
+        en(UiText::Undo),
+        "control"
+    );
+
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("a")), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::MakeDefault(key("a"))]
+    );
+
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+    assert!(view.window().get_id_snack_on_cards(), "control: drawn here");
+    assert!(
+        !view.window().get_id_snack_action_enabled(),
+        "control: the Undo held"
+    );
+    tab_to_undo(&view, 30);
+
+    hold(&mut model, defaulted(0));
+    model
+        .identities_mut()
+        .default_ended(&key("a"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(view.window().get_id_snack_action(), en(UiText::Undo));
+    assert!(view.window().get_id_snack_action_enabled(), "its own Undo");
+    assert!(
+        labelled(&view, en(UiText::IdentityUndoWaiting)).is_empty(),
+        "no longer held"
+    );
+    assert_eq!(focus_id(&view), "identity-change-undo", "the new Undo");
+}
+
+/// Cards §5.2, "While a change runs", and identities F31 on the page
+/// the change ran on only: three held, the first the default; Make
+/// default chosen on the third's page, then the second's page opened and
+/// focus Tabbed to its overflow button. Make default ends done, which
+/// leaves the third's page with no overflow item, and focus stays on the
+/// second's button. Mutation: F31's title rule without its changed-page
+/// term (focus to the title).
+#[test]
+fn focus_on_another_pages_button_stays_when_a_change_ends() {
+    let (mut view, mut model) = paged(&["a", "b", "c"], "c", 1000.0);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::MakeDefault(key("c"))]
+    );
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+    tab_to(&view, "own-options", 30);
+    settle_focus();
+    assert_eq!(focus_id(&view), "own-options", "control: on b's button");
+
+    let mut identities = held(&["a", "b", "c"]);
+    identities[0].is_default = false;
+    identities[2].is_default = true;
+    hold(&mut model, identities);
+    model
+        .identities_mut()
+        .default_ended(&key("c"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(
+        view.window().get_own_overflow_shown(),
+        "control: b's button"
+    );
+    assert_eq!(focus_id(&view), "own-options", "stays on b's button");
+}
+
+/// Tab, a key at a time, until focus is on the change snackbar's Undo:
+/// at most `bound` presses.
+fn tab_to_undo(view: &View, bound: usize) {
+    for _ in 0..bound {
+        if focus_id(view) == "identity-change-undo" {
+            return;
+        }
+        press(view, Key::Tab);
+        settle_focus();
+    }
+    assert_eq!(focus_id(view), "identity-change-undo", "Tab: the Undo");
+}
+
+/// Cards §5.2, "When a snackbar goes while its Undo has focus", §9 item
+/// 1's row of it, its first keyboard run: two held, the other one on and
+/// the default; the first turned off on its page, Shift+Tab to the
+/// snackbar's Undo, not held, and wait: at its 2 minutes the snackbar
+/// closes and focus is on the overflow button. Mutation: the going
+/// said only while a change runs (focus lost with the Undo).
+#[test]
+fn an_undo_not_held_closing_at_two_minutes_moves_focus_to_the_button() {
+    let (mut view, mut model, clock) = turned_off();
+    press(&view, Key::Backtab);
+    settle_focus();
+    assert_eq!(
+        focus_id(&view),
+        "identity-change-undo",
+        "Shift+Tab: the Undo"
+    );
+    assert!(
+        one(&view, en(UiText::Undo)).accessible_enabled() != Some(false),
+        "control: not held"
+    );
+    let taken = wait(&mut view, &mut model, &clock, 125);
+    assert!(closed_once(&taken), "at two minutes: {taken:?}");
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(!view.window().get_id_snack_shown());
+    assert_eq!(focus_id(&view), "own-options", "the button");
+}
+
+/// The same row's run for the page's title: two held, Make default
+/// chosen on the one that is not the default, which leaves its overflow
+/// with no item (identities F31); Tab to the snackbar's Undo and wait: at
+/// its 2 minutes focus is on the page's title. Mutation: the title arm
+/// dropped (focus to a button not drawn).
+#[test]
+fn a_make_default_undo_closing_at_two_minutes_moves_focus_to_the_title() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    let clock = clocked(&mut view);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    let mut identities = held(&["a", "b"]);
+    identities[0].is_default = false;
+    identities[1].is_default = true;
+    hold(&mut model, identities);
+    model
+        .identities_mut()
+        .default_ended(&key("b"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(focus_id(&view), "cards-title", "control: F31");
+    assert!(
+        !view.window().get_own_overflow_shown(),
+        "control: no button"
+    );
+    tab_to_undo(&view, 30);
+    let taken = wait(&mut view, &mut model, &clock, 125);
+    assert!(closed_once(&taken), "at two minutes: {taken:?}");
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(!view.window().get_id_snack_shown());
+    assert_eq!(focus_id(&view), "cards-title", "the page's title");
+}
+
+/// The same row's run for a Make default's Undo withdrawn by a list that
+/// answers (identity-key acceptance 47 (e)'s removal outside the app):
+/// three held, the second the default, Make default chosen on the third
+/// and done, Tab to its Undo; then the second identity's endpoint is gone
+/// from the held list, and its leaving by the rule asks focus from the
+/// rows (F22), with Your identities open under the page: the snackbar and
+/// its Undo close and focus goes from the Undo as the row says, to the
+/// overflow button while it is drawn, else to the page's title.
+/// Mutation: the going carried as a focus request (the leaving's
+/// `RowIfOnLeft` overwrites it, and focus is lost with the Undo).
+#[test]
+fn a_make_default_undo_withdrawn_by_a_list_moves_focus_from_the_undo() {
+    let abc = ["a", "b", "c"];
+    let (mut view, mut model) = paged(&abc, "c", 1000.0);
+    let mut identities = held(&abc);
+    identities[0].is_default = false;
+    identities[1].is_default = true;
+    hold(&mut model, identities);
+    turn(&mut view, &mut model);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    let mut identities = held(&abc);
+    identities[0].is_default = false;
+    identities[2].is_default = true;
+    hold(&mut model, identities.clone());
+    model
+        .identities_mut()
+        .default_ended(&key("c"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(
+        view.window().get_id_snack_action(),
+        en(UiText::Undo),
+        "control"
+    );
+    let shown = view.window().get_own_overflow_shown();
+    tab_to_undo(&view, 30);
+    identities.retain(|h| h.key != key("b"));
+    hold(&mut model, identities);
+    model.identities_mut().left(&key("b"));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(!view.window().get_id_snack_shown(), "withdrawn");
+    assert_eq!(
+        view.window().get_cards_page(),
+        CardsPage::OwnCard,
+        "the page stays"
+    );
+    let want = if shown { "own-options" } else { "cards-title" };
+    assert_eq!(focus_id(&view), want, "button drawn: {shown}");
+}
+
 /// Acceptance 24 on an identity's page, reading order as app.slint
 /// declares it: the overflow button is declared after the page and the
 /// snackbar, so with focus on it as the Undo appears the span is the Undo
@@ -3600,4 +4022,68 @@ fn the_identities_surfaces_stay_inside_a_narrow_window() {
             common::assert_inside(view.window(), 360.0, &at("the remove dialog"));
         }
     }
+}
+
+/// Cards §5.2, "When a snackbar goes while its Undo has focus", last
+/// sentences, with message-swipe §11 item 21's row "the snackbar is swiped
+/// away or replaced, focus on its Undo" (as at its 2 minutes): Make default
+/// chosen on an identity's page, the person goes on into a conversation and
+/// Keeps a message there, Tabs to that Keep's Undo, and the change then
+/// ends. Its snackbar replaces the conversation's, and focus, which was on
+/// the Undo that is gone, goes where the 2-minute row sends it: the first
+/// control of the action's row, a kept row's bubble, `item:<handle>`
+/// (not the title, which a change's own end sends focus to only from its
+/// page). Controls: the Keep's snackbar and focus on its `undo` before
+/// the end. Mutation: `render_snack` not queueing `Input::SnackClosed`
+/// for the model's snackbar it replaces -- the swipe snackbar stays
+/// drawn.
+#[test]
+fn a_changes_end_replacing_the_swipe_snackbar_under_its_undo_focuses_the_kept_row() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    settle_focus();
+    // Leave the page for Chats and open the conversation, the change's
+    // answer not yet told.
+    let conversation = model.conversations().first().expect("one").key.clone();
+    view.show_chats();
+    turn(&mut view, &mut model);
+    view.select(conversation.clone());
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(view.window().get_cards_page(), CardsPage::None, "Chats");
+    let handle = view
+        .window()
+        .get_messages()
+        .row_data(0)
+        .expect("a row")
+        .handle;
+    let item = model.messages(&conversation)[0].key;
+    model.kept(item, RowId::from_stored(700));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(model.snackbar().is_some(), "control: the Keep's snackbar");
+    assert!(view.window().get_snack_shown(), "control: drawn");
+    tab_to(&view, "undo", 12);
+    assert_eq!(focus_id(&view), "undo", "control: focus on the Undo");
+
+    let mut identities = held(&["a", "b"]);
+    identities[0].is_default = false;
+    identities[1].is_default = true;
+    hold(&mut model, identities);
+    model
+        .identities_mut()
+        .default_ended(&key("b"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(view.window().get_id_snack_shown(), "the change's snackbar");
+    assert!(
+        !view.window().get_id_snack_on_cards(),
+        "on Chats' pane, not a page"
+    );
+    assert!(model.snackbar().is_none(), "model's snackbar closed");
+    assert!(!view.window().get_snack_shown(), "and not drawn");
+    assert_eq!(focus_id(&view), format!("item:{handle}"));
 }

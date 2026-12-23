@@ -1587,6 +1587,58 @@ fn tab_in_the_reader_reaches_every_link_laid_out_or_not() {
     assert!(link_in_view(&view, 59));
 }
 
+/// TAB and Shift+TAB in the reader show each link with its focus ring
+/// whole, its reach of room inside the list's edge: at the body's top, in
+/// its middle and at its end (look section 7, j338). Mutations (as run):
+/// `show-top` without the reach cuts the ring's top; the last row
+/// unpadded cuts it at the end; the rows unpadded at the start cut its
+/// side; the list not over the area's start moves the line.
+#[test]
+fn tab_in_the_reader_shows_each_link_with_its_rings_room() {
+    let first = "[link 00](https://e.org/00)";
+    let body = format!("{first}\n\n{}", paragraphs_then_links(40));
+    let (mut view, mut model) = reader_on(&body);
+    let whole = |view: &View, at: &str| {
+        assert_eq!(
+            common::ring_cut(view.window()),
+            Some(Vec::new()),
+            "{at}: the ring drawn and whole"
+        );
+    };
+    let mut stops = 0;
+    loop {
+        let at = key_settled(&mut view, &mut model, Key::Tab);
+        if at == "reader-back" {
+            break;
+        }
+        whole(&view, &format!("TAB to {at}"));
+        if stops == 0 {
+            // The room is the list's, over the area's start: the line
+            // itself starts where it did, at the area's.
+            let link = ElementHandle::find_by_element_type_name(view.window(), "LinkButton")
+                .find(|e| e.accessible_label().is_some_and(|l| l.contains("e.org/00")))
+                .expect("the first link drawn");
+            let area = ElementHandle::find_by_element_id(view.window(), "AppWindow::reader-scroll")
+                .next()
+                .expect("the scroll area drawn");
+            assert_eq!(
+                link.absolute_position().x,
+                area.absolute_position().x,
+                "the link at the line's start"
+            );
+        }
+        stops += 1;
+    }
+    assert_eq!(stops, 41, "control: every link reached");
+    loop {
+        let at = key_settled(&mut view, &mut model, Key::Backtab);
+        if at == "reader-scroll" {
+            break;
+        }
+        whole(&view, &format!("Shift+TAB to {at}"));
+    }
+}
+
 /// A link control taller than the screen, reached by TAB, is shown
 /// from its top and keeps the focus: the toolkit reveals only what fits
 /// the view and drops the focus of what it then finds out of view, so
@@ -1619,8 +1671,8 @@ fn tab_in_the_reader_keeps_a_link_taller_than_the_screen() {
         area.size().height
     );
     assert!(
-        // The row's own 4 px padding sits above the control.
-        (link.absolute_position().y - scroll - 4.0).abs() < 1.0,
+        // Its focus ring's reach of room above the control (j338).
+        (link.absolute_position().y - scroll - 5.0).abs() < 1.0,
         "shown from its top: the link at {}, the view at {scroll}",
         link.absolute_position().y
     );
