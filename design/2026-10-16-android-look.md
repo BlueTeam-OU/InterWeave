@@ -1167,13 +1167,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     name's box is 8 dp. Check: ui-slint view tests on the desktop's
     renderer, at each of those sizes and in both directions. Each is
     run with a pair of the widest Latin letters ("WW") and with "#".
-    The contact page's avatar, the only one of these three that shows
-    a contact's initials, is also checked with two full-width
-    characters (contact cards §6.1). That case is ignored by default,
-    so a default run, CI's included, reports it ignored and never
-    counts it as passed. It is run with `--ignored` on a host whose fonts draw the
-    characters; on a host whose fonts do not, that run fails, since the
-    case was asked for and not run. A mutation that removes the
+    Of these three avatars, only the contact page's shows a contact's
+    initials, so only it is also checked with two full-width
+    characters (contact cards §6.1). The full-width case is ignored by
+    default: a default run, CI's included, reports it as ignored and
+    never counts it as passed. The case is run with `--ignored` on a
+    host whose fonts draw the two characters. On a host whose fonts do
+    not draw them, that run fails: the case was asked for and could
+    not be checked. A mutation that removes the
     40 % limit makes the 200 % bar case fail. A view test is not the
     phone run. The run on the Pixel 9a, with Android's fonts, is owed,
     and this item is not met until it is made. On origin/main at
