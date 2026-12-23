@@ -838,6 +838,16 @@ snackbar is swiped away or replaced, focus on its Undo"; on a contact
 page or the Contacts list, the title of the page shown, as identities
 F16 gives for an Undo withdrawn while focused; and on a screen that
 has no such rule, the title of the page shown, the same fallback.
+**Switch back** is the one action of a switch's snackbar (§5.7.3),
+and no screen's rule for an Undo covers it. When that snackbar goes
+while focus is on Switch back, by anything but a press of it (for
+example replaced by the snackbar of a change's end, or at its
+2 minutes), focus goes to the switch when the screen shows it, which
+then names the identity in front and from which the same switch back
+is one choice away, as after Continue editing declines a Switch back
+(§5.7.3); else, in a conversation that covers Chats on a narrow
+layout, to the conversation's header title, where opening a
+notification of another identity put it.
 
 **The photo.** Add a photo opens Android's Photo Picker (images only,
 one item) or the desktop's file dialog filtered to PNG and JPEG. The
@@ -3028,6 +3038,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | a switch, from the switcher or Switch back | the switch, naming the new identity | keyboard |
    | a notification of another identity opened | the transition's text, then the conversation's header title | keyboard; TalkBack blocked (§8) |
    | Switch back inside that conversation | the switch on the previous identity's Chats | keyboard |
+   | a switch's snackbar goes while focus is on Switch back, by anything but its press: for example replaced by the snackbar of a change's end, or at its 2 minutes (§5.2, "When a snackbar goes while its Undo has focus") | the switch when the screen shows it; else, in a conversation that covers Chats on a narrow layout, the conversation's header title | keyboard: with two identities held, switch from the switcher, move focus to Switch back with Tab or Shift+Tab, and wait: at the snackbar's 2 minutes focus is on the switch; replaced by a change's end: with two identities held and the first turned off on its page, Turn on chosen there with its answer held, then a switch from the switcher, focus moved to Switch back, and the answer released: focus on the switch, blocked, not passed, as item 25's Turn on runs are; the conversation's header title: the same with a notification of the other identity opened on Android in place of the switch, blocked in the same way |
    | the share sheet opens | Cancel when the primary would send the card (Share, Share without the photo) or no primary is offered; Add your name when the card has no name (§5.3, "Focus when the sheet opens") | keyboard: open the sheet from the overflow with Enter, press Enter again: the sheet closes and nothing is sent (no own card row appears); open it again, Tab: focus on Edit your card, Tab: focus on Share; open the sheet in the same way for an identity whose card has no name: focus on Add your name |
    | the sheet closes after Share | the control that opened it; the header title when that was the empty conversation's offer | keyboard |
    | a Share, or Share without the photo, while it runs (§5.3, "While Share runs") | stays where it was; from 400 ms, Share's accessible name is `ShareCardSending`; Cancel and Edit your card are not reached, and Back, Escape and a tap on the scrim do nothing | keyboard, with item 31's held Share; desktop screen reader: Share read as `ShareCardSending` once the indicator shows |
