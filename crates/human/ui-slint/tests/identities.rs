@@ -3011,6 +3011,87 @@ fn a_held_undos_snackbar_closing_at_two_minutes_moves_focus_to_the_button() {
     assert_eq!(focus_id(&view), "own-options", "stays on the button");
 }
 
+/// Cards §5.2, "While a change runs", from a page other than the one the
+/// change ran on ("whichever screen is in front"): three held, the
+/// second the default; Make default done on the third's page, its Undo
+/// up; Make default chosen on the first's page, holding that Undo; then
+/// the second's page opened, the snackbar still drawn there, and Tab to
+/// the held Undo. Make default ends done, its snackbar with an Undo of
+/// its own replaces the held one, and focus goes to that Undo. Mutation:
+/// the changed page's guard over the held-Undo arms (focus to the
+/// overflow button).
+#[test]
+fn a_held_undo_on_another_page_gives_focus_to_the_new_undo() {
+    let abc = ["a", "b", "c"];
+    let defaulted = |at: usize| {
+        let mut identities = held(&abc);
+        for (i, h) in identities.iter_mut().enumerate() {
+            h.is_default = i == at;
+        }
+        identities
+    };
+    let (mut view, mut model) = paged(&abc, "c", 1000.0);
+    hold(&mut model, defaulted(1));
+    turn(&mut view, &mut model);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    hold(&mut model, defaulted(2));
+    model
+        .identities_mut()
+        .default_ended(&key("c"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(
+        view.window().get_id_snack_action(),
+        en(UiText::Undo),
+        "control"
+    );
+
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("a")), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::MakeDefault(key("a"))]
+    );
+
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+    assert!(view.window().get_id_snack_on_cards(), "control: drawn here");
+    assert!(
+        !view.window().get_id_snack_action_enabled(),
+        "control: the Undo held"
+    );
+    tab_to_undo(&view, 30);
+
+    hold(&mut model, defaulted(0));
+    model
+        .identities_mut()
+        .default_ended(&key("a"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(view.window().get_id_snack_action(), en(UiText::Undo));
+    assert!(view.window().get_id_snack_action_enabled(), "its own Undo");
+    assert!(
+        labelled(&view, en(UiText::IdentityUndoWaiting)).is_empty(),
+        "no longer held"
+    );
+    assert_eq!(focus_id(&view), "identity-change-undo", "the new Undo");
+}
+
 /// Tab, a key at a time, until focus is on the change snackbar's Undo:
 /// at most `bound` presses.
 fn tab_to_undo(view: &View, bound: usize) {

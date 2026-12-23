@@ -575,19 +575,30 @@ impl IdentityViews {
             {
                 Some((OVERFLOW_FOCUS.to_owned(), true))
             }
-            // Only if focus is still where the button was, on the page the
-            // change ran on, or on a held Undo the end's snackbar replaced:
-            // focus anywhere else stays (cards §5.2, "While a change
-            // runs").
+            // Moves focus from where the button was, on the page the change
+            // ran on, and from a held Undo the end's snackbar replaced, on
+            // whichever identity's page is in front; focus anywhere else
+            // stays (cards §5.2, "While a change runs";
+            // `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end`,
+            // `a_held_undo_on_another_page_gives_focus_to_the_new_undo`).
             IdentityFocus::ChangeEnded { button_left, undo }
-                if window.get_cards_page() == crate::generated::CardsPage::OwnCard
-                    && ids.changed_page().is_some()
-                    && self.overflow_key.borrow().as_ref() == ids.changed_page() =>
+                if window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
             {
+                let on_changed = ids.changed_page().is_some()
+                    && self.overflow_key.borrow().as_ref() == ids.changed_page();
+                // `button_left` is the changed page's; another page's
+                // button is as the last render drew it.
+                let button = if on_changed {
+                    button_left
+                } else {
+                    window.get_own_overflow_shown()
+                };
                 match on.as_str() {
-                    OVERFLOW_FOCUS if !button_left => Some((LIST_TITLE_FOCUS.to_owned(), false)),
+                    OVERFLOW_FOCUS if on_changed && !button_left => {
+                        Some((LIST_TITLE_FOCUS.to_owned(), false))
+                    }
                     CHANGE_UNDO_FOCUS if undo => Some((CHANGE_UNDO_FOCUS.to_owned(), true)),
-                    CHANGE_UNDO_FOCUS if button_left => Some((OVERFLOW_FOCUS.to_owned(), true)),
+                    CHANGE_UNDO_FOCUS if button => Some((OVERFLOW_FOCUS.to_owned(), true)),
                     CHANGE_UNDO_FOCUS => Some((LIST_TITLE_FOCUS.to_owned(), false)),
                     _ => None,
                 }
@@ -1145,7 +1156,8 @@ impl IdentityViews {
             window.set_id_snack_action(action.into());
             window.set_id_snack_action_enabled(enabled);
             // Disabled only while a change holds it: its name says why,
-            // its label stays (cards §5.2, "While a change runs").
+            // its label stays (cards §5.2, "While a change runs";
+            // `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end`).
             window.set_id_snack_action_name(if enabled {
                 SharedString::new()
             } else {
