@@ -710,8 +710,11 @@ From the top:
     edge.
   - A field for a machine string (an address, a pasted PeerId) runs
     left to right from its first character: its text and caret stand at
-    the left. While it is empty, its placeholder, which is the app's
-    own words, stands at the start edge.
+    the left. Its caret stands at the left while it is empty too, so the
+    caret does not move when the first character is typed. While it is
+    empty, its placeholder, which is the app's own words, stands at the
+    start edge. Right to left, an empty field's caret and placeholder
+    therefore stand at opposite sides.
   A received name stays inside its bidirectional isolate wherever it is
   shown (contact cards §3). Which digits a locale draws is
   language-culture's, not this note's. Acceptance 27 checks these
@@ -1261,12 +1264,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       wrap starts every line at that same edge.
     - **Typed and received text.** In a name field and in the
       composer, Latin text stands at the left, Hebrew text at the
-      right, and digits alone at the right (the window's start edge);
+      right, and digits alone or punctuation alone at the right (the
+      window's start edge);
       once the field is emptied, its caret stands at the right. In an
       address field, text stands at the left from its first
-      character. A received message of two lines or more stands at its
-      bubble's left text edge when it is Latin, and at its right text
-      edge when it is Hebrew.
+      character; once the field is emptied, its caret stands at the
+      left and its placeholder at the right. A received message of two
+      lines or more stands at its bubble's left text edge when it is
+      Latin, and at its right text edge when it is Hebrew.
     Check: ui-slint view tests committed in the tree, at a phone width
     and a two-pane width, assert each edge; a frame kept only in a
     session is not a check. The typed and received cases each run with
@@ -1277,7 +1282,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     reports them as ignored and never counts them as passed. They are
     run with `--ignored` on a host whose fonts draw Hebrew. On a host
     whose fonts do not draw Hebrew, that run fails: the cases were
-    asked for and could not be checked. A mutation that stops the panes
+    asked for and could not be checked. The digits-alone and
+    punctuation-alone cases need no font but Latin and run by default.
+    Emoji alone is not in the view tests, since a host's fonts may not
+    draw emoji; the phone run checks it. A mutation that stops the panes
     mirroring makes the panes case fail. A view test is not the phone
     run. The same edges, seen in screenshots on the Pixel 9a in a
     right-to-left locale, are owed, and this item is not met until
