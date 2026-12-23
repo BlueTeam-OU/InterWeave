@@ -11,10 +11,12 @@
 //! the person reaches them: a `PeerId` ending "WW", a channel, a
 //! contact's name. Two full-width characters exist only as a contact's
 //! initials (the list and the bar show a `PeerId`'s last two or "#"), so
-//! that case is the contact page's alone, and it is run only where the
-//! host's fonts draw the characters: otherwise it says it was not run and
-//! is not counted as passed. Each test runs on its own thread and so holds
-//! its own platform.
+//! that case is the contact page's alone. It is ignored by default, so a
+//! host without the fonts (CI's) reports it ignored, never passed; run
+//! with `--ignored` on a host whose fonts draw the characters. The contact
+//! page's circle clips its letters, so there the ink must stay clear of
+//! the edge, where an overflowing glyph would show cut. Each test runs on
+//! its own thread and so holds its own platform.
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
 //! fonts, whose run on the Pixel 9a item 26 still owes; a dark scheme
@@ -61,6 +63,11 @@ const FONTS: [f32; 3] = [14.0, 28.0, 42.0];
 /// How far past the circle's edge an ink pixel's centre may lie: the
 /// glyph's antialiased edge.
 const ANTIALIAS: f32 = 1.0;
+/// How far inside its circle the ink of a CLIPPED avatar (the contact
+/// page's, in `PhotoCircle`'s round clip) must stay: the clip hides ink
+/// past the edge, so a glyph that overflows shows as ink cut off at the
+/// edge, and only ink clear of it shows the letters whole.
+const CLEAR: f32 = 1.0;
 /// How far around the circle ink is looked for: less than the bar's 8 px
 /// gap, so the name's own text, drawn in a colour near the letters' in
 /// either scheme, is never read as the avatar's.
@@ -335,7 +342,7 @@ fn colours(view: &View, hue: i32) -> (Color, Color) {
 
 /// The avatar of `size` drawn now keeps its size and holds its letters'
 /// ink inside its circle; the ink is returned for the report.
-fn assert_ink_inside(screen: &Screen, size: f32, hue: i32, what: &str) -> Ink {
+fn assert_ink_inside(screen: &Screen, size: f32, hue: i32, clipped: bool, what: &str) -> Ink {
     let circle = the_avatar(&screen.view, size, what);
     let (fill, letters) = colours(&screen.view, hue);
     let found = ink(&screen.drawn(), circle, fill, letters);
@@ -354,9 +361,11 @@ fn assert_ink_inside(screen: &Screen, size: f32, hue: i32, what: &str) -> Ink {
         found.past_edge
     );
     assert!(found.pixels > 0, "{what}: the letters drew ink");
+    let bound = if clipped { -CLEAR } else { ANTIALIAS };
     assert!(
-        found.past_edge <= ANTIALIAS,
-        "{what}: ink at {:?} lies {:.2} px past the {size} px circle's edge: {found:?}",
+        found.past_edge <= bound,
+        "{what}: ink at {:?} lies {:.2} px past the {size} px circle's edge, more than \
+         {bound} (clipped: {clipped}): {found:?}",
         found.farthest,
         found.past_edge
     );
@@ -428,7 +437,7 @@ fn the_chats_rows_avatar_keeps_its_size_and_its_letters_inside() {
                 for px in FONTS {
                     screen.font(px);
                     let what = format!("list {letters:?} rtl {rtl} font {px}");
-                    assert_ink_inside(&screen, 40.0, row.avatar_hue, &what);
+                    assert_ink_inside(&screen, 40.0, row.avatar_hue, false, &what);
                 }
             }
         });
@@ -458,7 +467,7 @@ fn the_bars_avatar_keeps_its_size_its_letters_inside_and_8_px_to_the_name() {
                 for px in FONTS {
                     screen.font(px);
                     let what = format!("bar {letters:?} rtl {rtl} font {px}");
-                    let _ = assert_ink_inside(&screen, 36.0, hue, &what);
+                    let _ = assert_ink_inside(&screen, 36.0, hue, false, &what);
                     let avatar = the_avatar(&screen.view, 36.0, &what);
                     let headings: Vec<Place> = ElementQuery::from_root(screen.view.window())
                         .find_all()
@@ -534,7 +543,7 @@ fn contact_page_runs(name: &str, letters: &str) -> Vec<(String, Ink)> {
         for px in FONTS {
             screen.font(px);
             let what = format!("contact page {letters:?} rtl {rtl} font {px}");
-            let found = assert_ink_inside(&screen, 96.0, hue, &what);
+            let found = assert_ink_inside(&screen, 96.0, hue, true, &what);
             runs.push((what, found));
         }
     }
@@ -554,9 +563,12 @@ fn the_contact_pages_avatar_keeps_its_size_and_its_letters_inside() {
 /// section 6.1), on the contact page: run only where the host's fonts
 /// draw them. A character no font holds draws the primary font's missing
 /// glyph, so the pair is compared with two unassigned code points drawn
-/// the same way: the same ink is no drawing of the pair, and the case
-/// says it was not run, failing nothing and passing nothing.
+/// the same way: the same ink is no drawing of the pair. Ignored by
+/// default, so a host whose fonts may not draw the pair (CI's) reports
+/// it ignored, never passed; run with `--ignored`, it fails where the
+/// fonts do not draw the pair, since then it was asked for and not run.
 #[test]
+#[ignore = "needs fonts that draw 山太 (Noto CJK): cargo test -- --ignored"]
 fn the_contact_pages_avatar_holds_two_full_width_initials_where_the_fonts_draw_them() {
     let missing = on_own_thread(|| {
         let mut screen = Screen::new();
@@ -588,13 +600,11 @@ fn the_contact_pages_avatar_holds_two_full_width_initials_where_the_fonts_draw_t
             found.bottom - found.top,
         )
     });
-    if probe.0 == 0 || probe == missing {
-        eprintln!(
-            "NOT RUN: the host's fonts do not draw \"山太\" (ink {probe:?}, missing glyphs \
-             {missing:?}); item 26's full-width case is not met by this run"
-        );
-        return;
-    }
+    assert!(
+        probe.0 > 0 && probe != missing,
+        "NOT RUN: the host's fonts do not draw \"山太\" (ink {probe:?}, missing glyphs \
+         {missing:?}); item 26's full-width case is not met by this run"
+    );
     let runs = on_own_thread(|| contact_page_runs("山田 太郎", "山太"));
     eprintln!("full-width case RUN: {} cases passed", runs.len());
 }
