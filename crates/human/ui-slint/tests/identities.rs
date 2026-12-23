@@ -3092,6 +3092,50 @@ fn a_held_undo_on_another_page_gives_focus_to_the_new_undo() {
     assert_eq!(focus_id(&view), "identity-change-undo", "the new Undo");
 }
 
+/// Cards §5.2, "While a change runs", and identities F31 on the page
+/// the change ran on only: three held, the first the default; Make
+/// default chosen on the third's page, then the second's page opened and
+/// focus Tabbed to its overflow button. Make default ends done, which
+/// leaves the third's page with no overflow item, and focus stays on the
+/// second's button. Mutation: F31's title rule without its changed-page
+/// term (focus to the title).
+#[test]
+fn focus_on_another_pages_button_stays_when_a_change_ends() {
+    let (mut view, mut model) = paged(&["a", "b", "c"], "c", 1000.0);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::MakeDefault(key("c"))]
+    );
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+    tab_to(&view, "own-options", 30);
+    settle_focus();
+    assert_eq!(focus_id(&view), "own-options", "control: on b's button");
+
+    let mut identities = held(&["a", "b", "c"]);
+    identities[0].is_default = false;
+    identities[2].is_default = true;
+    hold(&mut model, identities);
+    model
+        .identities_mut()
+        .default_ended(&key("c"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(
+        view.window().get_own_overflow_shown(),
+        "control: b's button"
+    );
+    assert_eq!(focus_id(&view), "own-options", "stays on b's button");
+}
+
 /// Tab, a key at a time, until focus is on the change snackbar's Undo:
 /// at most `bound` presses.
 fn tab_to_undo(view: &View, bound: usize) {

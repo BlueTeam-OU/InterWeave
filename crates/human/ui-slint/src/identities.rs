@@ -580,14 +580,16 @@ impl IdentityViews {
             // whichever identity's page is in front; focus anywhere else
             // stays (cards §5.2, "While a change runs";
             // `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end`,
-            // `a_held_undo_on_another_page_gives_focus_to_the_new_undo`).
+            // `a_held_undo_on_another_page_gives_focus_to_the_new_undo`,
+            // `focus_on_another_pages_button_stays_when_a_change_ends`).
             IdentityFocus::ChangeEnded { button_left, undo }
                 if window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
             {
                 let on_changed = ids.changed_page().is_some()
                     && self.overflow_key.borrow().as_ref() == ids.changed_page();
                 // `button_left` is the changed page's; another page's
-                // button is as the last render drew it.
+                // button is as this render's cards pass set it, which
+                // runs before this one.
                 let button = if on_changed {
                     button_left
                 } else {
