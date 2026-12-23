@@ -1504,10 +1504,14 @@ showing when a later settle starts (Replace pressed, or another list
 moment), the snackbar
 and its Undo are withdrawn when the settle starts, as §5.3 withdraws
 them when the step starts (Q12). Nothing in the snackbar takes focus,
-so withdrawing the snackbar moves no focus: a settle started at a
-list moment leaves focus where it was, and a settle started by
-Replace moves focus as §8's row "Replace pressed while a record
-names the old identity" says. The way back is the overflow's Turn
+so withdrawing the snackbar moves no focus unless the person has
+moved focus to its Undo: a settle started at a list moment leaves
+focus where it was, and a settle started by Replace moves focus as
+§8's row "Replace pressed while a record names the old identity"
+says. Where focus is on the Undo as the settle withdraws it, focus
+goes to the page's overflow button, as cards §5.2's "When a snackbar
+goes while its Undo has focus" gives: the button stays while the
+settle runs, its items shown disabled. The way back is the overflow's Turn
 on, which is offered again however the settle ends: as below for
 `added`, `unchanged` and a kept record, and after `refused` as cards
 §5.2 offers it on any identity that is off (rust-ui-dev-02's
@@ -1656,7 +1660,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | a replaced first identity's page opened while a settle has left its record kept and no list since has held the new identity (`KeyReplacedByUnknown`, §5.4) | the page title, as §4.1; `KeyReplacedByUnknown` is text, read in order after the block's actions, not a stop of its own; Tab from the block reaches Try again where §3 keeps it, then Replace, then the page's next control | keyboard; desktop screen reader reads it once |
 | a list holds the new identity while that page is open with `KeyReplacedByUnknown` (§5.4) | focus stays where it was, except where it was on Replace, `KeyReplacedByUnknown` or `KeyReplaceRefused`: these are gone, and focus moves to `KeyReplacedBy`, announced by being focused, not again | keyboard; screen reader |
 | Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block changes only in its consequence line, which is `KeyCannotShare` while the identity is on and `KeyCannotShareOff` while it is off (§3); that change takes no focus, so nothing in the block takes focus; where the end of the Turn on or Turn off starts a settle (§5.3), as the next row | keyboard |
-| a settle of that page's record starting at the end of a Turn on or a Turn off of it, or while a Turn off's snackbar shows (§5.4) | at the Turn off's end, `ConfirmIdentityOff` shows without Undo (`ConfirmIdentityOn` has none); later, the snackbar and its Undo close as the settle starts. Nothing in the snackbar takes focus, so focus does not move when its Undo goes: started by Replace, focus moves as the row "Replace pressed while a record names the old identity" says; started at a list moment, it stays on the overflow button, whose items are shown disabled | keyboard |
+| a settle of that page's record starting at the end of a Turn on or a Turn off of it, or while a Turn off's snackbar shows (§5.4) | at the Turn off's end, `ConfirmIdentityOff` shows without Undo (`ConfirmIdentityOn` has none); later, the snackbar and its Undo close as the settle starts. Nothing in the snackbar takes focus, so focus does not move when its Undo goes, unless the person moved focus to the Undo: started by Replace, focus moves as the row "Replace pressed while a record names the old identity" says; started at a list moment, it stays on the overflow button, whose items are shown disabled; with focus on the Undo as it goes, focus goes to the overflow button (cards §5.2, "When a snackbar goes while its Undo has focus") | keyboard; with focus on the Undo, as cards §9 item 1's row "a snackbar goes while its Undo has focus" checks it |
 | Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
 | Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
 | that dialog cancelled (Cancel, Back, Escape, scrim) | Finish replacing | keyboard |
