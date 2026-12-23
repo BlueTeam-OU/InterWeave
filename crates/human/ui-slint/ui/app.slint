@@ -11147,7 +11147,9 @@ export component AppWindow inherits Window {
                 // A leaving row's content fills its closing box, as every
                 // row's once did: given its own height there, the box's clip
                 // hid all of it from its first frame
-                // (`a_leaving_message_closes_its_space_without_a_jump`).
+                // (`a_leaving_message_closes_its_space_without_a_jump`). Its
+                // bubble is not drawn while the box closes (`item`'s
+                // `visible`, below): what closes is the space alone.
                 row-content := VerticalLayout {
                     // The list's padding as it sets it: its per-side
                     // properties read 0 when only `padding` is given, and
@@ -11209,6 +11211,9 @@ export component AppWindow inherits Window {
                     // visible -- a role must be constant -- and visibility
                     // leaves the layout, so the space closes as before
                     // (`a_leaving_message_is_not_read_while_its_space_closes`).
+                    // The bubble's drawing goes with it in that render: an
+                    // empty gap closes over the 150 ms, where the bubble was
+                    // once clipped away as the gap shrank.
                     item := FocusScope {
                         visible: !row.leaving;
                         focus-on-click: false;
