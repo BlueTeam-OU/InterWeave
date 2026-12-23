@@ -3336,8 +3336,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     answer; no build has one, rust-ui-dev's to add; meanwhile the
     view test `while_a_change_runs_the_overflow_button_is_named_changing_and_shows_its_progress`
     in `crates/human/ui-slint/tests/identities.rs` proves the button's
-    name and progress, and nothing proves Back or the snackbar shown on
-    the screen in front); an Undo that ends as done shows no snackbar
+    name and progress, and the model test
+    `while_a_change_runs_its_items_remove_everywhere_and_undo_are_disabled`
+    in `crates/human/ui-model/src/identity_default.rs` proves that Back
+    does not stop the change and that its end's snackbar follows; nothing
+    proves that the view draws that snackbar on the screen in front); an Undo that ends as done shows no snackbar
     (§5.2, Done): Turn off, then its Undo, and Make default, then its
     Undo: the snackbar of each Undo closes as the Undo is pressed, and
     no snackbar follows; with two
@@ -3371,9 +3374,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     and, for the third, hold the list read back; no build has either
     (rust-ui-dev's to add). Meanwhile
     `crates/human/transport-client/tests/endpoint_admin.rs`
-    (`a_default_change_whose_answer_is_lost_is_read_back`,
-    `a_default_change_unanswered_for_the_wait_is_dropped`) proves the
-    client's layer, against a fake device; it does not prove what the
+    (`a_default_change_whose_answer_is_lost_is_read_back`) proves the
+    client's layer for these three runs, against a fake device; it does not prove what the
     page shows. With Make
     default's answer made `Internal`, the list read back decides, done when
     it shows the new default and `IdentityChangeFailed` when it does
