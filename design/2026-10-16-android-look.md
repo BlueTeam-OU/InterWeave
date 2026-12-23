@@ -663,29 +663,32 @@ From the top:
   list stands at the start edge (the right), the divider beside it,
   and the second pane at the end edge (the left), whatever it holds: a
   conversation, a card page, or the empty-pane placeholder. Inside each
-  pane everything mirrors as above. Tab still goes from the list's pane
+  pane every place mirrors as above. Tab still goes from the list's pane
   to the second pane, as it does left to right. A card page (a
   contact's page, an identity's page, the add-identity form) mirrors
   its body, not only its bar: the avatar, Add a photo, Save, Open
   conversation and every other control in the body stand at the start
-  edge, and so do its labels and captions. Every "left", "right",
-  "left-hand" and "right-hand" in the design notes describes the
-  left-to-right layout. Right to left it is mirrored, unless the note
-  says that it stays. Acceptance 27.
-  Text keeps its own direction. Android does this by default: the first
-  strong character sets a paragraph's direction, and the paragraph's
-  alignment follows that direction (`android:textDirection` and
-  `android:textAlignment` at their defaults). Material's
+  edge, and so do its labels and captions. Where a design note says
+  "left", "right", "left-hand" or "right-hand" and does not say which
+  direction it means, the word describes the left-to-right layout.
+  Right to left, that place is mirrored, unless the note says that the
+  place stays. Acceptance 27.
+  Text keeps its own direction, unless a rule below sets it. Android
+  does this by default: the first strong character sets a paragraph's
+  direction, and the paragraph's alignment follows that direction
+  (`android:textDirection` and `android:textAlignment` at their
+  defaults). Material's
   bidirectionality guidance says the same: numbers and untranslated
-  text are not mirrored. So:
+  text are not mirrored. So each kind of text has its own rule:
   - The app's own words stand at the start edge, aligned by the
     window's direction and not by their first character (Android's
     `viewStart`). This one is a choice, not Android's default. With
     it, a string not yet translated still lines up with the translated
     words beside it. A right-to-left check made with English words
     also shows the whole mirror.
-  - A machine string runs left to right and stands at the left, in
-    either direction, isolated from the text around it. A machine
+  - A machine string runs left to right and stands at the left,
+    whatever the window's direction, isolated from the text around
+    it. A machine
     string is any identifier or code the app shows: a PeerId, a key
     fingerprint, a ChannelId, an address, a conversation's id line.
     Where it wraps, every line starts at the left, so its groups are
@@ -700,7 +703,8 @@ From the top:
     Arabic or Hebrew text runs right to left and stands at the right.
     Text with no strong character (only digits, punctuation or emoji)
     takes the window's direction. This holds wherever the text is: in a
-    text field (the composer included), a bubble, a row's preview, a
+    text field (the composer included; a field for a machine string
+    has its own rule, below), a bubble, a row's preview, a
     card's name. A field's direction follows its text as the text
     changes. An empty field's caret and placeholder stand at the start
     edge.
@@ -1241,8 +1245,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       the left. This holds with each of these in the second pane: a
       conversation, a contact's page, an identity's page, the
       add-identity form and the empty-pane placeholder. Tab from the
-      list pane's last stop reaches the second pane's first stop, as
-      it does left to right.
+      last stop in the list's pane reaches the first stop in the
+      second pane, as it does left to right.
     - **A card page's body.** On a contact's page, an identity's page
       and the add-identity form, in a phone-wide window and in the
       second pane: the avatar, Add a photo, Save, Open conversation
@@ -1252,9 +1256,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     - **Machine strings.** A contact page's PeerId, an identity page's
       key fingerprint, a ChannelId, an address and a conversation's id
       line in Details each stand with their left edge at the left
-      content edge, with their characters left to right, in both
-      directions. A value long enough to wrap starts every line at
-      that same edge.
+      content edge, with their characters left to right; the same
+      holds with the layout set left to right. A value long enough to
+      wrap starts every line at that same edge.
     - **Typed and received text.** In a name field and in the
       composer, Latin text stands at the left, Hebrew text at the
       right, and digits alone at the right (the window's start edge);
@@ -1271,8 +1275,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the right). The Hebrew and mixed cases are ignored by default, as
     item 26's full-width case is: a default run, CI's included,
     reports them as ignored and never counts them as passed. They are
-    run with `--ignored` on a host whose fonts draw Hebrew, and fail on
-    a host whose fonts do not. A mutation that stops the panes
+    run with `--ignored` on a host whose fonts draw Hebrew. On a host
+    whose fonts do not draw Hebrew, that run fails: the cases were
+    asked for and could not be checked. A mutation that stops the panes
     mirroring makes the panes case fail. A view test is not the phone
     run. The same edges, seen in screenshots on the Pixel 9a in a
     right-to-left locale, are owed, and this item is not met until
