@@ -553,7 +553,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     given below. "Another result" means any new result, whatever caused
     it. That includes another action's result or refusal, and also a
     result no person asked for, such as one of the person's own card
-    rows being withdrawn when a newer card replaces it. The row then
+    rows being withdrawn when its identity is replaced (identity-key
+    §5.3, step 3). The row then
     springs back to rest, in its true state. A refusal or another
     result springs it back at once. With no answer, the row
     starts to spring back no sooner than 1.5 s and no later than 2 s

@@ -730,9 +730,12 @@ one is chosen until it ends:
   name has no other form: a snackbar closes when its Undo is pressed
   (§5.7.3, as Material's does), so an Undo is never held by the
   change that a press of that Undo started. Nothing is announced when
-  the hold starts, as for the overflow button above; the change starts
-  from the overflow menu, so focus is not on the Undo then, and the
-  name is read when focus reaches the Undo. The held Undo keeps its
+  the hold starts, as for the overflow button above: Make default, Turn
+  off and Turn on start from the overflow menu, so focus is not on the
+  Undo then, and an Undo of one closes its own snackbar as it is
+  pressed (§5.7.3), so with one snackbar at a time (§6.2) no Undo is
+  shown when that change starts; the name is read when focus reaches
+  the Undo. The held Undo keeps its
   place in the Tab order and keeps focus if focus is on the Undo, and
   a press on it sends nothing. Its snackbar closes in one of two ways
   while the Undo is held. Either the change ends first: each of the
@@ -3290,12 +3293,18 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     is reached by Shift+Tab from the overflow button (message-swipe §6)
     before the snackbar's time ends, is disabled and is named
     `IdentityUndoWaiting`, and a press on it sends nothing; once Turn
-    on's answer is released, within a minute of the snackbar
-    appearing, `ConfirmIdentityOn` replaces that snackbar and focus is
-    on the page's overflow button. The same run with Turn on's answer
-    held for 3 minutes and focus left on the Undo: 2 minutes after the
-    snackbar appeared it closes, focus is on the overflow button, and
-    `ConfirmIdentityOn` shows when the answer is released. These
+    on's answer is released, within the add's wait (30 seconds,
+    identities §6.2) of choosing Turn on, `ConfirmIdentityOn` replaces
+    that snackbar and focus is on the page's overflow button. The same
+    run for the snackbar's 2 minutes, which a change can reach only when
+    it starts late, since it ends within twice the add's wait (its
+    answer, then the list read back, §5.2): with focus on the overflow
+    button, wait 70 seconds after `ConfirmIdentityOff` appears, then
+    choose Turn on with its answer and the list read back both held,
+    and Shift+Tab to the Undo; 2 minutes after the snackbar appeared it
+    closes and focus is on the overflow button; then the change ends
+    unknown, `IdentityChangeUnknown` shows, and focus stays on the
+    overflow button. These
     Turn on runs are blocked, not passed, until a hook can hold Turn on's
     answer, which no build has (rust-ui-dev's to add). With Make
     default's answer made `Internal`, the list read back decides, done when
