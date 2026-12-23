@@ -49,8 +49,8 @@
 //! with nothing trusted, and the app stopped before the window's cases;
 //! steps 2 and 3 trust by the binding, as the other runs do. A person
 //! faces the phones for each scan. The field route is not this row's:
-//! key events cannot type a `PeerId`'s capitals on Slint 1.18.1
-//! (`apps/human-android/README.md`).
+//! key events could not type a `PeerId`'s capitals on Slint 1.18.1, and
+//! 1.19.1 is not measured on a phone (`apps/human-android/README.md`).
 //!
 //! Two runs of each: on two host stand-ins over this host's private
 //! address (ADR-0052 refuses a loopback add), and on two devices

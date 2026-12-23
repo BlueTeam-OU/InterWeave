@@ -417,7 +417,8 @@ pub enum HostAdd {
 
 /// On Peers of the identity in front: the Add page opened, the host's
 /// full address (`clip`'s) pasted into the address field (Ctrl+V; the
-/// keys cannot type the `PeerId`'s capitals, Slint 1.18.1 drops Shift),
+/// keys were measured unable to type the `PeerId`'s capitals: Slint 1.18.1
+/// dropped Shift, and 1.19.1's reading of it is not measured on a phone),
 /// added -- answering what `expect` says, any other answer fails -- and
 /// the host's `PeerId` trusted as that identity.
 ///
