@@ -291,6 +291,22 @@ mod tests {
         m.default_ended(&key(tag), DefaultEnding::Done);
     }
 
+    /// Make default of `tag` from its page, Back to Your identities while
+    /// it runs, and its end told there: its snackbar is shown on no
+    /// identity's page, so opening another identity's page leaves it up
+    /// (cards §6.2 closes one shown on a page when that page is left).
+    fn make_default_ended_on_the_list(m: &mut Identities, tags: &[&str], tag: &str) {
+        open_page(m, tag);
+        assert_eq!(
+            m.act(IdentityIntent::MakeDefault(key(tag)), false),
+            FrontOutcome::SettingDefault(key(tag))
+        );
+        m.act(IdentityIntent::ClosePage, false);
+        m.held_changed(holding(tags, Some(tag))).unwrap();
+        m.default_ended(&key(tag), DefaultEnding::Done);
+        assert!(m.identity_page().is_none(), "ended on the list");
+    }
+
     /// Cards §5.2: Make default stands first in the overflow of an
     /// identity that is turned on and not the default, beside Remove;
     /// never on the default, on one that is off or on one partly removed;
@@ -562,7 +578,7 @@ mod tests {
     fn while_a_change_runs_its_items_remove_everywhere_and_undo_are_disabled() {
         let abc = ["a", "b", "c"];
         let mut m = model(&abc, Some("a"));
-        make_default_done(&mut m, &abc, "b");
+        make_default_ended_on_the_list(&mut m, &abc, "b");
         assert!(m.change_undo().is_some_and(|u| u.enabled));
         open_page(&mut m, "c");
         assert_eq!(
@@ -1044,7 +1060,7 @@ mod tests {
         let abc = ["a", "b", "c"];
         let mut m = model(&abc, Some("a"));
         m.profile_told(facts(&abc, &[], Some("a"))).unwrap();
-        make_default_done(&mut m, &abc, "c");
+        make_default_ended_on_the_list(&mut m, &abc, "c");
         m.profile_told(facts(&abc, &[], Some("c"))).unwrap();
         assert_eq!(
             m.change_undo().map(|u| u.enabled),
@@ -1115,7 +1131,7 @@ mod tests {
 
         let abc = ["a", "b", "c"];
         let mut m = model(&abc, Some("a"));
-        make_default_done(&mut m, &abc, "b");
+        make_default_ended_on_the_list(&mut m, &abc, "b");
         open_page(&mut m, "c");
         m.act(IdentityIntent::MakeDefault(key("c")), false);
         assert_eq!(m.change_undo().map(|u| u.enabled), Some(false), "held");
@@ -1252,5 +1268,115 @@ mod tests {
         m.profile_told(facts(&abc, &["c"], Some("b"))).unwrap();
         assert_eq!(m.change_snackbar(), None, "withdrawn");
         assert!(m.undo_went() > before, "it went");
+    }
+
+    /// Cards §6.2: a change's snackbar shown on an identity's page lives
+    /// while the person stays on it and closes, with the Undo it offers,
+    /// when they leave its page -- Back to the list, another row's page,
+    /// Your identities closed, the own card left -- and coming back to
+    /// the page does not show it again. Leaving is not an Undo gone
+    /// (§5.2, "When a snackbar goes while its Undo has focus": focus goes
+    /// where the way of leaving puts it), so `undo_went` stays. Mutation:
+    /// `keep_change_snackbar_on_its_page` returning at once -- the
+    /// snackbar and its Undo kept on the list; its drop marking the Undo
+    /// gone -- `undo_went` moved.
+    #[test]
+    fn leaving_the_page_closes_its_change_snackbar_and_its_undo() {
+        let ab = ["a", "b"];
+        let leavings: [(&str, &[IdentityIntent]); 3] = [
+            ("Back", &[IdentityIntent::ClosePage]),
+            ("Your identities closed", &[IdentityIntent::CloseIdentities]),
+            (
+                "another row's page",
+                &[IdentityIntent::ClosePage, IdentityIntent::OpenRow(key("a"))],
+            ),
+        ];
+        for (how, acts) in leavings {
+            let mut m = model(&ab, Some("a"));
+            make_default_done(&mut m, &ab, "b");
+            assert!(m.change_undo().is_some(), "{how}: control");
+            assert!(snackbar(&m).is_some(), "{how}: control");
+            // Staying: another act on the page keeps it.
+            m.act(IdentityIntent::OpenIdentities, false);
+            assert!(m.change_undo().is_some(), "{how}: kept while on the page");
+            let went = m.undo_went();
+            for act in acts {
+                m.act(act.clone(), false);
+            }
+            assert_eq!(m.change_snackbar(), None, "{how}: closed");
+            assert_eq!(m.change_undo(), None, "{how}: its Undo with it");
+            assert_eq!(m.undo_went(), went, "{how}: leaving decides focus");
+            // Back on the page: nothing shown again.
+            open_page(&mut m, "b");
+            assert_eq!(m.change_snackbar(), None, "{how}: not shown again");
+        }
+
+        // The own card: shown while the view says it is open, closed once
+        // it says the page was left.
+        let mut m = model(&ab, None);
+        m.act(IdentityIntent::OwnCard(Some(key("a"))), false);
+        assert_eq!(
+            m.act(IdentityIntent::MakeDefault(key("a")), false),
+            FrontOutcome::SettingDefault(key("a"))
+        );
+        m.held_changed(holding(&ab, Some("a"))).unwrap();
+        m.default_ended(&key("a"), DefaultEnding::Done);
+        assert!(snackbar(&m).is_some(), "control: shown on the own card");
+        m.held_changed(holding(&ab, Some("a"))).unwrap();
+        assert!(snackbar(&m).is_some(), "control: a list told keeps it");
+        let went = m.undo_went();
+        m.act(IdentityIntent::OwnCard(None), false);
+        assert_eq!(m.change_snackbar(), None, "own card left: closed");
+        assert_eq!(m.undo_went(), went);
+        m.act(IdentityIntent::OwnCard(Some(key("a"))), false);
+        assert_eq!(m.change_snackbar(), None, "not shown again");
+    }
+
+    /// Cards §5.2: leaving the page does not stop a running change; its
+    /// end's snackbar shows where the person then is. Shown on no
+    /// identity's page (the list), it is not §6.2's rule's and stays
+    /// through acts that open no page; shown on another identity's page,
+    /// it is that page's and closes when that one is left. Mutations:
+    /// `show_change` recording the page the change ran on, not the page
+    /// shown -- the end's snackbar shown on the list dropped at once;
+    /// recording no page -- the end's snackbar kept after b's page is
+    /// left.
+    #[test]
+    fn a_change_left_running_shows_its_end_where_the_person_is() {
+        let ab = ["a", "b"];
+        // Left for the list.
+        let mut m = model(&ab, Some("a"));
+        open_page(&mut m, "b");
+        m.act(IdentityIntent::MakeDefault(key("b")), false);
+        m.act(IdentityIntent::ClosePage, false);
+        assert!(m.identities_open() && m.identity_page().is_none());
+        m.held_changed(holding(&ab, Some("b"))).unwrap();
+        m.default_ended(&key("b"), DefaultEnding::Done);
+        assert!(snackbar(&m).is_some(), "its end shows on the list");
+        assert!(m.change_undo().is_some(), "with its Undo");
+        m.act(IdentityIntent::OpenSwitcher, false);
+        m.act(IdentityIntent::CloseSwitcher, false);
+        assert!(m.change_undo().is_some(), "no page left: kept");
+
+        // Left for another identity's page: that page's.
+        let mut m = model(&ab, Some("b"));
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        open_page(&mut m, "a");
+        assert_eq!(
+            m.act(IdentityIntent::TurnOff(key("a")), false),
+            FrontOutcome::SettingEnabled {
+                key: key("a"),
+                on: false
+            }
+        );
+        m.act(IdentityIntent::ClosePage, false);
+        m.act(IdentityIntent::OpenRow(key("b")), false);
+        m.profile_told(facts(&ab, &["a"], Some("b"))).unwrap();
+        m.enabled_ended(&key("a"), false, DefaultEnding::Done);
+        assert!(snackbar(&m).is_some(), "its end shows on b's page");
+        let went = m.undo_went();
+        m.act(IdentityIntent::ClosePage, false);
+        assert_eq!(m.change_snackbar(), None, "b's page left: closed");
+        assert_eq!(m.undo_went(), went);
     }
 }

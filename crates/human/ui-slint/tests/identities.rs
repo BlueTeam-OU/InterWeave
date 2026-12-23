@@ -3013,8 +3013,10 @@ fn a_held_undos_snackbar_closing_at_two_minutes_moves_focus_to_the_button() {
 
 /// Cards §5.2, "While a change runs", from a page other than the one the
 /// change ran on ("whichever screen is in front"): three held, the
-/// second the default; Make default done on the third's page, its Undo
-/// up; Make default chosen on the first's page, holding that Undo; then
+/// second the default; Make default chosen on the third's page and done
+/// after Back to Your identities, its Undo up there, on no identity's
+/// page (cards §6.2 closes one shown on a page as the page is left);
+/// Make default chosen on the first's page, holding that Undo; then
 /// the second's page opened, the snackbar still drawn there, and Tab to
 /// the held Undo. Make default ends done, its snackbar with an Undo of
 /// its own replaces the held one, and focus goes to that Undo. Mutation:
@@ -3035,6 +3037,10 @@ fn a_held_undo_on_another_page_gives_focus_to_the_new_undo() {
     turn(&mut view, &mut model);
     open_overflow(&view);
     one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    // Back to the list while it runs: its end's snackbar is shown on no
+    // identity's page, which leaving a page does not close (§6.2).
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
     turn(&mut view, &mut model);
     hold(&mut model, defaulted(2));
     model
@@ -3263,6 +3269,82 @@ fn a_make_default_undo_withdrawn_by_a_list_moves_focus_from_the_undo() {
     );
     let want = if shown { "own-options" } else { "cards-title" };
     assert_eq!(focus_id(&view), want, "button drawn: {shown}");
+}
+
+/// Cards §5.2, "When a snackbar goes while its Undo has focus", off an
+/// identity's page: two held, Make default chosen on the second's page,
+/// then Contacts opened while it runs; it ends done there, its snackbar
+/// with its Undo shown on the Contacts list (§5.2: the end shows on the
+/// screen in front), and Tab to the Undo. The Undo withdrawn by an
+/// endpoint list with the previous default off, or its snackbar's 2
+/// minutes passing: focus goes to the title of the page shown, as
+/// identities F16 gives. Mutation: `went_to` returning on any card page
+/// but an identity's (focus lost with the Undo).
+#[test]
+fn an_undo_going_on_another_card_page_gives_focus_to_its_title() {
+    let ab = ["a", "b"];
+    for withdrawn in [true, false] {
+        let (mut view, mut model) = paged(&ab, "b", 1000.0);
+        let clock = clocked(&mut view);
+        model
+            .identities_mut()
+            .profile_told(facts_of(&ab, &[], "a"))
+            .expect("told");
+        turn(&mut view, &mut model);
+        open_overflow(&view);
+        one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+        assert_eq!(
+            turn(&mut view, &mut model),
+            [IdentityIntent::MakeDefault(key("b"))]
+        );
+        one(&view, &view.window().get_app_options_label()).invoke_accessible_default_action();
+        slint::platform::update_timers_and_animations();
+        one(&view, en(UiText::ContactsTitle)).invoke_accessible_default_action();
+        turn(&mut view, &mut model);
+        assert_eq!(view.window().get_cards_page(), CardsPage::Contacts);
+
+        let mut identities = held(&ab);
+        identities[0].is_default = false;
+        identities[1].is_default = true;
+        hold(&mut model, identities);
+        model
+            .identities_mut()
+            .default_ended(&key("b"), interweave_human_ui_model::DefaultEnding::Done);
+        turn(&mut view, &mut model);
+        settle_focus();
+        assert_eq!(view.window().get_cards_page(), CardsPage::Contacts);
+        assert!(view.window().get_id_snack_shown(), "control: its end shows");
+        assert!(
+            view.window().get_id_snack_on_cards(),
+            "control: on Contacts"
+        );
+        assert_eq!(
+            view.window().get_id_snack_action(),
+            en(UiText::Undo),
+            "control: with its Undo"
+        );
+        tab_to_undo(&view, 30);
+
+        if withdrawn {
+            model
+                .identities_mut()
+                .profile_told(facts_of(&ab, &["a"], "b"))
+                .expect("told");
+            turn(&mut view, &mut model);
+        } else {
+            let taken = wait(&mut view, &mut model, &clock, 125);
+            assert!(closed_once(&taken), "at two minutes: {taken:?}");
+            turn(&mut view, &mut model);
+        }
+        settle_focus();
+        assert!(!view.window().get_id_snack_shown(), "withdrawn {withdrawn}");
+        assert_eq!(view.window().get_cards_page(), CardsPage::Contacts);
+        assert_eq!(
+            focus_id(&view),
+            "cards-title",
+            "withdrawn {withdrawn}: the page's title"
+        );
+    }
 }
 
 /// Acceptance 24 on an identity's page, reading order as app.slint

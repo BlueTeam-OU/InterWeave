@@ -3286,4 +3286,49 @@ mod tests {
         assert_eq!(m.replace_refused_line(), None, "gone with the start");
         assert_eq!(refused_line(&m, "a"), None);
     }
+
+    /// Cards §6.2 beside identity-key §8: Open {new} puts the new
+    /// identity's page in the old one's place, which leaves the old
+    /// one's page, and a change's snackbar shown there closes; Back to
+    /// the old page does not show it again; and so does a replacement
+    /// done, whose new identity's page takes the old one's place.
+    /// Mutations: `keep_change_snackbar_on_its_page` returning at once --
+    /// the snackbar kept over the new identity's page; its call in
+    /// `replaced` dropped -- kept over the new page until the next act.
+    #[test]
+    fn open_new_leaves_the_old_page_and_closes_its_change_snackbar() {
+        let lost = [("c", KeyProblem::Missing)];
+        let mut m = model(&["a", "b", "c"], &lost);
+        page_of(&mut m, "c");
+        act(&mut m, IdentityIntent::Remove(key("c")));
+        m.remove_count(&key("c"), 0);
+        act(&mut m, IdentityIntent::RemoveConfirm);
+        m.remove_ended(&key("c"), crate::RemoveEnding::Refused);
+        assert!(m.change_snackbar().is_some(), "control: on c's page");
+        m.replace_told(&key("c"), ReplaceStanding::NewKeyMissing { new: key("b") });
+        assert!(m.change_snackbar().is_some(), "control: told, still on it");
+        assert_eq!(
+            act(&mut m, IdentityIntent::ReplaceAction(key("c"))),
+            FrontOutcome::OpenPage(key("b"))
+        );
+        assert_eq!(m.change_snackbar(), None, "c's page left: closed");
+        assert_eq!(
+            act(&mut m, IdentityIntent::ClosePage),
+            FrontOutcome::OpenPage(key("c"))
+        );
+        assert_eq!(m.change_snackbar(), None, "not shown again");
+
+        // A replacement done puts the new identity's page, in front, in
+        // the old one's place: the same leaving, with no act after it.
+        let mut m = model(&["a", "b", "c"], &lost);
+        page_of(&mut m, "c");
+        act(&mut m, IdentityIntent::Remove(key("c")));
+        m.remove_count(&key("c"), 0);
+        act(&mut m, IdentityIntent::RemoveConfirm);
+        m.remove_ended(&key("c"), crate::RemoveEnding::Refused);
+        assert!(m.change_snackbar().is_some(), "control: on c's page");
+        m.replaced(&key("b"), &key("c"), "Name c".to_owned());
+        assert_eq!(m.identity_page().map(|p| p.key), Some(key("b")));
+        assert_eq!(m.change_snackbar(), None, "replaced: closed");
+    }
 }
