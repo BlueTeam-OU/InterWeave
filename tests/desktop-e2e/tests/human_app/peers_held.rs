@@ -24,8 +24,7 @@
 //! snackbar action's name is read as a value, never heard spoken), the
 //! wait's look (its contrast is ui-slint's
 //! `the_held_controls_are_drawn_at_full_contrast_during_another_changes_wait`),
-//! that a held control is read unavailable (the adapter does not tell
-//! it, [`read_usable_though_held`]), an add held (the same hook holds
+//! an add held (the same hook holds
 //! it; no case here), a wait begun under an already open add page, the
 //! snackbar's own timing rows, and Android, whose window has no
 //! accessibility tree to read (look spec §7).
@@ -189,26 +188,22 @@ async fn start<'b>(world: &World, bus: &'b Bus) -> Held<'b> {
     }
 }
 
-/// What a screen reader is told of a held control's state: usable.
-/// Slint marks it disabled (`accessible-enabled: false`, so the adapter's
-/// node is disabled), and `accesskit_atspi_common` 0.19.1 then sets
-/// `ReadOnly` in place of `Enabled` and `Sensitive` only for a role that
-/// supports read-only (a text input, a check box, a slider, ...): a
-/// disabled button keeps `Enabled` and `Sensitive` (its `node.rs`, the
-/// state mapping; measured here 2026-12-22). The design's "read as
-/// unavailable" (section 8) therefore does not reach an AT-SPI screen
-/// reader: of Remove, its words (`RemoveWaiting`) say it; of the add
-/// page's held controls, only `AddWaitingOther`'s line does. Fixed
-/// upstream in `accesskit_atspi_common` 0.21.0, which a Slint bump past
-/// 1.18.1 would bring once its lock reaches that release. Pinned so that
-/// an adapter that tells the state fails here, and whoever lands it
-/// turns this into the check that both states are absent.
-async fn read_usable_though_held(window: &Window<'_>, control: &Element, what: &str) {
+/// What a screen reader is told of a held control's state: unavailable,
+/// `Enabled` and `Sensitive` both absent (the add-a-peer design's section
+/// 8 "read as unavailable (AT-SPI)", and its focus table's rows of a held
+/// Remove and a held snackbar action). Slint marks the control disabled
+/// (`accessible-enabled: false`), and `accesskit_atspi_common` 0.21.0 and
+/// later drop both states for a disabled node of any role. Up to 0.19.1,
+/// the release Slint 1.18.1's lock reached, it dropped them only for a
+/// role that supports read-only, so a held button read usable; this
+/// helper then pinned that, `read_usable_though_held`, and on Slint
+/// 1.19.1 (`accesskit_atspi_common` 0.21.2) that pin failed in both
+/// cases that call it (measured 2026-12-23), before it was turned.
+async fn read_unavailable_while_held(window: &Window<'_>, control: &Element, what: &str) {
     assert_eq!(
-        window.enabled_now(control).await,
+        window.unavailable_now(control).await,
         Some(true),
-        "{what}, held: the adapter now tells a disabled button's state -- \
-         assert it is read unavailable here"
+        "{what}, held: read as unavailable over AT-SPI"
     );
 }
 
@@ -312,8 +307,9 @@ async fn a_held_remove_keeps_its_row_drawn_and_focus_on_its_menu_button() {
 /// place, a focus stop; Enter on it
 /// leaves the menu open and focus on it, and sends nothing (B still in
 /// the daemon's list). The answer released, the same item reads
-/// `RemoveAddress` again, focus on it and not moved. Its unavailable
-/// state is not told over AT-SPI ([`read_usable_though_held`]).
+/// `RemoveAddress` again, focus on it and not moved. While held it is
+/// read unavailable over AT-SPI ([`read_unavailable_while_held`]), and
+/// released it reads available again.
 /// Mutation (2026-12-22, the hooked client rebuilt): Remove's
 /// `enabled-action` in app.slint left `true` while busy failed it, Enter
 /// then closing the menu and moving focus.
@@ -335,7 +331,7 @@ async fn another_rows_remove_waits_while_a_removal_is_held_and_returns_in_place(
     hand.key(RETURN);
     tab_until_focused(&run.window, "B's Remove, waiting", waiting, &log).await;
     let item = run.window.until("B's Remove", waiting, &log).await;
-    read_usable_though_held(&run.window, &item, "RemoveWaiting").await;
+    read_unavailable_while_held(&run.window, &item, "RemoveWaiting").await;
     let mut moves = run.window.focus_moves().await;
     moves.settle(Duration::from_millis(300)).await;
     hand.key(RETURN);
@@ -368,6 +364,11 @@ async fn another_rows_remove_waits_while_a_removal_is_held_and_returns_in_place(
         "focus on B's Remove, where it was\n{}",
         describe(&run.window.read().await)
     );
+    assert_eq!(
+        run.window.enabled_now(&item).await,
+        Some(true),
+        "B's Remove, released: read available again"
+    );
     assert!(
         !moves.gains_within(Duration::from_millis(1000)).await,
         "the answer moves no focus off B's menu"
@@ -391,7 +392,7 @@ async fn another_rows_remove_waits_while_a_removal_is_held_and_returns_in_place(
 /// the page with focus on the field, `AddWaitingOther` drawn under Add
 /// and announced once. The field takes no typing; Open an image, Paste an
 /// image and Add each keep their label and Tab stop (their unavailable
-/// state not told, [`read_usable_though_held`]), and Enter on each does
+/// read unavailable, [`read_unavailable_while_held`]), and Enter on each does
 /// nothing (no dialog, no
 /// `AddressNeeded`, focus kept). The answer released, the line goes,
 /// nothing is announced for its end, focus stays on Add, and the daemon's
@@ -452,7 +453,7 @@ async fn an_add_page_opened_during_a_held_removal_says_its_wait_once() {
         let is = move |e: &Element| e.name == text(key);
         tab_until_focused(&run.window, what, is, &log).await;
         let control = run.window.until(what, is, &log).await;
-        read_usable_though_held(&run.window, &control, what).await;
+        read_unavailable_while_held(&run.window, &control, what).await;
         moves.settle(Duration::from_millis(300)).await;
         hand.key(RETURN);
         assert!(
@@ -512,10 +513,14 @@ async fn an_add_page_opened_during_a_held_removal_says_its_wait_once() {
 /// Item 10's Undo held behind another change: A removed and answered, its
 /// snackbar showing with Undo; a Remove of B held; Undo pressed (its
 /// accessible action) sends nothing, and the Undo reads
-/// `SnackActionWaitingOther` before and after the press (§5.2). B's
+/// `SnackActionWaitingOther` before and after the press (§5.2), read
+/// unavailable over AT-SPI ([`read_unavailable_while_held`]; the focus
+/// table's row of a snackbar's Undo pressed while a change awaits its
+/// answer). B's
 /// answer released within 30 s of the Undo (the hold's line, item 10), A
 /// is still absent from the daemon's list, B's row is gone, and a
-/// removal's snackbar shows, its Undo named by its label alone.
+/// removal's snackbar shows, its Undo named by its label alone and read
+/// available again.
 /// Mutation (2026-12-22, the hooked client rebuilt): the snackbar's
 /// action left enabled while busy (app.slint) and ui-model's `re_add`
 /// without its busy check, together -- either alone keeps the Undo from
@@ -551,6 +556,7 @@ async fn an_undo_pressed_during_a_held_removal_sends_nothing() {
         .window
         .until("A's Undo named by B's hold", &held, &log)
         .await;
+    read_unavailable_while_held(&run.window, &pressed, "A's Undo").await;
     run.window.activate(&pressed, "click").await;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     while tokio::time::Instant::now() < deadline {
@@ -587,9 +593,15 @@ async fn an_undo_pressed_during_a_held_removal_sends_nothing() {
             &log,
         )
         .await;
-    run.window
+    let free = run
+        .window
         .until("its Undo by its label alone, the wait over", undo, &log)
         .await;
+    assert_eq!(
+        run.window.enabled_now(&free).await,
+        Some(true),
+        "the Undo, the wait over: read available again"
+    );
     // An Undo sent at the press would wait behind B's held removal and go
     // once its answer is handed over: A is watched past that.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);

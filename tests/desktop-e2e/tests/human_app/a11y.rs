@@ -724,15 +724,24 @@ impl Window<'_> {
     }
 
     /// Whether `element` is offered as usable now, as a screen reader
-    /// reads a control's state: `Enabled` and `Sensitive` both. The
-    /// adapter drops them for a disabled node only where its role supports
-    /// read-only, so a disabled button still reads usable (`peers_held.rs`,
-    /// `read_usable_though_held`). `None` when the element is gone since
-    /// it was read.
+    /// reads a control's state: `Enabled` and `Sensitive` both. `None`
+    /// when the element is gone since it was read.
     pub(crate) async fn enabled_now(&self, element: &Element) -> Option<bool> {
         let node = element.at.as_accessible_proxy(&self.bus.conn).await.ok()?;
         let states = answered(node.get_state().await, "GetState")?;
         Some(states.contains(State::Enabled) && states.contains(State::Sensitive))
+    }
+
+    /// Whether `element` is offered as unavailable now: `Enabled` and
+    /// `Sensitive` both absent, as `accesskit_atspi_common` 0.21.0 and
+    /// later report a disabled node of any role (`peers_held.rs`,
+    /// `read_unavailable_while_held`). Not the negation of `enabled_now`,
+    /// which one missing state already makes false. `None` when the
+    /// element is gone since it was read.
+    pub(crate) async fn unavailable_now(&self, element: &Element) -> Option<bool> {
+        let node = element.at.as_accessible_proxy(&self.bus.conn).await.ok()?;
+        let states = answered(node.get_state().await, "GetState")?;
+        Some(!states.contains(State::Enabled) && !states.contains(State::Sensitive))
     }
 
     /// Press `element` through its named accessible action, as a screen

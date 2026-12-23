@@ -223,12 +223,26 @@ fn held(app: &Desktop, key: &ConversationKey) -> usize {
     app.side().model().messages(key).len()
 }
 
+/// Lets the toolkit's scroll of a newly focused control into view end.
+/// Slint 1.19 scrolls it smoothly (`ScrollBehavior::Smooth`: a 300 ms ease
+/// on the desktop, a spring on Android) where 1.18 jumped, and the testing
+/// backend's clock moves only when it is told to. Until the scroll ends,
+/// a control focused out of view is still out of view, and the element
+/// query skips it as not visible.
+fn let_focus_scroll_end() {
+    for _ in 0..40 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
 /// Shift+Tab until focus is on `key`, as a person moves it.
 fn backtab_to(app: &Desktop, key: &str) -> bool {
     let back: slint::SharedString = slint::platform::Key::Backtab.into();
     let window = view(app).window();
     for _ in 0..2_000 {
         if window.get_focus_id() == key {
+            let_focus_scroll_end();
             return true;
         }
         window
