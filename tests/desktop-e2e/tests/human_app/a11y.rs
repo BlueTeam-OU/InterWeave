@@ -292,6 +292,32 @@ impl Announcements {
         }
         self.heard[before..].to_vec()
     }
+
+    /// What [`Self::within`] hears, less the connectivity line's own
+    /// words: that line announces each change of the daemons' link when
+    /// it happens, which can fall inside any quiet window on a loaded
+    /// host (the merge queue heard "Online, limited" while a case watched
+    /// a conversation open in silence, #958), and is not what such a case
+    /// watches.
+    pub(crate) async fn within_apart_from_connectivity(
+        &mut self,
+        quiet: std::time::Duration,
+    ) -> Vec<String> {
+        use interweave_human_ui_model::{UiText, placeholder_en};
+        let connectivity = [
+            UiText::StateShortDirect,
+            UiText::StateShortRelayed,
+            UiText::StateShortPartial,
+            UiText::StateShortOffline,
+            UiText::StateShortUnknown,
+        ]
+        .map(placeholder_en::text);
+        self.within(quiet)
+            .await
+            .into_iter()
+            .filter(|said| !connectivity.contains(&said.as_str()))
+            .collect()
+    }
 }
 
 /// Where one client's keyboard focus lands, heard as the adapter tells a
