@@ -713,8 +713,8 @@ From the top:
     the left. Its caret stands at the left while it is empty too, so the
     caret does not move when the first character is typed. While it is
     empty, its placeholder, which is the app's own words, stands at the
-    start edge. Right to left, an empty field's caret and placeholder
-    therefore stand at opposite sides.
+    start edge. In a right-to-left window, while the field is empty,
+    its caret and placeholder therefore stand at opposite sides.
   A received name stays inside its bidirectional isolate wherever it is
   shown (contact cards §3). Which digits a locale draws is
   language-culture's, not this note's. Acceptance 27 checks these
@@ -1282,13 +1282,15 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     reports them as ignored and never counts them as passed. They are
     run with `--ignored` on a host whose fonts draw Hebrew. On a host
     whose fonts do not draw Hebrew, that run fails: the cases were
-    asked for and could not be checked. The digits-alone and
-    punctuation-alone cases need no font but Latin and run by default.
-    Emoji alone is not in the view tests, since a host's fonts may not
-    draw emoji; the phone run checks it. A mutation that stops the panes
-    mirroring makes the panes case fail. A view test is not the phone
-    run. The same edges, seen in screenshots on the Pixel 9a in a
-    right-to-left locale, are owed, and this item is not met until
+    asked for and could not be checked. As well as the Latin, Hebrew
+    and mixed cases, the name field and the composer are checked with
+    digits alone and with punctuation alone. Those cases need only a
+    font that draws Latin, and they run by default. The case with
+    emoji alone is not in the view tests, because a host's fonts may
+    not draw emoji; the phone run checks it. A mutation that stops the
+    panes mirroring makes the panes case fail. A view test is not the
+    phone run. The same edges, seen in screenshots on the Pixel 9a in
+    a right-to-left locale, are owed, and this item is not met until
     that run is made. On origin/main at 5d717989d the panes did not
     mirror, a card page's body did not mirror (only its bar did), and
     an identity page's key fingerprint was aligned right while its
