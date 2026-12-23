@@ -862,9 +862,10 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
     window.until("ConfirmLeft", left_said(NEWS), &log).await;
     // Acceptance 9e: the cancelled post is gone from the conversation at
     // once, while ConfirmLeft is up, and no row shows a cancelled status.
-    // The view keeps a removed row drawn while its space closes (swipe spec
-    // section 5), which ran 2.3 to 3.5 s on a loaded host, and that row is
-    // out of the accessible tree from the render that removes it -- the one
+    // The view keeps a removed row's space while it closes (swipe spec
+    // section 5), which ran 2.3 to 3.5 s on a loaded host; the row itself is
+    // neither drawn nor in the accessible tree from the render that removes
+    // it -- the one
     // that shows ConfirmLeft -- so the first whole read after ConfirmLeft
     // holds no waiting row (j270). Mutation: the message bubble's
     // `visible: !row.leaving` removed, with both the row's close (its

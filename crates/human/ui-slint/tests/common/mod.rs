@@ -453,9 +453,11 @@ pub(crate) fn set_size(root: &impl slint::ComponentHandle, width: f32, height: f
 /// Mutations (as run): the identity page's scroll content without its
 /// `ring-reach` padding fails narrow.rs' identity pages at a side, and
 /// without its top and bottom padding fails R2's first grid row at the
-/// scroll's top (j334); `Reveal.room` returning its `at` unchanged fails
-/// five narrow cases, four in the conversation's list at 560 px tall and
-/// R2's page.
+/// scroll's top (j334); `Reveal.room` returning its `at` unchanged failed
+/// five narrow cases when j334 landed, four in the conversation's list at
+/// 560 px tall and R2's page, and the four list walks added since
+/// (narrow.rs `scrolled_whole`: Chats, Trust, Peers, Contacts) rest on it
+/// too, each recording its own mutation.
 pub(crate) fn assert_rings_whole(root: &(impl ElementRoot + slint::ComponentHandle), what: &str) {
     walk_rings(root, what, slint::platform::Key::Tab);
 }

@@ -560,8 +560,8 @@ fn the_contact_pages_avatar_keeps_its_size_and_its_letters_inside() {
 }
 
 /// Two full-width characters, a Japanese name's initials (contact cards
-/// section 6.1), on the contact page: run only where the host's fonts
-/// draw them. A character no font holds draws the primary font's missing
+/// section 6.1), on the contact page, run when asked (`--ignored`) on a
+/// host whose fonts draw them. A character no font holds draws the primary font's missing
 /// glyph, so the pair is compared with two unassigned code points drawn
 /// the same way: the same ink is no drawing of the pair. Ignored by
 /// default, so a host whose fonts may not draw the pair (CI's) reports
