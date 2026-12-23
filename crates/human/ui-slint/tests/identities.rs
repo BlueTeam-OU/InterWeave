@@ -500,6 +500,52 @@ fn a_narrow_switcher_is_a_bottom_sheet_and_a_wide_one_hangs_under_the_bar() {
     }
 }
 
+/// The switch on Chats' bar is its own height however many identities
+/// are held: the hidden measure of their names, one line each, once made
+/// it 1,196 px tall with 64 and the bar taller than the window, the wide
+/// switcher hanging from its foot. Mutation (as run): the measure's
+/// `height: 0px` removed fails it at both widths.
+#[test]
+fn the_switch_keeps_its_height_with_every_identity_held() {
+    let tags: Vec<String> = (0..IDENTITY_CAP).map(|i| format!("{i:02}")).collect();
+    let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+    for width in [390.0_f32, 1000.0] {
+        let (mut model, _) = model_with(&tags);
+        let mut view = view(width);
+        turn(&mut view, &mut model);
+        let switch = one(&view, &switch_label("00"));
+        assert_eq!(switch.size().height, 48.0, "{width}: the switch's height");
+    }
+}
+
+/// The switcher holding as many identities as a node may, as a sheet
+/// and as a dialog: a stop Tab or Shift+Tab scrolls to keeps its ring's
+/// reach of room at the sheet's top and bottom (look section 7, j338).
+/// Mutation (as run): the stops' `sheet-flick.ring-room` calls removed
+/// fail it at the first row Tab brings in from below, which the
+/// toolkit's reveal leaves flush with the sheet's edge.
+#[test]
+fn the_switchers_sheet_keeps_a_rings_room_where_tab_scrolls_it() {
+    let tags: Vec<String> = (0..IDENTITY_CAP).map(|i| format!("{i:02}")).collect();
+    let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+    for width in [390.0_f32, 1000.0] {
+        let (mut model, _) = model_with(&tags);
+        let mut view = view(width);
+        turn(&mut view, &mut model);
+        one(&view, &switch_label("00")).invoke_accessible_default_action();
+        turn(&mut view, &mut model);
+        // The last row starts below the window: drawn there, or not at all.
+        let last = labelled(&view, "Name 63");
+        assert!(
+            !labelled(&view, "Name 01").is_empty()
+                && last.iter().all(|e| e.absolute_position().y > 800.0),
+            "control: {width}: the switcher scrolls"
+        );
+        common::assert_rings_whole(view.window(), &format!("the switcher at {width}"));
+        common::assert_rings_whole_backward(view.window(), &format!("the switcher at {width}"));
+    }
+}
+
 #[test]
 fn the_as_line_and_send_as_follow_the_identity_in_front() {
     let (mut model, conversation) = model_with(&["a", "b"]);
