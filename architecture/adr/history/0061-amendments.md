@@ -923,3 +923,39 @@ not to do. Not chosen either: leaving the amendment above as it was
 and accepting the key. A file in `endpoint-keys/` that no record
 names is never removed by the client, the directory being shared
 with a deployment's keys (ADR-0067 decision 4).
+
+### Amendment 2026-12-24 — An identity the list lacks whose key file is kept is not held, and its rows stay
+
+Decision 7's clean-up rule deletes the store rows of an identity
+whose EndpointId an answered `admin.endpoints.list` does not hold
+and whose key path holds no key file. It said nothing of the other
+half: the id not listed and the key file still there. The rows stay,
+since the key can name the same EndpointId again (ADR-0067
+decision 2). Whether the client still holds that identity was left
+to be read, and as this was asked (ux-designer's question from a
+review of the design's pull request, 2026-12-24) the build read it
+as held: `crates/human/app-core/tests/cleaning.rs` asserted that an
+identity whose key file is there stays among the identities.
+
+Decision 1 already decided it. What makes an endpoint an identity
+is the endpoint's standing in the profile, the authored human
+endpoint or an entry of the overlay's `added`, with the card the
+person gives it. Rows and a key file are neither. So an added
+identity whose id an answered list lacks, its key file kept, is not
+an identity the client holds: its rows are not shown, counted or
+notified, and its pending outbound is not attempted. When a list
+that answered holds its id again it is held again with the rows it
+had, and nothing is said of the return.
+
+The bounds are those the rule already had. A list that failed
+un-holds nothing, as it deletes nothing. The first identity is not
+un-held: it is turned off and stays listed. The new identity of a
+replaces record and the id of a pending-add record are what those
+records say they are, a list's silence being no proof that an add
+is gone.
+
+Not chosen: holding the identity while its key file is there. The
+client would then present, and send as, an identity whose endpoint
+the node does not have, with no lease to send on, and a key file
+left in `endpoint-keys/` by another program (ADR-0067 decision 4)
+would decide what the person is shown.
