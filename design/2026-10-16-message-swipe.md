@@ -195,16 +195,19 @@ happened.
   old snackbar without an action (§8). If the Cancel's
   success arrives while a newer snackbar with an action is shown (the
   person took another action after the Cancel), that newer snackbar
-  stays, with its Undo. The Cancel's success is then only announced,
-  with §8's words, and has no snackbar and so no Undo. A newer
-  snackbar without an action, such as the refusal's, has no Undo to
-  lose, so the Cancel's snackbar, with its Undo, replaces that newer
+  stays, with its action. That action is either an Undo or a channel's
+  Try again (channel-join-leave §7.3): when a Leave fails after the
+  Cancel was issued, its "Leave failed" snackbar stays, with its Try
+  again. With either action, the Cancel's success is only announced,
+  with §8's words, and has no snackbar and so no Undo. A newer snackbar
+  without an action, such as the refusal's, has no Undo to lose, so
+  the Cancel's snackbar, with its Undo, replaces that newer
   snackbar. If the newer snackbar, with an action or without one, has
   already closed when the success arrives and the person is still in
   the conversation, the Cancel's snackbar shows as usual. If they have
   left the conversation, the success is only announced, with no
-  snackbar and no Undo. A late answer never takes away the Undo of an
-  action taken after the Cancel.
+  snackbar and no Undo. A late answer never takes away the action of
+  a snackbar opened by something the person did later.
 - Shown for 6 s, or for `AccessibilityManager.getRecommendedTimeoutMillis(6000,
   FLAG_CONTENT_TEXT | FLAG_CONTENT_CONTROLS)` if that is longer (TalkBack
   users get the time their setting asks for). It is never shown for more
@@ -723,7 +726,7 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       them) is shown when the refusal comes, that snackbar stays, with
       its action, and the refusal is only announced. A refusal never
       takes away an earlier snackbar's action, as a late answer never
-      takes away an Undo (§6's first bullet). A snackbar without an
+      takes away an action (§6's first bullet). A snackbar without an
       action is replaced by the refusal's. When the action stays, a
       sighted person who does not use a screen reader sees no words
       about the refusal. After a swipe by touch they see only the row
@@ -1178,7 +1181,19 @@ passed.
     The Cancel's success, arriving while that snackbar is shown, is
     announced and shows no snackbar. When the "Dismissed" snackbar has
     already closed before the success arrives, the Cancel's own snackbar
-    shows, with its Undo. In the ui-slint view tests, which delay the
+    shows, with its Undo. The same holds for a channel's "Leave failed"
+    snackbar with its Try again (channel-join-leave §7.3). In the
+    ui-model tests, with a channel post's Cancel issued and its answer
+    not yet given, a Leave that fails opens that snackbar. The Cancel's
+    success, arriving while that snackbar is shown, leaves it shown
+    with its Try again, is announced, and shows no snackbar. When the
+    "Leave failed" snackbar has already closed before the success
+    arrives, the Cancel's own snackbar shows, with its Undo. The ui-model
+    test
+    `a_cancels_success_leaves_a_newer_leave_failed_snackbar_its_try_again`
+    checks both cases, at 45301e1fe on rust-ui-dev-01's branch (not yet
+    on main), where the build at 65ce0daee had replaced the "Leave
+    failed" snackbar with the Cancel's own. In the ui-slint view tests, which delay the
     Cancel's answer (as the tests of item 24 do), a Cancel swiped by
     touch slides the row out, and its space stays open: the rows below
     do not move. With no answer, the row starts to spring back between
@@ -1422,8 +1437,10 @@ passed.
       Undo and the refusal is only announced; with a channel's "Leave
       failed" snackbar shown first (channel-join-leave §7.3), that
       snackbar stays with its Try again and the refusal is only
-      announced. The "Leave failed" check has no test yet; the test is
-      rust-ui-dev's. A second such Cancel
+      announced. The app-core test
+      `a_cancel_refused_for_too_many_leaves_leave_failed_its_try_again`
+      checks the "Leave failed" case, at cef710365 on rust-ui-dev-01's
+      branch (not yet on main). A second such Cancel
       gives the refusal again. A second Cancel of a row whose own Cancel
       is waiting, at the limit, sends nothing and shows nothing. With
       the refusal's snackbar shown, the success of a Cancel sent before
