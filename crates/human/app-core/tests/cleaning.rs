@@ -3,7 +3,10 @@
 //! The endpoint list read at its moments, and the identity that cannot
 //! come back (ADR-0061 decision 7, A 2026-11-24; identities §7, "An
 //! identity that cannot come back leaves with nothing of it left"; cards
-//! §5.2, "A default that is no identity"): over the device of
+//! §5.2, "A default that is no identity"), and the identity the list
+//! lacks whose key file is kept, un-held with its rows left and held
+//! again when a list holds it (A 2026-12-24; identities §7, "Kept rows
+//! are not a held identity"): over the device of
 //! `changes/mod.rs`, its list scripted.
 //!
 //! What this does NOT prove: the daemon's list (the scripted port answers
@@ -126,20 +129,171 @@ async fn nothing_is_deleted_on_a_list_that_failed() {
     );
 }
 
-/// An identity whose key file is still there keeps its rows and stays
-/// held, though the list lacks it: it can be configured again. Mutation:
-/// the key file not looked at -- its rows go.
+/// An added identity whose key file is still there keeps its rows though
+/// the list lacks it, and is not held (ADR-0061 decision 7, A
+/// 2026-12-24): it leaves the held list, told `Left` as any identity
+/// whose endpoint was taken out, and no session leases it while it is
+/// not held -- so nothing of it is received, counted or sent (the node
+/// refuses a message to it as unavailable). Mutations: the key file not
+/// looked at by the deletion -- its rows go; the un-hold dropped -- it is
+/// still held, and leased.
 #[tokio::test]
-async fn an_identity_whose_key_file_is_there_keeps_its_rows() {
+async fn an_identity_whose_key_file_is_there_keeps_its_rows_and_is_not_held() {
     let device = Device::new(1);
     let a = device.added(0);
     device.script(|s| s.listed = vec![view(&human())]);
     let mut roster = device.roster(None).cleaning();
     started(&mut roster).await;
     assert!(device.log.count(|s| *s == Step::Listed) > 0, "a list read");
-    assert!(holds(&roster, &a));
-    assert!(device.rows_of(&a));
+    assert!(device.key_file(&a), "its key file is kept");
+    assert!(device.rows_of(&a), "its rows stay");
+    assert!(!holds(&roster, &a), "it is not held");
+    let told = roster.take_change_told();
+    assert_eq!(left(&told), std::slice::from_ref(&a), "{told:?}");
+    let held = roster.held_if_changed().expect("told");
+    assert!(held.iter().all(|h| h.key.as_str() != a.as_str()));
+    for now in 3..20 {
+        roster.turn(now).await;
+    }
+    assert!(!device.leased(&a).await, "no session leases it");
+}
+
+/// A later list that answers holding the id again holds the identity
+/// again with the rows it kept, and nothing is told of its return but
+/// the held list and the profile's facts: no `Left`, no other identity
+/// told. Its session drains again. Mutation: the return dropped -- it is
+/// not held.
+#[tokio::test]
+async fn a_list_that_holds_the_id_again_holds_it_again_and_tells_nothing() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.listed = vec![view(&human())]);
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    assert!(!holds(&roster, &a), "un-held by the first list");
+    let _ = roster.take_change_told();
+    let _ = roster.held_if_changed();
+    let _ = roster.take_held_more();
+
+    device.script(|s| s.listed = vec![view(&human()), view(&a)]);
+    roster.add(AddAct::ListOpened, 5);
+    for now in 6..10 {
+        roster.turn(now).await;
+    }
+    assert!(holds(&roster, &a), "held again");
+    assert!(device.rows_of(&a), "with its rows");
+    let more: Vec<EndpointId> = roster
+        .take_held_more()
+        .into_iter()
+        .map(|(e, _)| e)
+        .collect();
+    assert_eq!(more, std::slice::from_ref(&a), "the root takes it");
+    let told = roster.take_change_told();
+    assert!(
+        told.iter().all(|t| matches!(t, IdentityTold::Profile(_))),
+        "nothing of a return: {told:?}"
+    );
+    let held = roster.held_if_changed().expect("told");
+    assert!(held.iter().any(|h| h.key.as_str() == a.as_str()));
+    device.deliver(&a, 2).await;
+    for now in 10..40 {
+        roster.turn(now).await;
+        if device.unread_of(&a) > 0 {
+            break;
+        }
+    }
+    assert_eq!(device.unread_of(&a), 1, "its session drains again");
+}
+
+/// A list that failed un-holds nothing: an identity whose key file is
+/// kept stays held while every list errs. Mutation: a failed list read as
+/// one with no endpoint -- it is un-held.
+#[tokio::test]
+async fn a_list_that_failed_unholds_nothing() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| {
+        for _ in 0..16 {
+            s.lists.push_back(Reply::Now(Err(TransportError::Internal)));
+        }
+    });
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    roster.add(AddAct::ListOpened, 5);
+    for now in 6..10 {
+        roster.turn(now).await;
+    }
+    assert!(device.log.count(|s| *s == Step::Listed) > 0, "lists read");
+    assert!(holds(&roster, &a), "still held");
     assert!(left(&roster.take_change_told()).is_empty());
+}
+
+/// The first identity is never un-held, though the list lacks it and a
+/// key file is at its key path: it is turned off and stays listed, so a
+/// list without it is no reason to let it go. Mutation: the first not
+/// spared -- it leaves.
+#[tokio::test]
+async fn the_first_identity_is_never_unheld() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    // A file at the first identity's key path, as the rule reads one.
+    std::fs::write(identity_key::key_path(&device.paths, &human()), b"kept").expect("written");
+    device.script(|s| s.listed = vec![view(&a)]);
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    assert!(device.log.count(|s| *s == Step::Listed) > 0, "a list read");
+    assert!(holds(&roster, &human()), "the first stays held");
+    assert!(left(&roster.take_change_told()).is_empty());
+}
+
+/// An identity held while the list was read is not un-held by that
+/// list's answer, which may predate its add; the next list that lacks it
+/// un-holds it. Mutation: the hold during the read not looked at -- the
+/// gated list un-holds it.
+#[tokio::test]
+async fn an_identity_held_while_the_list_was_read_is_not_unheld_by_it() {
+    let device = Device::new(0);
+    let x = identity_key::create(&device.paths, &identity_key::FilesystemCustody)
+        .expect("a key")
+        .endpoint()
+        .clone();
+    card(&device, &x);
+    let gate = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    device.script(|s| {
+        s.listed = vec![view(&human())];
+        s.lists.push_back(Reply::Now(Ok(vec![view(&human())])));
+        s.lists
+            .push_back(Reply::Gated(gate.clone(), Ok(vec![view(&human())])));
+    });
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    let lists = device.log.count(|s| *s == Step::Listed);
+    roster.add(AddAct::ListOpened, 5);
+    roster.turn(5).await;
+    assert!(
+        device.log.count(|s| *s == Step::Listed) > lists,
+        "the gated read started"
+    );
+    roster.hold_added(x.clone(), None).expect("held");
+    gate.store(true, std::sync::atomic::Ordering::SeqCst);
+    for now in 6..10 {
+        roster.turn(now).await;
+    }
+    assert!(
+        holds(&roster, &x),
+        "the read that ran past its hold keeps it"
+    );
+    assert!(left(&roster.take_change_told()).is_empty());
+
+    roster.add(AddAct::ListOpened, 10);
+    for now in 11..15 {
+        roster.turn(now).await;
+    }
+    assert!(
+        !holds(&roster, &x),
+        "a list read after its hold un-holds it"
+    );
+    assert!(device.rows_of(&x), "with its rows kept");
 }
 
 /// The rule never takes the first identity's rows, though the list lacks
