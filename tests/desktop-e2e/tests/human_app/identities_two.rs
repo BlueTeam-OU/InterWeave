@@ -155,7 +155,7 @@ pub(crate) fn contact_row(name: &'static str) -> impl Fn(&Element) -> bool {
 
 /// Contacts opened from App options, `present`'s row shown and
 /// `absent`'s not, then closed by its back arrow.
-async fn contacts_show(
+pub(crate) async fn contacts_show(
     window: &Window<'_>,
     present: &'static str,
     absent: &'static str,
@@ -537,7 +537,7 @@ async fn a_peer_trusted_by_a_alone_is_answered_no_route_at_b_and_delivered_at_a(
 /// contact accepted on a third's route, a stored join of a channel, and
 /// the identity's own card named `name`. `serial` makes the ids, apart
 /// per identity.
-fn seed_every_kind(home: &Home, identity: &EndpointId, serial: u64, name: &str) {
+pub(crate) fn seed_every_kind(home: &Home, identity: &EndpointId, serial: u64, name: &str) {
     use interweave_human_store::{
         AppMessageId, InboundKind, InboundOrigin, NewInbound, NewOutbound, OutboundDestination,
         OwnCard,
@@ -794,7 +794,7 @@ fn count_all(home: &Home, table: &str) -> i64 {
 
 /// Your identities opened from App options, a row named by each of
 /// `present` shown and none named by any of `absent`.
-async fn identities_show(
+pub(crate) async fn identities_show(
     window: &Window<'_>,
     present: &[&'static str],
     absent: &[&'static str],
