@@ -709,23 +709,24 @@ From the top:
     changes. An empty field's caret and placeholder stand at the start
     edge.
   - Text of several paragraphs (a message or a draft with line breaks)
-    stands at one side as a whole: the side of the first paragraph
-    that has a strong character. Each paragraph still runs in its own
-    direction, so the order of the words in each line stays right;
-    only the side is shared. A message whose first paragraph is Hebrew
-    and whose second is Latin therefore stands at the right, both
-    paragraphs. Where no paragraph has a strong character, the text
-    takes the window's direction. This differs from Android's default,
-    which aligns each paragraph by its own direction. It is a
-    constraint of the UI toolkit, not a preference: Slint 1.19.1 gives
-    one text element one alignment for all its paragraphs
-    (rust-ui-dev-02's reading of its source, REPLY 01a2a659-4aaf).
-    Drawing each paragraph as its own element would give each its own
-    side, but a screen reader would then read one message as several
-    items, and selecting or copying across paragraphs would break.
-    This rule holds on the phone and on the desktop alike. When the
-    toolkit can align each paragraph by its own direction, this rule
-    is replaced by Android's default.
+    stands at one side as a whole: the side of the first paragraph that
+    has a strong character. Each paragraph still runs in its own
+    direction, so the words of each paragraph stay in their own order:
+    only the side is shared, not the order. For example, when a
+    message's first paragraph is Hebrew and its second is Latin, both
+    paragraphs stand at the right. Where no paragraph has a strong
+    character, the text takes the window's direction. This shared side
+    differs from Android's default, which aligns each paragraph by its
+    own direction. The difference is a limit of the UI toolkit, not a
+    preference: Slint 1.19.1 gives one text element one alignment for
+    all its paragraphs (rust-ui-dev-02's reading of its source, REPLY
+    01a2a659-4aaf). Drawing each paragraph as its own element would give
+    each its own side, but a screen reader would then read one message
+    as several items, and selecting or copying across paragraphs would
+    no longer work. This rule holds on the phone and on the desktop
+    alike. Once the toolkit can align each paragraph by its own
+    direction, this rule is replaced by Android's default: each
+    paragraph stands at the side of its own direction.
   - A field for a machine string (an address, a pasted PeerId) runs
     left to right from its first character: its text and caret stand at
     the left. Its caret stands at the left while it is empty too, so the
@@ -1290,19 +1291,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       left and its placeholder at the right. A received message of two
       lines or more stands at its bubble's left text edge when it is
       Latin, and at its right text edge when it is Hebrew. A received
-      message of two paragraphs, a Hebrew line then a Latin line,
-      stands with both lines at its bubble's right text edge; a Latin
-      line then a Hebrew line, with both lines at its left text edge
-      (§7, text of several paragraphs).
+      message of two paragraphs, a Hebrew paragraph then a Latin
+      paragraph, stands with both paragraphs at its bubble's right text
+      edge. A received message of a Latin paragraph then a Hebrew
+      paragraph stands with both paragraphs at its bubble's left text
+      edge (§7, text of several paragraphs).
     Check: ui-slint view tests committed in the tree, at a phone width
     and a two-pane width, assert each edge; a frame kept only in a
     session is not a check. The typed and received cases each run with
     Latin text, with Hebrew text, and with a mixed paragraph that
     starts with a Hebrew word and goes on in Latin words (it stands at
-    the right). The Hebrew, mixed and two-paragraph cases are ignored by
-    default, as
-    item 26's full-width case is: a default run, CI's included,
-    reports them as ignored and never counts them as passed. They are
+    the right). The Hebrew, mixed and two-paragraph cases are ignored
+    by default, as item 26's full-width case is: a default run, CI's
+    included, reports them as ignored and never counts them as passed. They are
     run with `--ignored` on a host whose fonts draw Hebrew. On a host
     whose fonts do not draw Hebrew, that run fails: the cases were
     asked for and could not be checked. As well as the Latin, Hebrew
