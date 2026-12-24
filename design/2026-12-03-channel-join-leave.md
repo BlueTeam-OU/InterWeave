@@ -285,8 +285,10 @@ look like a Join that did nothing.
 **A joined or configured channel's row offers no Hide conversation**, in
 its overflow or by the swipe on the row (rust-ui-dev-02's U5), whether
 or not a post has arrived. This holds while the identity in front has
-joined the channel, or while the configuration names the channel
-(`channels.desired`, §7.1). On every other row, Hide is offered only
+joined the channel, or, while the first identity is in front, while
+the configuration names the channel (`channels.desired`, §7.1, which
+holds the first identity's joins). A configured channel, in this
+section, is one of those. On every other row, Hide is offered only
 when every item the conversation shows is read and not kept. Read alone,
 that rule would offer Hide on a channel with no posts, since its
 conversation shows no item, and on a channel whose posts have all been
