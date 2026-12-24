@@ -4229,3 +4229,132 @@ fn a_changes_end_replacing_the_swipe_snackbar_under_its_undo_focuses_the_kept_ro
     assert!(!view.window().get_snack_shown(), "and not drawn");
     assert_eq!(focus_id(&view), format!("item:{handle}"));
 }
+
+/// The menu opened by the button while `tag`'s change runs, when the
+/// button is named `IdentityChanging`.
+fn open_overflow_running(view: &View, tag: &str) {
+    let changing = en(UiText::IdentityChanging).replace("{identity}", &name(tag));
+    one(view, &changing).invoke_accessible_default_action();
+    elapse(5);
+    elapse(5);
+    assert!(view.window().get_own_menu_open(), "the menu opened");
+}
+
+/// Turn on chosen on `a`'s page (off, behind `b`), then its menu opened
+/// again from the button while the change runs, focus inside it.
+fn turn_on_running_with_the_menu_open() -> (View, UiModel, Clock) {
+    let (mut view, mut model, clock) = turned_off();
+    open_overflow(&view);
+    one(&view, en(UiText::TurnOnIdentity)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::TurnOn(key("a"))]
+    );
+    settle_focus();
+    // The Undo of the Turn off is held; the button opens its menu still.
+    open_overflow_running(&view, "a");
+    settle_focus();
+    assert!(
+        focus_id(&view).starts_with("own-") && focus_id(&view) != "own-options",
+        "control: focus in the menu: {}",
+        focus_id(&view)
+    );
+    (view, model, clock)
+}
+
+/// Cards §5.2, "While a change runs", the focus table's "a change
+/// refused" and "Turn on ... while it runs" rows: a Turn on that ends
+/// (done or refused) with its menu open and focus in it closes the menu
+/// though the button stays, and focus goes to the button. Mutations: the
+/// view's close of the menu dropped; the model's ask kept to ends that
+/// leave the button gone or an Undo held.
+#[test]
+fn a_change_ending_with_its_menu_open_closes_it_and_focuses_the_button() {
+    for ending in [
+        interweave_human_ui_model::DefaultEnding::Done,
+        interweave_human_ui_model::DefaultEnding::Refused,
+    ] {
+        let (mut view, mut model, _clock) = turn_on_running_with_the_menu_open();
+        let off: &[&str] = match ending {
+            interweave_human_ui_model::DefaultEnding::Done => &[],
+            _ => &["a"],
+        };
+        model
+            .identities_mut()
+            .profile_told(facts_of(&["a", "b"], off, "b"))
+            .expect("told");
+        model
+            .identities_mut()
+            .enabled_ended(&key("a"), true, ending);
+        turn(&mut view, &mut model);
+        settle_focus();
+        assert!(view.window().get_own_overflow_shown(), "{ending:?}: button");
+        assert!(!view.window().get_own_menu_open(), "{ending:?}: closed");
+        assert_eq!(focus_id(&view), "own-options", "{ending:?}: the button");
+    }
+}
+
+/// Cards §5.2 and identities F31, a Make default ending done with the
+/// menu open: the page is left with no item, so no button is drawn, the
+/// menu closes and focus goes to the page's title. Mutation: the view's
+/// button-gone arm requiring the button to be the focus (menu item
+/// focus left to the stale item).
+#[test]
+fn make_default_ending_with_its_menu_open_closes_it_and_focuses_the_title() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    settle_focus();
+    open_overflow_running(&view, "b");
+    settle_focus();
+    let mut identities = held(&["a", "b"]);
+    identities[0].is_default = false;
+    identities[1].is_default = true;
+    hold(&mut model, identities);
+    model
+        .identities_mut()
+        .default_ended(&key("b"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(!view.window().get_own_overflow_shown(), "no button");
+    assert!(!view.window().get_own_menu_open(), "closed");
+    assert_eq!(focus_id(&view), "cards-title", "the page's title");
+}
+
+/// Cards §5.2, "a change refused" with the menu open, three held, the
+/// button staying: the menu closes, focus on the button. And focus
+/// elsewhere (the page's title, menu closed) stays where it is at the
+/// end. Mutations: the close dropped; the focus arm matching any focus.
+#[test]
+fn a_refused_make_default_closes_an_open_menu_and_other_focus_stays() {
+    for elsewhere in [false, true] {
+        let (mut view, mut model) = paged(&["a", "b", "c"], "c", 1000.0);
+        open_overflow(&view);
+        one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+        turn(&mut view, &mut model);
+        settle_focus();
+        if elsewhere {
+            tab_to(&view, "cards-title", 40);
+            settle_focus();
+            assert!(!view.window().get_own_menu_open());
+        } else {
+            open_overflow_running(&view, "c");
+            settle_focus();
+        }
+        // Refused changes nothing: `c` keeps its Make default, its button.
+        model
+            .identities_mut()
+            .default_ended(&key("c"), interweave_human_ui_model::DefaultEnding::Refused);
+        turn(&mut view, &mut model);
+        settle_focus();
+        assert!(view.window().get_own_overflow_shown(), "the button stays");
+        assert!(!view.window().get_own_menu_open(), "closed");
+        let want = if elsewhere {
+            "cards-title"
+        } else {
+            "own-options"
+        };
+        assert_eq!(focus_id(&view), want, "elsewhere {elsewhere}");
+    }
+}

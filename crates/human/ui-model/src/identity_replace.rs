@@ -1793,7 +1793,15 @@ mod tests {
                 "settles {settles}"
             );
             assert_eq!(m.change_undo().is_some(), !settles, "settles {settles}");
-            assert_eq!(m.focus_request(), asked, "settles {settles}: no focus");
+            assert_ne!(m.focus_request(), asked, "settles {settles}: asked");
+            assert_eq!(
+                focus(&m),
+                Some(IdentityFocus::ChangeEnded {
+                    button_left: true,
+                    undo: !settles
+                }),
+                "settles {settles}"
+            );
             if settles {
                 m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
                 assert_eq!(m.change_undo(), None, "none after the settle");
