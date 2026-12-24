@@ -835,8 +835,10 @@ already knows**:
     old identity then stands as before, with `KeyReplaceFailed` under
     its actions for this session and Replace offered again; the next
     Replace opens §5.2's dialog and makes a new key. The old identity
-    stands this way where the list holds its id. Where the list lacks
-    that id and the old identity's key file is kept, the old identity
+    stands this way where the list holds its id, and always where it
+    is the first identity, which is always held. Where the old
+    identity is an added identity, the list lacks that id and the old
+    identity's key file is kept, the old identity
     stands this way only until the next list that answers without that
     id, and that list un-holds it (identities §7, "Once no record
     names it"). Emptying the key
@@ -1172,8 +1174,9 @@ already knows**:
   identity has already become the default in step 4, another identity
   is made the default first, as for every default); the record goes
   in that Remove's transaction, and the old identity's page then shows
-  this state's block with Replace again; where the list lacks the old
-  identity's id and the old identity's key file is kept, the page
+  this state's block with Replace again; where the old identity is an
+  added identity, the list lacks its id and the old identity's key
+  file is kept, the page
   shows that block only until the next list that answers without
   that id (identities §7, "Once no record names it"). The key is
   checked whenever
@@ -2227,8 +2230,10 @@ blocked.
     with what step 2 wrote and shows no `KeyReplaceUnfinished`, Finish
     replacing or `KeyReplaced`, as an ordinary identity. While the list
     lacks both ids (ADR-0061 decision 7, A 2026-12-02 (ii); identities
-    §7): with the add left ahead (item 36 (c)) and the old identity's
-    key path empty and its endpoint removed outside the app, the list
+    §7): with the old identity an added identity in every set-up
+    below (the first identity is always held, so it would not leave
+    the list), the add left ahead (item 36 (c)) and
+    the old identity's key path empty and its endpoint removed outside the app, the list
     answering without either id leaves the old identity's rows, the
     record and the new key file, and the old identity is still listed,
     reading `IdentityUnavailable`, its page showing `KeyReplacing` and
