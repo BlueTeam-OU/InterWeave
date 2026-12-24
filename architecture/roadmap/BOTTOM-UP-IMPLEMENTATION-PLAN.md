@@ -4857,13 +4857,26 @@ read it), and `the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it`
 passes on it unpatched and is un-ignored (776bb0bf2), so it runs with
 the workspace tests. The carried clause is no longer toolkit-limited
 and leaves the release gate's list as met by that test; the deferred
-patch is closed as not needed, with no ADR and nothing vendored. Not
-shown by this: ux-designer's own run of acceptance 24 on a 1.19.1
-build (the run of 2026-12-14 was on 1.18.1); and what the deferral
-asked of the patch, now asked of the release — a focused text field
-scrolled out of view keeps its focus on 1.19.1, and whether its input
-method, on Android its soft keyboard and input connection, stays up
-with it is measured on neither the desktop nor a phone.
+patch is closed as not needed, with no ADR and nothing vendored. As
+this paragraph landed, ux-designer's own run of acceptance 24 on a
+1.19.1 build was not yet made (the run of 2026-12-14 was on 1.18.1).
+They made it on 2026-12-24 (INFO 01a2a691-7d69; their report, which
+architect-cto has not repeated): a debug build of main f3d587174 on
+the Linux desktop under Xvfb with the e2e harness, by keyboard, in a
+direct conversation of 14 messages. The scrolled-out anchor bullet
+passed: Dismiss chosen from message 12's menu put focus on message
+13, the wheel scrolled that row out of view, at 21 s the snackbar was
+still shown and the list had not been scrolled back, AT-SPI read focus
+on message 13, and its ring was drawn once the wheel brought it back.
+That run did not measure the glide of the toolkit's focus scroll, nor
+reduced motion, which nothing on Linux reads; its screenshots are kept
+in ux-designer's own home and its staging case was not committed, so
+the tree holds no evidence of it beyond the workspace test above. Not
+shown still: what the deferral asked of the patch, now asked of the
+release — a focused text field scrolled out of view keeps its focus on
+1.19.1, and whether its input method, on Android its soft keyboard and
+input connection, stays up with it is measured on neither the desktop
+nor a phone.
 
 Found after the close, from rust-ui-dev's desktop case for the
 add-a-peer design's held controls (2026-12-22, OBSERVATION

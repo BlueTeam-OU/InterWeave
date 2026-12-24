@@ -545,23 +545,22 @@ Cards §5.1 stands, with these changes:
   each identity is shown by its name alone, as above.
   The names compared are the ones held when the line is drawn; a line
   drawn again after a rename compares again. For the old identity of a
-  replacement, two lines, `KeyReplaced` and
-  `IdentityRemoveUnfinishedRows`, compare a name other than the one
-  held, when they are drawn on the new identity's page after step 5
-  deleted the old identity's card (2026-12-07, j267; 2026-12-08,
-  j276). By then the
-  old identity's card is gone, so no card name is held for it: after
-  a finished step 5 the old identity is in no list (identity-key
-  §5.4), and after a stop in step 5 (identity-key §5.3, "stopped in
-  step 5") its row in Your identities names it by its alias
-  (the bullet "The row's second line", above). For the old identity,
-  each of these lines compares the name read from the old identity's
-  card just before step 5 deleted the card (identity-key §5.3), and
-  also shows that name. In
-  `KeyReplaced`, that name is {old}. It exists only in the session
-  that made the replacement and is not stored (identity-key §12,
-  "Q-link"). Each line compares that name with the new identity's
-  card name at the moment the line is drawn.
+  replacement, three lines, `KeyReplaced`, `KeyReplacedTrustNotCarried`
+  and `IdentityRemoveUnfinishedRows`, compare a name other than the
+  one held, when they are drawn on the new identity's page after
+  step 5 deleted the old identity's card (2026-12-07, j267;
+  2026-12-08, j276). By then the old identity's card is gone, so no
+  card name is held for it: after a finished step 5 the old identity
+  is in no list (identity-key §5.4), and after a stop in step 5
+  (identity-key §5.3, "stopped in step 5") its row in Your identities
+  names it by its alias (the bullet "The row's second line", above).
+  For the old identity, each of these lines compares the name read
+  from the old identity's card just before step 5 deleted the card
+  (identity-key §5.3), and also shows that name. In `KeyReplaced` and
+  in `KeyReplacedTrustNotCarried`, that name is {old}. It exists only
+  in the session that made the replacement and is not stored
+  (identity-key §12, "Q-link"). Each line compares that name with the
+  new identity's card name at the moment the line is drawn.
   The alias need not match the new identity's card name, so a
   comparison by the alias could leave the person reading "Could not
   finish removing Ada" on the page of the new identity, also named
@@ -570,8 +569,8 @@ Cards §5.1 stands, with these changes:
   `IdentityNotInFront` and `ConfirmIdentityRemovedSwitched`; §13's
   `IdentityRemoveUnfinishedRows` where identity-key §5.3 shows it on
   the page of the new identity of a replacement; and identity-key §10's
-  `KeyReplaced`, `KeyReplacedBy`, `KeyReplacedByUnknown`,
-  `KeyReplaceUnfinished`, `KeyReplaceTrustFull`,
+  `KeyReplaced`, `KeyReplacedTrustNotCarried`, `KeyReplacedBy`,
+  `KeyReplacedByUnknown`, `KeyReplaceUnfinished`, `KeyReplaceTrustFull`,
   `KeyReplaceTrustFullRemove`, `KeyReplaceTrustFullOutside`,
   `KeyReplaceTrustFullInherited`, `KeyReplaceOpenNew`,
   `KeyReplaceNewKeyMissing`, `KeyReplaceNewRemove` and
@@ -1361,13 +1360,13 @@ Outcomes other than Done, each with nothing half-made shown as made:
   shows no overflow button. The rule holds on every identity's page,
   so a Make default that leaves the overflow with no item (two or more
   held, on an identity that was not the default) takes its button
-  away, and focus then goes to the page's title, overriding cards §9 item 1's focus table's
-  "stays on the overflow button" for that case; its Undo brings the
-  button back, and focus is then as that table gives it (§11 F31). An
+  away, and focus then goes to the page's title, as cards §9 item 1's
+  row "Make default, and its Undo" gives; its Undo brings the
+  button back, and focus is then as that row gives it (§11 F31). An
   Undo that the device refuses changes nothing (cards §5.2, "When the
   device refuses"): the identity stays the default, its overflow keeps
   no item and no button is drawn, so focus goes to the page's title,
-  not to the overflow button that paragraph names, and the snackbar is
+  as that paragraph gives for a page with no button, and the snackbar is
   `IdentityChangeFailed`'s Make default text naming the identity the
   Undo would have made the default again (§11 F31). When focus was on an item of the editor's
   overflow menu, the menu closes and focus goes to the overflow button,
@@ -1752,7 +1751,39 @@ where focus lands — with its dialog changed for ADR-0067:
     that list does not hold and whose key path holds no key file.
     Nothing is deleted on a list that failed, and an identity whose key
     file is still there keeps its rows, since it can be configured
-    again. The rule deletes only an identity's rows, with the replaces
+    again. **Kept rows are not a held identity** (ADR-0061 decision 1:
+    an identity is an endpoint's standing, not its rows; architect-cto's
+    REPLY 01a2a643-6f17): an added identity is no longer held when a
+    list that answered lacks its id, even while its key file is still
+    at its key path. It leaves Your identities, the switcher and the
+    switch, as one whose key file and endpoint were both removed does
+    (below). While it is not held its rows are not shown and do
+    nothing: no unread count, no notification, and its pending
+    messages are not tried, since it has no lease. When a list that
+    answered holds its id again, it is held again with its rows, in the
+    way that an identity found by a settle appears (§6.2), and nothing
+    is announced. A list that failed changes nothing. Three cases are
+    outside this rule: the first identity, which is always held; either
+    identity that a replaces record names, which stays held while the
+    record names it; and the id that a pending-add record names, an id
+    that was never held (§6.2). Of the two identities that a replaces
+    record names, the new one stays held as the exception below says.
+    The old one stays held with no lease: it is shown from its rows and
+    reads `IdentityUnavailable`, as the wait below shows it while the
+    list lacks both ids. The old one stays held in the same way where
+    the list holds the new identity's id and the old identity's key
+    file is kept. Finish replacing is on the old identity's page and
+    runs from the old identity's rows in every part but one, and the
+    deletion rule takes no rows while a key file is there, so if the
+    old identity were not held, the record would be left with nothing
+    that could settle it (architect-cto's ruling, REPLY 01a2a6b4-e403,
+    ADR-0061 decision 7). The one part of Finish replacing that does not
+    run from rows is step 2's trust copy, which reads the old identity's
+    lists from the daemon (identity-key §5.3). Once the old endpoint is
+    gone, that read answers `EndpointUnknown`, and the copy then has no
+    set to take and is complete, so Finish replacing goes on from the
+    rows, as in every other part (ADR-0067 decision 5, A 2026-12-24).
+    The deletion rule deletes only an identity's rows, with the replaces
     record that names it as the old identity (below): it never takes a
     pending-add record (§6.2), which is deleted only as §6.2 says
     (ADR-0061 decision 7, A 2026-11-26).
@@ -1783,13 +1814,16 @@ where focus lands — with its dialog changed for ADR-0067:
     done leaves them (cards §5.2), with no snackbar of its own: after a
     Remove, the person already chose to remove it, and
     `IdentityRemoveUnfinishedRows` did not say it was staying. An
-    identity whose key file and endpoint were removed by other means,
-    with no Remove chosen, also leaves with no snackbar, like any
-    endpoint that is taken out of the configuration. In one case there
-    is a snackbar: when that identity was in front, the default comes in
+    identity whose endpoint was removed by other means, with no Remove
+    chosen, also leaves with no snackbar, like any endpoint that is
+    taken out of the configuration, whether its key file was removed
+    too (its rows deleted) or not (its rows kept, above). In one case
+    there is a snackbar: when that identity was in front, the default comes in
     front, and the snackbar is `ConfirmIdentityRemovedSwitched` when two
     or more identities are left, or `ConfirmIdentityRemoved` when one is
-    left, as after a Remove done (cards §5.2). The exception is a
+    left, as after a Remove done (cards §5.2). Neither says anything
+    of the identity's conversations, so each stays true of an identity
+    whose rows are kept and can come back. The exception is a
     replacement's switch waiting at that moment, behind a Share or across
     a stop of the network service (across a stop, only where the start
     after the stop meets the condition in cards §5.3's sub-bullet on
@@ -1814,8 +1848,13 @@ where focus lands — with its dialog changed for ADR-0067:
     identity's rows and the record stay. If the settle keeps the
     record, they wait for a later list. If it registers the new
     identity, the rule takes them at the next list that answers, as
-    above. If it discards the record, the old identity is one that no
-    record names, and the rule takes its rows as any identity's.
+    above. If it discards the record, no record names the old identity
+    any more, and the next list that answers without the old identity's
+    id treats the old identity as it treats any identity: where the old
+    identity's key path holds no key file, that list takes its rows,
+    and where its key file is kept and it is an added identity, that
+    list un-holds it (below, "Once no record names it"; the first
+    identity is always held).
     While its rows wait, the old identity is shown from its rows as it
     was shown before the list lacked its id: it stays in Your
     identities and the switcher, and its page shows what identity-key
@@ -1836,6 +1875,61 @@ where focus lands — with its dialog changed for ADR-0067:
     identity in this wait takes no action on it or chooses Replace;
     falsified if,
     in a test, a person reports it as stuck or as a fault.
+    **Once no record names it** (ADR-0061 decision 7, A 2026-12-24;
+    architect-cto's REPLY 01a2a6df-82b3): a replaces record is
+    discarded (identity-key §5.3, the `refused` answer), or it is
+    deleted in the new identity's Remove (Remove chosen in identity-key
+    §5.3's case "The new identity's key is missing", or chosen on the
+    new identity while the replacement is unfinished). This case is the
+    old identity's when, after the record ends in either of those ways,
+    all three of these hold: it is an added identity, the device lists
+    no endpoint for it, and its key file is kept. (The first identity
+    is always held, so this case is never the first identity's.) The
+    next list that answers without the old identity's id un-holds it,
+    as "Kept rows are not a held identity" says above: it leaves Your
+    identities, the switcher and the switch, and its rows are kept.
+    There is a snackbar only if the old identity was in front, and the
+    landing and focus are as given above for an identity that leaves,
+    by F22's row (§11). This design adds no state, no list moment and
+    no words for this case. The next list that answers without the old
+    identity's id can come at any moment after the record ends: at a
+    reconnection, when the app opens, or at any other read of the
+    list. Until that list comes, the old identity's page shows what
+    identity-key §5.3 shows: after a discard, `KeyReplaceFailed` with
+    Replace; after the new identity's Remove, the state of the old
+    identity's key, with Replace. If the person confirms Replace
+    before that list comes, the Replace writes a record that names the
+    old identity again, and the old identity then stays held as above.
+    After the new identity's Remove, the app lands as cards §5.2 says.
+    If the old identity was in front and then leaves while that
+    Remove's snackbar shows, the old identity's snackbar takes the
+    place of the Remove's snackbar, since one snackbar shows at a time
+    (cards §6.2). After that list, the advice in `KeyReplaceFailed`,
+    `KeyReplaceNewKeyMissing` and `KeyReplaceNewRemove` to replace the
+    old identity again cannot be followed, since the old identity is
+    no longer listed. The old identity's conversations come back if its
+    endpoint is configured again. Only a change made outside the app
+    leads to this case: the client never takes an identity's endpoint
+    out while its key file is there (Remove and identity-key §5.3 step
+    5 empty the key path first). Each identity whose endpoint such a
+    change takes out leaves this way, with no words. **Evidence**:
+    consistency with every other identity that is not listed
+    (Nielsen's heuristic 4, consistency and standards).
+    **Not chosen**: a variant of those three texts (`KeyReplaceFailed`,
+    `KeyReplaceNewKeyMissing` and `KeyReplaceNewRemove`) for an old
+    identity that the list lacks, saying that removing the new
+    identity, or the next list after a discard, takes the old identity
+    off the list. It would be a further wording of one block, for a
+    state that only a change to the configuration outside the app
+    reaches. That change makes every other identity leave with no
+    words, so the variant would make this one leave differently. Also
+    not chosen: a line on the old identity's page saying that it will
+    leave. The line would announce a moment that the person cannot
+    know in advance, and the only way to keep the identity is Replace,
+    which the page already offers. **Hypothesis**: a person who meets
+    this case does not report the old identity's conversations as
+    lost; falsified if, in a test, a person who sees the old identity
+    leave reports its conversations as lost.
 
 **Turn off this identity** (the first identity) stands as cards §5.2
 says. One addition: its trust stays. Turned off, it admits nothing
@@ -2233,7 +2327,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F28 | a settle finds a second identity while the card editor shows (§6.2, the settle) | if focus was on an item of the editor's overflow menu, the menu closes, and focus goes to the overflow button; when the overflow then holds no item (Make default and Turn off not offered there, cards §5.2), no overflow button is drawn, and focus goes to the page's title (rust-ui-dev-02's QUESTION 01a21fa9, U2); otherwise focus stays where it was | keyboard, with acceptance 10 (t)'s second variant, once with the first identity not the default (the overflow keeps an item, its Make default) and once with it the default (it keeps none) |
 | F29 | Remove chosen in the identity Remove dialog (§7, "While Remove runs") | stays on Remove, its accessible name `IdentityRemoving`, while it runs; Tab and Shift+Tab do not reach the disabled Cancel; when it ends done, F11; when it ends with `IdentityChangeFailed`, `IdentityRemoveUnfinished` or `IdentityRemoveUnfinishedRows`, the overflow button of the identity's page | keyboard, with acceptance 13's refusal run, its run with the unlink made to fail, its runs with `endpoint-keys/` at mode 0300, a run whose remove answer is held past the add's wait, and 13a's run with a command held ahead of Remove's local steps; desktop screen reader: Remove read as "Removing {identity}" while it runs |
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
-| F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
+| F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a; its refused-Undo run blocked, not passed, as cards acceptance 25's refused call is |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
 | F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation"); or a Move or a Remove from this contact that the store refuses (§10, "A Move or a Remove from this contact that the store refuses") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; Move pressed in the confirmation, and Remove from this contact chosen in the route's menu, each with the store degraded before it is pressed or chosen: focus on the route's menu button; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens: `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop built with `--features test-hooks`, once per process, so each run starts a new client process with one value. rust-ui-dev-02 built the hook with Move's picker and confirmation (`apps/human-desktop/src/move_race.rs`, the values in app-core's `test_hooks.rs`), with the name and the six values given as final (QUESTION 01a25464-c649, 2026-12-08). The three values F33's runs use: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Acceptance 18 uses the hook's other three values. Each value acts through the store, as the command line's `contacts` would. When the state a value needs is missing, the hook writes nothing to the store and says so on the client's standard error; that run then checks nothing, and is set up again, never counted as passed. On the desktop the three runs are run with the hooked client. On the Pixel they are blocked, not failed, until an Android form of the hook exists, which rust-ui-dev-02 has said comes later |
 
@@ -2942,10 +3036,101 @@ are on `main` (§1), so no case waits on one.
     key is missing; after the daemon is restarted, the identity is gone
     from the list, and the store holds no row of it, not even that
     message's row. In a run where something other than this client
-    takes an identity's endpoint out of the configuration, and its key
+    takes out of the configuration the endpoint of an added identity
+    that no replaces or pending-add record names, and its key
     file is not deleted, the identity's rows are still there after
-    the next list that answers. Needs D1. *(`human-client-ui.md` §13
-    bullets 17, 36; exit gate.)*
+    the next list that answers, and the identity is no longer listed in
+    Your identities, the switcher or the switch; with its endpoint
+    configured again and the next list that answers holding its id,
+    it is listed again with its conversations, contacts and card, and
+    no snackbar shows (this last step desktop only, as identity-key
+    acceptance 47 is, and blocked, not failed, until a way to configure
+    an endpoint again with its key file unchanged is recorded (no
+    `transportctl` command does that today), rust-ui-dev's to record; §7,
+    "Kept rows are not a held identity"; the build still holds such an
+    identity, and
+    `crates/human/app-core/tests/cleaning.rs`
+    `an_identity_whose_key_file_is_there_keeps_its_rows` asserts that
+    it stays held, rust-ui-dev's to change). In one more run, the
+    step-2 run, a replacement is stopped in its step 2 (identity-key
+    §5.3) while the list holds the new identity's id. The old identity
+    is an added one, and its key file is left at its key path, damaged
+    (`KeyDamaged`), as in identity-key acceptance 38's kept-key run.
+    Then something other than this client takes the old identity's
+    endpoint out of the configuration, and its key file is not
+    deleted. After the next list that answers, the old identity is
+    still listed in Your identities, the switcher and the switch,
+    reading `IdentityUnavailable`; its page shows
+    `KeyReplaceUnfinished` with Finish replacing. Press Finish
+    replacing. Its step 2 reads the old identity's lists from the
+    daemon (identity-key §5.3), the daemon answers `EndpointUnknown`
+    for an endpoint that no entry holds (`LOCAL-IPC.md`, the endpoint
+    dimension), and the trust copy then writes nothing more and is
+    complete (ADR-0067 decision 5, A 2026-12-24). The replacement
+    finishes with the switch to the new identity, its card page with
+    `KeyReplaced` focused and `KeyReplacedTrustNotCarried` under it,
+    read after `KeyReplaced` (identity-key §5.4, "Where the trusted set
+    did not follow"), and the share-again list. The old identity is no
+    longer listed in Your identities, the switcher or the switch, and
+    the new identity's Trust page shows as trusted only the peers that
+    the stopped copy had written before the stop, and no other peer.
+    This press is the first check that steps 3 to 5 run
+    for an old identity whose endpoint is gone: where the press ends
+    in `KeyReplaceUnfinished` again, or step 5 stops after the old
+    identity's rows are deleted, the run fails, and what the client
+    shows goes to architect-cto with the step that did not finish
+    (REPLY 01a2a717-b943). In a variant of the step-2 run, from the same
+    set-up, the replacement is stopped after its step 3: the client is
+    built with its `test-hooks` feature and started with
+    `INTERWEAVE_REPLACE_CUT_AFTER=CardsWithdrawn`, and then Finish
+    replacing is pressed; that variable ends the process once step 3 is
+    done (identity-key §9 item 24;
+    `crates/human/app-core/src/test_hooks.rs`). Start the client again
+    without that variable; the old identity's page shows
+    `KeyReplaceUnfinished` with Finish replacing. Press Finish
+    replacing: the replacement finishes as in the step-2 run, with
+    `KeyReplacedTrustNotCarried` under `KeyReplaced` (identity-key §5.4,
+    "Where the trusted set did not follow"), and the new identity's
+    Trust page shows as trusted the same peers as in the step-2 run,
+    no fewer and no other. The variant fails if any result that it
+    expects is not seen. Where the press after the restart ends in
+    `KeyReplaceUnfinished` again, or step 5 stops after the old
+    identity's rows are deleted, the variant fails, and what the client
+    shows goes to architect-cto with the step that did not finish, as
+    in the step-2 run.
+    The step-2 run, its variant and the further run below are desktop
+    only, as identity-key acceptance 47 is. Each takes the old
+    identity's endpoint out with an `admin.endpoints.remove` of that
+    endpoint's id on the daemon's admin socket. The old identity is
+    not the default when the call is sent, because that call refuses
+    to remove the default endpoint (`LOCAL-IPC.md`, the endpoint set's
+    methods). Each run sends that call the way `remove_outside` in
+    `tests/desktop-e2e/tests/human_app/replaced_lacking.rs` sends it
+    for identity-key acceptance 47's runs: `remove_outside` calls the
+    admin binding's `remove_endpoint`, expects the answer `removed`,
+    and then reads the list until it no longer holds the id. None of
+    the three runs configures an endpoint again, so none waits on a
+    way to configure one. The last step of the run before the step-2
+    run does wait on such a way. A further run starts
+    from a fresh set-up of the step-2 run: a replacement stopped in
+    step 2, the list holding the new identity's id, the old identity's
+    key file damaged as above, and the old identity's endpoint taken
+    out with that key file not deleted. Then delete the new identity's
+    key file, so that the old identity's page shows
+    `KeyReplaceNewKeyMissing`. Choose Open {new}, choose Remove on the
+    new identity, and make the device answer
+    `admin.endpoints.list` by a reconnection. The old identity is then
+    no longer listed in Your identities, the switcher or the switch,
+    and its rows are still in the store (§7, "Once no record names
+    it"). This run does not configure an endpoint again either. The run
+    for the discard is identity-key acceptance 38's kept-key run. A
+    test is owed in `cleaning.rs`, beside
+    `an_identity_whose_key_file_is_there_keeps_its_rows`, that asserts
+    that the old identity of a replaces record as in the step-2 run stays
+    held. That test is rust-ui-dev's to write when
+    `an_identity_whose_key_file_is_there_keeps_its_rows` changes.
+    Needs D1.
+    *(`human-client-ui.md` §13 bullets 17, 36; exit gate.)*
 13a. Remove while it runs (§7, "While Remove runs"): with the
     device's answer to the remove held for 10 seconds, the dialog stays
     open, Remove shows its progress indicator, Cancel is shown disabled,
@@ -2984,8 +3169,10 @@ are on `main` (§1), so no case waits on one.
     overflow button is gone and focus is on the page's title; Undo on
     the snackbar brings Make default and the button back, and focus is
     on the overflow button. In a second run the Undo's write is made to
-    fail: `IdentityChangeFailed` shows, naming the first identity, the
-    added identity stays the default, no overflow button is drawn, and
+    fail (blocked, not passed, until a hook can make the device refuse
+    it, as cards acceptance 25's refused call is):
+    `IdentityChangeFailed` shows, naming the first identity, the added
+    identity stays the default, no overflow button is drawn, and
     focus is on the page's title. *(§6.2, F31.)*
 15. Advertise: no screen offers a control for it; with `advertise: true`
     authored and the assertion made to fail, the identity shows
