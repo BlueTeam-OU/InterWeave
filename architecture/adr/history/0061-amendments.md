@@ -953,13 +953,28 @@ un-held: it is turned off and stays listed. The new identity of a
 replaces record and the id of a pending-add record are what those
 records say they are, a list's silence being no proof that an add
 is gone. The old identity a replaces record names stays held while
-the record names it, shown from its rows with no lease as the
-amendment of 2026-12-02 (ii) has it while the list lacks both ids,
-and the same where the list holds the new id and the old key file
-is kept: the replacement is finished from the old identity's page
-and from its rows, so un-holding it would leave a record nothing
-can settle and rows the rule cannot take while that key file is
-there.
+the record names it, with no lease. That is so while the list lacks
+both ids, where the amendment of 2026-12-02 (ii) leaves its rows and
+the record to the settlement, and the same where the list holds the
+new id and the old key file is kept: the replacement is finished
+from the old identity's page and from its rows, so un-holding it
+would leave a record nothing can settle and rows the rule cannot
+take while that key file is there. The condition is the record and
+nothing about the new identity: where the new identity is listed
+with its key missing, the record is neither settled nor finished,
+and the old identity is held until the person removes either.
+When the record ends, by a discard or in the new one's Remove, the old
+identity is one no record names, and the next list that answers
+without its id un-holds it while its key file is kept, as it
+un-holds any. The body first said "while its record is still to be
+settled or finished", which read the key-missing state as un-held; a
+review of the design's pull request named it, and the body now says
+"while the record names it".
+
+Not chosen: holding the old identity after a discard while its key
+file is kept. Nothing would then mark it but the memory of a record
+the discard deleted, and decision 1 would hold for every unlisted
+identity except one that was once being replaced.
 
 Not chosen: holding the identity while its key file is there. The
 client would then present, and send as, an identity whose endpoint
