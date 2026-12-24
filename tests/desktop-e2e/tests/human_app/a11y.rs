@@ -322,8 +322,8 @@ impl Announcements {
 
 /// Where one client's keyboard focus lands, heard as the adapter tells a
 /// screen reader: each move raises `StateChanged` `focused` with detail 1
-/// on the node that gained it (`accesskit_atspi_common` 0.19's
-/// `focus_moved`), sent as the move is made. A walk that waits for each
+/// on the node that gained it (`accesskit_atspi_common`'s
+/// `focus_moved`, 0.19 and 0.21 alike), sent as the move is made. A walk that waits for each
 /// key's move before pressing the next does not step past what it is
 /// looking for, as a read after a key can: the read may still show the
 /// key before, and the next key then lands past the target (j293). A
@@ -721,6 +721,27 @@ impl Window<'_> {
     pub(crate) async fn focused_now(&self, element: &Element) -> Option<bool> {
         let node = element.at.as_accessible_proxy(&self.bus.conn).await.ok()?;
         Some(answered(node.get_state().await, "GetState")?.contains(State::Focused))
+    }
+
+    /// Whether `element` is offered as usable now, as a screen reader
+    /// reads a control's state: `Enabled` and `Sensitive` both. `None`
+    /// when the element is gone since it was read.
+    pub(crate) async fn enabled_now(&self, element: &Element) -> Option<bool> {
+        let node = element.at.as_accessible_proxy(&self.bus.conn).await.ok()?;
+        let states = answered(node.get_state().await, "GetState")?;
+        Some(states.contains(State::Enabled) && states.contains(State::Sensitive))
+    }
+
+    /// Whether `element` is offered as unavailable now: `Enabled` and
+    /// `Sensitive` both absent, as `accesskit_atspi_common` 0.21.0 and
+    /// later report a disabled node of any role (`peers_held.rs`,
+    /// `read_unavailable_while_held`). Not the negation of `enabled_now`,
+    /// which one missing state already makes false. `None` when the
+    /// element is gone since it was read.
+    pub(crate) async fn unavailable_now(&self, element: &Element) -> Option<bool> {
+        let node = element.at.as_accessible_proxy(&self.bus.conn).await.ok()?;
+        let states = answered(node.get_state().await, "GetState")?;
+        Some(!states.contains(State::Enabled) && !states.contains(State::Sensitive))
     }
 
     /// Press `element` through its named accessible action, as a screen

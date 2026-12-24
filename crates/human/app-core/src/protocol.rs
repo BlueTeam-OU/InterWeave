@@ -14,8 +14,8 @@ use interweave_human_client_api::{
 use interweave_human_store::RowId;
 use interweave_human_ui_model::{
     CardOutcome, ContactChange, ConversationKey, DirectoryContact, IdentityView, ItemKey,
-    ListedOutbound, MigratedCounts, PageAsk, PageRows, Photo, PhotoAsk, PhotoEdit, Proposal,
-    ProposalContext, ReplyAsk, StoredSummary, Table, TrustChange,
+    ListedOutbound, MigratedCounts, NewestAsk, NewestRow, PageAsk, PageRows, Photo, PhotoAsk,
+    PhotoEdit, Proposal, ProposalContext, ReplyAsk, StoredSummary, Table, TrustChange,
 };
 use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 
@@ -848,6 +848,10 @@ pub enum WindowCommand {
     /// Whether a conversation stores a reply's target the model does not
     /// hold ([`UiModel::take_reply_asks`](interweave_human_ui_model::UiModel::take_reply_asks)).
     ReadReplyTarget(ReplyAsk),
+    /// The newest row a conversation stores now, after the one its summary
+    /// previewed left the store
+    /// ([`UiModel::take_newest_asks`](interweave_human_ui_model::UiModel::take_newest_asks)).
+    ReadNewest(NewestAsk),
 }
 
 /// The store at a windowed start (design/2026-10-27-start-window.md
@@ -941,6 +945,15 @@ pub enum Update {
         /// Whether the conversation stores the target as a row the app
         /// can show.
         stored: bool,
+    },
+    /// The store's answer to a [`WindowCommand::ReadNewest`]: a failed read
+    /// is that command's [`Update::Failed`].
+    Newest {
+        /// The ask it answers.
+        ask: NewestAsk,
+        /// The conversation's newest unread or kept row the app can show,
+        /// `None` when it holds none.
+        newest: Option<NewestRow>,
     },
     /// Every contact, without their photos, read again: or why not, and
     /// none is then known.

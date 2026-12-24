@@ -1591,6 +1591,17 @@ ui_texts! {
     /// (add-a-peer §5.2, §9): Remove cannot be used yet and why, the wait
     /// ending by itself; claims no outcome.
     RemoveWaiting => "Remove (can be used when the change in progress ends)",
+    /// Peers' snackbar Undo or Try again's accessible name, never drawn,
+    /// while the change its own press sent awaits its answer, through
+    /// the read back a lost answer starts (add-a-peer §5.2, §9,
+    /// `SnackHold::UnderWay`): `{action}` its visible label, first; says
+    /// the change is under way and claims no outcome. language-culture's
+    /// English (881818942).
+    SnackActionUnderWay => "{action} (in progress)",
+    /// The same while any other change of the address list holds it
+    /// (`SnackHold::WaitingOther`): it cannot be used yet, a change is
+    /// why, and the wait ends by itself; claims no outcome.
+    SnackActionWaitingOther => "{action} (cannot be used until another change to the list of addresses ends)",
     /// A configuration row's menu, in place of Remove.
     PeerConfigNotRemovable => "Set in this device's configuration, so it cannot be removed here.",
     /// Peers with no address.
@@ -1732,6 +1743,12 @@ ui_texts! {
     RemoveUnknown => "InterWeave could not check whether the address was removed. Removing it again does no harm.",
     /// The snackbar after an Undo likewise.
     UndoUnknown => "InterWeave could not check whether the address was added back. Adding it back again does no harm.",
+    /// Announced only, no visible line, once and politely: a read listed
+    /// the address of an Undo left unknown after its snackbar had gone,
+    /// nothing asked since (add-a-peer §8). Says the address is now in the
+    /// list and nothing of which change put it there, which the read
+    /// cannot show.
+    UndoCheckedListed => "The address you removed is now in the list of addresses.",
     /// Step one's result after a read back that lists one line: never
     /// that this add made it.
     AddedCheckedOne => "This device has this address.",
@@ -3463,6 +3480,7 @@ mod tests {
             ("char", "é"),
             ("position", "5"),
             ("left", "4"),
+            ("action", "Undo"),
             (
                 "path",
                 "/home/ada/.local/state/interweave/default/identity-keys",

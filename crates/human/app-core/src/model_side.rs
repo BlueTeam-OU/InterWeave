@@ -2475,6 +2475,26 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
     }
 
+    /// The store's answer to one of the model's own reads
+    /// ([`WindowCommand`]): a page, a reply's target, a conversation's
+    /// newest row, the contacts or a photo.
+    fn window_answer(&mut self, update: Update) {
+        match update {
+            Update::Page(rows) => self.model.page_arrived(*rows),
+            Update::ReplyTarget { ask, stored } => self.model.reply_target_answered(&ask, stored),
+            Update::Newest { ask, newest } => self.model.newest_read(&ask, newest),
+            Update::ContactDirectory(answer) => {
+                self.model.contacts_directory(answer.map_err(|_| ()));
+            }
+            Update::ContactPhoto {
+                contact_id,
+                photo_at,
+                photo,
+            } => self.model.photo_arrived(&contact_id, photo_at, photo),
+            _ => {}
+        }
+    }
+
     /// A Save of the own card ended: `Done` (`why` `None`) only once the
     /// store wrote it (`FacadeSide`'s `own_saves_due`), what the editor
     /// closes on; `Failed`, the editor keeps what it held and the line
@@ -2521,16 +2541,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     fn apply_update(&mut self, update: Update) {
         match update {
             Update::Started(start) => self.started(*start),
-            Update::Page(rows) => self.model.page_arrived(*rows),
-            Update::ReplyTarget { ask, stored } => self.model.reply_target_answered(&ask, stored),
-            Update::ContactDirectory(answer) => {
-                self.model.contacts_directory(answer.map_err(|_| ()));
-            }
-            Update::ContactPhoto {
-                contact_id,
-                photo_at,
-                photo,
-            } => self.model.photo_arrived(&contact_id, photo_at, photo),
+            update @ (Update::Page(_)
+            | Update::ReplyTarget { .. }
+            | Update::Newest { .. }
+            | Update::ContactDirectory(_)
+            | Update::ContactPhoto { .. }) => self.window_answer(update),
             Update::SummariesListed {
                 summaries,
                 counted_through,
@@ -2748,6 +2763,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     Command::Window(WindowCommand::FetchPage(ask)) => self.model.page_failed(ask),
                     Command::Window(WindowCommand::ReadReplyTarget(ask)) => {
                         self.model.reply_target_failed(ask);
+                    }
+                    Command::Window(WindowCommand::ReadNewest(ask)) => {
+                        self.model.newest_failed(ask);
                     }
                     Command::Window(WindowCommand::ReadPhoto(ask)) => {
                         self.model
@@ -3078,6 +3096,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
         for ask in self.model.take_reply_asks() {
             commands.push(Command::Window(WindowCommand::ReadReplyTarget(ask)));
+        }
+        for ask in self.model.take_newest_asks() {
+            commands.push(Command::Window(WindowCommand::ReadNewest(ask)));
         }
     }
 

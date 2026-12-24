@@ -2345,6 +2345,9 @@ fn a_touch_on_a_disabled_key_hides_the_ring_and_leaves_the_mode() {
                 id: 0,
                 position,
                 phase,
+                // No sample time: the runtime takes the current animation tick, as for a mouse event.
+                event_time: None,
+                history: i_slint_core::input::TouchHistory::default(),
             }));
         page.settle();
     }
@@ -2395,6 +2398,9 @@ fn a_touch_on_the_disabled_primary_hides_the_ring_and_leaves_the_mode() {
                 id: 0,
                 position,
                 phase,
+                // No sample time: the runtime takes the current animation tick, as for a mouse event.
+                event_time: None,
+                history: i_slint_core::input::TouchHistory::default(),
             }));
         page.settle();
         if phase == TouchPhase::Started {

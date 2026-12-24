@@ -554,6 +554,9 @@ const fn command_name(command: &interweave_human_app_core::Command) -> &'static 
         Command::Window(interweave_human_app_core::WindowCommand::FetchPage(_)) => "fetch page",
         Command::Window(interweave_human_app_core::WindowCommand::ReadContacts) => "read contacts",
         Command::Window(interweave_human_app_core::WindowCommand::ReadPhoto(_)) => "read photo",
+        Command::Window(interweave_human_app_core::WindowCommand::ReadNewest(_)) => {
+            "read newest row"
+        }
         Command::Window(interweave_human_app_core::WindowCommand::ReadReplyTarget(_)) => {
             "read reply target"
         }

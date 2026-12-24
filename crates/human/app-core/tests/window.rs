@@ -1079,6 +1079,79 @@ async fn a_reply_target_beyond_the_window_reads_present_from_the_store() {
     );
 }
 
+/// A Chats row's newest row leaves the store when it is read: the model
+/// asks for the conversation's newest, the facade answers it from the
+/// store by one row, and the answer is the older unread row; with every
+/// row read it answers none. Against a real store. Mutations: the model
+/// side not turning `take_newest_asks` into `ReadNewest`; the facade
+/// answering from the summaries' start rather than the store now (the
+/// answer is the read row).
+#[tokio::test]
+async fn a_read_newest_row_asks_the_store_for_the_next_and_gets_it() {
+    let from = peer();
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, texts(&from, 2)));
+    let key = direct(&from);
+    root.model.window(WindowInput::Opened(key.clone()));
+    root.turn().await;
+    let held = root.model().messages(&key);
+    assert_eq!(held.len(), 2);
+    let newest = held.iter().max_by_key(|m| m.local_at).expect("two");
+    assert_eq!(newest.key.to_string(), "u2", "rows are numbered from one");
+    let (older_row, newest_row) = (
+        interweave_human_store::RowId::from_stored(1),
+        interweave_human_store::RowId::from_stored(2),
+    );
+
+    root.execute(Command::MarkRead(newest_row)).await;
+    let commands = root.model.turn();
+    let asks: Vec<_> = commands
+        .iter()
+        .filter_map(|c| match c {
+            Command::Window(WindowCommand::ReadNewest(ask)) => Some(ask.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asks.len(), 1, "the read newest is asked for: {commands:?}");
+    assert_eq!(asks[0].conversation, key);
+    let before = root.side.rows_read();
+    for command in commands {
+        root.execute(command).await;
+    }
+    assert_eq!(root.side.rows_read(), before + 1, "one row read");
+    let answered: Vec<_> = root
+        .updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::Newest { newest, .. } => Some(newest.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answered.len(), 1);
+    let answered = answered[0].as_ref().expect("the older row is stored");
+    assert_eq!(answered.row, older_row, "the older, not the row read");
+    // The answer is applied (the model's own tests say how it shows), and
+    // asks nothing more.
+    assert!(
+        !root
+            .model
+            .turn()
+            .iter()
+            .any(|c| matches!(c, Command::Window(WindowCommand::ReadNewest(_)))),
+        "answered once"
+    );
+
+    root.execute(Command::MarkRead(older_row)).await;
+    for command in root.model.turn() {
+        root.execute(command).await;
+    }
+    let last = root.updates.iter().rev().find_map(|u| match u {
+        Update::Newest { newest, .. } => Some(newest.clone()),
+        _ => None,
+    });
+    assert_eq!(last, Some(None), "nothing stored is none");
+}
+
 /// A route whose recorded key differs from its card's is a damaged row
 /// (STATE.md, `contact_routes`), and the store answers its standing
 /// `Corrupt`. That one proposal is set aside and the conversation's page

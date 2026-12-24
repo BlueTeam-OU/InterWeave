@@ -2318,9 +2318,12 @@ component Snackbar inherits Rectangle {
     in property <string> text;
     in property <bool> undo;
     in property <string> undo-label;
-    // The action's accessible name when it differs from its label: an
-    // identity change's held Undo, `IdentityUndoWaiting` (cards section
-    // 5.2, "While a change runs"), its visible label unchanged.
+    // The action's accessible name when it differs from its label, its
+    // visible label and width staying `undo-label`'s; empty, its label.
+    // An identity change's held Undo, `IdentityUndoWaiting` (cards section
+    // 5.2, "While a change runs"); Peers' held Undo or Try again, its label
+    // first, then which change holds it (add-a-peer section 5.2,
+    // SnackActionUnderWay or SnackActionWaitingOther).
     in property <string> undo-name;
     in property <int> snack-id;
     in property <int> focus-seq;
@@ -6287,6 +6290,9 @@ export component AppWindow inherits Window {
     in property <string> peers-snack-text;
     in property <bool> peers-snack-action-shown;
     in property <string> peers-snack-action;
+    // Its accessible name while a change holds it (section 5.2), empty
+    // when it is free.
+    in property <string> peers-snack-action-name;
     // Whether the snackbar's action held focus when it last changed: so
     // a snackbar leaving says whether focus went with its Try again.
     in-out property <bool> peers-snack-action-focused;
@@ -9353,6 +9359,7 @@ export component AppWindow inherits Window {
                         // Held while any address change, its own
                         // included, awaits its answer (section 5.2).
                         action-enabled: !root.peers-busy;
+                        undo-name: root.peers-snack-action-name;
                         rtl: root.rtl;
                         undo-pressed(id) => { root.peers-snack-pressed(id); }
                         dismissed(id) => { root.peers-snack-closed(id); }
@@ -12085,6 +12092,19 @@ export component AppWindow inherits Window {
                                     font-size: Type.body-large;
                                     accessible-role: none;
                                 }
+                                // Six lines of it, measured whole: the field's cap. Six
+                                // times one line is not six lines -- since Slint 1.19's
+                                // text measure (parley 0.12) a single line's height
+                                // runs about half a pixel over a line's pitch in a
+                                // longer text, and the cap 3 px over showed the top
+                                // of a seventh line (tests/look.rs,
+                                // `the_composer_grows_to_six_lines_then_scrolls`).
+                                composer-six := Text {
+                                    visible: false;
+                                    text: "X\nX\nX\nX\nX\nX";
+                                    font-size: Type.body-large;
+                                    accessible-role: none;
+                                }
                                 // The field grows to six lines, then its draft
                                 // scrolls inside it, every character kept
                                 // (design/2026-11-04-long-message.md section 11,
@@ -12095,7 +12115,7 @@ export component AppWindow inherits Window {
                                 composer-field := Flickable {
                                     x: 20px;
                                     width: parent.width - 40px;
-                                    height: min(input.preferred-height, 6 * composer-line.preferred-height);
+                                    height: min(input.preferred-height, composer-six.preferred-height);
                                     y: (parent.height - self.height) / 2;
                                     content-width: self.width;
                                     content-height: input.preferred-height;
