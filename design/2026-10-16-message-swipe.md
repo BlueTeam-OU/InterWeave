@@ -197,13 +197,14 @@ happened.
   person took another action after the Cancel), that newer snackbar
   stays, with its Undo. The Cancel's success is then only announced,
   with §8's words, and has no snackbar and so no Undo. A newer
-  snackbar without an action, such as the refusal's, is replaced by the
-  Cancel's snackbar, with its Undo: it carries no way back to keep. If
-  the newer snackbar has already closed when the success arrives and the person is still in the
-  conversation, the Cancel's snackbar shows as usual. If they have left
-  the conversation, the success is only announced, with no snackbar and
-  no Undo. A late answer never takes away the Undo of an action taken
-  after the Cancel.
+  snackbar without an action, such as the refusal's, has no Undo to
+  lose, so the Cancel's snackbar, with its Undo, replaces that newer
+  snackbar. If the newer snackbar, with an action or without one, has
+  already closed when the success arrives and the person is still in
+  the conversation, the Cancel's snackbar shows as usual. If they have
+  left the conversation, the success is only announced, with no
+  snackbar and no Undo. A late answer never takes away the Undo of an
+  action taken after the Cancel.
 - Shown for 6 s, or for `AccessibilityManager.getRecommendedTimeoutMillis(6000,
   FLAG_CONTENT_TEXT | FLAG_CONTENT_CONTROLS)` if that is longer (TalkBack
   users get the time their setting asks for). It is never shown for more
@@ -711,12 +712,12 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       Cancel again after one of them has finished." (key
       `CancelRefusedTooMany`, §9). The words name no peer, so a post
       in a channel's conversation uses the same words.
-    - **How long it stays.** As add-a-peer §5.7's snackbars without an
-      action: at least 10 s, longer where the platform's accessibility
-      timeout asks for it, and it does not close while focus or the
-      pointer is on it, but it closes at 2 minutes, as §6 caps a
-      snackbar. Every other closer of
-      §5 closes it.
+    - **How long it stays.** It is timed as add-a-peer §5.7 times a
+      snackbar without an action: at least 10 s, longer where the
+      platform's accessibility timeout asks for it, and it does not
+      close while focus or the pointer is on it. Whatever focus and the
+      pointer do, it closes 2 minutes after it appeared, as §6 caps a
+      snackbar. Every other closer of §5 closes it.
     - **Another snackbar already shown.** If a snackbar with an action
       (an Undo) is shown when the refusal comes, that snackbar stays,
       with its action, and the refusal is only announced. A refusal
@@ -726,25 +727,26 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       who does not use a screen reader sees no words about the
       refusal. After a swipe by touch they see only the row springing
       back at once, unlike the delayed spring-back of a Cancel still
-      waiting. After Cancel from the menu they see nothing at all: the
-      row does not change, as for a Cancel still waiting. This residual
-      is accepted, for every kind of Undo. The Undo of a Dismiss or of
-      a Cancel is the only way back for that message. Keep and Unkeep
-      have their reverse in the row's menu, but one rule, that a
-      refusal never takes an Undo away, keeps the snackbar predictable.
-      Both outweigh words in a case only a stalled service reaches.
+      waiting. After a Cancel chosen from the menu they see nothing at
+      all: the row does not change, as for a Cancel still waiting. This
+      residual is accepted, for every kind of Undo. The Undo of a
+      Dismiss or of a Cancel is the only way back for that message.
+      Keep and Unkeep have their reverse in the row's menu, but a
+      single rule for every Undo, that a refusal never takes it away,
+      makes the snackbar predictable. These two reasons outweigh
+      showing words in a case that only a stalled service reaches.
     - **A Cancel that succeeds while the refusal's snackbar shows.** An
       earlier Cancel still waiting may succeed while the refusal's
-      snackbar is shown. Its own snackbar then replaces the refusal's,
-      with its Undo, as it replaces any newer snackbar without an action
-      (§6's first bullet).
+      snackbar is shown. That Cancel's own snackbar then replaces the
+      refusal's, with its Undo, as it replaces any newer snackbar
+      without an action (§6's first bullet).
     - **Each refusal tells the person again.** A second refused Cancel,
       of the same row or another, shows the refusal again: its snackbar
       replaces a refusal snackbar still shown, with its time from the
       start, and the words are announced again.
     - **Focus** is as for any refused Cancel (§7): after a swipe it
-      stays where it was, and after the menu it is on the row's first
-      control. The snackbar takes no focus.
+      stays where it was, and after a Cancel chosen from the menu it is
+      on the row's first control. The snackbar takes no focus.
     - **A row whose own Cancel is waiting never shows this refusal.** A
       second Cancel of that row is the same Cancel as the first (the
       point "A second Cancel while the first waits", above), even when
@@ -876,10 +878,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   names no peer and no message, so a channel's conversation uses it
   unchanged. It says "after one of them has finished" because a Cancel
   counts as waiting only until its answer, done or failed, reaches
-  app-core's model side, which then drops it from the count
-  (`model_side.rs`, `Update::Done` and `Update::Failed`; read at
-  492a2c627). No test yet answers one Cancel at the limit and then
-  sees the next one sent; that test is rust-ui-dev's. It names no time,
+  app-core's model side, and the model side then drops that Cancel
+  from the count (`model_side.rs`, `Update::Done` and
+  `Update::Failed`; read at 492a2c627). No test yet gives one Cancel
+  at the limit its answer and then checks that the next Cancel is
+  sent; writing that test is rust-ui-dev's work. It names no time,
   because only a stalled service reaches this case, and then no time
   is known. "Action undone", not "Restored": the Undo of Keep
   leaves a message not kept, and nothing is restored. The snackbar texts are new
@@ -1406,14 +1409,15 @@ passed.
       gives the refusal again. A second Cancel of a row whose own Cancel
       is waiting, at the limit, sends nothing and shows nothing. With
       the refusal's snackbar shown, the success of a Cancel sent before
-      it shows that Cancel's snackbar, with its Undo, in place of the
-      refusal's. This last check has no test yet, and the build at
-      884f3e61f only announces that success; both are rust-ui-dev's;
+      the refused one shows that Cancel's snackbar, with its Undo, in
+      place of the refusal's. This last check has no test yet, and the
+      build at 884f3e61f only announces that success; the test and the
+      fix are both rust-ui-dev's;
     - in the ui-slint view tests, with the same held answers: a Cancel
       swiped by touch slides the row out and springs it back at once,
       well before 1.5 s; the refusal's snackbar shows with no action
       and has not closed before 10 s have passed (checked just before
-      10 s); with the pointer kept on it, it stays past its time and
+      10 s); while the pointer stays on it, it stays past its time and
       closes at 2 minutes; focus stays where it was. The same
       Cancel from the row's menu leaves the row unchanged, puts focus on
       the row's first control, and shows the same snackbar;
