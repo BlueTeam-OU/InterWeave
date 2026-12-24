@@ -835,13 +835,13 @@ already knows**:
     old identity then stands as before, with `KeyReplaceFailed` under
     its actions for this session and Replace offered again; the next
     Replace opens §5.2's dialog and makes a new key. The old identity
-    stands this way where the list holds its id, and always where it
-    is the first identity, which is always held. Where the old
-    identity is an added identity, the list lacks that id and the old
-    identity's key file is kept, the old identity
-    stands this way only until the next list that answers without that
-    id, and that list un-holds it (identities §7, "Once no record
-    names it"). Emptying the key
+    stands this way where the list holds its id. Where the old
+    identity is the first identity, it stands this way whatever the
+    list holds, since the first identity is always held. Where the old
+    identity is an added identity whose id the list lacks and whose
+    key file is kept, the old identity stands this way only until the
+    next list that answers without that id, and that list un-holds it
+    (identities §7, "Once no record names it"). Emptying the key
     path fails in the same ways as Remove's does (ADR-0063 decision 2,
     §5.3 step 5): an entry this user cannot remove, a read-only or busy
     file system, an I/O error, a platform key that cannot be
@@ -1175,11 +1175,10 @@ already knows**:
   is made the default first, as for every default); the record goes
   in that Remove's transaction, and the old identity's page then shows
   this state's block with Replace again; where the old identity is an
-  added identity, the list lacks its id and the old identity's key
-  file is kept, the page
-  shows that block only until the next list that answers without
-  that id (identities §7, "Once no record names it"). The key is
-  checked whenever
+  added identity whose id the list lacks and whose key file is kept,
+  the page shows that block only until the next list that answers
+  without that id (identities §7, "Once no record names it"). The
+  key is checked whenever
   the old or the new identity's page is shown and before Finish
   replacing runs; a key that goes missing while the page is open
   shows this case at the next showing, and Finish replacing pressed
@@ -2231,9 +2230,10 @@ blocked.
     replacing or `KeyReplaced`, as an ordinary identity. While the list
     lacks both ids (ADR-0061 decision 7, A 2026-12-02 (ii); identities
     §7): with the old identity an added identity in every set-up
-    below (the first identity is always held, so it would not leave
-    the list), the add left ahead (item 36 (c)) and
-    the old identity's key path empty and its endpoint removed outside the app, the list
+    below (the first identity is always held, so the first identity
+    would not leave the list), with the add left ahead (item 36 (c)),
+    and with the old identity's key path empty and its endpoint
+    removed outside the app, the list
     answering without either id leaves the old identity's rows, the
     record and the new key file, and the old identity is still listed,
     reading `IdentityUnavailable`, its page showing `KeyReplacing` and

@@ -1847,8 +1847,8 @@ where focus lands — with its dialog changed for ADR-0067:
     any more, and the next list that answers without the old identity's
     id treats the old identity as it treats any identity: where the old
     identity's key path holds no key file, that list takes its rows,
-    and where its key file is kept, that list un-holds it if it is an
-    added identity (below, "Once no record names it"; the first
+    and where its key file is kept and it is an added identity, that
+    list un-holds it (below, "Once no record names it"; the first
     identity is always held).
     While its rows wait, the old identity is shown from its rows as it
     was shown before the list lacked its id: it stays in Your
