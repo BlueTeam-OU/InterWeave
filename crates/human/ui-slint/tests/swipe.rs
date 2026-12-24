@@ -795,7 +795,7 @@ fn a_copy_snackbar_keeps_its_own_time_beside_the_refusals() {
 }
 
 /// The same Cancel chosen from the row's menu: the row does not change,
-/// and the same snackbar shows, focus left alone. The menu is the
+/// and the same snackbar shows, focus left on the row's bubble. The menu is the
 /// screen reader's route; no swipe is involved.
 #[test]
 fn a_cancel_refused_for_too_many_from_the_menu_leaves_the_row_and_shows_the_snackbar() {
@@ -804,6 +804,7 @@ fn a_cancel_refused_for_too_many_from_the_menu_leaves_the_row_and_shows_the_snac
     let alice = peer();
     pending(&mut model, 1, &alice, "out");
     open(&mut view, &mut model, &direct(&alice));
+    let bubble = format!("item:{}", handle(&view, 0));
     choose(&view, text(UiText::Cancel));
     let focus_before = view.window().get_focus_id().to_string();
     turn_refusing_cancels(&mut view, &mut model);
@@ -816,6 +817,10 @@ fn a_cancel_refused_for_too_many_from_the_menu_leaves_the_row_and_shows_the_snac
         text(UiText::CancelRefusedTooMany)
     );
     assert_eq!(announced(&view), text(UiText::CancelRefusedTooMany));
+    // Swipe item 25 and §7's focus table: a refused menu Cancel leaves
+    // focus on the row's first control, its bubble, as Retry from the menu
+    // does (`retry_from_the_menu_focuses_the_rows_bubble`).
+    assert_eq!(view.window().get_focus_id().as_str(), bubble, "the bubble");
     assert_eq!(view.window().get_focus_id().as_str(), focus_before);
 }
 
