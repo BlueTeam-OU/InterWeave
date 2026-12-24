@@ -416,6 +416,69 @@ fn while_it_runs_the_actions_and_remove_are_gone() {
     );
 }
 
+/// §5.3 and the look's section 7: the progress row stands at the start
+/// edge, the ring at the start and `KeyReplacing` beside it at its own
+/// width, so the line's focus ring, placed by the line's own box
+/// (`FocusLine`), is drawn round its words and not across the row;
+/// right to left the row is mirrored, at the right. As
+/// the row was first mirrored it lost its start alignment, and the line,
+/// which stretches, filled the row. Mutation: the row's `alignment:
+/// root.start-row` removed fails it left to right at "at its own width".
+#[test]
+fn the_progress_line_keeps_its_width_beside_its_ring() {
+    use i_slint_backend_testing::ElementQuery;
+    for rtl in [false, true] {
+        let (mut view, mut model) = lost_b(KeyProblem::NotNow);
+        view.window().set_rtl(rtl);
+        model.identities_mut().replace_pressed_for_test(&key("b"));
+        model
+            .identities_mut()
+            .replace_told(&key("b"), ReplaceStanding::Running);
+        turn(&mut view, &mut model);
+        settle();
+        assert_eq!(focus_id(&view), "own-key-progress", "rtl={rtl}: focused");
+        let line = one(&view, &format!("Replacing {}…", name("b")));
+        let (line_left, line_width) = (line.absolute_position().x, line.size().width);
+        let rings: Vec<_> = ElementQuery::from_root(view.window())
+            .find_all()
+            .into_iter()
+            .filter(|e| e.type_name().as_deref() == Some("ProgressRing"))
+            .filter(|e| e.size().width > 0.0)
+            .collect();
+        assert_eq!(rings.len(), 1, "rtl={rtl}: the row's progress ring");
+        let (ring_left, ring_width) = (rings[0].absolute_position().x, rings[0].size().width);
+        let body = ElementHandle::find_by_element_id(view.window(), "AppWindow::cards-flick")
+            .next()
+            .expect("the page's body");
+        let (body_left, body_width) = (body.absolute_position().x, body.size().width);
+        // The words are a few dozen px wide, the body of a 1000 px window
+        // nearly all of it.
+        assert!(
+            line_width * 3.0 < body_width,
+            "rtl={rtl}: at its own width, not the row's: {line_width} of {body_width}"
+        );
+        if rtl {
+            assert!(
+                (ring_left - (line_left + line_width) - 8.0).abs() < 0.5,
+                "rtl={rtl}: the ring 8 px after the line, at its right"
+            );
+            assert!(
+                ring_left + ring_width > body_left + body_width - 20.0,
+                "rtl={rtl}: at the right edge: ring at {ring_left}, body {body_left}+{body_width}"
+            );
+        } else {
+            assert!(
+                (line_left - (ring_left + ring_width) - 8.0).abs() < 0.5,
+                "rtl={rtl}: the line 8 px after the ring, at its right"
+            );
+            assert!(
+                ring_left < body_left + 20.0,
+                "rtl={rtl}: at the left edge: ring at {ring_left}, body at {body_left}"
+            );
+        }
+    }
+}
+
 /// The root refuses a Replace while another identity's replacement or
 /// settle runs, so `b`'s page draws none then, `KeyNoNewKey` still read,
 /// and Tab from the block goes on to the page's next control; once the

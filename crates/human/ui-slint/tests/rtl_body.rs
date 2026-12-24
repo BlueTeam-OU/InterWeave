@@ -15,7 +15,10 @@
 //!   identity's page and the add-identity form in it; left to right the
 //!   other way round. At the phone's width the one pane shown fills the
 //!   window in both directions. Tab walks the same stops in both
-//!   directions, the list's before the second pane's.
+//!   directions, the list's before the second pane's. The panes share
+//!   one grid row, yet a pane shown ends at the room's end: the Chats
+//!   list at 412 x 600, at large text, above a keyboard over its lower
+//!   300 px, and each second pane and the list in a 900 x 300 window.
 //! - A card page's body: on a contact's page, an identity's page and the
 //!   add-identity form, the body's controls checked (a contact's photo,
 //!   Save and Open conversation; an identity's and the form's photo
@@ -39,7 +42,9 @@
 //!   one at the right, Hebrew then Latin at the right, Latin then Hebrew
 //!   at the left, digits alone then Latin at the left. A Chats row's
 //!   received Latin preview stands at the left, a channel's words in its
-//!   preview's place at the start edge. The cases that draw Hebrew are
+//!   preview's place at the start edge. One's own card row's name stands
+//!   at the left when Latin, and digits alone or punctuation alone at
+//!   the start edge. The cases that draw Hebrew are
 //!   `#[ignore]`d (item 27's Check): run them with `--ignored` on a host
 //!   whose fonts draw Hebrew; on one without, they fail.
 //!
@@ -55,7 +60,12 @@
 //! separator -- fails `received_digits_then_latin_paragraphs_stand_at_the_left`
 //! right to left at 412 x 915; the composer aligned by `root.rtl` alone --
 //! fails `typed_latin_stands_at_the_left_in_both_directions` at "Composer
-//! "Ada Lovelace" 412x915 rtl=true".
+//! "Ada Lovelace" 412x915 rtl=true"; a card row's `card_name_strong` set
+//! to `FirstStrong::None` -- fails `a_card_rows_name_stands_at_its_texts_side`
+//! at "Ada" right to left; the conversation pane without its hidden
+//! minimum guard -- fails
+//! `a_phones_list_under_the_keyboard_is_not_stretched_by_the_hidden_pane`,
+//! the list ending at 338 for a room to 300.
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
 //! fonts; a Peers page address, which no element names for a test (its
@@ -1376,5 +1386,166 @@ fn a_rows_preview_stands_at_its_texts_side() {
                 size.1
             );
         }
+    }
+}
+
+/// One's own card row in a conversation, the card carrying `name`: the
+/// side the name's ink stands at in its text box.
+fn card_name_case(size: (u32, u32), rtl: bool, name: &'static str) -> Side {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("card name {name:?} {}x{} rtl={rtl}", size.0, size.1);
+    screen.model.card_queued(
+        RowId::from_stored(200),
+        direct(P),
+        format!("{:032x}", 3_000),
+        interweave_human_ui_model::SentCard {
+            name: name.to_owned(),
+            photo: None,
+        },
+        50,
+    );
+    screen.view.select(direct(P));
+    screen.settle();
+    let b = Edges::of(&screen.by_id("AppWindow::card-name"));
+    let ink = screen.drawn();
+    side_of(&ink, b, &what)
+}
+
+/// The look's section 7: a card row's name stands at its own text's
+/// side, as a received body does: Latin at the left in both directions,
+/// digits alone or punctuation alone at the start edge. Mutation: the
+/// row's `card_name_strong` set to `FirstStrong::None` fails it right to
+/// left at "Ada".
+#[test]
+fn a_card_rows_name_stands_at_its_texts_side() {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            for (name, want) in [
+                ("Ada", Side::Left),
+                ("2026", start(rtl)),
+                ("?!.,", start(rtl)),
+            ] {
+                assert_eq!(
+                    on_own_thread(move || card_name_case(size, rtl, name)),
+                    want,
+                    "{name:?} {}x{} rtl={rtl}",
+                    size.0,
+                    size.1
+                );
+            }
+        }
+    }
+}
+
+// The panes' grid has one row, and a grid's row is as tall as its
+// tallest child's minimum, hidden children's too: a pane whose minimum
+// is taller than the room would stretch the one shown past the window's
+// end. Each case reads the visible panes' bottoms.
+
+impl Screen {
+    /// The window's default font size, as a person's large text sets it.
+    fn text_size(&self, px: f32) {
+        i_slint_core::window::WindowInner::from_pub(self.view.window().window())
+            .context()
+            .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(px)));
+    }
+
+    /// Each pane in `ids` that is visible ends at or above `bottom`.
+    fn panes_end_by(&self, ids: &[&str], bottom: f32, what: &str) {
+        let mut read = 0;
+        for id in ids {
+            for e in ElementHandle::find_by_element_id(self.view.window(), id) {
+                if e.computed_opacity() <= 0.0 || e.size().width <= 0.0 {
+                    continue;
+                }
+                read += 1;
+                let b = Edges::of(&e);
+                eprintln!("{what}: {id} {b:?} (room to {bottom})");
+                assert!(
+                    b.bottom <= bottom + NEAR,
+                    "{what}: {id} ends at {} past the room's end {bottom}: {b:?}",
+                    b.bottom
+                );
+            }
+        }
+        assert!(read > 0, "{what}: no pane read");
+    }
+}
+
+const PANE_IDS: [&str; 5] = [
+    "AppWindow::list-pane",
+    "AppWindow::peers-pane",
+    "AppWindow::cards-pane",
+    "AppWindow::conversation-pane",
+    "AppWindow::trust-pane",
+];
+
+/// A phone's width, short, at large text, the keyboard up over the
+/// Chats list: the list, the one pane shown, ends above the keyboard,
+/// with no conversation selected and with one selected and Back pressed.
+fn phone_list_under_keyboard(rtl: bool) {
+    let mut screen = Screen::new((412, 600), rtl);
+    screen.text_size(28.0);
+    screen.settle();
+    let covered = 300.0;
+    screen.view.window().set_keyboard_overlap(covered);
+    screen.settle();
+    let bottom = 600.0 - covered;
+    let what = format!("phone list rtl={rtl}");
+    assert!(screen.view.window().get_list_shown(), "{what}: the list");
+    screen.panes_end_by(&PANE_IDS, bottom, &what);
+
+    screen.view.window().set_keyboard_overlap(0.0);
+    screen.view.select(direct(P));
+    screen.settle();
+    assert!(screen.view.window().invoke_handle_back(), "{what}: Back");
+    screen.settle();
+    screen.view.window().set_keyboard_overlap(covered);
+    screen.settle();
+    assert!(
+        screen.view.window().get_list_shown(),
+        "{what}: the list again"
+    );
+    screen.panes_end_by(&PANE_IDS, bottom, &format!("{what}, after a conversation"));
+}
+
+/// The grid's row height, (a): see above.
+#[test]
+fn a_phones_list_under_the_keyboard_is_not_stretched_by_the_hidden_pane() {
+    for rtl in [false, true] {
+        on_own_thread(move || phone_list_under_keyboard(rtl));
+    }
+}
+
+/// A wide, short window: each second pane beside the list, and both end
+/// at the window's end.
+fn wide_short_panes(rtl: bool) {
+    let (w, h) = (900, 300);
+    let mut screen = Screen::new((w, h), rtl);
+    let what = format!("{w}x{h} rtl={rtl}");
+    let bottom = h as f32;
+    screen.panes_end_by(&PANE_IDS, bottom, &format!("{what} the empty pane"));
+    screen.view.select(direct(P));
+    screen.settle();
+    screen.panes_end_by(&PANE_IDS, bottom, &format!("{what} a conversation"));
+    screen.open_contact();
+    screen.panes_end_by(&PANE_IDS, bottom, &format!("{what} a contact's page"));
+    screen.open_identity();
+    screen.panes_end_by(&PANE_IDS, bottom, &format!("{what} an identity's page"));
+    screen.press(text(UiText::AppOptions));
+    screen.press(text(UiText::TrustHeading));
+    assert!(screen.view.window().get_trust_page(), "{what}: Trust");
+    screen.panes_end_by(&PANE_IDS, bottom, &format!("{what} Trust"));
+    screen.press(text(UiText::AppOptions));
+    screen.press(text(UiText::PeersTitle));
+    assert!(screen.view.window().get_peers_page(), "{what}: Peers");
+    screen.panes_end_by(&PANE_IDS, bottom, &format!("{what} Peers"));
+}
+
+/// The grid's row height, (b): see above.
+#[test]
+fn a_wide_short_windows_panes_end_at_its_end() {
+    for rtl in [false, true] {
+        on_own_thread(move || wide_short_panes(rtl));
     }
 }
