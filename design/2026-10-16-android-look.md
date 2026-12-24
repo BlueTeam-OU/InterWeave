@@ -641,9 +641,50 @@ From the top:
   reachable on Android today (Slint 1.18.1's Android backend has no
   accessibility bridge, rust-ui-dev's finding of 2026-10-16), so this
   reading order is the target once it is.
-- **Motion.** Nothing new animates beyond Material's own press ripple.
-  Under "Remove animations" there is no ripple: the press shows as a
-  flat state layer (`on-surface` at 10 %).
+- **Motion.** This note owns two motions: Material's press ripple, and
+  the scroll that brings a newly focused control into view. Every
+  other motion belongs to the note that specifies it, with its own
+  reduced-motion rule there (the swipe's in
+  `design/2026-10-16-message-swipe.md` §7, the wait mark's in
+  `design/2026-10-22-add-a-peer.md` §3 and §5.3, the reader's arrival
+  in `design/2026-11-04-long-message.md` §9). "Remove animations" is the
+  setting that the swipe note's Reduced motion bullet names (the
+  system's animator duration scale at 0). Under it:
+  - there is no ripple: the press shows as a flat state layer
+    (`on-surface` at 10 %);
+  - the focus scroll is instant. Whenever focus moves to a control that
+    is out of view, by Tab, by a press or by the app, and whenever the
+    soft keyboard opens over the focused control, the list or page
+    jumps to show the control ("in view" as above, with its ring), and
+    no position in between is drawn.
+
+  Without the setting, the focus scroll may glide. A check that reads
+  focus, or that takes a screenshot of a ring, after focus moves, reads
+  it once the scroll has ended. Why: a person who turns animations off
+  does so because movement on screen costs them, often for vestibular
+  reasons. A scroll that follows a key press is motion from an
+  interaction, which the person must be able to turn off (WCAG 2.2,
+  2.3.3 Animation from Interactions). The jump loses nothing: the
+  control and its ring are in the same place at the end.
+  The toolkit: since Slint 1.19.1 (#968), the toolkit makes this
+  scroll itself, smoothly, on every focus move and when the soft
+  keyboard opens. On 1.18.1 it jumped. Its Android backend makes the
+  scroll instant when `ValueAnimator.areAnimatorsEnabled()` is false,
+  which is the same setting. The backend reads it at start and each
+  time the window gains focus, so a change made in Settings applies
+  when the person comes back to the app. This is ux-designer's reading of
+  i-slint-core 1.19.1 (`window.rs`, `items/flickable.rs`) and
+  i-slint-backend-android-activity 1.19.1 (`javahelper.rs`),
+  matching rust-ui-dev-01's. It is not measured on a phone. On the
+  Linux desktop the target is the same, under the desktop's own setting
+  (GNOME's `enable-animations` off, for one). Today no setting is
+  read there: Slint's winit backend reads one only on Windows, and the
+  desktop shell gives the views motion on (`crates/human/ui-slint/src/gesture.rs`,
+  the desktop's settings). So on Linux nothing reduces motion,
+  the focus scroll and every other motion alike. That is the carried
+  limit that the plan already names (desktop reduced motion,
+  unproved), not a requirement met; which setting the shell reads is
+  architect-cto's and rust-ui-dev's to settle. Acceptance 18.
 - **RTL.** Everything mirrors: received bubbles on the right, sent on
   the left, avatars on the right in the list, the back arrow pointing
   right. The snackbar mirrors too: text at the start, Undo at the end
@@ -1047,17 +1088,48 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     wider than its line), never cut with an ellipsis, and the ⋮ keeps
     its 48 dp target beside it (§8). With two or more identities, the identities
     note's acceptance 26 is the check. With one identity held, on main
-    at 13cacca0d (rust-ui-dev-02's #941), the view test
+    at f3d587174 (Slint 1.19.1, rust-ui-dev-01's #968), two view tests
+    in `crates/human/ui-slint/tests/identities.rs` check the
+    one-identity case in the 280 px list pane and at 360 px, left to
+    right and right to left, on the desktop's renderer and fonts.
+    `with_one_identity_at_200_percent_text_the_title_shows_whole` runs
+    at exactly 200 %: the title is on one line where its word fits the
+    line, on two where it does not, never one line cut with an
+    ellipsis, and the ⋮ keeps its 48 dp target and does not overlap the
+    title. At 200 %, 1.19.1's text measure fits the word in the 360 px
+    phone's line, so this test does not reach the break there.
     `with_one_identity_at_twice_the_text_the_title_wraps_never_cut`
-    (`crates/human/ui-slint/tests/identities.rs`) checks the one-identity
-    case at 200 % in the 280 px list pane and at 360 px, left to right
-    and right to left, on the desktop's renderer and fonts. Before #941,
-    the bar with no switch kept the title on one line and cut it. The
-    view test is not the phone run, and the one-identity check is not
-    met until the run on the phone is made.
+    reaches the break, at a little over 200 % (32 px), at both widths:
+    the word is wider than its line, the title breaks onto two lines,
+    the ⋮ keeps its 48 dp target in the same row, and the network line
+    stays under the title inside the bar. On 1.18.1 (main at 13cacca0d,
+    rust-ui-dev-02's #941), that second test ran at 200 % and reached
+    the break there. Before #941, the bar with no switch kept the title
+    on one line and cut it. The view tests are not the phone run, and
+    the one-identity check is not met until the run on the phone is
+    made.
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
-18. Under "Remove animations" no ripple plays.
+18. Under "Remove animations" no ripple plays, and the focus scroll is
+    instant (§7, Motion). On the Pixel 9a with a hardware keyboard, in
+    a conversation of at least twenty messages, scrolled to its newest:
+    Shift+Tab from the composer until focus reaches a bubble above the
+    rows in view, recorded with `adb shell screenrecord`. With the
+    setting on, between the key press whose focus leaves the rows in
+    view and the frame in which the focused bubble and its whole ring
+    are in view, no frame shows the list at a position between where it
+    started and where it ends. With the setting off, the same run shows
+    such frames. That
+    run is the control: it shows the recording catches a glide. A
+    second run turns the setting on in Settings while the app is in the
+    background, then comes back to the app: the scroll is instant at
+    the first focus move. The same holds for the soft keyboard: with
+    the setting on, a tap on a text field that the keyboard opens over
+    (one low on a page that scrolls, named in the run's record) shows
+    the field above the keyboard with no frame in between. On the
+    desktop it is blocked (not failed) until the shell reads a
+    reduced-motion setting (§7). Not run: 1.19.1 has run on no phone
+    yet.
 19. TalkBack reads a bubble as author, text, status, time; a day
     separator as its own item, before the messages of its day; and a
     conversation row as name, kind, unread count, last message, time,
