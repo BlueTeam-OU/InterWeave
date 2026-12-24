@@ -752,11 +752,12 @@ From the top:
     paragraph stands at the side of its own direction.
   - A field for a machine string (an address, a pasted PeerId) runs
     left to right from its first character: its text and caret stand at
-    the left. Its caret stands at the left while it is empty too, so the
-    caret does not move when the first character is typed. While it is
-    empty, its placeholder, which is the app's own words, stands at the
-    start edge. In a right-to-left window, while the field is empty,
-    its caret and placeholder therefore stand at opposite sides.
+    the left. Its caret stands at the left while the field is empty
+    too, so the caret does not move when the first character is typed.
+    Such a field has no placeholder: no design note defines one for it,
+    and §9's string table lists only the composer's placeholder. An
+    earlier revision of this bullet gave the field a placeholder; the
+    app never had one (rust-ui-dev-02's QUESTION 01a2a78d).
   A received name stays inside its bidirectional isolate wherever it is
   shown (contact cards §3). Which digits a locale draws is
   language-culture's, not this note's. Acceptance 27 checks these
@@ -1311,7 +1312,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       once the field is emptied, its caret stands at the right. In an
       address field, text stands at the left from its first
       character; once the field is emptied, its caret stands at the
-      left and its placeholder at the right. A received message of one
+      left. A received message of one
       paragraph, long enough to wrap to two lines or more, stands at
       its bubble's left text edge when it is Latin, and at its right
       text edge when it is Hebrew. A received message of two
