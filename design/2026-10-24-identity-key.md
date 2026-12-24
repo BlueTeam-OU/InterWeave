@@ -842,11 +842,11 @@ already knows**:
     key file is kept, the old identity stands this way only until the
     next list that answers without that id, and that list un-holds it
     (identities §7, "Once no record names it"). Where the old identity
-    is an added identity whose id the list lacks and whose key path is
-    empty, the next list that answers takes its rows (identities §7,
-    "An identity that cannot come back leaves with nothing of it
-    left"). Emptying the key
-    path fails in the same ways as Remove's does (ADR-0063 decision 2,
+    is an added identity whose id the list lacks and whose own key
+    path is empty, the next list that answers without that id takes
+    its rows (identities §7, "An identity that cannot come back leaves
+    with nothing of it left"). Emptying the new identity's key path
+    fails in the same ways as Remove's does (ADR-0063 decision 2,
     §5.3 step 5): an entry this user cannot remove, a read-only or busy
     file system, an I/O error, a platform key that cannot be
     deleted, or, once the entry is gone, removed now or never sealed
@@ -1179,15 +1179,15 @@ already knows**:
   is made the default first, as for every default); the record goes
   in that Remove's transaction, and the old identity's page then shows
   this state's block with Replace again. Where the old identity is the
-  first identity, the page shows that block whatever the list holds,
+  first identity, its page shows that block whatever the list holds,
   since the first identity is always held. Where the old identity is
-  an added identity whose id the list lacks and whose key file is
-  kept, the page shows that block only until the next list that
-  answers without that id; where its id the list lacks and its key
-  path is empty, the next list that answers takes its rows (identities
-  §7, "Once no record names it" and "An identity that cannot come back
-  leaves with nothing of it left"). The
-  key is checked whenever
+  an added identity whose id the list lacks and whose own key file is
+  kept, its page shows that block only until the next list that
+  answers without that id (identities §7, "Once no record names it").
+  Where the old identity is an added identity whose id the list lacks
+  and whose own key path is empty, the next list that answers without
+  that id takes its rows (identities §7, "An identity that cannot come
+  back leaves with nothing of it left"). The key is checked whenever
   the old or the new identity's page is shown and before Finish
   replacing runs; a key that goes missing while the page is open
   shows this case at the next showing, and Finish replacing pressed

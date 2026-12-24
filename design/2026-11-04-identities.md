@@ -1774,14 +1774,16 @@ where focus lands — with its dialog changed for ADR-0067:
     list lacks both ids. The old one stays held in the same way where
     the list holds the new identity's id and the old identity's key
     file is kept. Finish replacing is on the old identity's page and
-    runs from its rows, all but step 2's trust copy, which reads the
-    old identity's lists from the daemon (identity-key §5.3; what that
-    copy does once the old endpoint is gone is architect-cto's to rule,
-    QUESTION 01a2a713-7819), and the deletion rule takes no rows while a key
-    file is there, so if the old identity were not held, the record
-    would be left with nothing that could settle it (architect-cto's
-    ruling, REPLY 01a2a6b4-e403, ADR-0061 decision 7). The deletion
-    rule deletes only an identity's rows, with the replaces
+    runs from the old identity's rows in every part but one, and the
+    deletion rule takes no rows while a key file is there, so if the
+    old identity were not held, the record would be left with nothing
+    that could settle it (architect-cto's ruling, REPLY 01a2a6b4-e403,
+    ADR-0061 decision 7). The one part of Finish replacing that does not
+    run from rows is step 2's trust copy, which reads the old identity's
+    lists from the daemon (identity-key §5.3). What that copy does once
+    the old endpoint is gone is architect-cto's to rule
+    (QUESTION 01a2a713-7819). The deletion rule deletes only an
+    identity's rows, with the replaces
     record that names it as the old identity (below): it never takes a
     pending-add record (§6.2), which is deleted only as §6.2 says
     (ADR-0061 decision 7, A 2026-11-26).
@@ -3049,34 +3051,35 @@ are on `main` (§1), so no case waits on one.
     identity, and
     `crates/human/app-core/tests/cleaning.rs`
     `an_identity_whose_key_file_is_there_keeps_its_rows` asserts that
-    it stays held, rust-ui-dev's to change). In one more run, a
-    replacement is stopped in its step 2 (identity-key §5.3), the list
-    holding the new identity's id and the old identity, an added one,
-    with its key file left at its key path, damaged (`KeyDamaged`), as
-    in identity-key acceptance 38's kept-key run; then something other
-    than this client takes the old identity's endpoint out of the
-    configuration, its key file not deleted. After the next list that
-    answers, the old identity is still listed in Your identities, the
-    switcher and the switch, reading `IdentityUnavailable`; its page
-    shows `KeyReplaceUnfinished` with Finish replacing. What pressing
-    Finish replacing then leaves is not judged yet: its step 2 reads
-    the old identity's lists from the daemon (identity-key §5.3), an
-    endpoint no entry holds is answered `EndpointUnknown`
+    it stays held, rust-ui-dev's to change). In one more run, the
+    step-2 run, a replacement is stopped in its step 2 (identity-key
+    §5.3) while the list holds the new identity's id. The old identity
+    is an added one, and its key file is left at its key path, damaged
+    (`KeyDamaged`), as in identity-key acceptance 38's kept-key run.
+    Then something other than this client takes the old identity's
+    endpoint out of the configuration, and its key file is not
+    deleted. After the next list that answers, the old identity is
+    still listed in Your identities, the switcher and the switch,
+    reading `IdentityUnavailable`; its page shows
+    `KeyReplaceUnfinished` with Finish replacing. What pressing Finish
+    replacing then leaves is not judged yet: its step 2 reads the old
+    identity's lists from the daemon (identity-key §5.3), the daemon
+    answers `EndpointUnknown` for an endpoint that no entry holds
     (`LOCAL-IPC.md`, the endpoint dimension), and what the trust copy
     does then is architect-cto's to rule (QUESTION 01a2a713-7819), so
     that press is blocked, not failed, until the ruling is written.
-    This run and the next are desktop only, as identity-key acceptance
-    47 is, the endpoint taken out as there; neither configures an
-    endpoint again, so neither waits on the way to configure one that
-    the step above waits on (the last step of the run before this
-    one). A further run starts from a fresh set-up of the step-2 run:
-    a replacement stopped in step 2, the list holding the new
-    identity's id, the old identity's key file damaged as above, and
-    the old identity's endpoint taken out with that key file not
-    deleted. Then
-    delete the new identity's key file, so that the old identity's
-    page shows `KeyReplaceNewKeyMissing`. Choose Open {new}, choose
-    Remove on the new identity, and make the device answer
+    The step-2 run and the further run below are desktop only, as
+    identity-key acceptance 47 is, and each takes the endpoint out as
+    acceptance 47 does. Neither configures an endpoint again, so
+    neither waits on a way to configure one. The last step of the run
+    before the step-2 run does wait on such a way. A further run starts
+    from a fresh set-up of the step-2 run: a replacement stopped in
+    step 2, the list holding the new identity's id, the old identity's
+    key file damaged as above, and the old identity's endpoint taken
+    out with that key file not deleted. Then delete the new identity's
+    key file, so that the old identity's page shows
+    `KeyReplaceNewKeyMissing`. Choose Open {new}, choose Remove on the
+    new identity, and make the device answer
     `admin.endpoints.list` by a reconnection. The old identity is then
     no longer listed in Your identities, the switcher or the switch,
     and its rows are still in the store (§7, "Once no record names
