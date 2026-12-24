@@ -252,8 +252,10 @@ From the top:
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
   - the **name** in body large (today's "...x6gY6Eri / human"), on one
-    line, cut with an ellipsis where it meets the time column, and bold
-    when the conversation has unread messages;
+    line, bounded by the time column and cut with an ellipsis at the
+    end of its direction (§7), and bold when the conversation has
+    unread messages; its side follows what it
+    shows (§7's RTL item, a Chats row's title);
   - the **last message** under it in body medium, one line, cut with an
     ellipsis (§5.2);
   - at the end, the **time** of the last message in body small and,
@@ -457,8 +459,10 @@ From the top:
     keeps its author as the bubble's first line, in title small
     (14 / 20, medium) in `primary`, with the author's full PeerId as its
     accessible description as today (U5a). Consecutive bubbles from the
-    same author within a minute show it once.
-    TalkBack reads the author first in both (§7).
+    same author within a minute show it once. The author line stands at
+    the left of the bubble's text area in both directions (§7's RTL
+    item).
+    TalkBack reads the author first in both kinds of conversation (§7).
 - **What else a bubble holds**, each kept from today:
   - the **reply line** ("In reply to an earlier message", or its
     "not shown here" form, `human-client-ui.md` §15) at the top inside
@@ -768,9 +772,10 @@ From the top:
     app only shows, such as a bubble, but a mark in a field would be
     written into the person's draft or name. With a mark in the bubble
     only, the composer would show "1." and the sent bubble ".1". No
-    mark is added to any text. The rules of this bullet hold wherever
-    the text is: in a text field (the composer included; a field for a
-    machine string has its own rule, below), a bubble, a row's
+    mark is added to a field's text or to a message's text. The rules
+    of this bullet hold wherever the text is: in a text field (the
+    composer included; a field for a machine string has its own rule,
+    below), a bubble, a row's
     preview, a card's name. A field's direction follows its text as
     the text changes. An empty field's caret and placeholder stand at
     the start edge.
@@ -810,6 +815,67 @@ From the top:
     and §9's string table lists only the composer's placeholder. An
     earlier revision of this bullet gave the field a placeholder; the
     app never had one (rust-ui-dev-02's QUESTION 01a2a78d).
+  - A Chats row's title and a channel bubble's author line follow what
+    they show, not the window's direction. What a title shows is of
+    three kinds:
+    - A short PeerId ("...x6gY6Eri"), a short PeerId and a route
+      (`DirectTitle`, "...x6gY6Eri / {route}") and a channel's title
+      ("#" and its ChannelId) are machine strings. They follow the
+      machine-string bullet above: left to right, at the left of the
+      title's or the author line's text area, in both directions.
+    - A contact's name alone is text a person typed or received. It
+      follows the bullet above on text a person typed or received, as a
+      row's preview does: a Latin name stands
+      at the left and a Hebrew name at the right, in both directions,
+      and a name with no strong character stands at the start edge.
+    - A title that is a contact's name with a mark beside it stands at
+      the side of the name's first strong character, and its parts run
+      in the name's direction. The mark holds a short PeerId, a route or
+      both. Such titles are `ContactTitle` ("{name} ({peer})"),
+      `ContactTitleTwinBoth` ("{name} ({peer}, {route})") and any other
+      form contact cards §6.1 gives, among them `DirectTitle` with the
+      name in place of the short PeerId ("{name} / {route}"). A Latin
+      name has its mark at its right and the whole title at the left.
+      A Hebrew name has its mark at its left and the whole title at the
+      right. Where the name has no strong
+      character, the title stands at the start edge and runs left to
+      right. The short PeerId and the route inside the mark run left to
+      right, isolated as every machine string is. The side is decided
+      by the name's first strong character, not by the title's: the
+      name is isolated in the title as drawn (contact cards §3), so,
+      whether or not the mark is isolated too, the drawn title's first
+      strong character is never the name's. The title takes its side
+      from the name only, so a contact's row does not change sides
+      when a mark appears (another contact takes the same name, or the
+      contact gains a second route) or disappears. A row's preview of one's own message
+      stands at the start edge because it holds the app's words
+      ("You: "). The title templates above hold only punctuation around
+      the name and the mark, and no words, so that reason does not
+      apply to them.
+    A channel bubble's author line shows the author's short PeerId (a
+    machine string): it stands at the left of the bubble's text area,
+    in both directions, and the bubble itself stays on the start side
+    (§6). The line is shown on received bubbles only, so "You" is
+    never an author line. If a later note gives the author line a
+    contact's name, the name rules here apply to it. What a channel's
+    author line shows is architect-cto's to decide, not this note's.
+    The long-message note's acceptance A12 lists the author line among
+    the places that show a contact's name. No author line shows one, so
+    that case of A12 has nothing to check until a note gives the
+    author line a contact's name.
+    Where a Chats row's title is cut (§8), the ellipsis stands at the
+    end of its direction: at the right of a title that runs left to right, at
+    the left of one that runs right to left. Only the side and the order
+    of the text inside the title's area follow what it shows. The row
+    itself mirrors as above: the avatar at the start edge, the time at
+    the end. These rules on a row's title hold on the Chats list only.
+    The same title
+    in the conversation's app bar stands beside the back arrow, as
+    above. A title named inside a sentence of the app's words (the
+    share offer's, for one) follows that sentence. A notification's
+    title is drawn by the system. Before this bullet, the title and the
+    author line stood at the start edge whatever they showed; #967
+    built them so (rust-ui-dev-02's QUESTION 01a2a78d).
   A received name stays inside its bidirectional isolate wherever it is
   shown (contact cards §3). Which digits a locale draws is
   language-culture's, not this note's. Acceptance 27 checks these
@@ -1414,13 +1480,52 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       message whose first paragraph is digits alone and whose second is
       Latin stands with both paragraphs at its bubble's left text edge,
       not at the window's start edge (§7, text of several paragraphs).
+      When a field has just been opened empty and nothing has been
+      typed in it yet, the caret of a name field and of the composer
+      stands at the right, and the caret of an address field at the
+      left. A PeerId pasted
+      into an empty address field stands at the left, with its
+      characters left to right; the same holds with the layout set left
+      to right.
+    - **Row titles and author lines** (§7, a Chats row's title). In
+      every case the text is narrower than its area, so that a text at
+      the area's left, at its right and at the start edge can be told
+      apart. On the Chats list,
+      a row titled with a short PeerId, a row titled with a short PeerId
+      and a route, and a channel's row ("#" and its ChannelId) each have
+      their title at the left of the title's area; a row titled with a
+      Latin contact name has its title at the left; so does a row
+      titled with a Latin name and its mark ("{name} ({peer})"), with
+      the mark at the right of the name. In a channel, a received
+      bubble's author line stands at the left of the bubble's text area,
+      and the bubble's received body is wider than the author line. The
+      same holds with the layout set left to right. A row titled with a
+      Hebrew contact name, alone or with its mark, has its title at the
+      right of the title's area, with the layout set left to right and
+      right to left alike, and the mark stands at the left of the name.
+      The row's title has the same side before and after its mark
+      appears, when a second contact takes the same name. A mutation
+      that aligns the title or the author line by the window's start
+      edge makes the Latin-name, short-PeerId and author-line cases fail
+      right to left. A mutation that decides a marked title's side by
+      the drawn title's first strong character makes the case of the
+      Hebrew name with its mark fail.
+    - **A reply line and an own card row.** A received bubble with a
+      reply line, once with a Latin body and once with a Hebrew body,
+      has the reply line at the right of the bubble's text area in both
+      cases: the reply line is the app's own words (§7). An own card
+      row, sent in a conversation, has its photo at the right of the
+      card's name, and the name at the side of the name's first strong
+      character.
     Check: ui-slint view tests committed in the tree, at a phone width
     and a two-pane width, assert each edge; a frame kept only in a
     session is not a check. The typed and received cases each run with
     Latin text, with Hebrew text, and with a mixed paragraph that
     starts with a Hebrew word and goes on in Latin words (it stands at
-    the right). The Hebrew and mixed cases, and each two-paragraph case
-    that has a Hebrew paragraph, are ignored by default, as item 26's
+    the right). Every case with Hebrew text in it (the Hebrew and mixed
+    cases, a Hebrew contact name in a row's title, the reply line over a
+    Hebrew body), and each two-paragraph case that has a Hebrew
+    paragraph, are ignored by default, as item 26's
     full-width case is: a default run, CI's included, reports them as
     ignored and never counts them as passed. They are run with
     `--ignored` on a host whose fonts draw Hebrew. On a host whose
@@ -1441,7 +1546,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     that run is made. The phone run also checks the order of text with
     no strong character (§7): when "1." is typed in the composer, the
     composer shows the full stop at the right of the 1, and once the
-    message is sent, its bubble shows the same order. On origin/main
+    message is sent, its bubble shows the same order. The phone run
+    also checks where a cut title's ellipsis stands (§8): a row titled
+    with a Hebrew name too long for its line shows the ellipsis at the left of
+    the title, and a row titled with a Latin name too long for its line
+    shows it at the right. On origin/main
     at 5d717989d the panes did not mirror, a card page's body did not
     mirror (only its bar did), and an identity page's key fingerprint
     was aligned right while its label was aligned left
