@@ -2971,8 +2971,8 @@ are on `main` (§1), so no case waits on one.
     key is missing; after the daemon is restarted, the identity is gone
     from the list, and the store holds no row of it, not even that
     message's row. In a run where something other than this client
-    takes the endpoint of an added identity that no replaces or
-    pending-add record names out of the configuration, and its key
+    takes out of the configuration the endpoint of an added identity
+    that no replaces or pending-add record names, and its key
     file is not deleted, the identity's rows are still there after
     the next list that answers, and the identity is no longer listed in
     Your identities, the switcher or the switch; with its endpoint
@@ -2986,23 +2986,27 @@ are on `main` (§1), so no case waits on one.
     identity, and
     `crates/human/app-core/tests/cleaning.rs`
     `an_identity_whose_key_file_is_there_keeps_its_rows` asserts that
-    it stays held, rust-ui-dev's to change). In one more run, with a
-    replacement stopped in step 2 (identity-key acceptance 38's
-    set-up, the list holding the new identity's id) and the old
-    identity's endpoint then taken out of the configuration the same
-    way, its key file not deleted: after the next list that answers,
-    the old identity is still listed in Your identities, the switcher
-    and the switch, reading `IdentityUnavailable`; its page shows
+    it stays held, rust-ui-dev's to change). In one more run, a
+    replacement is stopped in its step 2 (identity-key §5.3;
+    identity-key acceptance 38's set-up, the list holding the new
+    identity's id), and then something other than this client takes
+    the old identity's endpoint out of the configuration, its key file
+    not deleted. After the next list that answers, the old identity is
+    still listed in Your identities, the switcher and the switch,
+    reading `IdentityUnavailable`; its page shows
     `KeyReplaceUnfinished` with Finish replacing, and Finish replacing
-    completes, the old identity then leaving the list as any finished
-    replacement leaves it (§7, "Kept rows are not a held identity",
-    its exception for either identity a replaces record names). This
-    run needs no configuring again, so it is not blocked as the step
-    above is. A test is owed beside
-    `an_identity_whose_key_file_is_there_keeps_its_rows` that holds
-    the old identity of such a record held, rust-ui-dev's to write
-    when that test changes. Needs D1. *(`human-client-ui.md` §13
-    bullets 17, 36; exit gate.)*
+    completes. The old identity then leaves the list, as the old
+    identity of any finished replacement does (§7, "Kept rows are not
+    a held identity", the rule's exception for either identity that a
+    replaces record names). This run does not configure an endpoint
+    again, so it is not blocked as the step above is (the last step of
+    the run before this one). A test is owed in `cleaning.rs`, beside
+    `an_identity_whose_key_file_is_there_keeps_its_rows`, that asserts
+    that the old identity of a replaces record as in this run stays
+    held. That test is rust-ui-dev's to write when
+    `an_identity_whose_key_file_is_there_keeps_its_rows` changes.
+    Needs D1.
+    *(`human-client-ui.md` §13 bullets 17, 36; exit gate.)*
 13a. Remove while it runs (§7, "While Remove runs"): with the
     device's answer to the remove held for 10 seconds, the dialog stays
     open, Remove shows its progress indicator, Cancel is shown disabled,
