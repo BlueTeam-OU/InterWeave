@@ -19,6 +19,7 @@ mod channels;
 pub mod cluster;
 mod connect;
 pub mod cut;
+pub mod direction;
 mod identities;
 mod identity_add;
 mod identity_default;
