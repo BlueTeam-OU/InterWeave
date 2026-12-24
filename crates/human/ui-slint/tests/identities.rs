@@ -1227,6 +1227,66 @@ fn with_one_identity_at_twice_the_text_the_title_wraps_never_cut() {
     }
 }
 
+/// Look acceptance 16 at exactly 200 % text (28 px), one identity held:
+/// "Conversations" on one line where its word fits the line, broken onto
+/// two where it does not, never one elided line; the options beside it
+/// with their 48 dp target, not overlapping. At 28 px Slint 1.19's text
+/// measure fits the word in the 360 px phone's line (280 of 283 px), so
+/// each width is held to what its line needs; the break itself, at both
+/// widths, is `with_one_identity_at_twice_the_text_the_title_wraps_never_cut`'s
+/// at 32 px. Mutation: the title's `wraps` back to `chats-bar.two-rows`
+/// (one elided line where the word is wider than its line).
+#[test]
+fn with_one_identity_at_200_percent_text_the_title_shows_whole() {
+    let (mut model, _) = model_with(&["a"]);
+    let mut view = view(1000.0);
+    text_size(&view, 28.0);
+    turn(&mut view, &mut model);
+    view.window().set_conversations_heading("Ab".into());
+    slint::platform::update_timers_and_animations();
+    let line = one(&view, "Ab").size().height;
+    view.window()
+        .set_conversations_heading("Conversations".into());
+    slint::platform::update_timers_and_animations();
+    let options = view.window().get_app_options_label().to_string();
+    for rtl in [false, true] {
+        view.window().set_rtl(rtl);
+        for width in [1000.0, 360.0] {
+            resize(&view, width);
+            turn(&mut view, &mut model);
+            let at = format!("rtl={rtl} {width}");
+            let title = edges(&one(&view, "Conversations"));
+            let row = title.2 - title.0;
+            let word = view.window().get_chats_title_word();
+            let tall = title.3 - title.1;
+            if word > row {
+                assert!(
+                    tall >= 2.0 * line - 1.0,
+                    "{at}: the word ({word}) wider than its line ({row}), broken onto two lines, not elided: {tall} against {line}"
+                );
+            } else {
+                assert!(
+                    tall < 2.0 * line - 1.0,
+                    "{at}: the word ({word}) fits its line ({row}), on one line: {tall} against {line}"
+                );
+            }
+            let button = edges(&one(&view, &options));
+            assert!(
+                button.2 - button.0 >= 48.0 - 0.5 && button.3 - button.1 >= 48.0 - 0.5,
+                "{at}: the options' 48 dp target: {button:?}"
+            );
+            assert!(
+                if rtl {
+                    button.2 <= title.0
+                } else {
+                    title.2 <= button.0
+                },
+                "{at}: the title and the options do not overlap: {title:?} {button:?}"
+            );
+        }
+    }
+}
+
 /// The switch's name ellipsises, never below the avatar and the name's
 /// first three graphemes (identities.slint `IdentitySwitch`, cards
 /// §5.7.1): a very wide name, in windows too narrow for it, draws a switch
