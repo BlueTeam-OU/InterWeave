@@ -188,16 +188,18 @@ happened.
   swipe's snackbar replaces the old one, and the old one's Undo goes
   with it. A Cancel's snackbar
   waits for the facade's answer (§8), and until then the old snackbar
-  stays, with its Undo. The old snackbar is replaced only when the
-  Cancel succeeds, and stays if the Cancel is refused. A Cancel the
-  client refuses because too many are waiting has a snackbar of its
-  own, with no action, which replaces only a snackbar without an
-  action (§8). If the Cancel's
-  success arrives while a newer snackbar is shown (the person took another
-  action after the Cancel), that newer snackbar stays, with its Undo.
-  The Cancel's success is then only announced, with §8's words, and
-  has no snackbar and so no Undo. If the newer snackbar has already
-  closed when the success arrives and the person is still in the
+  stays, with its Undo. The old snackbar is replaced when the Cancel
+  succeeds. It stays if the Cancel is refused, with one exception: a
+  Cancel the client refuses because too many are waiting has a
+  snackbar of its own, with no action, and that snackbar replaces an
+  old snackbar without an action (§8). If the Cancel's
+  success arrives while a newer snackbar with an action is shown (the
+  person took another action after the Cancel), that newer snackbar
+  stays, with its Undo. The Cancel's success is then only announced,
+  with §8's words, and has no snackbar and so no Undo. A newer
+  snackbar without an action, such as the refusal's, is replaced by the
+  Cancel's snackbar, with its Undo: it carries no way back to keep. If
+  the newer snackbar has already closed when the success arrives and the person is still in the
   conversation, the Cancel's snackbar shows as usual. If they have left
   the conversation, the success is only announced, with no snackbar and
   no Undo. A late answer never takes away the Undo of an action taken
@@ -723,6 +725,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       Cancel still waiting. This residual is accepted: a Dismiss's
       Undo is the only way back for that message, which outweighs
       words in a case only a stalled service reaches.
+    - **A Cancel that succeeds while the refusal's snackbar shows.** An
+      earlier Cancel still waiting may succeed while the refusal's
+      snackbar is shown. Its own snackbar then replaces the refusal's,
+      with its Undo, as it replaces any newer snackbar without an action
+      (§6's first bullet).
     - **Each refusal tells the person again.** A second refused Cancel,
       of the same row or another, shows the refusal again: its snackbar
       replaces a refusal snackbar still shown, with its time from the
@@ -1385,7 +1392,11 @@ passed.
       "Dismissed" snackbar shown first, that snackbar stays with its
       Undo and the refusal is only announced. A second such Cancel
       gives the refusal again. A second Cancel of a row whose own Cancel
-      is waiting, at the limit, sends nothing and shows nothing;
+      is waiting, at the limit, sends nothing and shows nothing. With
+      the refusal's snackbar shown, the success of a Cancel sent before
+      it shows that Cancel's snackbar, with its Undo, in place of the
+      refusal's. This last check has no test yet, and the build at
+      884f3e61f only announces that success; both are rust-ui-dev's;
     - in the ui-slint view tests, with the same held answers: a Cancel
       swiped by touch slides the row out and springs it back at once,
       well before 1.5 s; the refusal's snackbar shows with no action
