@@ -1766,18 +1766,19 @@ where focus lands — with its dialog changed for ADR-0067:
     is announced. A list that failed changes nothing. Three cases are
     outside this rule: the first identity, which is always held; either
     identity that a replaces record names, which stays held while the
-    record names it: the new one as the exception below says, and the
-    old one with no lease, shown from its rows and reading
-    `IdentityUnavailable`, as the wait below shows it while the list
-    lacks both ids, and the same where the list holds the new
-    identity's id and the old identity's key file is kept, because
-    Finish replacing is on the old identity's page and runs from its
-    rows, and this rule takes no rows while a key file is there, so a
-    record nothing could settle would be left (architect-cto's ruling,
-    REPLY 01a2a6b4-e403, ADR-0061 decision 7); and the id that a
-    pending-add record names, an id that was never held (§6.2). The
-    deletion rule deletes only
-    an identity's rows, with the replaces
+    record names it; and the id that a pending-add record names, an id
+    that was never held (§6.2). Of the two identities that a replaces
+    record names, the new one stays held as the exception below says.
+    The old one stays held with no lease: it is shown from its rows and
+    reads `IdentityUnavailable`, as the wait below shows it while the
+    list lacks both ids. The old one stays held in the same way where
+    the list holds the new identity's id and the old identity's key
+    file is kept. Finish replacing is on the old identity's page and
+    runs from its rows, and the deletion rule takes no rows while a key
+    file is there, so if the old identity were not held, the record
+    would be left with nothing that could settle it (architect-cto's
+    ruling, REPLY 01a2a6b4-e403, ADR-0061 decision 7). The deletion
+    rule deletes only an identity's rows, with the replaces
     record that names it as the old identity (below): it never takes a
     pending-add record (§6.2), which is deleted only as §6.2 says
     (ADR-0061 decision 7, A 2026-11-26).
@@ -2978,8 +2979,8 @@ are on `main` (§1), so no case waits on one.
     it is listed again with its conversations, contacts and card, and
     no snackbar shows (this last step desktop only, as identity-key
     acceptance 47 is, and blocked, not failed, until a way to configure
-    an endpoint again with its key file unchanged is recorded, which no
-    `transportctl` command does today, rust-ui-dev's to record; §7,
+    an endpoint again with its key file unchanged is recorded (no
+    `transportctl` command does that today), rust-ui-dev's to record; §7,
     "Kept rows are not a held identity"; the build still holds such an
     identity, and
     `crates/human/app-core/tests/cleaning.rs`

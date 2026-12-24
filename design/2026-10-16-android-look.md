@@ -685,11 +685,11 @@ From the top:
 
   On the Linux desktop the target is the same, under the desktop's own
   setting (for example, GNOME's `enable-animations` off). Today no
-  such setting is read there: Slint's winit backend reads one only on
-  Windows (ux-designer's reading of i-slint-backend-winit 1.19.1, in
-  which the motion preference is set only from `windows_settings.rs`,
-  on Windows, and
-  rust-ui-dev-01's; not measured), and the desktop shell tells the views that motion is on
+  such setting is read there. Slint's winit backend reads one only on
+  Windows: in i-slint-backend-winit 1.19.1, the motion preference is
+  set only from `windows_settings.rs`, on Windows (ux-designer's
+  reading of that code, and rust-ui-dev-01's; not measured). The
+  desktop shell also tells the views that motion is on
   (`crates/human/ui-slint/src/gesture.rs`, the desktop's settings). So
   on Linux no motion is reduced, neither the focus scroll nor any
   other. This gap is the limit that the plan already carries (desktop
