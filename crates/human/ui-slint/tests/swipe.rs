@@ -609,6 +609,63 @@ fn a_cancel_swipe_holds_its_row_out_until_the_answer_and_a_refusal_springs_it_ba
     assert!(!view.window().get_snack_shown(), "no snackbar");
 }
 
+/// Swipe spec section 8, "A second Cancel while the first waits", by
+/// touch: a row whose swiped Cancel had no answer by the bound springs
+/// back still offering Cancel; swiped again, it slides out and holds its
+/// space again, and that hold ends at the bound counted from the second
+/// commit, with no snackbar of its own. The bound is the view's real
+/// clock, so the test sleeps past it. Mutation: `intent_for` raising no
+/// Cancel while one waits (the second swipe raises nothing).
+#[test]
+fn a_second_cancel_swipe_while_the_first_waits_holds_the_row_again() {
+    const PAST_THE_BOUND: Duration = Duration::from_millis(1_600);
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    pending(&mut model, 1, &alice, "out");
+    open(&mut view, &mut model, &direct(&alice));
+    let key = row_key(&view, 0);
+    swipe(&view, &key, -170.0, 0.0, 8);
+    let intents = turn(&mut view, &mut model);
+    let Some(Intent::Cancel(row)) = intents.first().cloned() else {
+        panic!("Cancel at the first commit: {intents:?}");
+    };
+    model.cancel_requested(row);
+    view.render(&model);
+    assert!(
+        (view.window().get_swipe_offset() + WIDTH).abs() < 0.01,
+        "control: held out while the first Cancel waits"
+    );
+    std::thread::sleep(PAST_THE_BOUND);
+    view.render(&model);
+    assert!(
+        view.window().get_swipe_offset().abs() < 0.01,
+        "control: sprung back at the bound, no answer yet"
+    );
+
+    swipe(&view, &key, -170.0, 0.0, 8);
+    let intents = turn(&mut view, &mut model);
+    assert_eq!(
+        intents.first(),
+        Some(&Intent::Cancel(row)),
+        "the sprung-back row still offers Cancel"
+    );
+    model.cancel_requested(row);
+    view.render(&model);
+    assert!(
+        (view.window().get_swipe_offset() + WIDTH).abs() < 0.01,
+        "slid out and held again, the first commit's bound long past"
+    );
+    assert!(!view.window().get_snack_shown(), "no snackbar of its own");
+    std::thread::sleep(PAST_THE_BOUND);
+    view.render(&model);
+    assert!(
+        view.window().get_swipe_offset().abs() < 0.01,
+        "sprung back at the second commit's bound"
+    );
+    assert_eq!(view.window().get_messages().row_count(), 1, "still pending");
+}
+
 #[test]
 fn the_snackbar_closes_after_its_time() {
     let mut view = view();
