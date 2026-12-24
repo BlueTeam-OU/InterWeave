@@ -3080,19 +3080,20 @@ are on `main` (§1), so no case waits on one.
     in `KeyReplaceUnfinished` again, or step 5 stops after the old
     identity's rows are deleted, the run fails, and what the client
     shows goes to architect-cto with the step that did not finish
-    (REPLY 01a2a717-b943). In a variant of the step-2 run, from the
-    same set-up, the press is stopped in step 3: the client is built
-    with its `test-hooks` feature and started with
-    `INTERWEAVE_REPLACE_CUT_AFTER=CardsWithdrawn`, which ends the
-    process once step 3 is done (identity-key §9 item 24;
+    (REPLY 01a2a717-b943). In a variant of the step-2 run, from the same
+    set-up, the replacement is stopped after its step 3: the client is
+    built with its `test-hooks` feature and started with
+    `INTERWEAVE_REPLACE_CUT_AFTER=CardsWithdrawn`, and then Finish
+    replacing is pressed; that variable ends the process once step 3 is
+    done (identity-key §9 item 24;
     `crates/human/app-core/src/test_hooks.rs`). Start the client again
     without that variable; the old identity's page shows
     `KeyReplaceUnfinished` with Finish replacing. Press Finish
     replacing: the replacement finishes as in the step-2 run, with
-    `KeyReplacedTrustNotCarried` under `KeyReplaced` (identity-key
-    §5.4, "Where the trusted set did not follow"), and the new
-    identity's Trust page shows the same peers as in the step-2 run.
-    Where the line does not show, the run fails.
+    `KeyReplacedTrustNotCarried` under `KeyReplaced` (identity-key §5.4,
+    "Where the trusted set did not follow"), and the new identity's
+    Trust page shows the same peers as in the step-2 run. Where
+    `KeyReplacedTrustNotCarried` does not show, the variant fails.
     The step-2 run and the further run below are desktop only, as
     identity-key acceptance 47 is, and each takes the endpoint out in
     the same way as acceptance 47. Neither configures an endpoint again, so
