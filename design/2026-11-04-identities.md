@@ -1762,7 +1762,12 @@ where focus lands — with its dialog changed for ADR-0067:
     messages are not tried, since it has no lease. When a list that
     answered holds its id again, it is held again with its rows, in the
     way that an identity found by a settle appears (§6.2), and nothing
-    is announced. A list that failed changes nothing. Three cases are
+    is announced. Its Trust page then shows no one trusted and it is
+    not advertised: the remove took the endpoint's sets and its
+    `advertise` with it, and the add that configured it again writes
+    both sets empty and `advertise` off (`LOCAL-IPC.md`,
+    `admin.endpoints.add` and `admin.endpoints.remove`; identity-key
+    acceptance 47 (a)). A list that failed changes nothing. Three cases are
     outside this rule: the first identity, which is always held; either
     identity that a replaces record names, which stays held while the
     record names it; and the id that a pending-add record names, an id
@@ -3044,8 +3049,7 @@ are on `main` (§1), so no case waits on one.
     the switch. With its endpoint configured again and the next list
     that answers holding its id, it is listed again with its
     conversations, contacts and card, and no snackbar shows; its Trust
-    page shows no one trusted, since the add writes the endpoint's two
-    sets empty (`LOCAL-IPC.md`, `admin.endpoints.add`). How the
+    page shows no one trusted (§7). How the
     endpoint is taken out and configured again is said after the
     step-2 run's variant (§7, "Kept rows are not a held identity"; the
     build still holds such an identity, and
@@ -3091,9 +3095,10 @@ are on `main` (§1), so no case waits on one.
     identity's rows are deleted, the run fails, and what the client
     shows goes to architect-cto with the step that did not finish
     (REPLY 01a2a717-b943). In a variant of the step-2 run, from the same
-    set-up, the replacement is stopped after its step 3: the client,
-    built with its `test-hooks` feature as in that set-up, is started
-    with `INTERWEAVE_REPLACE_CUT_AFTER=CardsWithdrawn`, and then Finish
+    set-up, the old identity's endpoint taken out, the replacement is
+    stopped after its step 3: the client, built with its `test-hooks`
+    feature as in that set-up, is closed and started again with
+    `INTERWEAVE_REPLACE_CUT_AFTER=CardsWithdrawn`, and then Finish
     replacing is pressed; that variable ends the process once step 3 is
     done (identity-key §9 item 24;
     `crates/human/app-core/src/test_hooks.rs`). Start the client again
@@ -3102,8 +3107,8 @@ are on `main` (§1), so no case waits on one.
     replacing: the replacement finishes as in the step-2 run, with
     `KeyReplacedTrustNotCarried` under `KeyReplaced` (identity-key §5.4,
     "Where the trusted set did not follow"), and the new identity's
-    Trust page shows as trusted the same peers as in the step-2 run,
-    no fewer and no other. The variant fails if any result that it
+    Trust page shows as trusted the same one peer as in the step-2
+    run, and no other. The variant fails if any result that it
     expects is not seen. Where the press after the restart ends in
     `KeyReplaceUnfinished` again, or step 5 stops after the old
     identity's rows are deleted, the variant fails, and what the client
@@ -3121,19 +3126,23 @@ are on `main` (§1), so no case waits on one.
     for identity-key acceptance 47's runs: `remove_outside` calls the
     admin binding's `remove_endpoint`, expects the answer `removed`,
     and then reads the list until it no longer holds the id. Before
-    the call, the run reads the identity's alias from its row in
-    `admin.endpoints.list`. The take-out run's last step configures
+    the call, the take-out run reads the identity's alias: the `alias`
+    of its row in `admin.endpoints.list`, as the admin binding's
+    `endpoints_result` answers it. The take-out run's last step configures
     the endpoint again with an `admin.endpoints.add` on the same
     socket, through the admin binding's `add_endpoint`, as `lacking`
     in that file sends its add of a third identity: the kept key
     file's name (`<EndpointId>.key`), the alias read before the
     take-out, and the client kind `human-client`; the answer expected
-    is `added` with the identity's id. No test sends this add for an
-    identity that no record names. The shipped daemon's `added` to an
-    add after a bare remove left the key file in place is recorded
-    for a settle's add (that file's module doc and `open_a`), and
-    `LOCAL-IPC.md`'s `admin.endpoints.add` gives `added` to any add
-    whose key file is there and whose id no entry holds. None of the
+    is `added` with the identity's id. No test on main was found that
+    sends this add for an identity that no record names. The shipped
+    daemon's `added` to an add after a bare remove left the key file
+    in place is recorded for a settle's add (that file's module doc
+    and `open_a`), and none of the refusals that `LOCAL-IPC.md`'s
+    `admin.endpoints.add` lists applies to this add: the key file is
+    there under the name its key derives, the remove freed the alias
+    and the id, and the entries are one fewer than when the identity
+    was added. None of the
     three runs of a replacement configures an endpoint again. A
     further run starts
     from a fresh set-up of the step-2 run: a replacement stopped in
