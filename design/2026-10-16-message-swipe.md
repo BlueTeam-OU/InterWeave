@@ -1188,11 +1188,12 @@ passed.
     success, arriving while that snackbar is shown, leaves it shown
     with its Try again, is announced, and shows no snackbar. When the
     "Leave failed" snackbar has already closed before the success
-    arrives, the Cancel's own snackbar shows, with its Undo. This
-    "Leave failed" check has no test yet, and the build at 65ce0daee
-    (rust-ui-dev-01's branch, not on main) fails it: it replaces the
-    "Leave failed" snackbar with the Cancel's own. The test and the fix
-    are both rust-ui-dev's. In the ui-slint view tests, which delay the
+    arrives, the Cancel's own snackbar shows, with its Undo. The ui-model
+    test
+    `a_cancels_success_leaves_a_newer_leave_failed_snackbar_its_try_again`
+    checks both cases, at 45301e1fe on rust-ui-dev-01's branch (not yet
+    on main), where the build at 65ce0daee had replaced the "Leave
+    failed" snackbar with the Cancel's own. In the ui-slint view tests, which delay the
     Cancel's answer (as the tests of item 24 do), a Cancel swiped by
     touch slides the row out, and its space stays open: the rows below
     do not move. With no answer, the row starts to spring back between
@@ -1436,8 +1437,10 @@ passed.
       Undo and the refusal is only announced; with a channel's "Leave
       failed" snackbar shown first (channel-join-leave §7.3), that
       snackbar stays with its Try again and the refusal is only
-      announced. The "Leave failed" check has no test yet; the test is
-      rust-ui-dev's. A second such Cancel
+      announced. The app-core test
+      `a_cancel_refused_for_too_many_leaves_leave_failed_its_try_again`
+      checks the "Leave failed" case, at cef710365 on rust-ui-dev-01's
+      branch (not yet on main). A second such Cancel
       gives the refusal again. A second Cancel of a row whose own Cancel
       is waiting, at the limit, sends nothing and shows nothing. With
       the refusal's snackbar shown, the success of a Cancel sent before
