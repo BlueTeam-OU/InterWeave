@@ -616,8 +616,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     is at rest, or springs back to it, in the state the facade reports.
     No snackbar is shown. The existing storage notice and refusal
     announcement apply.
-  - **Focus** stays where it was through the wait and through a
-    refusal (§7). The row never left, so nothing has to give focus back.
+  - **Focus** through the wait and through a refusal is as §7 gives:
+    after a swipe it stays where it was, and after a Cancel chosen from
+    the menu it is on the row's first control. The row never left, so
+    nothing has to give focus back.
     On a success, focus moves as §7 says, judged at the moment the
     Cancel removes the row. If the person has left the conversation by
     the time the answer arrives, focus stays where it is, and a success
@@ -734,8 +736,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       of the same row or another, shows the refusal again: its snackbar
       replaces a refusal snackbar still shown, with its time from the
       start, and the words are announced again.
-    - **Focus** stays where it was, as for any refused Cancel (§7). The
-      snackbar takes no focus.
+    - **Focus** is as for any refused Cancel (§7): after a swipe it
+      stays where it was, and after the menu it is on the row's first
+      control. The snackbar takes no focus.
     - **A row whose own Cancel is waiting never shows this refusal.** A
       second Cancel of that row is the same Cancel as the first (the
       point "A second Cancel while the first waits", above), even when
@@ -1243,8 +1246,8 @@ passed.
     | Keep refused (storage degraded) | stays where it was | tests |
     | Keep refused because the copy is gone (`CopyGone`), Keep chosen from that row's menu | that row's first remaining control | tests |
     | the same, focus elsewhere | stays where it was | tests |
-    | Cancel refused | stays where it was: the row never left | tests |
-    | a first Cancel refused because too many are waiting (§8), from the menu or by swipe | stays where it was; the refusal's snackbar takes no focus | tests; the ui-slint view tests (item 25) |
+    | Cancel refused | by swipe, stays where it was; from the menu, that row's first control: the row never left | tests |
+    | a first Cancel refused because too many are waiting (§8) | by swipe, stays where it was; from the menu, that row's first control; the refusal's snackbar takes no focus | tests; the ui-slint view tests (item 25) |
     | Cancel refused after the person left the conversation | stays where it is; the refusal is only announced | tests |
     | Cancel succeeds after the person left the conversation | stays where it is; the success is only announced | the ui-slint view tests with a slowed store |
     | a Cancel, from the menu or by a touch swipe, and focus moved out of or into the row before the success | as §7 judges it when the row leaves: the next row's first control (else the previous, else the header title) if focus is in the row then, else it stays where it is | the ui-slint view tests with a slowed store |
@@ -1404,8 +1407,8 @@ passed.
       swiped by touch slides the row out and springs it back at once,
       well before 1.5 s; the refusal's snackbar shows with no action
       and is still shown 10 s later; focus stays where it was. The same
-      Cancel from the row's menu leaves the row unchanged and shows the
-      same snackbar;
+      Cancel from the row's menu leaves the row unchanged, puts focus on
+      the row's first control, and shows the same snackbar;
     - on a device or the desktop window: blocked, not passed, until a
       test build can hold back the service's answers to Cancels. No
       test hook holds back those answers (found by rust-ui-dev-01,
