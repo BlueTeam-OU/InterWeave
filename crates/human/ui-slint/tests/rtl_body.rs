@@ -39,7 +39,9 @@
 //!   one at the right, Hebrew then Latin at the right, Latin then Hebrew
 //!   at the left, digits alone then Latin at the left. A Chats row's
 //!   received Latin preview stands at the left, a channel's words in its
-//!   preview's place at the start edge. The cases that draw Hebrew are
+//!   preview's place at the start edge. One's own card row's name stands
+//!   at the left when Latin, and digits alone or punctuation alone at
+//!   the start edge. The cases that draw Hebrew are
 //!   `#[ignore]`d (item 27's Check): run them with `--ignored` on a host
 //!   whose fonts draw Hebrew; on one without, they fail.
 //!
@@ -55,7 +57,9 @@
 //! separator -- fails `received_digits_then_latin_paragraphs_stand_at_the_left`
 //! right to left at 412 x 915; the composer aligned by `root.rtl` alone --
 //! fails `typed_latin_stands_at_the_left_in_both_directions` at "Composer
-//! "Ada Lovelace" 412x915 rtl=true".
+//! "Ada Lovelace" 412x915 rtl=true"; a card row's `card_name_strong` set
+//! to `FirstStrong::None` -- fails `a_card_rows_name_stands_at_its_texts_side`
+//! at "Ada" right to left.
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
 //! fonts; a Peers page address, which no element names for a test (its
@@ -1375,6 +1379,54 @@ fn a_rows_preview_stands_at_its_texts_side() {
                 size.0,
                 size.1
             );
+        }
+    }
+}
+
+/// One's own card row in a conversation, the card carrying `name`: the
+/// side the name's ink stands at in its text box.
+fn card_name_case(size: (u32, u32), rtl: bool, name: &'static str) -> Side {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("card name {name:?} {}x{} rtl={rtl}", size.0, size.1);
+    screen.model.card_queued(
+        RowId::from_stored(200),
+        direct(P),
+        format!("{:032x}", 3_000),
+        interweave_human_ui_model::SentCard {
+            name: name.to_owned(),
+            photo: None,
+        },
+        50,
+    );
+    screen.view.select(direct(P));
+    screen.settle();
+    let b = Edges::of(&screen.by_id("AppWindow::card-name"));
+    let ink = screen.drawn();
+    side_of(&ink, b, &what)
+}
+
+/// The look's section 7: a card row's name stands at its own text's
+/// side, as a received body does: Latin at the left in both directions,
+/// digits alone or punctuation alone at the start edge. Mutation: the
+/// row's `card_name_strong` set to `FirstStrong::None` fails it right to
+/// left at "Ada".
+#[test]
+fn a_card_rows_name_stands_at_its_texts_side() {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            for (name, want) in [
+                ("Ada", Side::Left),
+                ("2026", start(rtl)),
+                ("?!.,", start(rtl)),
+            ] {
+                assert_eq!(
+                    on_own_thread(move || card_name_case(size, rtl, name)),
+                    want,
+                    "{name:?} {}x{} rtl={rtl}",
+                    size.0,
+                    size.1
+                );
+            }
         }
     }
 }

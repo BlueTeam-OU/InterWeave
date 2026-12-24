@@ -11743,7 +11743,9 @@ export component AppWindow inherits Window {
                                                 alignment: center;
                                                 spacing: 2px;
                                                 horizontal-stretch: 1;
-                                                Text {
+                                                // Named for rtl_body.rs, which reads
+                                                // its side.
+                                                card-name := Text {
                                                     text: row.card-name;
                                                     wrap: word-wrap;
                                                     min-width: 0;
