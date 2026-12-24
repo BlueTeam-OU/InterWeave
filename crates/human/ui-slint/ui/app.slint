@@ -8234,10 +8234,13 @@ export component AppWindow inherits Window {
                 width: root.narrow ? 0px : 1px;
                 background: Palette.outline;
             }
-            if root.trust-page: VerticalLayout {
+            // None when hidden, as the conversation pane's says.
+            if root.trust-page: trust-pane := Rectangle {
                 row: 0;
                 col: root.panes-mirrored ? 0 : 2;
                 visible: root.pane-shown;
+                min-height: self.visible ? trust-column.min-height : 0px;
+            trust-column := VerticalLayout {
                 padding: 12px;
                 spacing: 8px;
                 // The top app bar, as a conversation's (#304 F4 at 3b19110a):
@@ -8578,6 +8581,7 @@ export component AppWindow inherits Window {
                     accessible-label: Drawn.spoken(self.text);
                 }
             }
+            }
             // Escape on the add page is its Back (design section 5.3): it
             // reaches here from the field, a block or Done when they let it
             // pass; a row menu or dialog takes it first. The scope takes no
@@ -8585,6 +8589,8 @@ export component AppWindow inherits Window {
             if root.peers-page: FocusScope {
                 row: 0;
                 col: root.panes-mirrored ? 0 : 2;
+                // None when hidden, as the conversation pane's says.
+                min-height: root.pane-shown ? peers-pane.min-height : 0px;
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
                 key-pressed(event) => {
@@ -9481,6 +9487,8 @@ export component AppWindow inherits Window {
                 row: 0;
                 col: root.panes-mirrored ? 0 : 2;
                 visible: root.pane-shown;
+                // None when hidden, as the conversation pane's says.
+                min-height: self.visible ? cards-pane-column.min-height : 0px;
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
                 key-pressed(event) => {
@@ -9490,7 +9498,7 @@ export component AppWindow inherits Window {
                     }
                     reject
                 }
-                VerticalLayout {
+                cards-pane-column := VerticalLayout {
                 padding: 12px;
                 spacing: 8px;
                 // The back arrow and a contact's overflow are declared once
@@ -10922,11 +10930,18 @@ export component AppWindow inherits Window {
             // The conversation's pane, and the reader over it in the same
             // cell (design/2026-11-04-long-message.md section 5.1): on a
             // narrow window the pane is the app, on a wide one the list
-            // stays beside it.
-            if !root.trust-page && !root.peers-page && root.cards-page == CardsPage.none: conversation-pane := GridLayout {
+            // stays beside it. Its minimum is the grid's when shown and
+            // none when hidden, as the list pane's: the panes' grid has one
+            // row, as tall as its tallest child's minimum, so a hidden pane's
+            // would stretch the one shown (rtl_body.rs
+            // `a_phones_list_under_the_keyboard_is_not_stretched_by_the_hidden_pane`;
+            // Trust's, Peers' and a card page's have the same guard).
+            if !root.trust-page && !root.peers-page && root.cards-page == CardsPage.none: conversation-pane := Rectangle {
                 row: 0;
                 col: root.panes-mirrored ? 0 : 2;
                 visible: root.pane-shown;
+                min-height: self.visible ? conversation-grid.min-height : 0px;
+            conversation-grid := GridLayout {
                 VerticalLayout {
                 row: 0;
                 col: 0;
@@ -12880,6 +12895,7 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+            }
             }
         }
         // Onboarding's Connect (add-a-peer section 5.1): the heading, the
