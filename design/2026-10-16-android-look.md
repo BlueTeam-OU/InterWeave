@@ -715,15 +715,18 @@ From the top:
     only the side is shared, not the order. For example, when a
     message's first paragraph is Hebrew and its second is Latin, both
     paragraphs stand at the right. A first paragraph with no strong
-    character (digits alone, say) does not decide the side: a paragraph
-    of digits followed by a Latin paragraph stands at the left. Where no
-    paragraph has a strong character, the text takes the window's
-    direction. A paragraph with no strong character runs in the window's
-    direction, inside such a text as on its own. Slint 1.19.1 runs such
-    a paragraph left to right whatever the window's direction
-    (rust-ui-dev-02's reading, REPLY 01a2a659-4aaf, point 1), so in a
-    right-to-left window its order is an open question to
-    rust-ui-dev-02; acceptance 27 checks its side, not its order. This shared side
+    character, such as a paragraph of digits alone, does not decide the
+    side: when a message's first paragraph is digits alone and its
+    second is Latin, both paragraphs stand at the left, in a
+    right-to-left window too. Where no paragraph has a strong
+    character, the text takes the window's direction. A paragraph with
+    no strong character runs in the window's direction, both inside a
+    text of several paragraphs and on its own. Slint 1.19.1 runs such a
+    paragraph left to right whatever the window's direction
+    (rust-ui-dev-02's reading, REPLY 01a2a659-4aaf, point 1), so the
+    order of such a paragraph in a right-to-left window is an open
+    question to rust-ui-dev-02. Acceptance 27 checks the side of a
+    paragraph with no strong character, not its order. This shared side
     differs from Android's default, which aligns each paragraph by its
     own direction. The difference is a limit of the UI toolkit, not a
     preference: Slint 1.19.1 gives one text element one alignment for
@@ -1297,36 +1300,39 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       address field, text stands at the left from its first
       character; once the field is emptied, its caret stands at the
       left and its placeholder at the right. A received message of one
-      paragraph, long enough to wrap to two lines or more, stands at its bubble's left text edge when it is
-      Latin, and at its right text edge when it is Hebrew. A received
-      message of two paragraphs, a Hebrew paragraph then a Latin
-      paragraph, stands with both paragraphs at its bubble's right text
-      edge. A received message of a Latin paragraph then a Hebrew
-      paragraph stands with both paragraphs at its bubble's left text
-      edge. A received message of a paragraph of digits alone then a
-      Latin paragraph stands with both paragraphs at its bubble's left
-      text edge (§7, text of several paragraphs).
+      paragraph, long enough to wrap to two lines or more, stands at
+      its bubble's left text edge when it is Latin, and at its right
+      text edge when it is Hebrew. A received message of two
+      paragraphs, a Hebrew paragraph then a Latin paragraph, stands
+      with both paragraphs at its bubble's right text edge. A received
+      message of a Latin paragraph then a Hebrew paragraph stands with
+      both paragraphs at its bubble's left text edge. A received
+      message whose first paragraph is digits alone and whose second is
+      Latin stands with both paragraphs at its bubble's left text edge,
+      not at the window's start edge (§7, text of several paragraphs).
     Check: ui-slint view tests committed in the tree, at a phone width
     and a two-pane width, assert each edge; a frame kept only in a
     session is not a check. The typed and received cases each run with
     Latin text, with Hebrew text, and with a mixed paragraph that
     starts with a Hebrew word and goes on in Latin words (it stands at
-    the right). The Hebrew, mixed and two-paragraph cases with Hebrew
-    are ignored by default, as item 26's full-width case is: a default run, CI's
-    included, reports them as ignored and never counts them as passed. They are
-    run with `--ignored` on a host whose fonts draw Hebrew. On a host
-    whose fonts do not draw Hebrew, that run fails: the cases were
+    the right). The Hebrew and mixed cases, and each two-paragraph case
+    that has a Hebrew paragraph, are ignored by default, as item 26's
+    full-width case is: a default run, CI's included, reports them as
+    ignored and never counts them as passed. They are run with
+    `--ignored` on a host whose fonts draw Hebrew. On a host whose
+    fonts do not draw Hebrew, that run fails: the cases were
     asked for and could not be checked. As well as the Latin, Hebrew
     and mixed cases, the name field and the composer are checked with
-    digits alone and with punctuation alone. Those cases, and the
-    received message of digits then Latin, need only a font that draws
-    Latin, and they run by default. A mutation that decides the side
-    by the first paragraph, strong character or not, makes the digits
-    then Latin case fail. The case with
-    emoji alone is not in the view tests, because a host's fonts may
-    not draw emoji; the phone run checks it. A mutation that stops the
-    panes mirroring makes the panes case fail. A view test is not the
-    phone run. The same edges, seen in screenshots on the Pixel 9a in
+    digits alone and with punctuation alone. The digits and punctuation
+    cases, and the received message of digits alone then Latin, need
+    only a font that draws Latin, and they run by default. A mutation
+    that decides the side by the first paragraph, whether or not that
+    paragraph has a strong character, makes the case of the received
+    message of digits alone then Latin fail. The case with emoji alone
+    is not in the view tests, because a host's fonts may not draw
+    emoji; the phone run checks it. A mutation that stops the panes
+    mirroring makes the panes case fail. A view test is not the phone
+    run. The same edges, seen in screenshots on the Pixel 9a in
     a right-to-left locale, are owed, and this item is not met until
     that run is made. On origin/main at 5d717989d the panes did not
     mirror, a card page's body did not mirror (only its bar did), and
