@@ -706,7 +706,9 @@ last bullet's.
   accessibility timeout where longer, waiting while the person is on
   their way to Try again, never more than 2 minutes: the swipe note
   §6), on
-  a swipe away, when another snackbar replaces it, when the
+  a swipe away, when another snackbar replaces it (a Cancel refused
+  because too many are waiting does not: its refusal is only
+  announced, the swipe note §8), when the
   conversation is no longer shown (it is closed, or another page opens
   over it: the swipe note's "leaving the conversation"), and when the
   app goes to the background or is killed. Once it closes, Try again

@@ -719,22 +719,28 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       pointer do, it closes 2 minutes after it appeared, as §6 caps a
       snackbar. Every other closer of §5 closes it.
     - **Another snackbar already shown.** If a snackbar with an action
-      (an Undo) is shown when the refusal comes, that snackbar stays,
-      with its action, and the refusal is only announced. A refusal
-      never takes away the Undo of an earlier action, as a late answer
-      never does (§6's first bullet). A snackbar without an action is
-      replaced by the refusal's. When the Undo stays, a sighted person
-      who does not use a screen reader sees no words about the
-      refusal. After a swipe by touch they see only the row springing
+      (an Undo, or channel-join-leave §7.3's Try again, as §6 counts
+      them) is shown when the refusal comes, that snackbar stays, with
+      its action, and the refusal is only announced. A refusal never
+      takes away an earlier snackbar's action, as a late answer never
+      takes away an Undo (§6's first bullet). A snackbar without an
+      action is replaced by the refusal's. When the action stays, a
+      sighted person who does not use a screen reader sees no words
+      about the refusal. After a swipe by touch they see only the row springing
       back at once, unlike the delayed spring-back of a Cancel still
       waiting. After a Cancel chosen from the menu they see nothing at
       all: the row does not change, as for a Cancel still waiting. This
-      residual is accepted, for every kind of Undo. The Undo of a
-      Dismiss or of a Cancel is the only way back for that message.
-      Keep and Unkeep have their reverse in the row's menu, but a
-      single rule for every Undo, that a refusal never takes it away,
-      makes the snackbar predictable. These two reasons outweigh
-      showing words in a case that only a stalled service reaches.
+      residual is accepted, for every kind of Undo and for a channel's
+      Try again. The Undo of a Dismiss or of a Cancel is the only way
+      back for that message. Keep and Unkeep have their reverse in the
+      row's menu, and a Leave that failed can be chosen again from the
+      conversation's overflow, but a single rule for every snackbar
+      action, that a refusal never takes it away, makes the snackbar
+      predictable. For Try again the rule also keeps the snackbar's
+      words: after `LeaveFailedMorePending` they are what tells the
+      person why the Leave dialog comes back with new counts. These
+      reasons outweigh showing words in a case that only a stalled
+      service reaches.
     - **A Cancel that succeeds while the refusal's snackbar shows.** An
       earlier Cancel still waiting may succeed while the refusal's
       snackbar is shown. That Cancel's own snackbar then replaces the
