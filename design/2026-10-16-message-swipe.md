@@ -457,9 +457,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   - spring-back, slide-out, space-closing and icon scaling are instant;
   - the haptic tick still plays.
 
-  The scroll that brings a newly focused row into view is not the
-  swipe's: it is the look spec's (`design/2026-10-16-android-look.md`
-  §7, Motion), instant under the same setting.
+  The scroll that brings a newly focused row into view is not a motion
+  of the swipe. The look spec owns that scroll
+  (`design/2026-10-16-android-look.md` §7, Motion), and under "Remove
+  animations" it is instant as well.
 - **Colour is never the only signal.** The armed state is shown by the
   colour **and** the icon's scale **and** the haptic tick. Before
   arming, the icon has a label beside it, so the direction's meaning
