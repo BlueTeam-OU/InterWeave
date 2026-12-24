@@ -4584,6 +4584,9 @@ component IdentityScreen inherits FocusScope {
 component NameField inherits VerticalLayout {
     in property <string> label;
     in property <string> error;
+    // The label and the error are the app's words and stand at the start
+    // edge; the typed name keeps its own direction (not set here).
+    in property <bool> rtl;
     in property <string> focus-key;
     in property <int> focus-seq;
     in property <bool> focus-wanted;
@@ -4603,10 +4606,11 @@ component NameField inherits VerticalLayout {
         if (root.focus-wanted) { input.focus(); }
     }
     spacing: FocusMode.ring-reach;
-    Text {
+    label-text := Text {
         text: root.label;
         font-size: Type.body-small;
         color: Palette.on-surface-variant;
+        horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
         accessible-role: none;
     }
     // Not clipped, unlike OneLine's box: a TextInput clips its own ink
@@ -4668,6 +4672,8 @@ component NameField inherits VerticalLayout {
         font-size: Type.body-small;
         wrap: word-wrap;
         min-height: self.preferred-height;
+        min-width: 0px;
+        horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
         accessible-role: text;
         accessible-label: Drawn.spoken(self.text);
     }
@@ -5778,8 +5784,19 @@ export component AppWindow inherits Window {
     in property <length> swipe-offset;
     in property <bool> swipe-armed;
     in property <bool> swipe-tracking;
-    // A right-to-left layout: the swipe directions mirror.
+    // A right-to-left layout: the swipe directions mirror, and so do the
+    // panes and every place set from the two below.
     in property <bool> rtl;
+    // The app's own words stand at the start edge, aligned by the window's
+    // direction and not by their first character (the look's section 7):
+    // a Text's `start` is the physical left in Slint, whatever the
+    // direction, so the start edge is named here. A machine string sets
+    // `left` instead, in both directions.
+    property <TextHorizontalAlignment> start-text: root.rtl ? TextHorizontalAlignment.right
+        : TextHorizontalAlignment.left;
+    // A row that holds one control at the start edge: `start` is the left
+    // in a Slint layout, which does not mirror.
+    property <LayoutAlignment> start-row: root.rtl ? LayoutAlignment.end : LayoutAlignment.start;
     // The system's animations are off: nothing animates.
     in property <bool> reduced-motion;
     // A focus request: Rust bumps the sequence once the rows it names are
@@ -6570,12 +6587,25 @@ export component AppWindow inherits Window {
     // contact's always, an identity's while its overflow is shown.
     property <bool> cards-bar-end: root.cards-page == CardsPage.contact
         || (root.cards-page == CardsPage.own-card && root.own-overflow-shown);
-    // The x of the shown pane's left edge, after the list and its 1px
-    // divider on a wide window: right to left an overflow menu opens there,
-    // under its button at the mirrored bar's left end (the panes
-    // themselves are not mirrored).
-    property <length> pane-left: root.safe-area-insets.left + root.list-width
-        + (root.narrow ? 0px : 1px);
+    // The x of the shown pane's left edge. Left to right it stands after
+    // the list and its 1px divider on a wide window; right to left the
+    // panes mirror (`panes`), the list and divider stand at the right, and
+    // the pane starts at the left inset. Right to left an overflow menu
+    // opens there, under its button at the mirrored bar's left end.
+    property <length> pane-left: root.rtl ? root.safe-area-insets.left
+        : root.safe-area-insets.left + root.list-width + (root.narrow ? 0px : 1px);
+    // Whether the panes stand mirrored: right to left with two panes shown.
+    // In a narrow window the one pane shown fills it, and the other, which
+    // the layout still sizes, is pushed past the window's right edge as
+    // left to right: mirrored, the list's pane would be pushed in from the
+    // left by the second pane's least width (tests/rtl_body.rs
+    // `the_panes_mirror_right_to_left_and_tab_goes_list_then_pane`, its
+    // phone case).
+    property <bool> panes-mirrored: root.rtl && !root.narrow;
+    // The x of the list pane's left edge: the left inset left to right,
+    // and right to left the window's right inset less the list's width.
+    property <length> list-left: root.rtl ? root.width - root.safe-area-insets.right - root.list-width
+        : root.safe-area-insets.left;
     // The bottom of the window an open virtual keyboard covers. Set only
     // by the platform's keyboard; in-out so a view test can stand in for
     // a keyboard, which the testing backend has none of.
@@ -7542,7 +7572,17 @@ export component AppWindow inherits Window {
         // but hold nothing a person must reach (Window.safe-area-insets).
         // Placed, so the window's size is not taken from it (the minimum
         // above says why).
-        panes := HorizontalLayout {
+        //
+        // A grid of one row, so the panes mirror right to left (the look's
+        // section 7, acceptance 27): the list at the start edge, the 1 px
+        // divider beside it, the second pane at the end edge. Declared in
+        // reading order, list first, which is the Tab order in both
+        // directions; each child's column follows the direction (a Slint
+        // layout does not mirror itself). The second panes -- Trust, Peers,
+        // a card page, the conversation -- each take the conversation's
+        // place, so they share one column. Tests: tests/rtl_body.rs
+        // `the_panes_mirror_right_to_left_and_tab_goes_list_then_pane`.
+        panes := GridLayout {
             // Hidden under Connect: a screen reader's walk would otherwise
             // reach Chats behind it.
             visible: !root.connect-shown && !root.id-transition.shown;
@@ -7554,11 +7594,22 @@ export component AppWindow inherits Window {
             padding-left: root.safe-area-insets.left;
             padding-right: root.safe-area-insets.right;
             padding-bottom: max(root.safe-area-insets.bottom, root.keyboard-overlap);
-            Rectangle {
+            list-pane := Rectangle {
+                row: 0;
+                col: root.panes-mirrored ? 2 : 0;
                 visible: (!root.narrow || root.list-shown) && !root.list-aside;
                 width: root.list-width;
+                // A grid's row is as tall as its tallest child's minimum,
+                // where a row of a horizontal layout gave each child its own:
+                // hidden, the list's minimum would stretch the pane beside it
+                // past the keyboard, or a card page past a short window's
+                // end (cards.rs
+                // `the_offer_scrolls_and_share_a_card_is_reached_in_a_short_pane_at_large_text`,
+                // `the_card_page_scrolls_to_its_last_line_at_a_phones_sizes`;
+                // both fail without this line, as run).
+                min-height: self.visible ? list-column.min-height : 0px;
                 background: root.narrow ? Palette.surface : Palette.surface-container;
-            VerticalLayout {
+            list-column := VerticalLayout {
                 // The top app bar (section 5): the title at the start, the
                 // app's options at the end (#304 F12), Trust among them by
                 // name. Trust is a settings action, apart from every
@@ -8137,12 +8188,16 @@ export component AppWindow inherits Window {
                 }
             }
             }
-            Rectangle {
+            pane-divider := Rectangle {
+                row: 0;
+                col: 1;
                 visible: !root.narrow;
                 width: root.narrow ? 0px : 1px;
                 background: Palette.outline;
             }
             if root.trust-page: VerticalLayout {
+                row: 0;
+                col: root.panes-mirrored ? 0 : 2;
                 visible: root.pane-shown;
                 padding: 12px;
                 spacing: 8px;
@@ -8489,6 +8544,8 @@ export component AppWindow inherits Window {
             // pass; a row menu or dialog takes it first. The scope takes no
             // focus of its own.
             if root.peers-page: FocusScope {
+                row: 0;
+                col: root.panes-mirrored ? 0 : 2;
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
                 key-pressed(event) => {
@@ -9377,7 +9434,9 @@ export component AppWindow inherits Window {
             // menu open on the page -- Escape answers first too
             // (`escape_on_a_card_page_is_its_back`,
             // `the_route_menu_closes_on_escape_with_focus_on_its_button`).
-            if root.cards-page != CardsPage.none: FocusScope {
+            if root.cards-page != CardsPage.none: cards-pane := FocusScope {
+                row: 0;
+                col: root.panes-mirrored ? 0 : 2;
                 visible: root.pane-shown;
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
@@ -9605,9 +9664,15 @@ export component AppWindow inherits Window {
                         // and where it came from, its conversations.
                         if root.cards-page == CardsPage.contact: VerticalLayout {
                             spacing: 12px;
+                            // The photo at the start edge and its lines beside
+                            // it. The photo is no stop and is read by nothing,
+                            // so it is declared on the side it stands, before
+                            // the lines left to right and after them right to
+                            // left (a Slint layout does not mirror); the lines
+                            // and their Remove photo are declared once.
                             HorizontalLayout {
                                 spacing: 16px;
-                                PhotoCircle {
+                                if !root.rtl: PhotoCircle {
                                     size: 96px;
                                     has-photo: root.contact-photo-shown;
                                     photo: root.contact-photo;
@@ -9619,6 +9684,7 @@ export component AppWindow inherits Window {
                                     spacing: 8px;
                                     horizontal-stretch: 1;
                                     if root.contact-photo-source != "": Text {
+                                        horizontal-alignment: root.start-text;
                                         text: root.contact-photo-source;
                                         wrap: word-wrap;
                                         min-height: self.preferred-height;
@@ -9629,7 +9695,7 @@ export component AppWindow inherits Window {
                                         accessible-label: Drawn.spoken(self.text);
                                     }
                                     if root.contact-has-photo: HorizontalLayout {
-                                        alignment: start;
+                                        alignment: root.start-row;
                                         ActionButton {
                                             text: root.remove-photo-label;
                                             target: 48px;
@@ -9641,8 +9707,16 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                 }
+                                if root.rtl: PhotoCircle {
+                                    size: 96px;
+                                    has-photo: root.contact-photo-shown;
+                                    photo: root.contact-photo;
+                                    letters: root.contact-letters;
+                                    hue: root.contact-hue;
+                                }
                             }
                             NameField {
+                                rtl: root.rtl;
                                 label: root.name-label;
                                 error: root.contact-name-error;
                                 value <=> root.contact-name-draft;
@@ -9656,6 +9730,7 @@ export component AppWindow inherits Window {
                             // (cards section 6.3): no line, and no room (tests/cards.rs
                             // `a_provenance_line_with_no_time_or_source_is_not_drawn`).
                             if root.contact-name-source != "": Text {
+                                horizontal-alignment: root.start-text;
                                 text: root.contact-name-source;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
@@ -9666,7 +9741,7 @@ export component AppWindow inherits Window {
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             HorizontalLayout {
-                                alignment: start;
+                                alignment: root.start-row;
                                 ActionButton {
                                     text: root.save-label;
                                     filled: true;
@@ -9677,6 +9752,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             Text {
+                                horizontal-alignment: root.start-text;
                                 text: root.routes-heading;
                                 font-size: Type.title-small;
                                 font-weight: 500;
@@ -9685,6 +9761,7 @@ export component AppWindow inherits Window {
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             if root.contact-trust-line != "": Text {
+                                horizontal-alignment: root.start-text;
                                 text: root.contact-trust-line;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
@@ -9697,6 +9774,7 @@ export component AppWindow inherits Window {
                             for route[i] in root.contact-routes: VerticalLayout {
                                 spacing: 4px;
                                 Text {
+                                    horizontal-alignment: root.start-text;
                                     text: route.title;
                                     font-size: Type.body-large;
                                     color: Palette.on-surface;
@@ -9712,6 +9790,7 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 if route.trust != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: route.trust;
                                     font-size: Type.body-medium;
                                     color: Palette.on-surface-variant;
@@ -9723,11 +9802,17 @@ export component AppWindow inherits Window {
                                 }
                                 // Open conversation, the row's one visible
                                 // button, and the menu button at the row's
-                                // end when the menu holds an item.
-                                HorizontalLayout {
-                                    spacing: 8px;
+                                // end when the menu holds an item: a grid, so
+                                // the places mirror right to left and Tab
+                                // stays Open, then the menu. Without the menu
+                                // Open's column is the first, so no empty
+                                // column is spaced.
+                                GridLayout {
+                                    spacing-horizontal: 8px;
                                     HorizontalLayout {
-                                        alignment: start;
+                                        row: 0;
+                                        col: root.rtl && route.menu ? 1 : 0;
+                                        alignment: root.start-row;
                                         ActionButton {
                                             text: root.open-conversation-label;
                                             detail: route.title;
@@ -9740,6 +9825,8 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     if route.menu: VerticalLayout {
+                                        row: 0;
+                                        col: root.rtl ? 0 : 1;
                                         alignment: center;
                                         IconButton {
                                             glyph: Glyph.more;
@@ -9795,6 +9882,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.peer-id-label;
                                     font-size: Type.body-small;
                                     font-weight: 700;
@@ -9802,8 +9890,14 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // A machine string: at the left and left to
+                                // right in both directions, every wrapped line
+                                // from the left (the look's section 7;
+                                // tests/rtl_body.rs
+                                // `machine_strings_stand_at_the_left_in_both_directions`).
                                 Text {
                                     text: route.peer;
+                                    horizontal-alignment: left;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
                                     wrap: char-wrap;
@@ -9813,6 +9907,7 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 if route.fingerprint != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.fingerprint-label;
                                     font-size: Type.body-small;
                                     font-weight: 700;
@@ -9820,8 +9915,10 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // A machine string, as the PeerId above.
                                 if route.fingerprint != "": Text {
                                     text: route.fingerprint;
+                                    horizontal-alignment: left;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
                                     wrap: char-wrap;
@@ -9831,6 +9928,7 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 for line in route.sharing: Text {
+                                    horizontal-alignment: root.start-text;
                                     text: line;
                                     wrap: word-wrap;
                                     min-height: self.preferred-height;
@@ -9842,6 +9940,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             if root.contact-shares-note != "": Text {
+                                horizontal-alignment: root.start-text;
                                 text: root.contact-shares-note;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
@@ -9880,7 +9979,7 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 spacing: 8px;
                                 HorizontalLayout {
-                                    alignment: start;
+                                    alignment: root.start-row;
                                     Rectangle {
                                         width: 96px;
                                         height: 96px;
@@ -9904,7 +10003,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 if root.own-photo-choosable: HorizontalLayout {
-                                    alignment: start;
+                                    alignment: root.start-row;
                                     ActionButton {
                                         text: root.add-form.has-photo ? root.change-photo-label : root.add-photo-label;
                                         text-button: true;
@@ -9919,7 +10018,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 if root.add-form.has-photo: HorizontalLayout {
-                                    alignment: start;
+                                    alignment: root.start-row;
                                     ActionButton {
                                         text: root.remove-photo-label;
                                         text-button: true;
@@ -9934,6 +10033,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 if root.add-form.photo-unusable != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.add-form.photo-unusable;
                                     wrap: word-wrap;
                                     min-height: self.preferred-height;
@@ -9945,6 +10045,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             NameField {
+                                rtl: root.rtl;
                                 label: root.name-label;
                                 error: root.add-form.name-error;
                                 value <=> root.add-name;
@@ -9956,6 +10057,7 @@ export component AppWindow inherits Window {
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             NameField {
+                                rtl: root.rtl;
                                 label: root.surname-label;
                                 error: root.add-form.surname-error;
                                 value <=> root.add-surname;
@@ -9985,7 +10087,7 @@ export component AppWindow inherits Window {
                                 focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.add-form.create-shown: HorizontalLayout {
-                                alignment: start;
+                                alignment: root.start-row;
                                 CreateButton {
                                     text: root.add-form.create-label;
                                     name: root.add-form.create-name;
@@ -10008,10 +10110,16 @@ export component AppWindow inherits Window {
                                 focus-wanted: root.focus-target == "add-in-place";
                                 focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
+                            // Try again and its progress beside it, at the
+                            // start edge: the grid mirrors their places right
+                            // to left, the button still first in Tab.
                             if root.add-form.try-again != "": HorizontalLayout {
-                                alignment: start;
-                                spacing: 8px;
+                                alignment: root.start-row;
+                                GridLayout {
+                                spacing-horizontal: 8px;
                                 ActionButton {
+                                    row: 0;
+                                    col: root.rtl && root.add-form.try-progress ? 1 : 0;
                                     text: root.add-form.try-again;
                                     detail: root.add-form.in-place;
                                     text-button: true;
@@ -10024,11 +10132,14 @@ export component AppWindow inherits Window {
                                     focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 if root.add-form.try-progress: VerticalLayout {
+                                    row: 0;
+                                    col: root.rtl ? 0 : 1;
                                     alignment: center;
                                     ProgressRing {
                                         size: 20px;
                                         reduced-motion: root.reduced-motion;
                                     }
+                                }
                                 }
                             }
                         }
@@ -10065,7 +10176,7 @@ export component AppWindow inherits Window {
                             if root.page-key-missing == "": VerticalLayout {
                                 spacing: 8px;
                                 HorizontalLayout {
-                                    alignment: start;
+                                    alignment: root.start-row;
                                     Rectangle {
                                         width: 96px;
                                         height: 96px;
@@ -10099,6 +10210,7 @@ export component AppWindow inherits Window {
                                     // No picker in this build: where a photo is
                                     // chosen instead.
                                     if !root.own-photo-choosable: Text {
+                                        horizontal-alignment: root.start-text;
                                         text: root.own-photo-note;
                                         wrap: word-wrap;
                                         min-height: self.preferred-height;
@@ -10108,7 +10220,7 @@ export component AppWindow inherits Window {
                                         accessible-label: Drawn.spoken(self.text);
                                     }
                                     if root.own-photo-choosable: HorizontalLayout {
-                                        alignment: start;
+                                        alignment: root.start-row;
                                         ActionButton {
                                             text: root.own-edit-has-photo ? root.change-photo-label : root.add-photo-label;
                                             text-button: true;
@@ -10124,7 +10236,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     if root.own-edit-has-photo: HorizontalLayout {
-                                        alignment: start;
+                                        alignment: root.start-row;
                                         ActionButton {
                                             text: root.remove-photo-label;
                                             text-button: true;
@@ -10142,6 +10254,7 @@ export component AppWindow inherits Window {
                                     // Read after the circle; not a stop of its
                                     // own (design 5.2).
                                     if root.own-photo-unusable != "": Text {
+                                        horizontal-alignment: root.start-text;
                                         text: root.own-photo-unusable;
                                         wrap: word-wrap;
                                         min-height: self.preferred-height;
@@ -10153,6 +10266,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             if root.page-key-missing == "": NameField {
+                                rtl: root.rtl;
                                 label: root.name-label;
                                 error: root.own-given-error;
                                 value <=> root.own-given;
@@ -10164,6 +10278,7 @@ export component AppWindow inherits Window {
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             if root.page-key-missing == "": NameField {
+                                rtl: root.rtl;
                                 label: root.surname-label;
                                 error: root.own-surname-error;
                                 value <=> root.own-surname;
@@ -10183,6 +10298,7 @@ export component AppWindow inherits Window {
                                 || root.page-needs-on != "" || root.page-no-default != "": VerticalLayout {
                                 spacing: 4px;
                                 if root.page-is-default != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.page-is-default;
                                     wrap: word-wrap;
                                     min-width: 0px;
@@ -10193,6 +10309,7 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 if root.page-default-help != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.page-default-help;
                                     wrap: word-wrap;
                                     min-width: 0px;
@@ -10203,6 +10320,7 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 if root.page-remove-default != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.page-remove-default;
                                     wrap: word-wrap;
                                     min-width: 0px;
@@ -10213,6 +10331,7 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 if root.page-needs-on != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.page-needs-on;
                                     wrap: word-wrap;
                                     min-width: 0px;
@@ -10223,6 +10342,7 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 if root.page-no-default != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.page-no-default;
                                     wrap: word-wrap;
                                     min-width: 0px;
@@ -10234,6 +10354,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             if root.page-key-missing == "": Text {
+                                horizontal-alignment: root.start-text;
                                 text: root.own-shared-note;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
@@ -10260,7 +10381,7 @@ export component AppWindow inherits Window {
                             // refused by Rust (`save_own`), so a second one
                             // writes nothing.
                             if root.page-key-missing == "": HorizontalLayout {
-                                alignment: start;
+                                alignment: root.start-row;
                                 CreateButton {
                                     text: root.save-label;
                                     name: root.own-saving ? root.own-saving-label : "";
@@ -10280,6 +10401,7 @@ export component AppWindow inherits Window {
                             if !root.own-key-problem && root.page-key-missing == "": VerticalLayout {
                                 spacing: FocusMode.ring-reach;
                                 Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.fingerprint-label;
                                     font-size: Type.body-small;
                                     font-weight: 700;
@@ -10287,11 +10409,14 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // A machine string, as a contact's PeerId: at
+                                // the left in both directions, so not set
+                                // by the window's direction.
                                 FocusLine {
                                     text: root.own-fingerprint;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
-                                    rtl: root.rtl;
+                                    rtl: false;
                                     focus-key: "own-key-fingerprint";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-key-fingerprint";
@@ -10321,9 +10446,13 @@ export component AppWindow inherits Window {
                             // would be a new identity (ADR-0067 decision 5).
                             if root.own-key-problem && root.page-key-missing == "": VerticalLayout {
                                 spacing: 8px;
+                                // The icon at the start edge, the title beside
+                                // it. The icon is no stop and is read by
+                                // nothing, so it is declared on the side it
+                                // stands (as the contact's photo).
                                 HorizontalLayout {
                                     spacing: 8px;
-                                    VerticalLayout {
+                                    if !root.rtl: VerticalLayout {
                                         alignment: start;
                                         GlyphIcon {
                                             glyph: Glyph.error;
@@ -10332,6 +10461,7 @@ export component AppWindow inherits Window {
                                         }
                                     }
                                     Text {
+                                        horizontal-alignment: root.start-text;
                                         horizontal-stretch: 1;
                                         text: root.own-key-title;
                                         font-size: Type.title-small;
@@ -10342,8 +10472,17 @@ export component AppWindow inherits Window {
                                         accessible-role: text;
                                         accessible-label: Drawn.spoken(self.text);
                                     }
+                                    if root.rtl: VerticalLayout {
+                                        alignment: start;
+                                        GlyphIcon {
+                                            glyph: Glyph.error;
+                                            ink: Palette.error;
+                                            accessible-role: none;
+                                        }
+                                    }
                                 }
                                 Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.own-key-reason;
                                     font-size: Type.body-medium;
                                     wrap: word-wrap;
@@ -10363,6 +10502,7 @@ export component AppWindow inherits Window {
                                     focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                                 }
                                 Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.own-key-cannot-share;
                                     font-size: Type.body-medium;
                                     wrap: word-wrap;
@@ -10372,6 +10512,7 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 if root.own-key-no-new-key != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.own-key-no-new-key;
                                     font-size: Type.body-medium;
                                     wrap: word-wrap;
@@ -10395,6 +10536,7 @@ export component AppWindow inherits Window {
                                         focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                     if !line.stop && !line.focus-only: Text {
+                                        horizontal-alignment: root.start-text;
                                         text: line.text;
                                         font-size: Type.body-medium;
                                         wrap: word-wrap;
@@ -10413,9 +10555,15 @@ export component AppWindow inherits Window {
                                 // stands in place of every action (section 5.3).
                                 if (root.own-key-try-shown || root.own-key-replace != "")
                                     && root.own-key-progress == "": HorizontalLayout {
-                                    alignment: start;
-                                    spacing: 8px;
+                                    alignment: root.start-row;
+                                    // Try again then Replace, in Tab and from
+                                    // the start edge: the columns mirror right
+                                    // to left and close up when one is absent.
+                                    GridLayout {
+                                    spacing-horizontal: 8px;
                                     if root.own-key-try-shown: ActionButton {
+                                        row: 0;
+                                        col: root.rtl && root.own-key-replace != "" ? 1 : 0;
                                         text: root.own-key-try-label;
                                         tonal: true;
                                         target: 48px;
@@ -10426,6 +10574,8 @@ export component AppWindow inherits Window {
                                         focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
                                     if root.own-key-replace != "": ActionButton {
+                                        row: 0;
+                                        col: root.rtl || !root.own-key-try-shown ? 0 : 1;
                                         text: root.own-key-replace;
                                         tonal: !root.own-key-replace-text;
                                         text-button: root.own-key-replace-text;
@@ -10437,6 +10587,7 @@ export component AppWindow inherits Window {
                                         pressed => { root.own-key-replace-pressed(); }
                                         focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                     }
+                                    }
                                 }
                                 // Where Replace would stand: under Try again's
                                 // row where the kind keeps one, else after
@@ -10444,6 +10595,7 @@ export component AppWindow inherits Window {
                                 // to the page's next control
                                 // (`a_nameless_card_reads_that_a_saved_name_brings_replace`).
                                 if root.own-key-needs-name != "": Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.own-key-needs-name;
                                     font-size: Type.body-medium;
                                     wrap: word-wrap;
@@ -10453,10 +10605,13 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // The ring at the start edge and the line
+                                // beside it: the ring, no stop, declared on
+                                // the side it stands, the line once (as the
+                                // key's title above).
                                 if root.own-key-progress != "": HorizontalLayout {
-                                    alignment: start;
                                     spacing: 8px;
-                                    VerticalLayout {
+                                    if !root.rtl: VerticalLayout {
                                         alignment: center;
                                         ProgressRing {
                                             size: 24px;
@@ -10472,6 +10627,13 @@ export component AppWindow inherits Window {
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "own-key-progress";
                                         focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                                    }
+                                    if root.rtl: VerticalLayout {
+                                        alignment: center;
+                                        ProgressRing {
+                                            size: 24px;
+                                            reduced-motion: root.reduced-motion;
+                                        }
                                     }
                                 }
                                 if root.own-key-failure != "": FocusLine {
@@ -10525,6 +10687,7 @@ export component AppWindow inherits Window {
                             if root.own-share-title != "" && root.page-key-missing == "": VerticalLayout {
                                 spacing: FocusMode.ring-reach;
                                 Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.own-share-title;
                                     font-size: Type.title-small;
                                     font-weight: 700;
@@ -10536,7 +10699,7 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                                 for row[i] in root.own-share-rows: HorizontalLayout {
-                                    alignment: start;
+                                    alignment: root.start-row;
                                     ActionButton {
                                         text: row;
                                         text-button: true;
@@ -10557,7 +10720,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 HorizontalLayout {
-                                    alignment: start;
+                                    alignment: root.start-row;
                                     ActionButton {
                                         text: root.own-share-done;
                                         tonal: true;
@@ -10574,6 +10737,7 @@ export component AppWindow inherits Window {
                             if root.own-peer != "" && root.page-key-missing == "": VerticalLayout {
                                 spacing: FocusMode.ring-reach;
                                 Text {
+                                    horizontal-alignment: root.start-text;
                                     text: root.peer-id-label;
                                     font-size: Type.body-small;
                                     font-weight: 700;
@@ -10581,8 +10745,10 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // A machine string, as a contact's PeerId.
                                 Text {
                                     text: root.own-peer;
+                                    horizontal-alignment: left;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
                                     wrap: char-wrap;
@@ -10607,7 +10773,7 @@ export component AppWindow inherits Window {
                                     focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 HorizontalLayout {
-                                    alignment: start;
+                                    alignment: root.start-row;
                                     ActionButton {
                                         text: root.page-copy;
                                         name: root.page-copy-name;
@@ -10710,7 +10876,9 @@ export component AppWindow inherits Window {
             // cell (design/2026-11-04-long-message.md section 5.1): on a
             // narrow window the pane is the app, on a wide one the list
             // stays beside it.
-            if !root.trust-page && !root.peers-page && root.cards-page == CardsPage.none: GridLayout {
+            if !root.trust-page && !root.peers-page && root.cards-page == CardsPage.none: conversation-pane := GridLayout {
+                row: 0;
+                col: root.panes-mirrored ? 0 : 2;
                 visible: root.pane-shown;
                 VerticalLayout {
                 row: 0;
@@ -12862,10 +13030,11 @@ export component AppWindow inherits Window {
             }
         }
         // The app's options (#304 F12), under their button at the Chats bar's
-        // end: the list pane's, which starts after the left inset.
+        // end: the list pane's end, its left end right to left, where the
+        // list stands at the window's right (`list-left`).
         if root.chats-menu-open: Rectangle {
-            x: root.rtl ? root.safe-area-insets.left + 8px
-                : root.safe-area-insets.left + root.list-width - self.width - 8px;
+            x: root.rtl ? root.list-left + 8px
+                : root.list-left + root.list-width - self.width - 8px;
             y: root.safe-area-insets.top + chats-bar.controls-bottom;
             width: max(200px, chats-menu-items.preferred-width);
             height: chats-menu-items.preferred-height;
@@ -13341,7 +13510,9 @@ export component AppWindow inherits Window {
             view: root.id-switcher;
             narrow: root.narrow;
             rtl: root.rtl;
-            anchor-x: root.safe-area-insets.left + 8px;
+            // The list pane's start, where the switch is: its right end
+            // right to left (the switcher places itself from its start).
+            anchor-x: root.rtl ? root.list-left + root.list-width - 8px : root.list-left + 8px;
             anchor-y: root.safe-area-insets.top + chats-bar.controls-bottom;
             asked: root.id-switcher-focus;
             asked-seq: root.id-switcher-focus-seq;
@@ -14523,11 +14694,16 @@ export component AppWindow inherits Window {
                             font-size: Type.body-small;
                             font-weight: 700;
                             color: Palette.on-surface-variant;
+                            horizontal-alignment: root.start-text;
                             accessible-role: text;
                             accessible-label: Drawn.spoken(self.text);
                         }
+                        // The conversation's PeerId or ChannelId, a
+                        // machine string: at the left in both directions,
+                        // its label at the start edge above it.
                         Text {
                             text: root.header-id;
+                            horizontal-alignment: left;
                             font-family: root.code-font;
                             font-size: Type.body-medium;
                             wrap: char-wrap;
