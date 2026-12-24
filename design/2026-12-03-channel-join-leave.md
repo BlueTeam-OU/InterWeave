@@ -881,7 +881,9 @@ TalkBack does not reach the app yet (identities §11), so the TalkBack
 checks of these rows are blocked until it does. That is a
 precondition, not a pass.
 
-No gesture is added. The swipe Hide on a row is unchanged, and Leave is
+No gesture is added. The swipe Hide on a row is the swipe note's
+(§10), except that a joined or configured channel's row offers none
+(§5.3), and Leave is
 never a swipe: a gesture that ends the posts is one accidental move
 from an act the person cannot undo.
 

@@ -973,6 +973,10 @@ snackbar Undo; right = nothing."
   unkept inbound message (kind A) or an accepted outbound one (kind D).
   If any row is unread, kept or pending, the row does not move either
   way. A right swipe never moves the row.
+- **A joined or configured channel is never offered**, read posts or
+  not: channel-join-leave §5.3's rule (2026-12-13) narrows this one,
+  and its reasons are there. The ruling above is unchanged for every
+  other row.
 - **Gesture** as §4: the same slop, angle rule, threshold, fling, haptic
   tick and edge-inset rule. The revealed label reads "Hide", beside
   Dismiss's icon.
@@ -1146,7 +1150,9 @@ passed.
     - a drag right does not move it.
 
     A conversation holding an unread, kept or pending message moves in
-    neither direction. Its screen's "Hide conversation" control does
+    neither direction, and so does a joined or configured channel's
+    row, whatever its posts (§10; channel-join-leave acceptance 2b
+    checks it). Its screen's "Hide conversation" control does
     the same as the swipe and is shown only when the swipe is offered.
 
     With TalkBack on (under the precondition above), "Conversation
