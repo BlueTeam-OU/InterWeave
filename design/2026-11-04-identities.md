@@ -3092,12 +3092,12 @@ are on `main` (§1), so no case waits on one.
     replacing: the replacement finishes as in the step-2 run, with
     `KeyReplacedTrustNotCarried` under `KeyReplaced` (identity-key §5.4,
     "Where the trusted set did not follow"), and the new identity's
-    Trust page shows the same peers as in the step-2 run. The variant
-    fails where `KeyReplacedTrustNotCarried` does not show. It also
-    fails by the step-2 run's rules: where the press after the restart
-    ends in `KeyReplaceUnfinished` again, where step 5 stops after the
-    old identity's rows are deleted, or where the new identity's Trust
-    page shows a peer that the Trust page did not show in the step-2
+    Trust page shows as trusted the same peers as in the step-2 run,
+    no fewer and no other. The variant fails wherever any of this is
+    not seen. Where the press after the restart ends in
+    `KeyReplaceUnfinished` again, or step 5 stops after the old
+    identity's rows are deleted, what the client shows also goes to
+    architect-cto with the step that did not finish, as in the step-2
     run.
     The step-2 run, its variant and the further run below are desktop
     only, as identity-key acceptance 47 is, and each takes the endpoint
