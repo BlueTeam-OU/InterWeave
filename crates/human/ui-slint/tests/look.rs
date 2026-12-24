@@ -922,8 +922,9 @@ fn a_waiting_messages_age_wakes_the_root_when_it_next_reads_otherwise() {
 /// mirrors -- Back at the line's start on the right, More options at its
 /// end on the left -- and the menu opens under More; Tab goes Back, the
 /// name, More options in either direction (the cards bar's rule, #898
-/// review r1 F3). On a wide window there is no Back, and the pane starts
-/// after the list, which is not mirrored: the menu opens over the pane,
+/// review r1 F3). On a wide window there is no Back, and the pane stands
+/// beside the list, after it left to right and before it right to left
+/// (the panes mirror, acceptance 27): the menu opens over the pane,
 /// never over the list. Mutations: Back and More declared in the
 /// mirrored order right to left; the menu at the window's left edge; the
 /// menu at its old `y` of 56 px below the safe area, over More's lower
@@ -988,9 +989,18 @@ fn the_conversation_bar_and_its_menu_mirror_right_to_left() {
 
             press(&view, text(UiText::MoreOptions));
             let menu = edges(text(UiText::Details));
-            let pane_left = if narrow { 0.0 } else { 280.0 + 1.0 };
+            // The pane's edges: the list and its 1 px divider at the left
+            // left to right, at the right right to left.
+            let (pane_left, pane_right) = match (narrow, rtl) {
+                (true, _) => (0.0, width),
+                (false, false) => (280.0 + 1.0, width),
+                (false, true) => (0.0, width - 280.0 - 1.0),
+            };
             assert!(
-                menu.left <= more.left && menu.right >= more.right && menu.left >= pane_left,
+                menu.left <= more.left
+                    && menu.right >= more.right
+                    && menu.left >= pane_left
+                    && menu.right <= pane_right,
                 "{how}: the menu under More, over the pane: menu {}..{}, More {}..{}",
                 menu.left,
                 menu.right,

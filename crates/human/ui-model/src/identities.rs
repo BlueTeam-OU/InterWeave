@@ -1015,6 +1015,10 @@ struct ChangeState {
     /// The snackbar of an identity's change -- how a Remove ended, or an
     /// identity that left -- while it is up, by its snackbar id.
     snackbar: Option<(u64, Said)>,
+    /// The identity's page that snackbar was shown on, `None` where it
+    /// was shown on no identity's page: it closes once that page is left
+    /// (cards §6.2; [`Identities::keep_change_snackbar_on_its_page`]).
+    snackbar_page: Option<IdentityKey>,
     /// What the held lists dropped, until a Remove's end or a leaving by
     /// the rule asks: at most [`IDENTITY_CAP`], the oldest dropped first.
     departed: Vec<Departed>,
@@ -1314,8 +1318,10 @@ impl Identities {
         }) {
             self.withdraw_undo();
         }
-        // A page the list closed, or a front it changed, leaves the line.
+        // A page the list closed, or a front it changed, leaves the line,
+        // and the change's snackbar shown on it.
         self.keep_refused_on_its_page();
+        self.keep_change_snackbar_on_its_page();
         Ok(change)
     }
 
@@ -1468,6 +1474,7 @@ impl Identities {
     pub fn act(&mut self, intent: IdentityIntent, unsaved_edit: bool) -> FrontOutcome {
         let outcome = self.act_now(intent, unsaved_edit);
         self.keep_refused_on_its_page();
+        self.keep_change_snackbar_on_its_page();
         outcome
     }
 
@@ -2287,6 +2294,7 @@ impl Identities {
             }
             (Landing::Rule, false) => None,
         };
+        let shows_snackbar = snackbar.is_some();
         if let Some(said) = snackbar {
             self.show_change(said);
         }
@@ -2314,7 +2322,14 @@ impl Identities {
             self.change.focus_from = Some(gone.key);
             self.ask_focus(IdentityFocus::RowIfOnLeft);
         }
+        // The landing's snackbar is shown where it lands, not on the page
+        // it was shown from before the person was moved
+        // (`a_remove_done_on_its_page_still_says_so_where_it_lands`).
+        if shows_snackbar {
+            self.change.snackbar_page = self.shown_page().cloned();
+        }
         self.keep_refused_on_its_page();
+        self.keep_change_snackbar_on_its_page();
     }
 
     /// The card page shown, as far as this model knows it: the page
@@ -2341,6 +2356,29 @@ impl Identities {
         self.change
             .replace_refused
             .take_if(|(k, _)| shown.as_ref() != Some(k));
+    }
+
+    /// A change's snackbar shown on an identity's page lives while the
+    /// person stays on it, and closes once they leave its page (cards
+    /// §6.2): dropped with the Undo it offers once another page shows, or
+    /// none, after every act, a held list told, and an identity's leaving
+    /// (`leaving_the_page_closes_its_change_snackbar_and_its_undo`). Not
+    /// as an Undo gone ([`Self::undo_went`]): the way of leaving asks its
+    /// own focus, and that decides (cards §5.2, "When a snackbar goes
+    /// while its Undo has focus"). One shown on no identity's page is
+    /// not this rule's. A change still running when the page is left is
+    /// not stopped: its end's snackbar is shown where the person then is
+    /// ([`Self::show_change`]).
+    fn keep_change_snackbar_on_its_page(&mut self) {
+        let Some(page) = self.change.snackbar_page.as_ref() else {
+            return;
+        };
+        if self.shown_page() == Some(page) {
+            return;
+        }
+        self.change.snackbar_page = None;
+        self.change.snackbar = None;
+        self.change.undo = None;
     }
 
     /// Where a replacement of `key` stands, as last told; `None` for
@@ -2817,6 +2855,8 @@ impl Identities {
         self.change.replace_refused = None;
         self.change.replace_page = Some(new.clone());
         self.ask_focus(IdentityFocus::KeyReplaced);
+        // The new identity's page took the old one's place.
+        self.keep_change_snackbar_on_its_page();
     }
 
     /// The name `key` is shown by now, as held and not isolated, for a
@@ -2948,7 +2988,9 @@ impl Identities {
     /// A change's snackbar: it replaces whatever snackbar is up. An Undo
     /// it replaces went ([`Self::undo_went`]); a change's end also asks
     /// [`IdentityFocus::ChangeEnded`], which knows whether the new
-    /// snackbar has an Undo, and that request decides.
+    /// snackbar has an Undo, and that request decides. It is the page's
+    /// shown now, if any, and closes when that page is left
+    /// ([`Self::keep_change_snackbar_on_its_page`]).
     fn show_change(&mut self, said: Said) {
         if self.change_undo().is_some() {
             self.undo_gone();
@@ -2958,6 +3000,7 @@ impl Identities {
         self.confirm = None;
         self.change.undo = None;
         self.change.snackbar = Some((self.snackbar_seq, said));
+        self.change.snackbar_page = self.shown_page().cloned();
     }
 
     /// The snackbar of how a Remove or a change of an identity ended, or
