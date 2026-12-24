@@ -1844,7 +1844,10 @@ where focus lands — with its dialog changed for ADR-0067:
     record, they wait for a later list. If it registers the new
     identity, the rule takes them at the next list that answers, as
     above. If it discards the record, the old identity is one that no
-    record names, and the rule takes its rows as any identity's.
+    record names, and the next list that answers without its id treats
+    it as it treats any identity: it takes its rows where its key path
+    holds no key file, and un-holds it where its key file is kept
+    (below, "Once no record names it").
     While its rows wait, the old identity is shown from its rows as it
     was shown before the list lacked its id: it stays in Your
     identities and the switcher, and its page shows what identity-key
@@ -1865,6 +1868,41 @@ where focus lands — with its dialog changed for ADR-0067:
     identity in this wait takes no action on it or chooses Replace;
     falsified if,
     in a test, a person reports it as stuck or as a fault.
+    **Once no record names it** (ADR-0061 decision 7, A 2026-12-24;
+    architect-cto's REPLY 01a2a6df-82b3): a replaces record ends by a
+    discard (identity-key §5.3, the `refused` answer) or in the new
+    identity's Remove (identity-key §5.3, "The new identity's key is
+    missing", or Remove chosen on the new identity while the
+    replacement is unfinished). If the device then lists no endpoint
+    for the old identity and its key file is kept, the old identity is
+    one that no record names. The next list that answers without its id
+    un-holds it, as "Kept rows are not a held identity" says above: it
+    leaves Your identities, the switcher and the switch, its rows kept;
+    there is a snackbar only if it was in front, and the landing and
+    focus are as given above for an identity that leaves. Until that
+    list, its page shows what identity-key §5.3 shows: after a
+    discard, `KeyReplaceFailed` with Replace; after the new identity's
+    Remove, its key's state with Replace. Both are true until that
+    list. A Replace confirmed before that list writes a record that
+    names the old identity again, and the old identity then stays held
+    as above. After that list, the advice in `KeyReplaceFailed` and
+    `KeyReplaceNewKeyMissing` to replace this identity again cannot be
+    followed, since the identity is no longer listed. That is the
+    case of every identity whose endpoint something other than this
+    client took out of the configuration, and only that case leads
+    here, since the old identity is unlisted. Its conversations come
+    back if its endpoint is configured again. This design adds no
+    state, no list moment and no words for this case. **Evidence**:
+    consistency with every other identity that is not listed (Nielsen's
+    heuristic 4, consistency and standards); the strings stay as
+    written, since they are true where the list holds the old
+    identity's id, the case for which they were written. **Not
+    chosen**: a line on the old identity's page saying that it will
+    leave. The line would announce a moment that the person cannot
+    see coming, and the only way to keep the identity is Replace, which
+    the page already offers. **Hypothesis**: a person who meets this
+    case does not report the conversations as lost; falsified if, in a
+    test, a person who sees the identity leave reports it that way.
 
 **Turn off this identity** (the first identity) stands as cards §5.2
 says. One addition: its trust stays. Turned off, it admits nothing
@@ -2996,7 +3034,13 @@ are on `main` (§1), so no case waits on one.
     `KeyReplaceUnfinished` with Finish replacing, and Finish replacing
     completes, the old identity then leaving the list as any finished
     replacement leaves it (§7, "Kept rows are not a held identity",
-    its exception for either identity a replaces record names). This
+    its exception for either identity a replaces record names). In
+    the same set-up, with the new identity's key file deleted
+    (`KeyReplaceNewKeyMissing` on the old identity's page), Open {new}
+    and Remove the new identity, then open Your identities (a list
+    that answers): the old identity is no longer listed there, in the
+    switcher or in the switch, and its rows are still in the store
+    (§7, "Once no record names it"). This
     run needs no configuring again, so it is not blocked as the step
     above is. A test is owed beside
     `an_identity_whose_key_file_is_there_keeps_its_rows` that holds

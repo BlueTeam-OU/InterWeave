@@ -834,7 +834,11 @@ already knows**:
     deletes the record together with the new identity's rows. The
     old identity then stands as before, with `KeyReplaceFailed` under
     its actions for this session and Replace offered again; the next
-    Replace opens §5.2's dialog and makes a new key. Emptying the key
+    Replace opens §5.2's dialog and makes a new key. That holds where
+    the list holds the old identity's id. Where the list lacks it and
+    its key file is kept, the old identity stands this way only until
+    the next list that answers without its id, which un-holds it
+    (identities §7, "Once no record names it"). Emptying the key
     path fails in the same ways as Remove's does (ADR-0063 decision 2,
     §5.3 step 5): an entry this user cannot remove, a read-only or busy
     file system, an I/O error, a platform key that cannot be
@@ -1167,7 +1171,10 @@ already knows**:
   identity has already become the default in step 4, another identity
   is made the default first, as for every default); the record goes
   in that Remove's transaction, and the old identity's page then shows
-  this state's block with Replace again. The key is checked whenever
+  this state's block with Replace again; where the list lacks the old
+  identity's id and its key file is kept, it does so only until the
+  next list that answers without that id (identities §7, "Once no
+  record names it"). The key is checked whenever
   the old or the new identity's page is shown and before Finish
   replacing runs; a key that goes missing while the page is open
   shows this case at the next showing, and Finish replacing pressed
