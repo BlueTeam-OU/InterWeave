@@ -646,7 +646,7 @@ From the top:
   other motion belongs to the note that specifies it, with its own
   reduced-motion rule there (the swipe's in
   `design/2026-10-16-message-swipe.md` §7, the wait mark's in
-  `design/2026-10-22-add-a-peer.md` §3 and §5.3, the reader's arrival
+  `design/2026-10-22-add-a-peer.md` §5.1 and §5.3, the reader's arrival
   in `design/2026-11-04-long-message.md` §9). "Remove animations" is the
   setting that the swipe note's Reduced motion bullet names (the
   system's animator duration scale at 0). Under it:
@@ -686,7 +686,10 @@ From the top:
   On the Linux desktop the target is the same, under the desktop's own
   setting (for example, GNOME's `enable-animations` off). Today no
   such setting is read there: Slint's winit backend reads one only on
-  Windows, and the desktop shell tells the views that motion is on
+  Windows (ux-designer's reading of i-slint-backend-winit 1.19.1, in
+  which the motion preference is set only from `windows_settings.rs`,
+  on Windows, and
+  rust-ui-dev-01's; not measured), and the desktop shell tells the views that motion is on
   (`crates/human/ui-slint/src/gesture.rs`, the desktop's settings). So
   on Linux no motion is reduced, neither the focus scroll nor any
   other. This gap is the limit that the plan already carries (desktop
@@ -1136,10 +1139,13 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     run, the person turns the setting on in Settings while the app is
     in the background, then comes back to the app: the focus scroll is
     instant at the first focus move. The same holds for the soft
-    keyboard: with the setting on, a tap on a text field that the
-    keyboard opens over (one low on a page that scrolls, named in the
-    run's record) shows the field above the keyboard with no frame in
-    between.
+    keyboard, with the hardware keyboard disconnected (Android shows
+    no soft keyboard while one is connected, unless "Use on-screen
+    keyboard" is on): with the setting on, a tap on a text field that
+    the keyboard opens over (one low on a page that scrolls, named in
+    the run's record) shows the field above the keyboard with no frame
+    in between; with the setting off, the same tap shows frames in
+    between, as this step's control.
     On the phone: not run, because 1.19.1 has not yet run on any phone.
     On the desktop: blocked (not failed) until the shell reads a
     reduced-motion setting (§7, Motion).
