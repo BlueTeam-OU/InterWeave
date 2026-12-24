@@ -258,12 +258,13 @@ time of the Join until a post arrives.
 **Where a channel's row stands in the list** (rust-ui-dev-02's U2;
 STATE.md, A 2026-12-05: the stored join carries `joined_at`, the time
 of the person's own Join). Chats orders its rows by a time, the most
-recent first. A channel's time is the later of its last post's time
-and its stored join's `joined_at`. So a channel just joined stands at
-the top, and stays there after a restart, until other rows have
-something newer. A channel joined again with older unread posts still
-held stands at the time of the new Join, not at the time of its old
-posts: the Join is what the person just did. A channel of the
+recent first. A channel's time is the later of two times: the time of
+the newest of its posts that the client holds, and its stored join's
+`joined_at`. So a channel just joined stands at the top, and stays
+there after a restart, until other rows have something newer. A
+channel joined again with older unread posts still held stands at the
+time of the new Join, not at the time of its old posts: the Join is
+what the person just did. A channel of the
 first identity's `channels.desired` that a stored join also names takes
 that join's time. A channel of the configuration with no stored join
 has no join time. Before its first post it stands after every row that
@@ -271,10 +272,11 @@ has a time, and such channels are ordered by ChannelId, byte by byte,
 so that each start lists them in the same order. The client's start
 gives them no time: a time taken at each start would move them to the
 top at every start, for no act of the person's. From its first post,
-such a channel has the time of its last post, as any channel does, and
-stands among the timed rows: a post that has just arrived puts it at
-the top. A post that is read and not kept still gives the channel its
-time while the client holds the post: until the client is restarted,
+such a channel has the time of the newest of its posts that the client
+holds, as any channel does, and stands among the timed rows: a post
+that has just arrived puts it at the top. A post that is read and not
+kept still gives the channel its time while the client holds the
+post: until the client is restarted,
 or until the session's bound drops the post (start-window §7.1). Once
 the client holds no post of the channel, no post gives the channel a
 time. A joined channel then stands at its `joined_at` again, and a
