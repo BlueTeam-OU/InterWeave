@@ -4470,6 +4470,37 @@ the `deny.toml` edits land in batch 4 citing this paragraph. ADR-0054
 reads accepted on the owner's arming of the pull request that lands this
 record.**
 
+A 2026-12-24 to (14), the Slint bump: the graph the owner ruled on
+moved from Slint 1.18.1 to 1.19.1 on the owner's word of 2026-12-22
+("bump slint"), built by rust-ui-dev (j449, 3f051a17e on #968, the pull
+request that lands this paragraph), the six exact pins together. The
+four choices of 2026-10-04 stand on the new graph, none re-decided. The
+backend is still winit with `renderer-software` and the accessibility
+adapter: `Cargo.toml`'s Slint features are the ones it had, but for the
+compiler's `std` feature, which 1.19.1 gates its modules behind. No
+licence term is new: `deny.toml`'s licence table is untouched (its diff
+read, which changes the advisory ignores' comments and reasons only),
+and `cargo deny` is green at 478e9acf6 (rust-ui-dev's run, not repeated
+by architect-cto). The revisit RUSTSEC-2026-0192 named was made:
+`ttf-parser` is still reached only through winit's Wayland decorations
+at Slint 1.19.1 and winit 0.30.13, so the ignore stays, with the next
+Slint or winit bump as its revisit again; the later ignores that
+`deny.toml` ties to a Slint bump were re-read the same day
+(2026-12-23), and each crate is still reached at 1.19.1. BSL-1.0 is
+still admitted nowhere. The lock ends on `accesskit_winit` 0.34.3,
+`accesskit_unix` 0.24.2 and `accesskit_atspi_common` 0.21.2, and on
+Skia 0.157.0 for Android, its prebuilt pin renewed. Two things the
+bump brings to this section are recorded where they were carried: the
+AT-SPI state of a disabled control, and acceptance 24's focus clause
+(both under "Found after the close" below). Not taken with it: Slint's
+edition 1.19 language behaviour, since the views set no edition and
+keep 1.18's (rust-ui-dev's choice inside the bump, not overruled; a
+migration of its own). Not read at this bump: whether 1.19.1 offers a
+styled-text constructor that takes a tree, so (15)'s inline-styling
+carry stands until it is read. Not measured: anything on a phone —
+§20's Android records that name 1.18.1 stand as measured on it, and
+1.19.1 has run on no device.
+
 (15) Added 2026-10-04 (architect-cto's ruling to rust-ui-dev on the body-drawing batch): the drawn body is rendered from `chat-protocol`'s own block tree; no second markdown parser enters the graph (Slint's `StyledText::from_markdown` refused); each link is a separate focusable control naming its full destination, never cut (since HUMAN-CHAT.md's Bounds amendment of 2026-11-04 (ii), a link whose control's label as shown would pass the drawn-body cluster figure has no control at all and is drawn inert, the whole in the source); a show-source toggle shows the body as received (since HUMAN-CHAT.md's Bounds amendment of 2026-11-04, cut past its figures like the drawn body, the whole read in the reader); inline styling is carried until Slint offers a styled-text constructor that takes a tree, not markdown — the styling the parser already carries stays in the tree, drawn plain until then.
 
 ### Preconditions
@@ -4816,6 +4847,23 @@ owner's word, being outward); the input-method measurement above,
 which needs the patch built locally and not merged; or the owner asking for the bullet
 before a release.
 
+Met 2026-12-23 by the Slint bump ((14)'s amendment of 2026-12-24; #968,
+the pull request that lands this paragraph), which is the first of
+those three in substance, a fix in a release: i-slint-core 1.19.1 asks
+`is_visible_or_clipped_by_flickable` on its pointer path and on its key
+path (rust-ui-dev's reading of the 1.19.1 source; architect-cto has not
+read it), and `the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it`
+passes on it unpatched and is un-ignored (776bb0bf2), so it runs with
+the workspace tests. The carried clause is no longer toolkit-limited
+and leaves the release gate's list as met by that test; the deferred
+patch is closed as not needed, with no ADR and nothing vendored. Not
+shown by this: ux-designer's own run of acceptance 24 on a 1.19.1
+build (the run of 2026-12-14 was on 1.18.1); and what the deferral
+asked of the patch, now asked of the release — a focused text field
+scrolled out of view keeps its focus on 1.19.1, and whether its input
+method, on Android its soft keyboard and input connection, stays up
+with it is measured on neither the desktop nor a phone.
+
 Found after the close, from rust-ui-dev's desktop case for the
 add-a-peer design's held controls (2026-12-22, OBSERVATION
 01a29e05-2dde; architect-cto's DECISION of the same day): on Linux a
@@ -4899,6 +4947,35 @@ absent; architect-cto rules again, on a vendored `accesskit_atspi_common`
 0.19.1 with the 0.21.0 hunk under ADR-0051's route and an ADR of its
 own, if the bump's measurement shows it cannot land, or if the owner
 asks for the rows before a release that still ships Slint 1.18.1.
+
+Met 2026-12-23 by the Slint bump ((14)'s amendment of 2026-12-24;
+rust-ui-dev's j449 on #968, the pull request that lands this
+paragraph): the lock reaches `accesskit_atspi_common` 0.21.2
+(3f051a17e), and the case is turned (407951810) into
+`read_unavailable_while_held`, which requires Enabled and Sensitive
+both absent. Measured on Linux under Xvfb, through the real adapter
+and the accessibility bus, the hooked client rebuilt for each step: on
+1.18.1 the four `peers_held.rs` cases passed with the old assertion;
+on 1.19.1 before the turn the two cases that call it failed; after the
+turn all 25 desktop hooked cases pass. What the case reads unavailable
+while held: the menu's Remove (`RemoveWaiting`); the add page's Open an
+image, Paste an image and Add; and a snackbar's Undo held by another
+change (`SnackActionWaitingOther`). Released, Remove and Undo read
+available again, which is the control that shows the read is live. So
+the carry of the four rows as toolkit-limited ends with this pull
+request: the adapter now withholds the two states from a disabled node
+of any role, and no row is held back by the toolkit. The first three
+rows are met as far as the case reaches. Not read over AT-SPI by any
+case, and so not yet shown: the first row's Scan; the third row's Try
+again, and an action held by its own change (`SnackActionUnderWay`);
+and the fourth row, contact-cards' held Undo (`IdentityUndoWaiting`),
+which has a view test (`crates/human/ui-slint/tests/identities.rs`)
+and no desktop case. The words are built: `IdentityUndoWaiting` is on
+main, and the two snackbar names come with #968 (467818a3b), so "No
+build has those names yet" above is the state of 2026-12-22. The
+ruling's other branch, a vendored adapter, is closed unused. Still not
+measured: a screen reader's own speech, and the Windows and macOS
+adapters.
 
 ## 19. Stage 16 — Claude Code Channel bridge
 
