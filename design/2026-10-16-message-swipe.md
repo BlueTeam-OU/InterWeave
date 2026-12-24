@@ -713,8 +713,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       in a channel's conversation uses the same words.
     - **How long it stays.** As add-a-peer §5.7's snackbars without an
       action: at least 10 s, longer where the platform's accessibility
-      timeout asks for it, never more than 2 minutes, and it does not
-      close while focus or the pointer is on it. Every other closer of
+      timeout asks for it, and it does not close while focus or the
+      pointer is on it, but it closes at 2 minutes, as §6 caps a
+      snackbar. Every other closer of
       §5 closes it.
     - **Another snackbar already shown.** If a snackbar with an action
       (an Undo) is shown when the refusal comes, that snackbar stays,
@@ -1406,7 +1407,9 @@ passed.
     - in the ui-slint view tests, with the same held answers: a Cancel
       swiped by touch slides the row out and springs it back at once,
       well before 1.5 s; the refusal's snackbar shows with no action
-      and is still shown 10 s later; focus stays where it was. The same
+      and has not closed before 10 s have passed (checked just before
+      10 s); with the pointer kept on it, it stays past its time and
+      closes at 2 minutes; focus stays where it was. The same
       Cancel from the row's menu leaves the row unchanged, puts focus on
       the row's first control, and shows the same snackbar;
     - on a device or the desktop window: blocked, not passed, until a
