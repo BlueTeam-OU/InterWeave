@@ -634,3 +634,125 @@ fn the_panes_mirror_right_to_left_and_tab_goes_list_then_pane() {
         "Tab goes from the list to the pane: {ltr:?}"
     );
 }
+
+/// The page shown, in its window: the body's content edges, then the
+/// controls and texts of item 27's body part.
+fn body_case(size: (u32, u32), rtl: bool, page: &'static str) {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("{page} {}x{} rtl={rtl}", size.0, size.1);
+    let controls: Vec<String> = match page {
+        "contact" => {
+            screen.open_contact();
+            vec![
+                text(UiText::Save).to_owned(),
+                text(UiText::OpenConversation).to_owned(),
+            ]
+        }
+        "identity" => {
+            screen.open_identity();
+            vec![
+                text(UiText::AddPhoto).to_owned(),
+                screen.view.window().get_own_circle_label().to_string(),
+            ]
+        }
+        _ => {
+            screen.open_add_form();
+            vec![
+                text(UiText::AddPhoto).to_owned(),
+                screen.view.window().get_add_form().circle.to_string(),
+            ]
+        }
+    };
+    let (pane_left, pane_right) = screen.pane();
+    let flick = Edges::of(&screen.by_id("AppWindow::cards-flick"));
+    assert!(
+        near(flick.left, pane_left + PAGE_PAD) && near(flick.right, pane_right - PAGE_PAD),
+        "{what}: the body inside the pane's padding: {flick:?}"
+    );
+    let (start_left, start_right) = (flick.left + COLUMN_PAD, flick.right - COLUMN_PAD);
+    let at_start = |b: Edges, what: &str| {
+        if rtl {
+            assert!(
+                near(b.right, start_right),
+                "{what}: its right edge at the body's right content edge {start_right}: {b:?}"
+            );
+        } else {
+            assert!(
+                near(b.left, start_left),
+                "{what}: its left edge at the body's left content edge {start_left}: {b:?}"
+            );
+        }
+    };
+    for label in &controls {
+        at_start(
+            Edges::of(&screen.one(label, &what)),
+            &format!("{what}: {label:?}"),
+        );
+    }
+    // The photo's circle itself, where the page draws one undecorated.
+    if page == "contact" {
+        let circles: Vec<_> = ElementQuery::from_root(screen.view.window())
+            .find_all()
+            .into_iter()
+            .filter(|e| e.type_name().as_deref() == Some("PhotoCircle"))
+            .filter(|e| flick.holds(Edges::of(e).left + 1.0, Edges::of(e).top + 1.0))
+            .collect();
+        assert_eq!(circles.len(), 1, "{what}: the contact's photo");
+        at_start(Edges::of(&circles[0]), &format!("{what}: the photo"));
+    }
+
+    // Every label and caption in the body: the texts read in it, and the
+    // fields' labels, which the field's input is named by instead.
+    let machine: Vec<String> = [P, Q, FINGERPRINT]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    let mut texts: Vec<ElementHandle> = ElementQuery::from_root(screen.view.window())
+        .find_all()
+        .into_iter()
+        .filter(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Text))
+        .filter(|e| e.computed_opacity() > 0.0 && e.size().width > 0.0 && e.size().height > 0.0)
+        .filter(|e| {
+            let b = Edges::of(e);
+            b.top >= flick.top && b.bottom <= flick.bottom && b.left >= flick.left - NEAR
+        })
+        .filter(|e| {
+            !e.accessible_label()
+                .is_some_and(|l| machine.contains(&l.to_string()))
+        })
+        .collect();
+    texts.extend(
+        ElementHandle::find_by_element_id(screen.view.window(), "NameField::label-text")
+            .filter(|e| e.size().width > 0.0),
+    );
+    assert!(
+        texts.len() >= 3,
+        "{what}: the body's texts found: {}",
+        texts.len()
+    );
+    let ink = screen.drawn();
+    let mut short = false;
+    for t in &texts {
+        let label = t
+            .accessible_label()
+            .map(|l| l.to_string())
+            .unwrap_or_default();
+        short |= words_at_start(&ink, Edges::of(t), rtl, &format!("{what}: {label:?}"));
+    }
+    assert!(
+        short,
+        "{what}: no text short of its far edge, so none was told apart"
+    );
+}
+
+/// Item 27, A card page's body: see the file's header.
+#[test]
+fn a_card_pages_body_stands_at_the_start_edge() {
+    for page in ["contact", "identity", "add form"] {
+        for size in [PHONE, WIDE] {
+            for rtl in [false, true] {
+                on_own_thread(move || body_case(size, rtl, page));
+            }
+        }
+    }
+}
