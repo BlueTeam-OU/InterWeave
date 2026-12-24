@@ -183,7 +183,7 @@ Raw internal codes remain available in diagnostics.
 - pending outbound and unread inbound survive restart; read-unkept/transport-terminal messages do not;
 - receiver Keep can be set only after read and cannot be forced by remote content;
 - Dismiss writes nothing to the store, and no content of a dismissed row is in the store after restart; no message action is labelled Hide;
-- a conversation hidden for the session is not in the Chats list, read from the store's summaries or from the session alike; its Undo, or a new message in it, lists it again; Hide is not offered while the store holds an unread or kept row of it, nor on a channel the identity in front has joined or the configuration names, with or without a post;
+- a conversation hidden for the session is not in the Chats list, read from the store's summaries or from the session alike; its Undo, or a new message in it, lists it again; Hide is not offered while the store holds an unread or kept row of it, nor on a channel the identity in front has joined or, with the first identity in front, the configuration names, with or without a post (A 2026-12-24: until that day this criterion gave the configuration's channels no identity, where §6 and the criterion on joined channels below give them to the first identity alone; ux-designer-01's OBSERVATION 01a2a9dd-a520);
 - an undone cancel restores the pending record's `app_message_id`, transport message id, destination selector, media type, stored payload bytes and attempt count unchanged (a new `row_id` is expected), never a re-serialised or re-identified copy (A 2026-10-16);
 - accessibility tree contains meaningful labels/actions for message, route, trust, and connectivity controls.
 
