@@ -5778,7 +5778,8 @@ export component AppWindow inherits Window {
     in property <length> swipe-offset;
     in property <bool> swipe-armed;
     in property <bool> swipe-tracking;
-    // A right-to-left layout: the swipe directions mirror.
+    // A right-to-left layout: the swipe directions mirror, and so do the
+    // panes and every place set from the two below.
     in property <bool> rtl;
     // The system's animations are off: nothing animates.
     in property <bool> reduced-motion;
@@ -6570,12 +6571,25 @@ export component AppWindow inherits Window {
     // contact's always, an identity's while its overflow is shown.
     property <bool> cards-bar-end: root.cards-page == CardsPage.contact
         || (root.cards-page == CardsPage.own-card && root.own-overflow-shown);
-    // The x of the shown pane's left edge, after the list and its 1px
-    // divider on a wide window: right to left an overflow menu opens there,
-    // under its button at the mirrored bar's left end (the panes
-    // themselves are not mirrored).
-    property <length> pane-left: root.safe-area-insets.left + root.list-width
-        + (root.narrow ? 0px : 1px);
+    // The x of the shown pane's left edge. Left to right it stands after
+    // the list and its 1px divider on a wide window; right to left the
+    // panes mirror (`panes`), the list and divider stand at the right, and
+    // the pane starts at the left inset. Right to left an overflow menu
+    // opens there, under its button at the mirrored bar's left end.
+    property <length> pane-left: root.rtl ? root.safe-area-insets.left
+        : root.safe-area-insets.left + root.list-width + (root.narrow ? 0px : 1px);
+    // Whether the panes stand mirrored: right to left with two panes shown.
+    // In a narrow window the one pane shown fills it, and the other, which
+    // the layout still sizes, is pushed past the window's right edge as
+    // left to right: mirrored, the list's pane would be pushed in from the
+    // left by the second pane's least width (tests/rtl_body.rs
+    // `the_panes_mirror_right_to_left_and_tab_goes_list_then_pane`, its
+    // phone case).
+    property <bool> panes-mirrored: root.rtl && !root.narrow;
+    // The x of the list pane's left edge: the left inset left to right,
+    // and right to left the window's right inset less the list's width.
+    property <length> list-left: root.rtl ? root.width - root.safe-area-insets.right - root.list-width
+        : root.safe-area-insets.left;
     // The bottom of the window an open virtual keyboard covers. Set only
     // by the platform's keyboard; in-out so a view test can stand in for
     // a keyboard, which the testing backend has none of.
@@ -7542,7 +7556,17 @@ export component AppWindow inherits Window {
         // but hold nothing a person must reach (Window.safe-area-insets).
         // Placed, so the window's size is not taken from it (the minimum
         // above says why).
-        panes := HorizontalLayout {
+        //
+        // A grid of one row, so the panes mirror right to left (the look's
+        // section 7, acceptance 27): the list at the start edge, the 1 px
+        // divider beside it, the second pane at the end edge. Declared in
+        // reading order, list first, which is the Tab order in both
+        // directions; each child's column follows the direction (a Slint
+        // layout does not mirror itself). The second panes -- Trust, Peers,
+        // a card page, the conversation -- each take the conversation's
+        // place, so they share one column. Tests: tests/rtl_body.rs
+        // `the_panes_mirror_right_to_left_and_tab_goes_list_then_pane`.
+        panes := GridLayout {
             // Hidden under Connect: a screen reader's walk would otherwise
             // reach Chats behind it.
             visible: !root.connect-shown && !root.id-transition.shown;
@@ -7554,11 +7578,22 @@ export component AppWindow inherits Window {
             padding-left: root.safe-area-insets.left;
             padding-right: root.safe-area-insets.right;
             padding-bottom: max(root.safe-area-insets.bottom, root.keyboard-overlap);
-            Rectangle {
+            list-pane := Rectangle {
+                row: 0;
+                col: root.panes-mirrored ? 2 : 0;
                 visible: (!root.narrow || root.list-shown) && !root.list-aside;
                 width: root.list-width;
+                // A grid's row is as tall as its tallest child's minimum,
+                // where a row of a horizontal layout gave each child its own:
+                // hidden, the list's minimum would stretch the pane beside it
+                // past the keyboard, or a card page past a short window's
+                // end (cards.rs
+                // `the_offer_scrolls_and_share_a_card_is_reached_in_a_short_pane_at_large_text`,
+                // `the_card_page_scrolls_to_its_last_line_at_a_phones_sizes`;
+                // both fail without this line, as run).
+                min-height: self.visible ? list-column.min-height : 0px;
                 background: root.narrow ? Palette.surface : Palette.surface-container;
-            VerticalLayout {
+            list-column := VerticalLayout {
                 // The top app bar (section 5): the title at the start, the
                 // app's options at the end (#304 F12), Trust among them by
                 // name. Trust is a settings action, apart from every
@@ -8137,12 +8172,16 @@ export component AppWindow inherits Window {
                 }
             }
             }
-            Rectangle {
+            pane-divider := Rectangle {
+                row: 0;
+                col: 1;
                 visible: !root.narrow;
                 width: root.narrow ? 0px : 1px;
                 background: Palette.outline;
             }
             if root.trust-page: VerticalLayout {
+                row: 0;
+                col: root.panes-mirrored ? 0 : 2;
                 visible: root.pane-shown;
                 padding: 12px;
                 spacing: 8px;
@@ -8489,6 +8528,8 @@ export component AppWindow inherits Window {
             // pass; a row menu or dialog takes it first. The scope takes no
             // focus of its own.
             if root.peers-page: FocusScope {
+                row: 0;
+                col: root.panes-mirrored ? 0 : 2;
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
                 key-pressed(event) => {
@@ -9377,7 +9418,9 @@ export component AppWindow inherits Window {
             // menu open on the page -- Escape answers first too
             // (`escape_on_a_card_page_is_its_back`,
             // `the_route_menu_closes_on_escape_with_focus_on_its_button`).
-            if root.cards-page != CardsPage.none: FocusScope {
+            if root.cards-page != CardsPage.none: cards-pane := FocusScope {
+                row: 0;
+                col: root.panes-mirrored ? 0 : 2;
                 visible: root.pane-shown;
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
@@ -10710,7 +10753,9 @@ export component AppWindow inherits Window {
             // cell (design/2026-11-04-long-message.md section 5.1): on a
             // narrow window the pane is the app, on a wide one the list
             // stays beside it.
-            if !root.trust-page && !root.peers-page && root.cards-page == CardsPage.none: GridLayout {
+            if !root.trust-page && !root.peers-page && root.cards-page == CardsPage.none: conversation-pane := GridLayout {
+                row: 0;
+                col: root.panes-mirrored ? 0 : 2;
                 visible: root.pane-shown;
                 VerticalLayout {
                 row: 0;
@@ -12862,10 +12907,11 @@ export component AppWindow inherits Window {
             }
         }
         // The app's options (#304 F12), under their button at the Chats bar's
-        // end: the list pane's, which starts after the left inset.
+        // end: the list pane's end, its left end right to left, where the
+        // list stands at the window's right (`list-left`).
         if root.chats-menu-open: Rectangle {
-            x: root.rtl ? root.safe-area-insets.left + 8px
-                : root.safe-area-insets.left + root.list-width - self.width - 8px;
+            x: root.rtl ? root.list-left + 8px
+                : root.list-left + root.list-width - self.width - 8px;
             y: root.safe-area-insets.top + chats-bar.controls-bottom;
             width: max(200px, chats-menu-items.preferred-width);
             height: chats-menu-items.preferred-height;
@@ -13341,7 +13387,9 @@ export component AppWindow inherits Window {
             view: root.id-switcher;
             narrow: root.narrow;
             rtl: root.rtl;
-            anchor-x: root.safe-area-insets.left + 8px;
+            // The list pane's start, where the switch is: its right end
+            // right to left (the switcher places itself from its start).
+            anchor-x: root.rtl ? root.list-left + root.list-width - 8px : root.list-left + 8px;
             anchor-y: root.safe-area-insets.top + chats-bar.controls-bottom;
             asked: root.id-switcher-focus;
             asked-seq: root.id-switcher-focus-seq;
