@@ -629,12 +629,15 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       swipe and from its menu, whether it slid out and sprang back or
       never slid because its first Cancel was chosen from the menu.
       This was read from the code at commit 508eb7c69: the model's
-      `offers` check lets a second Cancel through from any source. Two
-      checks after it drop the command, in this order: the count of
-      Cancels in flight, the first included, which refuses it as too
-      many (logged) when that count is at its limit; else the in-flight
-      check, which drops it as a duplicate. Either way the person sees
-      the same thing: nothing sent and no result. A first Cancel
+      `offers` check lets a second Cancel through from any source. At
+      508eb7c69 the count of Cancels in flight was checked before the
+      duplicate. Since commit 884f3e61f on rust-ui-dev-01's branch the
+      row's own waiting Cancel is checked first: the second Cancel is
+      dropped as a duplicate, and nothing is logged, before the count
+      is looked at. The app-core test
+      `a_second_cancel_at_the_limit_sends_nothing_and_shows_nothing`
+      checks this at the limit. The person sees nothing sent and no
+      result. A first Cancel
       refused as too many tells the person (the point "A first Cancel
       refused because too many are waiting", below); a second never
       does. No view test checks the menu. A second Cancel is the
@@ -729,9 +732,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       point "A second Cancel while the first waits", above), even when
       the count is at its limit. Its row holds again, and nothing is
       shown, because that row's Cancel really is still waiting and "Not
-      canceled" would be untrue. The code checks the count before the
-      duplicate (at 508eb7c69); which check comes first is
-      rust-ui-dev's, as long as the person sees this.
+      canceled" would be untrue. The code checks the duplicate before
+      the count (since 884f3e61f; at 508eb7c69 it checked the count
+      first); which check comes first is rust-ui-dev's, as long as the
+      person sees this.
     - Why: the row's spring-back alone cannot tell a refused Cancel
       from one still waiting, and the person would believe the message
       is being canceled. Telling them keeps the rule that the state is
