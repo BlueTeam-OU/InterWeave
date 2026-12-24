@@ -1273,9 +1273,9 @@ async fn a_cancels_late_success_after_the_newer_snackbar_closed_shows_its_own() 
     assert!(own.undo);
 }
 
-/// Swipe spec section 8, "Left open" under a Cancel's answer: a second
-/// Cancel of a row whose first Cancel still waits is offered, and is one
-/// Cancel with the first. Nothing more is sent, nothing is reported, and
+/// Swipe spec section 8, "A second Cancel while the first waits": a
+/// second Cancel of a row whose first Cancel still waits is offered, and
+/// is one Cancel with the first. Nothing more is sent, nothing is reported, and
 /// no outcome shows for it; the first's success is the one answer, with
 /// its own snackbar and Undo. The facade is slowed by holding the first
 /// Cancel's command back. Mutation: the in-flight check dropped from
@@ -1309,8 +1309,8 @@ async fn a_second_cancel_while_the_first_waits_sends_nothing_and_shows_nothing()
     assert!(own.undo);
 }
 
-/// The same "Left open": Retry stays offered while a Cancel of its row
-/// waits, and is sent. The facade carries out what it is sent in order,
+/// Swipe spec section 8, "Retry while a Cancel of the same row waits":
+/// Retry stays offered while a Cancel of its row waits, and is sent. The facade carries out what it is sent in order,
 /// so the Cancel is answered first: the row is cancelled with its
 /// snackbar, and the Retry finds no row. That is reported to the root
 /// (which logs it) and shows no outcome: the person sees the Cancel's
