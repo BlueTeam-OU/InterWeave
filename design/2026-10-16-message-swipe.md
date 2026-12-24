@@ -1256,7 +1256,7 @@ passed.
     | Keep refused because the copy is gone (`CopyGone`), Keep chosen from that row's menu | that row's first remaining control | tests |
     | the same, focus elsewhere | stays where it was | tests |
     | Cancel refused | by swipe, stays where it was; from the menu, that row's first control: the row never left | tests |
-    | a first Cancel refused because too many are waiting (§8) | by swipe, stays where it was; from the menu, that row's first control; the refusal's snackbar takes no focus | tests; the ui-slint view tests (item 25), the menu's target not checked yet, rust-ui-dev's |
+    | a first Cancel refused because too many are waiting (§8) | by swipe, stays where it was; from the menu, that row's first control; the refusal's snackbar takes no focus | tests; the ui-slint view tests (item 25), except the focus target from the menu, which no test checks yet (rust-ui-dev's to add) |
     | Cancel refused after the person left the conversation | stays where it is; the refusal is only announced | tests |
     | Cancel succeeds after the person left the conversation | stays where it is; the success is only announced | the ui-slint view tests with a slowed store |
     | a Cancel, from the menu or by a touch swipe, and focus moved out of or into the row before the success | as §7 judges it when the row leaves: the next row's first control (else the previous, else the header title) if focus is in the row then, else it stays where it is | the ui-slint view tests with a slowed store |
@@ -1421,9 +1421,11 @@ passed.
       closes at 2 minutes; focus stays where it was. The same
       Cancel from the row's menu leaves the row unchanged, puts focus on
       the row's first control, and shows the same snackbar. No view
-      test checks that focus target yet: the test of the menu path at
-      884f3e61f checks only that focus does not move after the menu
-      closes. Asserting the row's bubble is rust-ui-dev's;
+      test checks that focus target yet. The test of the menu path at
+      884f3e61f checks only that the refusal leaves focus where it
+      was once the menu had closed, not that focus is then on the
+      row's bubble, its first control. A test that focus lands on the
+      bubble is rust-ui-dev's to add;
     - on a device or the desktop window: blocked, not passed, until a
       test build can hold back the service's answers to Cancels. No
       test hook holds back those answers (found by rust-ui-dev-01,
