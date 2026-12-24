@@ -273,8 +273,20 @@ gives them no time: a time taken at each start would move them to the
 top at every start, for no act of the person's. From its first post,
 such a channel has the time of its last post, as any channel does, and
 stands among the timed rows: a post that has just arrived puts it at
-the top. A refused stored join (§8) still has its `joined_at`, and its
-channel is ordered by that time, as any joined channel is.
+the top. A post that is read and not kept still gives the channel its
+time while the client holds it: until the client is restarted, or
+lets the post go to stay within its bound. Once the client holds no
+post of the channel, the channel has no post's time. A joined channel
+then stands at its `joined_at` again, and a configured channel with no
+stored join stands after every row that has a time again, by
+ChannelId. The client keeps no time of a post it no longer holds
+(RETENTION.md: a post read and not kept leaves the store, and STATE.md
+leaves the place of a configured channel without a post to this
+design), so a restart cannot give that place back. Keeping such a time
+across a restart would be a stored time that STATE.md does not have,
+and it is architect-cto's to decide, not this design's. A refused
+stored join (§8) still has its `joined_at`, and its channel is ordered
+by that time, as any joined channel is.
 
 **A channel with no posts is still a row.** This holds for every
 channel the identity in front has joined, `channels.desired` included
@@ -920,7 +932,12 @@ observable on the running build, on the desktop and on Android.
    offers no Hide conversation, and no swipe hides it. A post then
    arrives in `cfg.a`, and `cfg.a` moves to the top, above `j.one`;
    `cfg.b` stays last. After that post is read and not kept, `cfg.a`'s
-   overflow offers no Hide conversation either, and no swipe hides it.
+   overflow offers no Hide conversation either, and no swipe hides it,
+   and `cfg.a` still stands above `j.one`. After a restart, Chats
+   lists `j.two`, `j.one`, the direct conversation, `cfg.a`, then
+   `cfg.b`, as before the two posts: `cfg.a` again stands after every
+   row that has a time. The bound that lets a held post go before a
+   restart is not checked here.
    Then: B leaves `k.one`, which holds an unread post older than every
    other row, and joins it again: `k.one` stands at the top. A joins
    `cfg.c`, then the configuration is made to name `cfg.c` and the
