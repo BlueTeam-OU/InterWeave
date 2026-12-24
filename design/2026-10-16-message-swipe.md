@@ -189,7 +189,10 @@ happened.
   with it. A Cancel's snackbar
   waits for the facade's answer (§8), and until then the old snackbar
   stays, with its Undo. The old snackbar is replaced only when the
-  Cancel succeeds, and stays if the Cancel is refused. If the Cancel's
+  Cancel succeeds, and stays if the Cancel is refused. A Cancel the
+  client refuses because too many are waiting has a snackbar of its
+  own, with no action, which replaces only a snackbar without an
+  action (§8). If the Cancel's
   success arrives while a newer snackbar is shown (the person took another
   action after the Cancel), that newer snackbar stays, with its Undo.
   The Cancel's success is then only announced, with §8's words, and
@@ -306,8 +309,9 @@ happened.
   (the composer, or the line a channel shows in its place).
   contact-cards §5.4.2's Accept follows this rule; its span starts at
   the confirmation row, where Accept puts focus. A snackbar with no
-  action is outside this rule: add-a-peer §5.7 and
-  android-identity §5's copy snackbar say how long those stay.
+  action is outside this rule: add-a-peer §5.7, android-identity §5's
+  copy snackbar and §8's refused Cancel (too many waiting) say how long
+  those stay.
 
   Why: a keyboard walkthrough of the desktop conversation (by its
   focus rules, not a run) gives at least one Tab stop for each row
@@ -581,8 +585,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     §5 says (how a row that leaves is drawn). The Cancel's snackbar (either
     text of the point "Cancel of an attempt already in flight", above)
     is shown only now, as §6's first bullet says.
-  - **The hold ends** at the first of three events: the store refuses
-    the Cancel, another result shows, or no answer has come by the time
+  - **The hold ends** at the first of three events: the Cancel is
+    refused (by the store, or by the client because too many Cancels
+    are waiting, below), another result shows, or no answer has come by the time
     given below. "Another result" means any new result, whatever caused
     it. That includes another action's result or refusal, and also a
     result no person asked for, such as one of the person's own card
@@ -627,10 +632,12 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       `offers` check lets a second Cancel through from any source. Two
       checks after it drop the command, in this order: the count of
       Cancels in flight, the first included, which refuses it as too
-      many (logged, as for a first Cancel) when that count is at its
-      limit; else the in-flight check, which drops it as a duplicate.
-      Either way the person sees the same thing: nothing sent and no
-      result. No view test checks the menu. A second Cancel is the
+      many (logged) when that count is at its limit; else the in-flight
+      check, which drops it as a duplicate. Either way the person sees
+      the same thing: nothing sent and no result. A first Cancel
+      refused as too many tells the person (the point "A first Cancel
+      refused because too many are waiting", below); a second never
+      does. No view test checks the menu. A second Cancel is the
       same Cancel as the first, not a new one: nothing more is sent, and it brings no snackbar,
       announcement or result of its own. The first Cancel's answer is
       the one answer for both.
@@ -662,14 +669,75 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     person is seen to expect the message to be sent.
   - **A commit that brings no answer** of its own is held until the
     bound, unless another result ends the hold first, or, for a second
-    Cancel, the first Cancel's answer. Three cases are known: a second
-    Cancel (above); a Cancel the client refuses
-    because too many Cancels are already waiting; and a row that stopped
-    offering Cancel between being drawn and the commit. What the person
-    is told when a first Cancel is refused because too many are
-    waiting is not decided here. That refusal is logged, and no result
-    shows for it. It is rust-ui-dev's to report and ux-designer's to
-    specify.
+    Cancel, the first Cancel's answer. Two cases are known: a second
+    Cancel (above), and a row that stopped offering Cancel between
+    being drawn and the commit. (Until 2026-12-24 a third case was
+    listed here: a first Cancel the client refused because too many
+    Cancels were already waiting, which showed nothing. The next point
+    replaces it.)
+  - **A first Cancel refused because too many are waiting.** (Decided
+    2026-12-24, from rust-ui-dev-01's REPLY 01a2a76a, which read the
+    case as built: the Cancel was never sent, only logged, and the row
+    slid out, held to the bound and sprang back, so it looked like a
+    Cancel still waiting.)
+    - **When.** The person chooses Cancel on a row, by swipe or from its
+      menu, while no Cancel of that row is waiting, and the client
+      already has as many Cancels waiting for an answer as it can hold
+      Undo records for. The limit is app-core's, and its test
+      `cancels_in_flight_stay_within_what_can_be_held` pins it; this
+      file does not repeat the number. Only answers that stop coming
+      (a stalled service) can reach it.
+    - **What happens.** Nothing is sent, and the row stays pending in
+      the state the facade reports. This is a refusal, so it ends the
+      hold at once, as a refusal by the store does (the point "The hold
+      ends", above): by swipe, the row slides out at release and springs
+      back at once, never held to the bound. From the menu, the row does
+      not change.
+    - **What the person is told.** A snackbar with no action, and the
+      same words announced politely. What it must say: the message was
+      not canceled; it is still waiting to be sent, as its status says;
+      Cancel can be chosen again later, once earlier cancels have been
+      answered. Proposed English, language-culture's to finalise:
+      "Not canceled. Too many cancels are still waiting for an answer.
+      Try again in a moment." (key `CancelRefusedTooMany`, proposed,
+      §9). The words name no peer, so a post in a channel's
+      conversation uses the same words.
+    - **How long it stays.** As add-a-peer §5.7's snackbars without an
+      action: at least 10 s, longer where the platform's accessibility
+      timeout asks for it, never more than 2 minutes, and it does not
+      close while focus or the pointer is on it. Every other closer of
+      §5 closes it.
+    - **Another snackbar already shown.** If a snackbar with an action
+      (an Undo) is shown when the refusal comes, that snackbar stays,
+      with its action, and the refusal is only announced. A refusal
+      never takes away the Undo of an earlier action, as a late answer
+      never does (§6's first bullet). A snackbar without an action is
+      replaced by the refusal's. Then a sighted person who swiped by
+      touch sees only the row spring back at once, unlike the slow
+      spring-back of a Cancel still waiting, with no words. This
+      residual is accepted: a Dismiss's Undo is the only way back for
+      that message, which outweighs words in a case only a stalled
+      service reaches.
+    - **Each refusal tells the person again.** A second refused Cancel,
+      of the same row or another, shows the refusal again: its snackbar
+      replaces a refusal snackbar still shown, with its time from the
+      start, and the words are announced again.
+    - **Focus** stays where it was, as for any refused Cancel (§7). The
+      snackbar takes no focus.
+    - **A row whose own Cancel is waiting never shows this refusal.** A
+      second Cancel of that row is the same Cancel as the first (the
+      point "A second Cancel while the first waits", above), even when
+      the count is at its limit. Its row holds again, and nothing is
+      shown, because that row's Cancel really is still waiting and "Not
+      canceled" would be untrue. The code checks the count before the
+      duplicate (at 508eb7c69); which check comes first is
+      rust-ui-dev's, as long as the person sees this.
+    - Why: the row's spring-back alone cannot tell a refused Cancel
+      from one still waiting, and the person would believe the message
+      is being canceled. Telling them keeps the rule that the state is
+      what the person last saw confirmed (§5). This is a heuristic
+      judgement (visibility of system status; help users recognise,
+      diagnose and recover from errors), not tested with people.
 - **Undo of Cancel when the store refuses the restore** (storage
   degraded or full, RETENTION.md §4):
   - the row stays cancelled, and nothing is sent: a send never goes out
@@ -774,7 +842,16 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   | snackbar and announcement after a conversation hide | Conversation hidden | `ConfirmConversationHidden` |
   | announcement after any Undo | Action undone | `ActionUndone` |
 
-  These are final. "Action undone", not "Restored": the Undo of Keep
+  These are final. One more is proposed, not final: language-culture's
+  pass is owed.
+
+  | where it is shown | text (proposed) | `UiText` key (proposed) |
+  |---|---|---|
+  | snackbar without an action, and announcement, after a first Cancel the client refused because too many are waiting (§8) | Not canceled. Too many cancels are still waiting for an answer. Try again in a moment. | `CancelRefusedTooMany` |
+
+  It must say that the message was not canceled, that it is still
+  waiting to be sent, and that Cancel can be chosen again later. It
+  names no peer, so a channel's conversation uses it unchanged. "Action undone", not "Restored": the Undo of Keep
   leaves a message not kept, and nothing is restored. The snackbar texts are new
   `UiText` keys even where a status label has the same words: a status
   label names a state, and a snackbar names what just happened.
@@ -1085,7 +1162,7 @@ passed.
     and holds again), which needs a view test or a device run.
 20. With a store that refuses writes (in the app-core or ui-model tests,
     and on a device if a test build can make storage refuse):
-    - a refused Cancel shows no snackbar, and the storage notice shows.
+    - a Cancel the store refuses shows no snackbar, and the storage notice shows.
       In the ui-slint view tests, with the Cancel refused, its row
       springs back, or is already at rest, in the state the facade
       reports, and its space never closed;
@@ -1146,6 +1223,7 @@ passed.
     | Keep refused because the copy is gone (`CopyGone`), Keep chosen from that row's menu | that row's first remaining control | tests |
     | the same, focus elsewhere | stays where it was | tests |
     | Cancel refused | stays where it was: the row never left | tests |
+    | a first Cancel refused because too many are waiting (§8), from the menu or by swipe | stays where it was; the refusal's snackbar takes no focus | tests; the ui-slint view tests (item 25) |
     | Cancel refused after the person left the conversation | stays where it is; the refusal is only announced | tests |
     | Cancel succeeds after the person left the conversation | stays where it is; the success is only announced | the ui-slint view tests with a slowed store |
     | a Cancel, from the menu or by a touch swipe, and focus moved out of or into the row before the success | as §7 judges it when the row leaves: the next row's first control (else the previous, else the header title) if focus is in the row then, else it stays where it is | the ui-slint view tests with a slowed store |
@@ -1285,3 +1363,27 @@ passed.
       check needs the screen reader's focus, it is blocked until the
       app has an accessibility tree on Android (the release gate), not
       passed.
+25. **A first Cancel refused because too many are waiting** (§8). The
+    case needs the limit's count of Cancels unanswered, so it is
+    checked where answers can be held back:
+    - in the app-core tests, with every Cancel's answer held back
+      and the limit reached (as `cancels_in_flight_stay_within_what_can_be_held`
+      reaches it): a Cancel of another row sends nothing, the row stays
+      pending, and the outcome carries `CancelRefusedTooMany` as a
+      snackbar without an action and as a polite announcement. With a
+      "Dismissed" snackbar shown first, that snackbar stays with its
+      Undo and the refusal is only announced. A second such Cancel
+      gives the refusal again. A second Cancel of a row whose own Cancel
+      is waiting, at the limit, sends nothing and shows nothing;
+    - in the ui-slint view tests, with the same held answers: a Cancel
+      swiped by touch slides the row out and springs it back at once,
+      well before 1.5 s; the refusal's snackbar shows with no action
+      and is still shown 10 s later; focus stays where it was. The same
+      Cancel from the row's menu leaves the row unchanged and shows the
+      same snackbar;
+    - on a device or the desktop window: blocked, not passed, until a
+      test build can stop the service answering Cancels. Which hook can
+      do that is rust-ui-dev's to say; none is recorded in this file;
+    - the announcement as a screen reader speaks it: blocked on Android
+      until the app has an accessibility tree (the release gate); on the
+      desktop, blocked with the window check above.
