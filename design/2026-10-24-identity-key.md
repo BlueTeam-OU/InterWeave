@@ -42,7 +42,7 @@ What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceCarries`, `KeyReplaceKeepsList`, `KeyReplaceTurnsOff`,
 `KeyReplaceListOver`, `KeyReplaceOldNewer`, `KeyReplacePending`,
 `KeyReplaceChannels`, `KeyReplaceDesired`, `KeyReplaceConfirm`,
-`KeyReplacing`, `KeyReplaced`, `KeyReplacedBy`, `KeyReplacedByUnknown`, `KeyReplaceFailed`,
+`KeyReplacing`, `KeyReplaced`, `KeyReplacedTrustNotCarried`, `KeyReplacedBy`, `KeyReplacedByUnknown`, `KeyReplaceFailed`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`,
 `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited`, `KeyReplaceFinish`,
 `KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
@@ -677,6 +677,19 @@ The step, in this order:
    finishes it with Finish replacing once room is made (below,
    `KeyReplaceTrustFull`, `KeyReplaceTrustFullOutside` and
    `KeyReplaceTrustFullInherited`).
+   Where the old identity's endpoint is one that no entry holds, taken
+   out of the configuration outside this client, `admin.trust.list`
+   for it answers `EndpointUnknown` (`LOCAL-IPC.md`, the endpoint
+   dimension). There is then no set to take: the trust copy is done
+   with nothing more written, peers that an earlier, stopped copy
+   wrote to {new} stay in {new}'s lists, and the replacement goes on
+   to step 3 (ADR-0067 decision 5, A 2026-12-24). Only that answer of
+   that read counts: the client never infers it from
+   `admin.endpoints.list` lacking the old id, and every other error of
+   the read, or no answer, is a refusal that leaves
+   `KeyReplaceUnfinished`, as any refusal in steps 2 to 5 does. The
+   person is told at the result that the trusted set did not follow
+   (§5.4, `KeyReplacedTrustNotCarried`).
 3. **The old identity's pending cards.** As in the Stage 21 design,
    and for the same reason (a card of an identity about to go): the
    step closes a Cancel snackbar of any of the old identity's card
@@ -972,7 +985,11 @@ already knows**:
   them was stored and the write is made whole, so a contact is never
   written twice. Only the trust copy resumes peer by peer: a peer that
   is already in both of {new}'s lists is not written again
-  (architect-cto's ruling 3, REPLY 01a237a6-be74). When step 2
+  (architect-cto's ruling 3, REPLY 01a237a6-be74). The copy reads the
+  old identity's lists again when it resumes, so where that read
+  answers `EndpointUnknown` the copy is done as step 2 says, and
+  Finish replacing goes on to step 3 (ADR-0067 decision 5,
+  A 2026-12-24). When step 2
   stopped at the trust overlay's row bound, the page shows under
   `KeyReplaceUnfinished`, as "Which line shows" below decides,
   `KeyReplaceTrustFull`, `KeyReplaceTrustFullOutside`,
@@ -1178,7 +1195,8 @@ already knows**:
   identity has already become the default in step 4, another identity
   is made the default first, as for every default); the record goes
   in that Remove's transaction, and the old identity's page then shows
-  this state's block with Replace again. Where the old identity is the
+  its own key-missing block (§4.1) with Replace again, no longer
+  `KeyReplaceNewKeyMissing`. Where the old identity is the
   first identity, its page shows that block whatever the list holds,
   since the first identity is always held. Where the old identity is
   an added identity whose id the list lacks and whose own key file is
@@ -1265,6 +1283,40 @@ The line is that session's: it is not stored, and after an added
 identity's step 5 nothing stored names the old one (REPLY 01a20525,
 Q-link), so once the page is left, or the app restarts, it does not show
 again; the list below does.
+
+**Where the trusted set did not follow.** Where step 2's trust read
+answered `EndpointUnknown` in a run of this replacement in this
+session (§5.3, step 2), the page shows `KeyReplacedTrustNotCarried`
+under `KeyReplaced`. The confirmation said that {new} would trust the
+people {old} trusts (`KeyReplaceCarries`), and that is no longer true,
+so the person is told where the replacement reports its end, and knows
+to trust them again as {new} (ADR-0067 decision 5, A 2026-12-24). The
+line is text, read in order after `KeyReplaced`, not a Tab stop and
+not focused; it is the session's and is shown, and stops showing, as
+`KeyReplaced` is. It shows in the same way in the case "stopped in
+step 5 after the old identity's rows are deleted" (§5.3), where the
+snackbar is announced after this line. It names both identities, so
+the twin rule above applies to it (identities §6.1). It is worded to
+be true in each case the client cannot tell apart from that one
+answer: the old set had peers and none was copied, an earlier, stopped
+copy had written the first of them, or the old set was empty. The
+client does not count what it cannot read, so the line names no
+figure and does not say that anyone is missing. A stated limit: where
+the read answered `EndpointUnknown`, a later step then stopped, and
+the replacement is finished in a later session from that later step,
+no run of that session reads the trust lists, and the line does not
+show. The replaces record holds no mark for it (`STATE.md`), and
+architect-cto's ruling adds no state for the line (REPLY
+01a2a717-b943), so the gap needs a stop after step 2 and a restart
+before the finish.
+**Alternative named:** a line of its own on {new}'s Trust page.
+Rejected: the person reads the result on the card page, and the Trust
+page is opened only by a person who already suspects a gap (Nielsen's
+heuristic 1, visibility of system status). **Hypothesis:** a person
+who reads the line opens {new}'s Trust page and trusts again the
+people they meant to; falsified if, in a test, such a person reads it
+as the replacement having failed, or later sends to someone the new
+identity does not trust and is surprised by the refusal.
 
 The person learns of the switch from `KeyReplaced` itself, on the new
 identity's page: it names both identities, and it is focused and so
@@ -1660,7 +1712,8 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Replace confirmed, while `KeyReplacing` shows | the block's progress line (the button that held focus is gone) | keyboard; screen reader announces `KeyReplacing` once |
 | replaced | after the switch to the new identity (§5.4, no transition), the `KeyReplaced` line on its card page, which is announced by being focused, not again | keyboard; screen reader |
 | Back from the new identity's page after Replace on the first identity held alone, from the page Your card opened (§5.4, Q9) | the new identity's row in Your identities, not the list's title that identities F4 gives when Your identities opens: the person comes back from the new identity's page, not from the menu, and the row opens the page the person came from | keyboard |
-| step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
+| step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` (after `KeyReplacedTrustNotCarried` where that line shows) | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
+| replaced, or step 5 stopped after the old identity's rows were deleted, with `KeyReplacedTrustNotCarried` shown (§5.4, "Where the trusted set did not follow") | `KeyReplaced`, as in the two rows above; `KeyReplacedTrustNotCarried` is text, read in order after `KeyReplaced`, not a Tab stop of its own and never focused | keyboard: Tab from `KeyReplaced` skips the line; desktop screen reader reads `KeyReplaced`, then `KeyReplacedTrustNotCarried`, once each, then the snackbar where it shows |
 | the replacement failed | `KeyReplaceFailed`, announced by being focused, not again | keyboard; screen reader |
 | Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no Replace or Finish replacing (§5.4), it stands where the actions would stand: before `KeyReplaceUnknown` or `KeyReplacedByUnknown` where one of these two lines shows, and as the block's last line otherwise. Shift+Tab then reaches the previous Tab stop and Tab the next line or control, as under the actions. Where the block still draws an action, such as Try again, the previous Tab stop is that action. Where the block draws no action, the previous Tab stop is the last of the block's lines that is a Tab stop of its own: `KeyReplaceUnfinished`, or the trust line under it. `KeyReplaceUnfinished` and the trust line stay Tab stops while `KeyReplaceRefused` shows (their own rows, below in this table), so `KeyReplaceRefused` never changes which lines are Tab stops (rust-ui-dev-02's QUESTION 01a24c31-af24, Q2 (a)). Where the block has neither such an action nor such a line, the previous Tab stop is the page's control before the block. The block's other text lines, `KeyNoNewKey` among them, are not Tab stops of their own | keyboard; screen reader |
 | Replace pressed while a record names the old identity (§5.3, settling), and not refused before the settle starts (the row above) | the block's progress line, as while `KeyReplacing` shows; then, for a finished first identity's record (second mark set, §5.4), as the row for that record's settle below; otherwise as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
@@ -2684,6 +2737,7 @@ count.
 | `KeyReplaceConfirm` | *proposed:* Replace | §5.2 confirm |
 | `KeyReplacing` | *proposed:* Replacing {identity}… | §5.3 |
 | `KeyReplaced` (changed 2026-12-07) | {new} has replaced {old}. Your contacts get the new card only when you share it with them. | §5.4, the new identity's page, that session only; must name both identities so that the person can tell them apart, each as `IdentityNameTwin` where the names are the same (§5.4), and that contacts get the new card only after a share; names {new} once, since in the twin form a second "{name} ({short})" makes the line longer and tells the person nothing new (language-culture-en, j544; until 2026-12-07: "...get the card of {new} only when you share that card with them."); as `KeyReplaceBody`, never that they cannot see the identity before it |
+| `KeyReplacedTrustNotCarried` *proposed* (2026-12-24) | InterWeave could not copy the people {old} trusted to {new}, because {old} had been taken off this device. {new} trusts only the people its Trust page shows. | §5.4, "Where the trusted set did not follow", under `KeyReplaced`, that session only; must say that the trust the confirmation promised (`KeyReplaceCarries`) did not follow and why, in words true whether none of the old set, its first peers or an empty set reached {new}, so no figure and no "some" or "anyone missing"; must point to where the person sees whom {new} trusts; names both identities, each as `IdentityNameTwin` where the names are the same; must not say the replacement failed |
 | `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced, off or turned on again, while the record names it, except while a settle has left the record kept and no list since has held the new identity (`KeyReplacedByUnknown`) |
 | `KeyReplacedByUnknown` | *proposed:* {new} has replaced this identity. InterWeave could not check whether {new} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity. | §5.4, a finished replacement of the first identity whose new identity the list lacks, the record kept after a settle; must say the replacement happened, must not say anything failed or that {identity} has not changed, and must say that no second new identity is made |
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |

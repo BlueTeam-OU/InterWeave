@@ -570,8 +570,8 @@ Cards §5.1 stands, with these changes:
   `IdentityNotInFront` and `ConfirmIdentityRemovedSwitched`; §13's
   `IdentityRemoveUnfinishedRows` where identity-key §5.3 shows it on
   the page of the new identity of a replacement; and identity-key §10's
-  `KeyReplaced`, `KeyReplacedBy`, `KeyReplacedByUnknown`,
-  `KeyReplaceUnfinished`, `KeyReplaceTrustFull`,
+  `KeyReplaced`, `KeyReplacedTrustNotCarried`, `KeyReplacedBy`,
+  `KeyReplacedByUnknown`, `KeyReplaceUnfinished`, `KeyReplaceTrustFull`,
   `KeyReplaceTrustFullRemove`, `KeyReplaceTrustFullOutside`,
   `KeyReplaceTrustFullInherited`, `KeyReplaceOpenNew`,
   `KeyReplaceNewKeyMissing`, `KeyReplaceNewRemove` and
@@ -1780,9 +1780,10 @@ where focus lands — with its dialog changed for ADR-0067:
     that could settle it (architect-cto's ruling, REPLY 01a2a6b4-e403,
     ADR-0061 decision 7). The one part of Finish replacing that does not
     run from rows is step 2's trust copy, which reads the old identity's
-    lists from the daemon (identity-key §5.3). What that copy does once
-    the old endpoint is gone is architect-cto's to rule
-    (QUESTION 01a2a713-7819). The deletion rule deletes only an
+    lists from the daemon (identity-key §5.3). Once the old endpoint is
+    gone that read answers `EndpointUnknown`, and the copy then has no
+    set to take and is done, so Finish replacing goes on from the rows
+    as before (ADR-0067 decision 5, A 2026-12-24). The deletion rule deletes only an
     identity's rows, with the replaces
     record that names it as the old identity (below): it never takes a
     pending-add record (§6.2), which is deleted only as §6.2 says
@@ -3061,13 +3062,25 @@ are on `main` (§1), so no case waits on one.
     deleted. After the next list that answers, the old identity is
     still listed in Your identities, the switcher and the switch,
     reading `IdentityUnavailable`; its page shows
-    `KeyReplaceUnfinished` with Finish replacing. What pressing Finish
-    replacing then leaves is not judged yet: its step 2 reads the old
-    identity's lists from the daemon (identity-key §5.3), the daemon
-    answers `EndpointUnknown` for an endpoint that no entry holds
-    (`LOCAL-IPC.md`, the endpoint dimension), and what the trust copy
-    does then is architect-cto's to rule (QUESTION 01a2a713-7819), so
-    that press is blocked, not failed, until the ruling is written.
+    `KeyReplaceUnfinished` with Finish replacing. Press Finish
+    replacing. Its step 2 reads the old identity's lists from the
+    daemon (identity-key §5.3), the daemon answers `EndpointUnknown`
+    for an endpoint that no entry holds (`LOCAL-IPC.md`, the endpoint
+    dimension), and the trust copy is then done with nothing more
+    written (ADR-0067 decision 5, A 2026-12-24). The replacement
+    finishes: the switch to the new identity, its card page with
+    `KeyReplaced` focused and `KeyReplacedTrustNotCarried` under it,
+    read after `KeyReplaced` (identity-key §5.4, "Where the trusted set
+    did not follow"), and the share-again list. The old identity is no
+    longer listed in Your identities, the switcher or the switch, and
+    the new identity's Trust page shows as trusted only the peers that
+    the stopped copy had written before the stop, in its order, and no
+    other. Steps 3 to 5 running for an old identity whose endpoint is
+    gone is checked by this press and by nothing before it: where the
+    press ends in `KeyReplaceUnfinished` again, or step 5 stops after
+    the old identity's rows are deleted, the run fails, and what it
+    shows goes to architect-cto with the step that did not finish
+    (REPLY 01a2a717-b943).
     The step-2 run and the further run below are desktop only, as
     identity-key acceptance 47 is, and each takes the endpoint out in
     the same way as acceptance 47. Neither configures an endpoint again, so
