@@ -322,8 +322,8 @@ impl Announcements {
 
 /// Where one client's keyboard focus lands, heard as the adapter tells a
 /// screen reader: each move raises `StateChanged` `focused` with detail 1
-/// on the node that gained it (`accesskit_atspi_common` 0.19's
-/// `focus_moved`), sent as the move is made. A walk that waits for each
+/// on the node that gained it (`accesskit_atspi_common`'s
+/// `focus_moved`, 0.19 and 0.21 alike), sent as the move is made. A walk that waits for each
 /// key's move before pressing the next does not step past what it is
 /// looking for, as a read after a key can: the read may still show the
 /// key before, and the next key then lands past the target (j293). A
