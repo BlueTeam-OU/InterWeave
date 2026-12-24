@@ -1302,14 +1302,18 @@ of the cases that the client cannot tell apart, since it has only that
 one answer: the old set had peers and none was copied, an earlier,
 stopped copy had written the first of them, or the old set was empty.
 The client does not count what it cannot read, so the line names no
-figure and does not say that anyone is missing. A stated limit: where
-the read answered `EndpointUnknown`, a later step then stopped, and
-the replacement is finished in a later session from that later step,
-no run of that session reads the trust lists, and the line does not
-show. The replaces record holds no mark for that answer (`STATE.md`),
-and architect-cto's ruling adds no state for the line (REPLY
-01a2a717-b943), so the line fails to show only where a step after
-step 2 stopped and a restart came before the finish.
+figure and does not say that anyone is missing. The replaces record
+holds no mark for the trust copy (`STATE.md`), so every run that goes
+on to step 3 makes step 2's trust read first (§5.3, "The copy reads
+the old identity's lists again when it resumes"; ADR-0067 decision 5,
+A 2026-12-24). A replacement that a later step stopped, finished in a
+later session, therefore reads again; the endpoint still gone answers
+`EndpointUnknown` again, and that finishing run shows the line. One
+case shows no line, and it is no gap: where the old identity's
+endpoint was added back outside this client before the
+finishing run, the read answers with the empty set that the add wrote
+(ADR-0067 decision 6), and that empty set is the set carried, so the
+trusted set did follow.
 **Alternative named:** a line of its own on {new}'s Trust page.
 Rejected: the person reads the result on the card page, and the Trust
 page is opened only by a person who already suspects a gap (Nielsen's
