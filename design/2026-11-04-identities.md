@@ -1754,27 +1754,30 @@ where focus lands — with its dialog changed for ADR-0067:
     file is still there keeps its rows, since it can be configured
     again. **Kept rows are not a held identity** (ADR-0061 decision 1:
     an identity is an endpoint's standing, not its rows; architect-cto's
-    REPLY 01a2a643-6f17): an added identity whose id a list that
-    answered lacks, with its key file still at its key path, is no
-    longer held. It leaves Your identities, the switcher and the
+    REPLY 01a2a643-6f17): an added identity is no longer held when a
+    list that answered lacks its id, even while its key file is still
+    at its key path. It leaves Your identities, the switcher and the
     switch, as one whose key file and endpoint were both removed does
     (below). While it is not held its rows are not shown and do
     nothing: no unread count, no notification, and its pending
     messages are not tried, since it has no lease. When a list that
-    answered holds its id again, it is held again with its rows, as an
-    identity that a settle finds appears (§6.2), and nothing is
-    announced. A list that failed changes nothing. The first identity
-    is always held; either identity that a replaces record names stays
-    held while the record names it: the new one as the exception below
-    says, and the old one with no lease, shown from its rows and
-    reading `IdentityUnavailable`, as the wait below shows it while the
-    list lacks both ids, and the same where the list holds the new
+    answered holds its id again, it is held again with its rows, in the
+    way that an identity found by a settle appears (§6.2), and nothing
+    is announced. A list that failed changes nothing. Three cases are
+    outside this rule: the first identity, which is always held; either
+    identity that a replaces record names, which stays held while the
+    record names it: the new one as the exception below says, and the
+    old one with no lease, shown from its rows and reading
+    `IdentityUnavailable`, as the wait below shows it while the list
+    lacks both ids, and the same where the list holds the new
     identity's id and the old identity's key file is kept, because
     Finish replacing is on the old identity's page and runs from its
     rows, and this rule takes no rows while a key file is there, so a
     record nothing could settle would be left (architect-cto's ruling,
-    REPLY 01a2a6b4-e403, ADR-0061 decision 7); and an id that a
-    pending-add record names was never held (§6.2). The rule deletes only an identity's rows, with the replaces
+    REPLY 01a2a6b4-e403, ADR-0061 decision 7); and the id that a
+    pending-add record names, an id that was never held (§6.2). The
+    deletion rule deletes only
+    an identity's rows, with the replaces
     record that names it as the old identity (below): it never takes a
     pending-add record (§6.2), which is deleted only as §6.2 says
     (ADR-0061 decision 7, A 2026-11-26).
@@ -2976,11 +2979,12 @@ are on `main` (§1), so no case waits on one.
     no snackbar shows (this last step desktop only, as identity-key
     acceptance 47 is, and blocked, not failed, until a way to configure
     an endpoint again with its key file unchanged is recorded, which no
-    `transportctl` command does today, rust-ui-dev's to record; §7, "Kept rows are not a held identity"; the
-    build un-holds no such identity yet,
+    `transportctl` command does today, rust-ui-dev's to record; §7,
+    "Kept rows are not a held identity"; the build still holds such an
+    identity, and
     `crates/human/app-core/tests/cleaning.rs`
-    `an_identity_whose_key_file_is_there_keeps_its_rows` asserting it
-    held, rust-ui-dev's to change). Needs D1. *(`human-client-ui.md` §13
+    `an_identity_whose_key_file_is_there_keeps_its_rows` asserts that
+    it stays held, rust-ui-dev's to change). Needs D1. *(`human-client-ui.md` §13
     bullets 17, 36; exit gate.)*
 13a. Remove while it runs (§7, "While Remove runs"): with the
     device's answer to the remove held for 10 seconds, the dialog stays
