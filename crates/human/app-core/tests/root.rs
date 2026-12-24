@@ -92,6 +92,8 @@ struct Scripted {
     connect_shown: Option<interweave_human_ui_model::Connect>,
     /// Where the start stood on Connect at the last render.
     phase_shown: Option<interweave_human_ui_model::ConnectPhase>,
+    /// The id of the outcome the last render was shown.
+    outcome_shown: Option<u64>,
 }
 
 impl Scripted {
@@ -108,6 +110,7 @@ impl Surface for Scripted {
         self.peers_shown = Some(model.peers().clone());
         self.connect_shown = model.connect().cloned();
         self.phase_shown = Some(model.connect_phase());
+        self.outcome_shown = model.outcome().map(|o| o.id);
     }
 
     fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
@@ -1278,8 +1281,9 @@ async fn a_cancels_late_success_after_the_newer_snackbar_closed_shows_its_own() 
 /// is one Cancel with the first. Nothing more is sent, nothing is reported, and
 /// no outcome shows for it; the first's success is the one answer, with
 /// its own snackbar and Undo. The facade is slowed by holding the first
-/// Cancel's command back. Mutation: the in-flight check dropped from
-/// `command_for` (a second `Command::Cancel` is sent).
+/// Cancel's command back. Mutation: the duplicate checks dropped from the
+/// Cancel arm and from `command_for`'s in-flight insert (a second
+/// `Command::Cancel` is sent).
 #[tokio::test]
 async fn a_second_cancel_while_the_first_waits_sends_nothing_and_shows_nothing() {
     let (a, b) = FakeNetwork::pair(node(), node());
@@ -1494,6 +1498,195 @@ async fn cancels_in_flight_stay_within_what_can_be_held() {
         })
         .count();
     assert_eq!(too_many, 4);
+}
+
+/// What the cancels in flight at the limit leave: rows still to cancel.
+struct AtTheLimit {
+    /// Every pending row; the first `CANCELLED_CAP - 2` have a Cancel in
+    /// flight, none answered.
+    rows: Vec<RowId>,
+    /// How many Cancels are in flight.
+    waiting: usize,
+}
+
+/// `bob` with `CANCELLED_CAP - 2` Cancels sent and unanswered (a stalled
+/// service), and two more pending rows past them, as
+/// `cancels_in_flight_stay_within_what_can_be_held` reaches the limit.
+async fn at_the_cancel_limit(
+    bob: &mut Root,
+    node: &FakeNode,
+    to: &TransportIdentity,
+) -> AtTheLimit {
+    let rows = pending_rows(bob, node, to, CANCELLED_CAP, 1).await;
+    let waiting = CANCELLED_CAP - 2;
+    bob.will(
+        rows[..waiting]
+            .iter()
+            .map(|row| ViewEvent::Intent(Intent::Cancel(*row)))
+            .collect(),
+    );
+    let sent = bob.model.turn();
+    assert_eq!(
+        sent.len(),
+        waiting,
+        "control: every one below the limit is sent"
+    );
+    assert!(
+        bob.model.take_problems().is_empty(),
+        "control: none refused yet"
+    );
+    AtTheLimit { rows, waiting }
+}
+
+/// Swipe spec section 8, "A first Cancel refused because too many are
+/// waiting", acceptance item 25: at the limit, a Cancel of another row
+/// sends nothing, the row stays pending, and the outcome announces
+/// `CancelRefusedTooMany` with a snackbar that has no action. The refusal
+/// is drawn by the turn that took it, which is what springs a swiped row
+/// back at once. Mutations: `cancel_refused_too_many` not called (no
+/// outcome); the `unrendered` check after the Intent dropped (the last
+/// render predates the outcome).
+#[tokio::test]
+async fn a_first_cancel_refused_for_too_many_says_so_with_no_action() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (mut bob, _) = Root::new(facade(&b, memory()));
+    bob.pump(0).await;
+    let limit = at_the_cancel_limit(&mut bob, &b, a.peer()).await;
+    let conversation = bob.model().conversations()[0].key.clone();
+    let shown = bob.model().messages(&conversation).len();
+    let before = bob.model().outcome().map(|o| o.id);
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(
+        limit.rows[limit.waiting],
+    ))]);
+    assert_eq!(bob.model.turn(), [], "nothing is sent");
+    let outcome = bob.model().outcome().expect("an outcome").clone();
+    assert_ne!(Some(outcome.id), before, "a new outcome");
+    assert_eq!(
+        outcome.announce,
+        Some(Announce::Confirmed(Confirmation::CancelRefusedTooMany))
+    );
+    assert_eq!(outcome.focus, None, "focus stays where it was");
+    let snack = bob.model().snackbar().expect("the refusal's snackbar");
+    assert_eq!(snack.confirms, Confirmation::CancelRefusedTooMany);
+    assert!(!snack.undo, "no action");
+    assert_eq!(
+        bob.model.surface().outcome_shown,
+        Some(outcome.id),
+        "drawn by the turn that took the Cancel"
+    );
+    assert_eq!(bob.model().messages(&conversation).len(), shown);
+    assert_eq!(
+        bob.model.take_problems(),
+        [Problem::Command {
+            command: Command::Cancel(limit.rows[limit.waiting]),
+            why: Failure::TooMany,
+        }],
+        "still logged"
+    );
+}
+
+/// The same with a snackbar that offers an action up: it stays, with its
+/// Undo, and the refusal is only announced. Mutation: `undo_up` ignored in
+/// `cancel_refused_too_many` (the Undo goes).
+#[tokio::test]
+async fn a_cancel_refused_for_too_many_leaves_a_snackbar_with_an_undo() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (mut alice, _) = Root::new(facade(&a, memory()));
+    let (mut bob, _) = Root::new(facade(&b, memory()));
+    alice.pump(0).await;
+    bob.pump(0).await;
+    bob.open(&received_from(a.peer()), 0).await;
+    alice.will(vec![send(&direct(b.peer()), "hide me")]);
+    alice.pump(1).await;
+    bob.pump(2).await;
+    let from_alice = bob.model().conversations()[0].key.clone();
+    let item = bob.model().messages(&from_alice)[0].key;
+    let read = bob.model().conversation_viewed(&from_alice, true);
+    bob.will(read.into_iter().map(ViewEvent::Intent).collect());
+    bob.pump(3).await;
+    let limit = at_the_cancel_limit(&mut bob, &b, a.peer()).await;
+    bob.will(vec![ViewEvent::Intent(Intent::Hide(item))]);
+    bob.model.turn();
+    let dismissed = bob.model().snackbar().expect("Dismissed");
+    assert!(dismissed.undo, "control: it offers an Undo");
+    let before = bob.model().outcome().map(|o| o.id);
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(
+        limit.rows[limit.waiting],
+    ))]);
+    assert_eq!(bob.model.turn(), []);
+    assert_eq!(
+        bob.model().snackbar(),
+        Some(dismissed),
+        "it stays, Undo and all"
+    );
+    let outcome = bob.model().outcome().expect("an outcome");
+    assert_ne!(
+        Some(outcome.id),
+        before,
+        "announced as an outcome of its own"
+    );
+    assert_eq!(
+        outcome.announce,
+        Some(Announce::Confirmed(Confirmation::CancelRefusedTooMany))
+    );
+}
+
+/// A snackbar with no action, as a copy's, is replaced by the refusal's;
+/// a second refusal, of another row, is told again, its snackbar new.
+/// Mutations: the snackbar left when it has no action (the first
+/// assertion); a refusal still up kept instead of replaced (the id check).
+#[tokio::test]
+async fn a_cancel_refused_for_too_many_replaces_a_snackbar_without_an_action_and_repeats() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (mut bob, _) = Root::new(facade(&b, memory()));
+    bob.pump(0).await;
+    let limit = at_the_cancel_limit(&mut bob, &b, a.peer()).await;
+    let conversation = bob.model().conversations()[0].key.clone();
+    bob.will(vec![ViewEvent::MessageCopied(conversation)]);
+    bob.model.turn();
+    let copied = bob.model().snackbar().expect("copied");
+    assert_eq!(copied.confirms, Confirmation::MessageCopied);
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(
+        limit.rows[limit.waiting],
+    ))]);
+    bob.model.turn();
+    let first = bob.model().snackbar().expect("the refusal's");
+    assert_eq!(first.confirms, Confirmation::CancelRefusedTooMany);
+    let first_outcome = bob.model().outcome().expect("outcome").id;
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(
+        limit.rows[limit.waiting + 1],
+    ))]);
+    assert_eq!(bob.model.turn(), []);
+    let second = bob.model().snackbar().expect("the second refusal's");
+    assert_eq!(second.confirms, Confirmation::CancelRefusedTooMany);
+    assert!(
+        second.id > first.id,
+        "a new snackbar, its time from the start"
+    );
+    let outcome = bob.model().outcome().expect("outcome");
+    assert!(outcome.id > first_outcome, "told again");
+    assert_eq!(
+        outcome.announce,
+        Some(Announce::Confirmed(Confirmation::CancelRefusedTooMany))
+    );
+}
+
+/// A second Cancel of a row whose own Cancel waits, at the limit, is the
+/// same Cancel: nothing is sent, shown or announced, and nothing is logged,
+/// because its Cancel really is still waiting. Mutation: the count checked
+/// before the duplicate (the refusal shows).
+#[tokio::test]
+async fn a_second_cancel_at_the_limit_sends_nothing_and_shows_nothing() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (mut bob, _) = Root::new(facade(&b, memory()));
+    bob.pump(0).await;
+    let limit = at_the_cancel_limit(&mut bob, &b, a.peer()).await;
+    let before = bob.model().outcome().map(|o| o.id);
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(limit.rows[0]))]);
+    assert_eq!(bob.model.turn(), [], "the second is not sent");
+    assert_eq!(bob.model().outcome().map(|o| o.id), before, "no outcome");
+    assert!(bob.model().snackbar().is_none(), "no snackbar");
+    assert!(bob.model.take_problems().is_empty(), "nothing logged");
 }
 
 /// What closed snackbars no longer need is let go ahead of the next

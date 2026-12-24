@@ -457,6 +457,11 @@ ui_texts! {
     /// The same for a post in a channel's conversation, which has no single
     /// peer (swipe design §9).
     ConfirmSendingCanceledMayHaveReachedChannel => "Sending canceled, may have reached the channel",
+    /// The snackbar without an action, announced too, after a first Cancel
+    /// the client refused because too many Cancels wait for an answer
+    /// (swipe design §8, §9). It names no peer, so a channel's post says
+    /// the same.
+    CancelRefusedTooMany => "Not canceled, still waiting to be sent. Too many other Cancels have not finished yet. Choose Cancel again after one of them has finished.",
     /// Announced to a screen reader after an Undo put things back as they
     /// were before the action.
     ActionUndone => "Action undone",

@@ -2954,9 +2954,15 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
             ViewEvent::Intent(intent) => {
                 unrendered |= matches!(intent, Intent::Hide(_) | Intent::HideConversation(_));
+                // A Cancel the model refuses answers in this turn, with no
+                // update to bring another: the outcome that says so is
+                // drawn now, which is what springs a swiped row back at
+                // once rather than at the view's commit bound.
+                let outcome_before = self.model.outcome().map(|o| o.id);
                 if let Some(command) = self.command_for(intent) {
                     commands.push(command);
                 }
+                unrendered |= self.model.outcome().map(|o| o.id) != outcome_before;
             }
             ViewEvent::Undo(id) => {
                 unrendered = true;
@@ -3203,8 +3209,20 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 // answer applied, so only cancels still in flight come
                 // after it; keeping at most CANCELLED_CAP - 2 of them in
                 // flight keeps it, however late the answers come. A cancel
-                // past that is refused and reported, and its row springs back at
-                // the view's commit bound (review F2 on #289, rounds 3 to 5).
+                // past that is refused, logged, and told to the person by
+                // the model's snackbar (design §8), which ends a swipe's
+                // hold at once (review F2 on #289, rounds 3 to 5).
+                //
+                // A row whose own Cancel waits is the same Cancel, and is
+                // dropped first, so it never shows "Not canceled": its
+                // Cancel really is still waiting
+                // (`a_second_cancel_at_the_limit_sends_nothing_and_shows_nothing`).
+                if self
+                    .in_flight
+                    .contains(&InFlight::Other(Command::Cancel(row)))
+                {
+                    return None;
+                }
                 let in_flight = self
                     .in_flight
                     .iter()
@@ -3215,6 +3233,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                         command: Command::Cancel(row),
                         why: Failure::TooMany,
                     });
+                    self.model.cancel_refused_too_many(row);
                     return None;
                 }
                 Command::Cancel(row)

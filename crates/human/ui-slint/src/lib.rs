@@ -26,10 +26,10 @@ use std::time::{Duration, Instant};
 
 use interweave_human_client_api::{Connectivity, OutboundStatus};
 use interweave_human_ui_model::{
-    Announce, Avatar, AvatarHue, ConversationKey, ConversationSummary, Direction, ErrorClass,
-    FocusTarget, HeldIdentity, HostText, IdentityKey, Intent, ItemKey, ItemStatus, LabelKey,
-    MessageItem, OutcomeFrom, Reply, Retention, RowAction, RuntimeHost, SessionNotice, Snackbar,
-    StartBusy, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
+    Announce, Avatar, AvatarHue, Confirmation, ConversationKey, ConversationSummary, Direction,
+    ErrorClass, FocusTarget, HeldIdentity, HostText, IdentityKey, Intent, ItemKey, ItemStatus,
+    LabelKey, MessageItem, OutcomeFrom, Reply, Retention, RowAction, RuntimeHost, SessionNotice,
+    Snackbar, StartBusy, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
     UnlockLineKind, announced_change, attention_class, fill, next_age_change, placeholder_en,
     short_peer, waiting_text,
 };
@@ -4760,7 +4760,7 @@ impl View {
             // names an id the model no longer holds, which closes nothing.
             // One with an action waits for the person on their way to it
             // (message-swipe section 6, `snack_wait`); one without keeps
-            // its fixed time.
+            // its fixed time, except a refused Cancel's, which stays longer.
             self.snack_timed = Some(s.id);
             let (shared, id) = (Rc::clone(&self.shared), s.id);
             let ms = self.shared.borrow().touch.snackbar_ms;
@@ -4790,6 +4790,22 @@ impl View {
                     snack_wait::Kind::Model,
                     snack_wait::Running { wait, surface },
                     snack_wait::enqueue_closer(&self.shared, Input::SnackClosed),
+                );
+            } else if s.confirms == Confirmation::CancelRefusedTooMany {
+                // Three sentences with no control to keep it on screen: as
+                // add-a-peer §5.7's, up at least 10 s, longer where the
+                // platform asks, held by the pointer but never past two
+                // minutes (swipe design §8). Keyed on what it says, not on
+                // having no Undo: a copy's or an identifier's snackbar keeps
+                // its time.
+                let up = Duration::from_millis(ms.max(snack_wait::NO_ACTION_MIN_MS));
+                snack_wait::close_when_free(
+                    slint::ComponentHandle::as_weak(window),
+                    shared,
+                    snack_wait::NoActionSnack::MODEL,
+                    Input::SnackClosed,
+                    id,
+                    up,
                 );
             } else {
                 slint::Timer::single_shot(Duration::from_millis(ms), move || {

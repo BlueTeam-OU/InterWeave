@@ -666,6 +666,159 @@ fn a_second_cancel_swipe_while_the_first_waits_holds_the_row_again() {
     assert_eq!(view.window().get_messages().row_count(), 1, "still pending");
 }
 
+/// A turn as app-core's model side runs one, for a Cancel it refuses
+/// because too many wait: render first (which is where the view notes the
+/// outcome a held row's answer must differ from), take the view's events,
+/// refuse every Cancel in this same turn, and draw again, as the model side
+/// does for a taken Intent that changed the outcome.
+fn turn_refusing_cancels(view: &mut View, model: &mut UiModel) {
+    view.render(model);
+    loop {
+        let events = view.take_events(model);
+        if events.is_empty() {
+            break;
+        }
+        for event in events {
+            match event {
+                ViewEvent::Intent(Intent::Cancel(row)) => model.cancel_refused_too_many(row),
+                ViewEvent::SnackbarClosed(id) => model.snackbar_closed(id),
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+    }
+    view.render(model);
+}
+
+/// Swipe spec section 8, "A first Cancel refused because too many are
+/// waiting", acceptance item 25, by touch: the row slides out at release
+/// and springs back at once, in the turn that took the Cancel (never held
+/// to the 1.5 s bound); the refusal's snackbar shows with no action, its
+/// words announced, focus where it was, and it is still shown 9.9 s later
+/// (the view's `snackbar_ms` is 6 s, so the time is its own) and gone
+/// after 10 s. Mutations: the spring-back's `outcome` comparison dropped
+/// (the row stays out); the 10 s floor dropped for the snackbar's `ms` (it
+/// closes at 6 s).
+#[test]
+fn a_cancel_refused_for_too_many_springs_the_swiped_row_back_at_once_and_says_so() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    pending(&mut model, 1, &alice, "out");
+    open(&mut view, &mut model, &direct(&alice));
+    let key = row_key(&view, 0);
+    let focus_before = view.window().get_focus_id().to_string();
+    swipe(&view, &key, -170.0, 0.0, 8);
+    assert!(
+        (view.window().get_swipe_offset() + WIDTH).abs() < 0.01,
+        "control: slid out at release"
+    );
+    turn_refusing_cancels(&mut view, &mut model);
+    assert!(
+        view.window().get_swipe_offset().abs() < 0.01,
+        "sprung back in the turn that refused it, no time elapsed"
+    );
+    assert_eq!(view.window().get_messages().row_count(), 1, "still pending");
+    assert!(view.window().get_snack_shown(), "the refusal's snackbar");
+    assert!(!view.window().get_snack_undo(), "no action");
+    assert_eq!(
+        view.window().get_snack_text().as_str(),
+        text(UiText::CancelRefusedTooMany)
+    );
+    assert_eq!(announced(&view), text(UiText::CancelRefusedTooMany));
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        focus_before,
+        "focus stays where it was"
+    );
+    elapse(9_900);
+    turn_refusing_cancels(&mut view, &mut model);
+    assert!(view.window().get_snack_shown(), "still shown 9.9 s later");
+    elapse(200);
+    turn_refusing_cancels(&mut view, &mut model);
+    assert!(!view.window().get_snack_shown(), "closed after 10 s");
+}
+
+/// The same snackbar is held by the pointer past its 10 s and closes at
+/// two minutes whatever the pointer does (swipe spec section 8, add-a-peer
+/// section 5.7). Mutations: the pointer ignored (closes at 10 s); the cap
+/// dropped (still shown past two minutes).
+#[test]
+fn a_cancel_refused_for_too_many_waits_on_the_pointer_but_never_past_two_minutes() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    pending(&mut model, 1, &alice, "out");
+    open(&mut view, &mut model, &direct(&alice));
+    let key = row_key(&view, 0);
+    swipe(&view, &key, -170.0, 0.0, 8);
+    turn_refusing_cancels(&mut view, &mut model);
+    assert!(view.window().get_snack_shown(), "control: shown");
+    // The snackbar's instance reports its own pointer state as it is made,
+    // which is the first draw after it shows: the pointer comes after.
+    elapse(50);
+    turn_refusing_cancels(&mut view, &mut model);
+    view.window().set_snack_pointer_on(true);
+    for _ in 0..118 {
+        elapse(1_000);
+        turn_refusing_cancels(&mut view, &mut model);
+    }
+    assert!(
+        view.window().get_snack_shown(),
+        "held by the pointer at 118 s"
+    );
+    for _ in 0..3 {
+        elapse(1_000);
+        turn_refusing_cancels(&mut view, &mut model);
+    }
+    assert!(
+        !view.window().get_snack_shown(),
+        "closed at two minutes, the pointer still on it"
+    );
+}
+
+/// A snackbar without an action that is not the refusal's keeps its own
+/// time: a copy's closes at the view's `snackbar_ms`, 6 s, not at 10 s.
+/// Mutation: the 10 s floor applied to every snackbar without an Undo.
+#[test]
+fn a_copy_snackbar_keeps_its_own_time_beside_the_refusals() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    pending(&mut model, 1, &alice, "out");
+    open(&mut view, &mut model, &direct(&alice));
+    model.message_copied(direct(&alice));
+    turn_refusing_cancels(&mut view, &mut model);
+    assert!(view.window().get_snack_shown(), "control: shown");
+    elapse(6_100);
+    turn_refusing_cancels(&mut view, &mut model);
+    assert!(!view.window().get_snack_shown(), "closed after its 6 s");
+}
+
+/// The same Cancel chosen from the row's menu: the row does not change,
+/// and the same snackbar shows, focus left alone. The menu is the
+/// screen reader's route; no swipe is involved.
+#[test]
+fn a_cancel_refused_for_too_many_from_the_menu_leaves_the_row_and_shows_the_snackbar() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    pending(&mut model, 1, &alice, "out");
+    open(&mut view, &mut model, &direct(&alice));
+    choose(&view, text(UiText::Cancel));
+    let focus_before = view.window().get_focus_id().to_string();
+    turn_refusing_cancels(&mut view, &mut model);
+    assert!(view.window().get_swipe_offset().abs() < 0.01, "never slid");
+    assert_eq!(view.window().get_messages().row_count(), 1, "unchanged");
+    assert!(view.window().get_snack_shown());
+    assert!(!view.window().get_snack_undo());
+    assert_eq!(
+        view.window().get_snack_text().as_str(),
+        text(UiText::CancelRefusedTooMany)
+    );
+    assert_eq!(announced(&view), text(UiText::CancelRefusedTooMany));
+    assert_eq!(view.window().get_focus_id().as_str(), focus_before);
+}
+
 #[test]
 fn the_snackbar_closes_after_its_time() {
     let mut view = view();

@@ -411,6 +411,93 @@ pub(crate) fn enqueue_closer(shared: &Rc<RefCell<Shared>>, input: fn(u64) -> Inp
     Box::new(move |id| enqueue(&shared, input(id)))
 }
 
+/// The least time up of a snackbar with no action, three sentences long
+/// with nothing to keep it on screen (add-a-peer §5.7, swipe design §8):
+/// the platform's longer timeout still wins.
+pub(crate) const NO_ACTION_MIN_MS: u64 = 10_000;
+
+/// How soon a snackbar held by the pointer is looked at again.
+const HELD_RECHECK: Duration = Duration::from_secs(1);
+
+/// What a surface's snackbar says to the window, for a snackbar that has
+/// no control, so only the pointer can be on it.
+#[derive(Clone, Copy)]
+pub(crate) struct NoActionSnack {
+    /// Whether the surface's snackbar is drawn.
+    pub(crate) shown: fn(&AppWindow) -> bool,
+    /// The drawn snackbar's id.
+    pub(crate) id: fn(&AppWindow) -> i32,
+    /// Whether the pointer is on it.
+    pub(crate) pointer_on: fn(&AppWindow) -> bool,
+}
+
+impl NoActionSnack {
+    /// The main snackbar: the model's, on the list, in a conversation or on
+    /// the card pages.
+    pub(crate) const MODEL: Self = Self {
+        shown: AppWindow::get_snack_shown,
+        id: AppWindow::get_snack_id,
+        pointer_on: AppWindow::get_snack_pointer_on,
+    };
+    /// Peers' snackbar.
+    pub(crate) const PEERS: Self = Self {
+        shown: AppWindow::get_peers_snack_shown,
+        id: AppWindow::get_peers_snack_id,
+        pointer_on: AppWindow::get_peers_snack_pointer_on,
+    };
+}
+
+/// Close snackbar `id` once `after` has passed and the pointer is not on
+/// it, looking again each [`HELD_RECHECK`] while it is, and closing it
+/// when [`gesture::SNACKBAR_MAX_MS`] have passed from its appearing
+/// whatever the pointer does (add-a-peer §5.7; swipe design §8). It has no
+/// control, so keyboard focus cannot be on it.
+pub(crate) fn close_when_free(
+    window: slint::Weak<AppWindow>,
+    shared: Rc<RefCell<Shared>>,
+    snack: NoActionSnack,
+    closer: fn(u64) -> Input,
+    id: u64,
+    after: Duration,
+) {
+    let cap = Duration::from_millis(gesture::SNACKBAR_MAX_MS).saturating_sub(after);
+    close_when_free_within(window, shared, snack, closer, id, after, cap);
+}
+
+/// [`close_when_free`] with `left` of its two minutes still to run once
+/// `after` has passed.
+fn close_when_free_within(
+    window: slint::Weak<AppWindow>,
+    shared: Rc<RefCell<Shared>>,
+    snack: NoActionSnack,
+    closer: fn(u64) -> Input,
+    id: u64,
+    after: Duration,
+    left: Duration,
+) {
+    slint::Timer::single_shot(after, move || {
+        let held = window.upgrade().is_some_and(|w| {
+            (snack.shown)(&w)
+                && i64::from((snack.id)(&w)) == i64::try_from(id).unwrap_or(-1)
+                && (snack.pointer_on)(&w)
+        });
+        if held && !left.is_zero() {
+            let step = HELD_RECHECK.min(left);
+            close_when_free_within(
+                window,
+                shared,
+                snack,
+                closer,
+                id,
+                step,
+                left.saturating_sub(step),
+            );
+        } else {
+            enqueue(&shared, closer(id));
+        }
+    });
+}
+
 /// Keep `kind`'s clock to snackbar `current`: the clock of another
 /// snackbar, or of none, is dropped and its poll stopped. A clock for
 /// `current` is handed to `refresh`, to follow what was drawn.

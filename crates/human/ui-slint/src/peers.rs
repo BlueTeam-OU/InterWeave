@@ -1555,8 +1555,15 @@ impl View {
                         crate::snack_wait::enqueue_closer(&self.shared, Input::PeersSnackClosed),
                     );
                 } else if superseded_snack(s) {
-                    let up = Duration::from_millis(ms.max(NO_ACTION_MIN_MS));
-                    close_when_free(slint::ComponentHandle::as_weak(window), shared, snacks, up);
+                    let up = Duration::from_millis(ms.max(crate::snack_wait::NO_ACTION_MIN_MS));
+                    crate::snack_wait::close_when_free(
+                        slint::ComponentHandle::as_weak(window),
+                        shared,
+                        crate::snack_wait::NoActionSnack::PEERS,
+                        Input::PeersSnackClosed,
+                        snacks,
+                        up,
+                    );
                 } else {
                     slint::Timer::single_shot(Duration::from_millis(ms), move || {
                         enqueue(&shared, Input::PeersSnackClosed(snacks));
@@ -1579,43 +1586,12 @@ impl View {
     }
 }
 
-/// The least time up of a snackbar with no action, three sentences long
-/// with nothing to keep it on screen (add-a-peer §5.7): the platform's
-/// longer timeout still wins.
-pub(crate) const NO_ACTION_MIN_MS: u64 = 10_000;
-
-/// How soon a snackbar held by the pointer is looked at again.
-const HELD_RECHECK: Duration = Duration::from_secs(1);
-
 /// The two snackbars a superseded refusal says, which have no action.
 const fn superseded_snack(snack: &PeersSnack) -> bool {
     matches!(
         snack,
         PeersSnack::RemoveSuperseded { .. } | PeersSnack::UndoSuperseded { .. }
     )
-}
-
-/// Close snackbar `id` once `after` has passed and the pointer is not on
-/// it, looking again each [`HELD_RECHECK`] while it is (§5.7). It has no
-/// control, so keyboard focus cannot be on it.
-fn close_when_free(
-    window: slint::Weak<AppWindow>,
-    shared: Rc<RefCell<Shared>>,
-    id: u64,
-    after: Duration,
-) {
-    slint::Timer::single_shot(after, move || {
-        let held = window.upgrade().is_some_and(|w| {
-            w.get_peers_snack_shown()
-                && i64::from(w.get_peers_snack_id()) == i64::try_from(id).unwrap_or(-1)
-                && w.get_peers_snack_pointer_on()
-        });
-        if held {
-            close_when_free(window, shared, id, HELD_RECHECK);
-        } else {
-            enqueue(&shared, Input::PeersSnackClosed(id));
-        }
-    });
 }
 
 fn note_text(host: RuntimeHost, note: &AddNote) -> String {

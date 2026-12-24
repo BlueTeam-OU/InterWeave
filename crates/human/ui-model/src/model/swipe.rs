@@ -78,6 +78,11 @@ pub enum Confirmation {
     /// Copy message source put a message's whole source on the clipboard
     /// (design/2026-11-04-long-message.md section 5.3).
     MessageCopied,
+    /// A first Cancel was refused because too many Cancels are waiting for
+    /// an answer: nothing was sent and the message is still waiting to be
+    /// sent (design §8, "A first Cancel refused because too many are
+    /// waiting"). It names no peer, so a channel's post says the same.
+    CancelRefusedTooMany,
     /// A card's Accept created a contact (contact-cards design 5.4.2,
     /// cases N, D and P).
     ContactSaved,
@@ -224,8 +229,11 @@ pub enum Announce {
 pub struct Outcome {
     /// Its identity.
     pub id: u64,
-    /// What to announce, if anything. A refusal says nothing here: the
-    /// existing storage notice and refusal announcement say it.
+    /// What to announce, if anything. A refusal by the store says nothing
+    /// here: the existing storage notice and refusal announcement say it.
+    /// A Cancel the client refused because too many wait says
+    /// [`Confirmation::CancelRefusedTooMany`], whether or not it opened a
+    /// snackbar.
     pub announce: Option<Announce>,
     /// Where focus goes, or `None` to leave it where it is.
     pub focus: Option<FocusTarget>,
@@ -1145,6 +1153,45 @@ impl UiModel {
         self.open(
             Confirmation::MessageCopied,
             Some(conversation),
+            Undo::None,
+            None,
+            None,
+        );
+    }
+
+    /// The root refused a first Cancel of pending `row` because too many
+    /// Cancels already wait for an answer (design §8): nothing was sent,
+    /// and the person is told, with no action and the same words announced.
+    ///
+    /// A snackbar that offers an action -- an Undo, or a channel's Try
+    /// again -- stays with it and the refusal is only announced: a refusal
+    /// never takes an earlier action's way back (§6). One without an
+    /// action, which includes an Undo-less "Sending canceled", is
+    /// replaced. Each refusal is an outcome of its own, so each is
+    /// announced, and a refusal snackbar still up is replaced by a new one
+    /// with its time from the start. Focus never moves.
+    pub fn cancel_refused_too_many(&mut self, row: RowId) {
+        let says = Some(Announce::Confirmed(Confirmation::CancelRefusedTooMany));
+        let undo_up = self
+            .swipe
+            .open
+            .as_ref()
+            .is_some_and(|o| self.undo_offered(&o.undo));
+        let channel_action_up = self.channels.snack().is_some_and(|s| s.try_again);
+        if undo_up || channel_action_up {
+            self.set_outcome(says, None, None);
+            return;
+        }
+        // The row's own conversation, as the snackbar of its Cancel would
+        // have named it; a row no item holds is shown wherever the person is.
+        let conversation = self
+            .items
+            .values()
+            .find(|i| i.last_pending == Some(row))
+            .map(|i| i.conversation.clone());
+        self.open(
+            Confirmation::CancelRefusedTooMany,
+            conversation,
             Undo::None,
             None,
             None,

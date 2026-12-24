@@ -1276,7 +1276,9 @@ pub enum Failure {
     /// A stored row could not be read back.
     Corrupt,
     /// Too many of the same action are still on their way: the cancels
-    /// whose records an Undo may need ([`crate::CANCELLED_CAP`]).
+    /// whose records an Undo may need ([`crate::CANCELLED_CAP`]). A Cancel
+    /// the model side refuses so is logged as this and also told to the
+    /// person (design §8, `UiModel::cancel_refused_too_many`).
     TooMany,
     /// The row held no card this build verifies on its route: nothing was
     /// written to the contacts.
