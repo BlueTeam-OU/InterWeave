@@ -3102,16 +3102,16 @@ are on `main` (§1), so no case waits on one.
     only, as identity-key acceptance 47 is. Each takes the old
     identity's endpoint out with an `admin.endpoints.remove` of that
     endpoint's id on the daemon's admin socket. The old identity is
-    not the default when the call is sent, since that call refuses to
-    remove the default endpoint (`LOCAL-IPC.md`, the endpoint set's
-    methods). The call is sent as `remove_outside` in
+    not the default when the call is sent, because that call refuses
+    to remove the default endpoint (`LOCAL-IPC.md`, the endpoint set's
+    methods). Each run sends that call the way `remove_outside` in
     `tests/desktop-e2e/tests/human_app/replaced_lacking.rs` sends it
-    for identity-key acceptance 47's runs: through the admin binding's
-    `remove_endpoint`, its answer `removed`, and then the list no
-    longer holding the id. None of the
-    three runs configures an endpoint again, so none waits on a way to
-    configure one. The last step of the run
-    before the step-2 run does wait on such a way. A further run starts
+    for identity-key acceptance 47's runs: `remove_outside` calls the
+    admin binding's `remove_endpoint`, expects the answer `removed`,
+    and then reads the list until it no longer holds the id. None of
+    the three runs configures an endpoint again, so none waits on a
+    way to configure one. The last step of the run before the step-2
+    run does wait on such a way. A further run starts
     from a fresh set-up of the step-2 run: a replacement stopped in
     step 2, the list holding the new identity's id, the old identity's
     key file damaged as above, and the old identity's endpoint taken
