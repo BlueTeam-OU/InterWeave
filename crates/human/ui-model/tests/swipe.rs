@@ -978,6 +978,40 @@ fn a_cancels_success_replaces_a_snackbar_older_than_the_cancel() {
     assert!(snack.undo);
 }
 
+/// Swipe spec §6's first bullet and §8, "A Cancel that succeeds while the
+/// refusal's snackbar shows": a snackbar newer than the Cancel but with no
+/// action -- here the refusal of another row's Cancel for too many
+/// waiting -- is replaced by the Cancel's own snackbar, with its Undo, and
+/// the record that Undo restores is kept. Mutation: `newer_up` from the
+/// snackbar's mark alone (the success only announced, its record let go).
+#[test]
+fn a_cancels_success_replaces_a_newer_snackbar_without_an_action() {
+    let p = peer();
+    let mut model = UiModel::new();
+    let (c, _) = cancel_waiting(&mut model, &p);
+    pending(&mut model, &p, 3, 3);
+    model.cancel_refused_too_many(row(3));
+    let refusal = model.snackbar().expect("the refusal's");
+    assert_eq!(refusal.confirms, Confirmation::CancelRefusedTooMany);
+    assert!(!refusal.undo, "control: no action");
+    cancel(&mut model, 1, true);
+    let snack = model.snackbar().expect("the Cancel's own");
+    assert_eq!(
+        snack.confirms,
+        Confirmation::Cancelled {
+            may_have_reached: false,
+            channel: false,
+        }
+    );
+    assert!(snack.undo, "with its Undo");
+    assert!(snack.id > refusal.id, "in place of the refusal's");
+    assert!(
+        model.take_released().cancelled.is_empty(),
+        "its record is kept for the Undo"
+    );
+    assert!(!shown(&model, &key(&p)).contains(&c), "the row has gone");
+}
+
 #[test]
 fn a_refused_cancel_forgets_when_it_was_issued() {
     let p = peer();

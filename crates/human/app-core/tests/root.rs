@@ -1507,6 +1507,20 @@ struct AtTheLimit {
     rows: Vec<RowId>,
     /// How many Cancels are in flight.
     waiting: usize,
+    /// The Cancels sent and not yet carried out, in row order: the
+    /// facade has not been given them, so none is answered until a test
+    /// runs one ([`answer_one`]).
+    sent: Vec<Command>,
+}
+
+/// The facade carries out held Cancel `command` and the model side takes
+/// every update it gives, as `Root::pump` does with a command: the one
+/// Cancel answered, the others still waiting.
+async fn answer_one(bob: &mut Root, command: Command, now: u64) {
+    for update in bob.facade.execute(command, now).await {
+        bob.updates.push(update.clone());
+        bob.model.apply(update);
+    }
 }
 
 /// `bob` with `CANCELLED_CAP - 2` Cancels sent and unanswered (a stalled
@@ -1535,7 +1549,11 @@ async fn at_the_cancel_limit(
         bob.model.take_problems().is_empty(),
         "control: none refused yet"
     );
-    AtTheLimit { rows, waiting }
+    AtTheLimit {
+        rows,
+        waiting,
+        sent,
+    }
 }
 
 /// Swipe spec section 8, "A first Cancel refused because too many are
@@ -1668,6 +1686,90 @@ async fn a_cancel_refused_for_too_many_replaces_a_snackbar_without_an_action_and
     assert_eq!(
         outcome.announce,
         Some(Announce::Confirmed(Confirmation::CancelRefusedTooMany))
+    );
+}
+
+/// Swipe spec section 8, "A Cancel that succeeds while the refusal's
+/// snackbar shows", acceptance item 25: at the limit a Cancel of another
+/// row is refused, its snackbar without an action; then the first waiting
+/// Cancel succeeds, and its own snackbar replaces the refusal's, with an
+/// Undo that restores the row. Mutation: `UiModel::cancelled`'s `newer_up`
+/// from the open snackbar's mark alone (the success only announced, the
+/// refusal's snackbar left).
+#[tokio::test]
+async fn a_cancels_success_replaces_the_refusals_snackbar_with_its_undo() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (mut bob, _) = Root::new(facade(&b, memory()));
+    bob.pump(0).await;
+    let mut limit = at_the_cancel_limit(&mut bob, &b, a.peer()).await;
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(
+        limit.rows[limit.waiting],
+    ))]);
+    assert_eq!(bob.model.turn(), [], "control: refused");
+    let refusal = bob.model().snackbar().expect("the refusal's");
+    assert_eq!(refusal.confirms, Confirmation::CancelRefusedTooMany);
+    assert!(!refusal.undo, "control: no action");
+    let first = limit.sent.remove(0);
+    assert_eq!(first, Command::Cancel(limit.rows[0]));
+    answer_one(&mut bob, first, 1).await;
+    let snack = bob.model().snackbar().expect("the Cancel's own");
+    assert!(
+        matches!(snack.confirms, Confirmation::Cancelled { .. }),
+        "{:?}",
+        snack.confirms
+    );
+    assert!(snack.undo, "with its Undo");
+    assert!(snack.id > refusal.id, "in place of the refusal's");
+    bob.will(vec![ViewEvent::Undo(snack.id)]);
+    bob.pump(2).await;
+    assert!(
+        bob.updates.iter().any(|u| matches!(
+            u,
+            Update::Restored { cancelled, .. } if *cancelled == limit.rows[0]
+        )),
+        "the Undo restores it: {:?}",
+        bob.updates
+    );
+}
+
+/// Swipe spec section 9, the refusal's words "after one of them has
+/// finished": one Cancel answered at the limit makes room, and the Cancel
+/// refused before it is sent when the person chooses it again. Mutation:
+/// the model side's `Update::Done` not dropping the Cancel from what is in
+/// flight (the second try refused again).
+#[tokio::test]
+async fn one_cancel_answered_at_the_limit_lets_the_next_one_go() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (mut bob, _) = Root::new(facade(&b, memory()));
+    bob.pump(0).await;
+    let mut limit = at_the_cancel_limit(&mut bob, &b, a.peer()).await;
+    let refused = limit.rows[limit.waiting];
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(refused))]);
+    assert_eq!(bob.model.turn(), [], "control: refused at the limit");
+    assert_eq!(
+        bob.model.take_problems(),
+        [Problem::Command {
+            command: Command::Cancel(refused),
+            why: Failure::TooMany,
+        }],
+        "control: logged as too many"
+    );
+    answer_one(&mut bob, limit.sent.remove(0), 1).await;
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(refused))]);
+    let commands = bob.model.turn();
+    assert!(
+        commands.contains(&Command::Cancel(refused)),
+        "the same row's Cancel is sent now: {commands:?}"
+    );
+    assert!(
+        !bob.model.take_problems().iter().any(|p| matches!(
+            p,
+            Problem::Command {
+                why: Failure::TooMany,
+                ..
+            }
+        )),
+        "and not refused"
     );
 }
 
