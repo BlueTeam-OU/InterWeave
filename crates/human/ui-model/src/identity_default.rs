@@ -475,7 +475,14 @@ mod tests {
             vec![PageItem::MakeDefault, PageItem::Remove],
             "the button back"
         );
-        assert_eq!(m.focus_request(), asked, "focus stays on it");
+        assert_ne!(m.focus_request(), asked, "the end asks, the view keeps it");
+        assert_eq!(
+            focus(&m),
+            Some(IdentityFocus::ChangeEnded {
+                button_left: true,
+                undo: false
+            })
+        );
         assert_eq!(snackbar(&m), None, "an Undo done says nothing");
     }
 
@@ -526,7 +533,6 @@ mod tests {
         let mut m = model(&ab, Some("a"));
         open_page(&mut m, "b");
         m.act(IdentityIntent::MakeDefault(key("b")), false);
-        let asked = m.focus_request();
         m.default_ended(&key("b"), DefaultEnding::Refused);
         assert_eq!(
             snackbar(&m),
@@ -536,7 +542,14 @@ mod tests {
             ))
         );
         assert_eq!(m.change_undo(), None);
-        assert_eq!(m.focus_request(), asked, "on the overflow button, kept");
+        assert!(
+            matches!(
+                focus(&m),
+                Some(IdentityFocus::ChangeEnded { undo: false, .. })
+            ),
+            "asked at every end: {:?}",
+            focus(&m)
+        );
         assert!(m.identity_page().unwrap().changing.is_none(), "ended");
 
         let mut m = model(&ab, Some("a"));
@@ -859,7 +872,14 @@ mod tests {
         );
         assert_eq!(m.front(), Some(&key("a")), "it stays in front");
         assert_eq!(m.switch_snackbar(), None);
-        assert_eq!(m.focus_request(), asked, "focus stays on the button");
+        assert_ne!(m.focus_request(), asked, "the end asks, the view keeps it");
+        assert_eq!(
+            focus(&m),
+            Some(IdentityFocus::ChangeEnded {
+                button_left: true,
+                undo: true
+            })
+        );
         let page = m.identity_page().unwrap();
         assert_eq!(
             page.overflow.iter().map(|i| i.item).collect::<Vec<_>>(),
@@ -1097,10 +1117,11 @@ mod tests {
     /// Cards §5.2, "While a change runs": a change that ends while a
     /// snackbar's Undo is held asks focus from that Undo, naming whether
     /// the end's snackbar has an Undo of its own (Turn on's has none, Make
-    /// default's has) and whether the page's button is left; a change that
-    /// ends with no Undo shown and its button left asks nothing, focus
-    /// staying where it is. Mutations: `held_undo` dropped from the ask;
-    /// `undo` read before the end's snackbar replaced the held one.
+    /// default's has) and whether the page's button is left; every end
+    /// asks, even with no Undo held and the button left, for the open
+    /// menu. Mutations: the ask dropped when the button is left and no
+    /// Undo was held; `undo` read before the end's snackbar replaced the
+    /// held one.
     #[test]
     fn a_change_ending_under_a_held_undo_asks_focus_from_it() {
         let ab = ["a", "b"];
@@ -1147,16 +1168,22 @@ mod tests {
             focus(&m)
         );
 
-        // No Undo shown, the button left: nothing asked.
+        // No Undo held, the button left: still asked, for the open menu
+        // (cards §5.2), naming the button left.
         let mut m = model(&ab, Some("b"));
         m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
         open_page(&mut m, "a");
         m.act(IdentityIntent::TurnOff(key("a")), false);
-        let asked = m.focus_request();
         m.profile_told(facts(&ab, &["a"], Some("b"))).unwrap();
         m.enabled_ended(&key("a"), false, DefaultEnding::Done);
         assert!(m.change_undo().is_some(), "control: it ended done");
-        assert_eq!(m.focus_request(), asked, "focus stays");
+        assert_eq!(
+            focus(&m),
+            Some(IdentityFocus::ChangeEnded {
+                button_left: true,
+                undo: true
+            })
+        );
     }
 
     /// Cards §5.2, "When a snackbar goes while its Undo has focus": an
