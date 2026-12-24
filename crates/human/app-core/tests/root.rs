@@ -1273,6 +1273,84 @@ async fn a_cancels_late_success_after_the_newer_snackbar_closed_shows_its_own() 
     assert!(own.undo);
 }
 
+/// Swipe spec section 8, "A second Cancel while the first waits": a
+/// second Cancel of a row whose first Cancel still waits is offered, and
+/// is one Cancel with the first. Nothing more is sent, nothing is reported, and
+/// no outcome shows for it; the first's success is the one answer, with
+/// its own snackbar and Undo. The facade is slowed by holding the first
+/// Cancel's command back. Mutation: the in-flight check dropped from
+/// `command_for` (a second `Command::Cancel` is sent).
+#[tokio::test]
+async fn a_second_cancel_while_the_first_waits_sends_nothing_and_shows_nothing() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (mut bob, _) = Root::new(facade(&b, memory()));
+    bob.pump(0).await;
+    let rows = pending_rows(&mut bob, &b, a.peer(), 1, 1).await;
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(rows[0]))]);
+    let held = bob.model.turn();
+    assert_eq!(
+        held,
+        [Command::Cancel(rows[0])],
+        "control: the first is sent"
+    );
+    let before = bob.model().outcome().map(|o| o.id);
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(rows[0]))]);
+    assert_eq!(bob.model.turn(), [], "the second is not sent");
+    assert_eq!(bob.model().outcome().map(|o| o.id), before, "no outcome");
+    assert!(bob.model.take_problems().is_empty(), "nothing reported");
+    assert!(bob.model().snackbar().is_none());
+    for command in held {
+        for update in bob.facade.execute(command, 3).await {
+            bob.model.apply(update);
+        }
+    }
+    let own = bob.model().snackbar().expect("the Cancel's own");
+    assert!(matches!(own.confirms, Confirmation::Cancelled { .. }));
+    assert!(own.undo);
+}
+
+/// Swipe spec section 8, "Retry while a Cancel of the same row waits":
+/// Retry stays offered while a Cancel of its row waits, and is sent. The facade carries out what it is sent in order,
+/// so the Cancel is answered first: the row is cancelled with its
+/// snackbar, and the Retry finds no row. That is reported to the root
+/// (which logs it) and shows no outcome: the person sees the Cancel's
+/// result alone. Mutation: Retry not sent while a Cancel waits (the
+/// first assertion fails).
+#[tokio::test]
+async fn a_retry_while_a_cancel_waits_is_sent_and_finds_the_row_cancelled() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (mut bob, _) = Root::new(facade(&b, memory()));
+    bob.pump(0).await;
+    let rows = pending_rows(&mut bob, &b, a.peer(), 1, 1).await;
+    bob.will(vec![ViewEvent::Intent(Intent::Cancel(rows[0]))]);
+    let mut held = bob.model.turn();
+    bob.will(vec![ViewEvent::Intent(Intent::Retry(rows[0]))]);
+    held.extend(bob.model.turn());
+    assert_eq!(
+        held,
+        [Command::Cancel(rows[0]), Command::Retry(rows[0])],
+        "Retry is offered and sent while the Cancel waits"
+    );
+    for command in held {
+        for update in bob.facade.execute(command, 3).await {
+            bob.model.apply(update);
+        }
+    }
+    let own = bob.model().snackbar().expect("the Cancel's own");
+    assert!(matches!(own.confirms, Confirmation::Cancelled { .. }));
+    assert!(matches!(
+        bob.model().outcome().and_then(|o| o.announce),
+        Some(Announce::Confirmed(Confirmation::Cancelled { .. }))
+    ));
+    assert_eq!(
+        bob.model.take_problems(),
+        [Problem::Command {
+            command: Command::Retry(rows[0]),
+            why: Failure::NoSuchRow,
+        }]
+    );
+}
+
 /// The records held for an Undo are bounded: past the cap the oldest goes.
 #[tokio::test]
 async fn the_cancelled_records_held_are_bounded() {

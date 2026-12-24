@@ -1198,3 +1198,46 @@ fn the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it() {
         "Tab went on from the anchor's row, got {landed}"
     );
 }
+
+/// Swipe spec section 11 item 19, the third run: Dismiss chosen from
+/// another row's menu while a swiped Cancel waits is another action's
+/// result, which ends the hold at once (section 8, "The hold ends"): the
+/// Cancel's row springs back before 1.5 s, still pending. Mutation: the
+/// hold ended by its bound alone (the row stays out).
+#[test]
+fn another_rows_dismiss_springs_a_waiting_cancels_row_back_at_once() {
+    let clock: Clock = Rc::new(Cell::new(Instant::now()));
+    let mut view = view();
+    let c = Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = UiModel::new();
+    let alice = peer();
+    read(&mut model, 1, &alice, "one");
+    read(&mut model, 2, &alice, "two");
+    pending(&mut model, 3, &alice, "out");
+    view.select(direct(&alice));
+    let _ = turn(&mut view, &mut model);
+    let handles: Vec<i32> = (0..3).map(|i| handle(&view, i)).collect();
+    let started = Instant::now();
+    swipe(&view, &format!("m:{}", handles[2]), -170.0, 8);
+    let intents = turn(&mut view, &mut model);
+    let Some(Intent::Cancel(row)) = intents.first().cloned() else {
+        panic!("Cancel at commit: {intents:?}");
+    };
+    model.cancel_requested(row);
+    view.render(&model);
+    assert!(
+        (view.window().get_swipe_offset() + WIDTH).abs() < 0.01,
+        "control: held out while the Cancel waits"
+    );
+    dismiss(&mut view, &mut model, &handles, 1);
+    assert!(
+        started.elapsed() < Duration::from_millis(1_500),
+        "control: inside the bound"
+    );
+    assert!(
+        view.window().get_swipe_offset().abs() < 0.01,
+        "sprung back at the Dismiss"
+    );
+    assert_eq!(view.window().get_messages().row_count(), 3, "still pending");
+}
