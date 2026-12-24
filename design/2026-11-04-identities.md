@@ -3092,12 +3092,16 @@ are on `main` (§1), so no case waits on one.
     replacing: the replacement finishes as in the step-2 run, with
     `KeyReplacedTrustNotCarried` under `KeyReplaced` (identity-key §5.4,
     "Where the trusted set did not follow"), and the new identity's
-    Trust page shows the same peers as in the step-2 run. Where
-    `KeyReplacedTrustNotCarried` does not show, the variant fails.
-    The step-2 run and the further run below are desktop only, as
-    identity-key acceptance 47 is, and each takes the endpoint out in
-    the same way as acceptance 47. Neither configures an endpoint again, so
-    neither waits on a way to configure one. The last step of the run
+    Trust page shows the same peers as in the step-2 run. The variant
+    fails where `KeyReplacedTrustNotCarried` does not show, and, as the
+    step-2 run does, where the press after the restart ends in
+    `KeyReplaceUnfinished` again, where step 5 stops after the old
+    identity's rows are deleted, or where the Trust page shows a peer
+    other than those.
+    The step-2 run, its variant and the further run below are desktop
+    only, as identity-key acceptance 47 is, and each takes the endpoint
+    out in the same way as acceptance 47. None configures an endpoint
+    again, so none waits on a way to configure one. The last step of the run
     before the step-2 run does wait on such a way. A further run starts
     from a fresh set-up of the step-2 run: a replacement stopped in
     step 2, the list holding the new identity's id, the old identity's

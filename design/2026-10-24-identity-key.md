@@ -1309,7 +1309,7 @@ reads the old identity's lists again when it resumes"; ADR-0067
 decision 5, A 2026-12-24). Therefore, where a step after step 2
 stopped a replacement and a later session finishes it, that finishing
 run reads again: while the old identity's endpoint is still gone, the
-`EndpointUnknown` again, and the finishing run shows the line. In one
+read answers `EndpointUnknown` again, and the finishing run shows the line. In one
 case no line shows, and that is not a gap: where the old identity's
 endpoint was added again outside this client before the finishing run,
 that add wrote the endpoint's set empty (ADR-0067 decision 6), and the
