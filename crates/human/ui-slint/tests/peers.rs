@@ -5573,10 +5573,12 @@ fn held_name(hold: UiText, action: UiText) -> String {
 /// -- an add Back left out -- awaits its answer, back to its label when
 /// that wait ends with the same snackbar kept; `SnackActionUnderWay`
 /// while its own Undo awaits, through the read back of a lost answer.
-/// Its drawn label is `Undo` throughout, and no announcement carries the
-/// name: the screen reader speaks the focused node's name as it changes.
-/// Mutations: the name set only as a new snackbar shows (no hold's name
-/// reaches the snackbar on show); the two holds swapped.
+/// Its drawn label is `Undo` throughout. Each hold's name is announced
+/// once, politely, as it begins with focus on the action, its own press
+/// included, and its end says nothing (section 5.2). Mutations: the name
+/// set only as a new snackbar shows (no hold's name reaches the snackbar
+/// on show); the two holds swapped; the rising edge said on every render
+/// (said again through the read back); the announcement dropped.
 #[test]
 fn a_held_snackbar_actions_name_says_which_change_holds_it() {
     use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
@@ -5604,9 +5606,10 @@ fn a_held_snackbar_actions_name_says_which_change_holds_it() {
     assert!(labelled(&view, undo).is_empty(), "not its label alone");
     assert_eq!(drawn(&view), undo, "drawn as ever");
     let said = announcements(&view);
-    assert!(
-        !said.iter().any(|s| s.contains(&other)),
-        "the name is not announced: {said:?} (before {before:?})"
+    assert_eq!(
+        said.iter().filter(|s| s.contains(&other)).count(),
+        1,
+        "the hold's name said once as it begins: {said:?} (before {before:?})"
     );
 
     // That wait ends, the same snackbar kept: its label alone again.
@@ -5624,6 +5627,7 @@ fn a_held_snackbar_actions_name_says_which_change_holds_it() {
     );
     settle_view(&mut view, &mut model);
     assert_eq!(view.window().get_peers_snack_id(), id, "control: the same");
+    assert_eq!(announcements(&view), said, "its end says nothing");
     assert!(labelled(&view, &other).is_empty(), "the hold's name went");
     let free = labelled(&view, undo);
     assert_eq!(free.len(), 1, "its label alone");
@@ -5634,6 +5638,12 @@ fn a_held_snackbar_actions_name_says_which_change_holds_it() {
     let sent = intents(&mut view, &mut model);
     assert_eq!(sent.len(), 1, "the Undo sent: {sent:?}");
     settle_view(&mut view, &mut model);
+    let pressed = announcements(&view);
+    assert_eq!(
+        pressed.iter().filter(|s| s.contains(&own)).count(),
+        1,
+        "its own hold's name said once, at its press: {pressed:?}"
+    );
     assert_eq!(labelled(&view, &own).len(), 1, "its own change's hold");
     assert!(labelled(&view, &other).is_empty());
     assert_eq!(drawn(&view), undo, "drawn as ever");
@@ -5651,6 +5661,11 @@ fn a_held_snackbar_actions_name_says_which_change_holds_it() {
     assert!(model.peers().busy(), "control: the read back");
     assert_eq!(view.window().get_peers_snack_id(), id, "control: the same");
     assert_eq!(labelled(&view, &own).len(), 1, "through the read back");
+    assert_eq!(
+        announcements(&view),
+        pressed,
+        "the read back says it again nowhere"
+    );
 }
 
 /// The moment-2 class rule (j430): a control the render makes for a
