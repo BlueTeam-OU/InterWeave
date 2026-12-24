@@ -265,8 +265,9 @@ there after a restart, until other rows have something newer. A
 channel joined again with older unread posts still held stands at the
 time of the new Join, not at the time of its old posts: the Join is
 what the person just did. A channel of the
-first identity's `channels.desired` that a stored join also names takes
-that join's time. A channel of the configuration with no stored join
+first identity's `channels.desired` that a stored join also names has
+that join's `joined_at` as its join time, as any joined channel does.
+A channel of the configuration with no stored join
 has no join time. Before its first post it stands after every row that
 has a time, and such channels are ordered by ChannelId, byte by byte,
 so that each start lists them in the same order. The client's start
