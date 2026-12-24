@@ -723,11 +723,16 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       never takes away the Undo of an earlier action, as a late answer
       never does (§6's first bullet). A snackbar without an action is
       replaced by the refusal's. When the Undo stays, a sighted person
-      who swiped by touch sees no words about the refusal: only the
-      row springing back at once, unlike the delayed spring-back of a
-      Cancel still waiting. This residual is accepted: a Dismiss's
-      Undo is the only way back for that message, which outweighs
-      words in a case only a stalled service reaches.
+      who does not use a screen reader sees no words about the
+      refusal. After a swipe by touch they see only the row springing
+      back at once, unlike the delayed spring-back of a Cancel still
+      waiting. After Cancel from the menu they see nothing at all: the
+      row does not change, as for a Cancel still waiting. This residual
+      is accepted, for every kind of Undo. The Undo of a Dismiss or of
+      a Cancel is the only way back for that message. Keep and Unkeep
+      have their reverse in the row's menu, but one rule, that a
+      refusal never takes an Undo away, keeps the snackbar predictable.
+      Both outweigh words in a case only a stalled service reaches.
     - **A Cancel that succeeds while the refusal's snackbar shows.** An
       earlier Cancel still waiting may succeed while the refusal's
       snackbar is shown. Its own snackbar then replaces the refusal's,
