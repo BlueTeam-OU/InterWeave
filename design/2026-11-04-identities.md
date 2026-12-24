@@ -3069,8 +3069,8 @@ are on `main` (§1), so no case waits on one.
     does then is architect-cto's to rule (QUESTION 01a2a713-7819), so
     that press is blocked, not failed, until the ruling is written.
     The step-2 run and the further run below are desktop only, as
-    identity-key acceptance 47 is, and each takes the endpoint out as
-    acceptance 47 does. Neither configures an endpoint again, so
+    identity-key acceptance 47 is, and each takes the endpoint out in
+    the same way as acceptance 47. Neither configures an endpoint again, so
     neither waits on a way to configure one. The last step of the run
     before the step-2 run does wait on such a way. A further run starts
     from a fresh set-up of the step-2 run: a replacement stopped in
