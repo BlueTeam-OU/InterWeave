@@ -77,13 +77,15 @@ plants it).
 
 ### The native Skia library
 
-On Android Slint draws with Skia, which `skia-bindings` 0.153.3
-downloads as a prebuilt archive pinned by the crate's version
-(`github.com/rust-skia/skia-binaries`, release 0.153.3, the
+On Android Slint draws with Skia, which `skia-bindings` 0.157.0
+(Slint 1.19.1's; 0.153.3 under Slint 1.18.1 when this was first
+measured) downloads as a prebuilt archive pinned by the crate's version
+(`github.com/rust-skia/skia-binaries`, release 0.157.0, the
 `aarch64-linux-android-ganesh-gl-jpegd-jpege-pdf-vulkan` build;
 ADR-0057 decision 4 pins it by a committed SHA-256 for the release run,
 A 2026-10-20; a source build is that decision's revisit). What it bundles, read from its
-`libskia.a` (1095 objects, grouped by the build target each came from):
+`libskia.a` (1098 objects at 0.157.0, 1095 at 0.153.3, grouped by the
+build target each came from; the same 38 targets in both):
 
 | component | built in as | licence | notice owed |
 |---|---|---|---|
@@ -91,16 +93,20 @@ A 2026-10-20; a source build is that decision's revisit). What it bundles, read 
 | libjpeg-turbo | `libjpeg`, `libjpeg12`, `libjpeg16` | IJG License, BSD-3-Clause, and the zlib License for parts of its SIMD code (its LICENSE.md) | yes |
 | FreeType 2 | `libfreetype2` | FreeType License, of its two (LICENSE.TXT); the other is GPL-2.0 | yes, the credit line the FTL requires |
 | libpng | `libpng` | PNG Reference Library License v2 | yes |
-| zlib (Chromium's, with its SIMD parts) | `libzlib`, `zlib_*` | zlib (1.2.12's LICENSE) | yes |
+| zlib (Chromium's, with its SIMD parts) | `libzlib`, `zlib_*` | zlib (its LICENSE at 1.3.2.1; 1.2.12's at m153) | yes |
 | Expat | `libexpat` | MIT | yes |
-| Wuffs | `libwuffs` | Apache-2.0 | yes |
+| Wuffs | `libwuffs` | MIT and Apache-2.0, both texts in its LICENSE (Apache-2.0 alone at m153) | yes |
 | Vulkan Memory Allocator | `vulkanmemoryallocator` | MIT | yes |
 | cpu_features | `libcpu-features`, compiled from the NDK's `sources/android/cpufeatures` | BSD-2-Clause (its file header, NDK 28.2.13676358) | yes |
 
 The objects were read from the archive, and each licence from the
 component's own file at the commit Skia's `DEPS` pins for
-`rust-skia/skia` tag `m153-0.101.2` (the archive's build), read
-2026-10-19 (cpu_features from the NDK the build uses). What was not
+`rust-skia/skia` tag `m157.2` (the archive's build), read 2026-12-24
+for the bump to 0.157.0, `m153-0.101.2` on 2026-10-19 before it
+(cpu_features from the NDK the build uses). Between the two tags the
+`DEPS` component set is the same; six components' commits moved, and of
+their texts only zlib's LICENSE (its copyright to 2026, reflowed) and
+Wuffs' LICENSE (now MIT and Apache-2.0) changed. What was not
 done is diffing the archive's objects against a build from that source.
 The notice texts go with the APK and on the release page
 (`RELEASE.md`).
