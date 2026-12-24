@@ -5611,6 +5611,14 @@ fn a_held_snackbar_actions_name_says_which_change_holds_it() {
         1,
         "the hold's name said once as it begins: {said:?} (before {before:?})"
     );
+    // A stretch that must say nothing starts from empty slots, so any
+    // announcement in it shows: settle_view renders twice, and the two
+    // slots flip back to what they were after two of the same.
+    let quiet = |view: &View| {
+        view.window().set_announcement_a("".into());
+        view.window().set_announcement_b("".into());
+    };
+    quiet(&view);
 
     // That wait ends, the same snackbar kept: its label alone again.
     model.addresses_added(
@@ -5627,7 +5635,11 @@ fn a_held_snackbar_actions_name_says_which_change_holds_it() {
     );
     settle_view(&mut view, &mut model);
     assert_eq!(view.window().get_peers_snack_id(), id, "control: the same");
-    assert_eq!(announcements(&view), said, "its end says nothing");
+    assert_eq!(
+        announcements(&view),
+        [String::new(), String::new()],
+        "its end says nothing"
+    );
     assert!(labelled(&view, &other).is_empty(), "the hold's name went");
     let free = labelled(&view, undo);
     assert_eq!(free.len(), 1, "its label alone");
@@ -5650,6 +5662,7 @@ fn a_held_snackbar_actions_name_says_which_change_holds_it() {
     let Intent::AddAddresses(lines) = &sent[0] else {
         panic!("an add: {sent:?}")
     };
+    quiet(&view);
     model.addresses_added(
         lines,
         Err(AddressChangeFailure::Unconfirmed(
@@ -5663,7 +5676,7 @@ fn a_held_snackbar_actions_name_says_which_change_holds_it() {
     assert_eq!(labelled(&view, &own).len(), 1, "through the read back");
     assert_eq!(
         announcements(&view),
-        pressed,
+        [String::new(), String::new()],
         "the read back says it again nowhere"
     );
 }
