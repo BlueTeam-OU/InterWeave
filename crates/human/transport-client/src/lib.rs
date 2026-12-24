@@ -18,6 +18,8 @@
 mod admin_budget;
 mod admin_call;
 mod backoff;
+#[cfg(feature = "test-hooks")]
+mod change_refusal;
 mod client;
 mod endpoint_admin;
 mod identity_add;
@@ -31,6 +33,8 @@ mod trust;
 
 pub use admin_budget::{AdminBudget, BUDGET_WHEN_UNKNOWN, BudgetedPort, budget_for};
 pub use admin_call::ADD_WAIT_MS;
+#[cfg(feature = "test-hooks")]
+pub use change_refusal::REFUSE_IDENTITY_CHANGES_FILE_VARIABLE;
 pub use client::{
     AssertingBinding, CancelledSend, ClientConfig, OPEN_WAIT_MS, STATUS_WAIT_MS, SessionBinding,
     TransportClient, WallClock, card_fits,

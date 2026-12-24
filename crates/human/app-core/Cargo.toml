@@ -49,7 +49,10 @@ image = { workspace = true }
 # (`INTERWEAVE_TEST_SHARE_START_HOLD_FILE`, `INTERWEAVE_TEST_SHARE_HOLD_FILE`,
 # `INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE`; the last through transport-client's
 # own `test-hooks`), the address list's changes' answers held
-# (`INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE`), or armed by the process itself
+# (`INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE`), a default's or an endpoint's
+# on/off change refused while a file exists
+# (`INTERWEAVE_TEST_REFUSE_IDENTITY_CHANGES_FILE`, transport-client's
+# own `test-hooks`), or armed by the process itself
 # (`test_hooks::arm_leave_race`, `arm_move_race`, `name_send_hold_file`).
 # Enabled by test crates as a dev-dependency feature, by the debug
 # desktop build's `test-hooks` (apps/human-desktop) and by the debug

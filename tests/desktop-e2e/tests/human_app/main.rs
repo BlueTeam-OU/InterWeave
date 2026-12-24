@@ -37,6 +37,7 @@ mod identities;
 mod identities_acts;
 mod identities_remove_live;
 mod identities_two;
+mod identity_change_refused;
 mod kept_disable;
 mod lifecycle;
 mod migrated;
