@@ -717,8 +717,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       with its action, and the refusal is only announced. A refusal
       never takes away the Undo of an earlier action, as a late answer
       never does (§6's first bullet). A snackbar without an action is
-      replaced by the refusal's. Then a sighted person who swiped by
-      touch sees only the row spring back at once, unlike the slow
+      replaced by the refusal's. When the Undo stays, a sighted person
+      who swiped by touch sees only the row spring back at once, unlike the slow
       spring-back of a Cancel still waiting, with no words. This
       residual is accepted: a Dismiss's Undo is the only way back for
       that message, which outweighs words in a case only a stalled
