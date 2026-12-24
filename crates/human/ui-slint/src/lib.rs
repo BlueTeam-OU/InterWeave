@@ -36,6 +36,7 @@ use interweave_human_ui_model::{
 use interweave_transport_api::TransportIdentity;
 use slint::{Model as _, ModelRc, SharedString, VecModel};
 
+use interweave_human_ui_model::direction::{self, Strong};
 use interweave_human_ui_model::{body, cluster, cut};
 mod add_form;
 mod cards;
@@ -1753,6 +1754,9 @@ impl View {
         #[cfg(all(feature = "android", target_os = "android"))]
         slint::ComponentHandle::global::<FocusMode<'_>>(&window).set_touch_ends_keyboard(true);
         wire_drawn(&slint::ComponentHandle::global::<generated::Drawn<'_>>(
+            &window,
+        ));
+        wire_bidi(&slint::ComponentHandle::global::<generated::Bidi<'_>>(
             &window,
         ));
         wire_layers(&window);
@@ -3973,6 +3977,7 @@ impl View {
                     leaving: false,
                     avatar_letters: summary.avatar.letters.as_str().into(),
                     avatar_hue: hue_index(summary.avatar.hue),
+                    preview_strong: preview_strong(summary, &preview),
                     preview: preview.into(),
                     tag: tag.unwrap_or_default().into(),
                     time: time.into(),
@@ -5842,6 +5847,9 @@ fn action_model(actions: &[RowAction]) -> ModelRc<ActionRow> {
 /// An item's body as the view draws it, built once per item.
 struct DrawnBody {
     lines: ModelRc<BodyLine>,
+    /// The first strong character of the lines the bubble aligns, in
+    /// order: every one stands at its side.
+    strong: generated::FirstStrong,
     /// The source in pieces, as the lines are.
     source_pieces: ModelRc<SharedString>,
     link_rows: ModelRc<LinkRow>,
@@ -5892,6 +5900,49 @@ fn wire_layers(window: &AppWindow) {
 pub(crate) fn wire_drawn(drawn: &generated::Drawn<'_>) {
     drawn.on_drawable(|text| cluster::drawable(&text).as_ref().into());
     drawn.on_spoken(|text| spoken(&text).into());
+}
+
+/// Gives a window's `Bidi` global its answer, the first strong character
+/// of a text a person typed or received. Every `AppWindow` built needs it:
+/// unset, a pure callback answers its type's default, `none`, and every
+/// such text would stand at the window's start edge whatever its script
+/// (`tests/rtl_body.rs`, a Latin text right to left).
+pub(crate) fn wire_bidi(bidi: &generated::Bidi<'_>) {
+    bidi.on_strong(|text| first_strong(&text));
+}
+
+/// A Chats row's preview's first strong character: a received message's
+/// text takes its own (the look's section 7), and a preview in the app's
+/// own words, or holding them -- one's own "You: ...", a card's line, a
+/// channel's words in its preview's place -- stands at the start edge
+/// (`tests/rtl_body.rs` `a_rows_preview_stands_at_its_texts_side`).
+fn preview_strong(summary: &ConversationSummary, preview: &str) -> generated::FirstStrong {
+    let words = summary
+        .channel
+        .and_then(interweave_human_ui_model::ChannelStanding::in_preview_place)
+        .is_some();
+    let received = summary
+        .last
+        .as_ref()
+        .is_some_and(|l| !l.card && l.direction == Direction::Inbound);
+    if received && !words {
+        first_strong(preview)
+    } else {
+        generated::FirstStrong::None
+    }
+}
+
+/// `direction::first_strong` as the views name it.
+fn first_strong(text: &str) -> generated::FirstStrong {
+    strong_named(direction::first_strong(text))
+}
+
+const fn strong_named(strong: Option<Strong>) -> generated::FirstStrong {
+    match strong {
+        Some(Strong::Ltr) => generated::FirstStrong::Ltr,
+        Some(Strong::Rtl) => generated::FirstStrong::Rtl,
+        None => generated::FirstStrong::None,
+    }
 }
 
 /// A text as a screen reader is given it, the one rule behind app.slint's
@@ -6279,7 +6330,24 @@ fn drawn_body(item: &MessageItem, window: &AppWindow) -> DrawnBody {
             })
         })
         .collect();
+    // The lines a bubble aligns by its side, as one text of paragraphs, so
+    // the one rule finds the first that has a strong character: a code
+    // block's and a rule's are drawn at the left whatever they hold, so
+    // they decide nothing, and a piece cut inside a run continues it, as
+    // in `plain` above.
+    let mut aligned = String::new();
+    for line in &body.lines {
+        if matches!(line.kind, body::Kind::Code | body::Kind::Rule) {
+            continue;
+        }
+        if line.join != body::Join::MidLine && !aligned.is_empty() {
+            aligned.push('\n');
+        }
+        aligned.push_str(&line.text);
+    }
+    let strong = first_strong(&aligned);
     DrawnBody {
+        strong,
         lines: ModelRc::new(VecModel::from(lines)),
         source_pieces: ModelRc::new(VecModel::from(source_pieces)),
         link_rows: ModelRc::new(VecModel::from(link_rows)),
@@ -6399,6 +6467,7 @@ fn message_row(
         cut_line: drawn.cut_line.as_str().into(),
         source_cut_line: drawn.source_cut_line.as_str().into(),
         lines: drawn.lines.clone(),
+        body_strong: drawn.strong,
         links: drawn.link_rows.clone(),
         reply: reply.into(),
         actions,
@@ -6423,6 +6492,10 @@ fn message_row(
             .unwrap_or_default()
             .as_ref()
             .into(),
+        card_name_strong: item
+            .card
+            .as_ref()
+            .map_or(generated::FirstStrong::None, |c| first_strong(&c.name)),
         card_letters: item
             .card
             .as_ref()

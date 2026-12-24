@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
 //! Design 2026-10-16-android-look.md section 7's right-to-left item and
-//! section 11 item 27's parts "Panes", "A card page's body" and "Machine
-//! strings", at a phone's 412 x 915 and a two-pane 1100 x 750, each case
+//! section 11 item 27's parts "Panes", "A card page's body", "Machine
+//! strings" and "Typed and received text", at a phone's 412 x 915 and a two-pane 1100 x 750, each case
 //! right to left and, as the control, left to right. Drawn by the desktop's
 //! software renderer, since where a Text's words stand inside its box is
 //! read from its ink: a Text's box is its column's whole width whichever
@@ -27,6 +27,21 @@
 //!   Details (its `PeerId`, or a channel's `ChannelId`) stand at the left
 //!   content edge in both directions, every wrapped line's ink beginning
 //!   there, while their labels stand at the start edge.
+//! - Typed and received text: in a contact's name field and the composer,
+//!   Latin stands at the left in both directions, Hebrew and a Hebrew
+//!   word then Latin at the right, and digits alone or punctuation alone
+//!   at the start edge; an emptied field's caret, focused, stands at the
+//!   start edge, and the empty composer's placeholder too. The address
+//!   field's text stands at the left, and its emptied caret at the left in
+//!   both directions. A received message's paragraphs stand at its
+//!   bubble's left text edge, or right, by the first paragraph with a
+//!   strong character: a wrapped Latin one at the left, a wrapped Hebrew
+//!   one at the right, Hebrew then Latin at the right, Latin then Hebrew
+//!   at the left, digits alone then Latin at the left. A Chats row's
+//!   received Latin preview stands at the left, a channel's words in its
+//!   preview's place at the start edge. The cases that draw Hebrew are
+//!   `#[ignore]`d (item 27's Check): run them with `--ignored` on a host
+//!   whose fonts draw Hebrew; on one without, they fail.
 //!
 //! Mutations (as run, each failing the test named): the panes not
 //! mirrored (`panes-mirrored` set false) -- fails
@@ -36,12 +51,18 @@
 //! `a_card_pages_body_stands_at_the_start_edge` at "Save"; the identity
 //! page's fingerprint `FocusLine` given `rtl: root.rtl` again -- fails
 //! `machine_strings_stand_at_the_left_in_both_directions` at its second
-//! line.
+//! line; ui-model's `first_strong` returning `None` at the first paragraph
+//! separator -- fails `received_digits_then_latin_paragraphs_stand_at_the_left`
+//! right to left at 412 x 915; the composer aligned by `root.rtl` alone --
+//! fails `typed_latin_stands_at_the_left_in_both_directions` at "Composer
+//! "Ada Lovelace" 412x915 rtl=true".
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
 //! fonts; a Peers page address, which no element names for a test (its
-//! rows' lines are `accessible-role: none`); text a person typed or
-//! received, whose direction item 27 leaves to its own part.
+//! rows' lines are `accessible-role: none`); emoji alone, which a host's
+//! fonts may not draw (item 27 leaves it to the phone run); the order of
+//! characters in a paragraph with no strong character, which the phone
+//! run checks.
 
 #![cfg(feature = "desktop")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
@@ -66,7 +87,7 @@ use interweave_human_ui_model::{
     ContactView, ConversationKey, IdentityView, RouteView, RuntimeHost, UiModel, UiText, isolated,
     placeholder_en,
 };
-use interweave_human_ui_slint::{CardsPage, View};
+use interweave_human_ui_slint::{CardsPage, View, ViewEvent};
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{ChannelId, TransportIdentity};
 use slint::platform::software_renderer::{
@@ -252,7 +273,15 @@ impl Screen {
             for event in self.view.take_window_events() {
                 self.model.window_event(event);
             }
-            let _ = self.view.take_events(&self.model);
+            // A typed draft and the Peers page's field reach the model, so a
+            // render does not write the model's back over them.
+            for event in self.view.take_events(&self.model) {
+                match event {
+                    ViewEvent::DraftChanged { key, draft } => self.model.draft_changed(key, draft),
+                    ViewEvent::Peers(input) => drop(self.model.peers_input(input)),
+                    _ => {}
+                }
+            }
             for intent in self.view.take_identity_intents() {
                 if let FrontOutcome::OpenAdd(from) = self.model.identities_mut().act(intent, false)
                 {
@@ -889,4 +918,463 @@ fn machine_strings_stand_at_the_left_in_both_directions() {
         }
     }
     assert!(most >= 2, "a wrapped value was read: at most {most} lines");
+}
+
+// Item 27, Typed and received text (the look's section 7, "Text keeps its
+// own direction"): text a person typed or received stands at the side of
+// its first strong character, text with none at the window's start edge,
+// and a machine string's field at the left. Each case reads which side of
+// its field's or bubble's text box the ink stands at.
+
+/// A text's ink side in its box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+
+const fn start(rtl: bool) -> Side {
+    if rtl { Side::Right } else { Side::Left }
+}
+
+/// Which side of `b` every line of ink in it stands at: each line's first
+/// ink at the box's left, and not every line's last at its right, or the
+/// other way round. Ink at both or neither is no answer.
+fn side_of(ink: &Ink, b: Edges, what: &str) -> Side {
+    let lines = ink.lines(b);
+    assert!(!lines.is_empty(), "{what}: drew nothing in {b:?}");
+    let left = lines.iter().all(|l| l.first - b.left <= BEARING);
+    let right = lines.iter().all(|l| b.right - l.last <= BEARING);
+    match (left, right) {
+        (true, false) => Side::Left,
+        (false, true) => Side::Right,
+        _ => panic!("{what}: no one side (box {b:?}, lines {lines:?})"),
+    }
+}
+
+/// Where the caret stands in `b`: the columns some frame of `later`
+/// draws differently from `first`, the frames a focused field's caret
+/// blinking in and nothing else drawn in the box changing. Its distance
+/// from the box's left and right.
+fn caret_in(first: &Ink, later: &[Ink], b: Edges, what: &str) -> (f32, f32) {
+    let (x0, y0) = (b.left.ceil() as usize, b.top.ceil() as usize);
+    let (x1, y1) = (b.right.floor() as usize, b.bottom.floor() as usize);
+    let columns: Vec<usize> = (x0..x1)
+        .filter(|&x| {
+            later
+                .iter()
+                .any(|after| (y0..y1).any(|y| first.at(x, y) != after.at(x, y)))
+        })
+        .collect();
+    let (Some(&first), Some(&last)) = (columns.first(), columns.last()) else {
+        panic!("{what}: no caret drawn in {b:?}");
+    };
+    assert!(
+        last - first < 6,
+        "{what}: the caret is one narrow mark, not columns {first}..={last}"
+    );
+    (first as f32 - b.left, b.right - (last as f32 + 1.0))
+}
+
+/// The caret's side: within a glyph's bearing of one edge.
+fn caret_side((from_left, from_right): (f32, f32), what: &str) -> Side {
+    match (from_left <= BEARING, from_right <= BEARING) {
+        (true, false) => Side::Left,
+        (false, true) => Side::Right,
+        _ => panic!("{what}: the caret {from_left} from the left, {from_right} from the right"),
+    }
+}
+
+impl Screen {
+    /// A press and release at the middle of `e`, as a person's.
+    fn click(&self, e: &ElementHandle) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let b = Edges::of(e);
+        let position = slint::LogicalPosition::new(
+            f32::midpoint(b.left, b.right),
+            f32::midpoint(b.top, b.bottom),
+        );
+        let window = self.view.window().window();
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    }
+
+    fn open_add_address(&mut self) {
+        use interweave_human_client_api::{AddressList, TrustList};
+        self.press(text(UiText::AppOptions));
+        self.press(text(UiText::PeersTitle));
+        self.model.trust_settings_mut().read(Ok(TrustList {
+            local_peer: Some(peer(Q)),
+            allowed: Vec::new(),
+        }));
+        self.model.addresses_read(Ok(AddressList {
+            addresses: Vec::new(),
+        }));
+        self.settle();
+        self.press(text(UiText::AddAddress));
+        assert!(self.view.window().get_add_step_one(), "the add page");
+    }
+}
+
+/// The fields a person types into, and the address field, a machine
+/// string's.
+#[derive(Debug, Clone, Copy)]
+enum Field {
+    Name,
+    Composer,
+    Address,
+}
+
+/// `which`, opened in its page.
+fn field(screen: &mut Screen, which: Field) -> ElementHandle {
+    match which {
+        Field::Name => {
+            screen.open_contact();
+            screen.by_id("NameField::input")
+        }
+        Field::Composer => {
+            screen.view.select(direct(P));
+            screen.settle();
+            screen.by_id("AppWindow::input")
+        }
+        Field::Address => {
+            screen.open_add_address();
+            screen.by_id("AppWindow::address-input")
+        }
+    }
+}
+
+/// `typed` in `which`: the side its ink stands at.
+fn typed_case(size: (u32, u32), rtl: bool, which: Field, typed: &'static str) -> Side {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("{which:?} {typed:?} {}x{} rtl={rtl}", size.0, size.1);
+    let input = field(&mut screen, which);
+    input.set_accessible_value(typed);
+    screen.settle();
+    assert_eq!(
+        input.accessible_value().as_deref(),
+        Some(typed),
+        "{what}: the field holds it"
+    );
+    let ink = screen.drawn();
+    side_of(&ink, Edges::of(&input), &what)
+}
+
+/// The side `typed` stands at in the name field and the composer, at both
+/// widths and in both directions, held to `want(rtl)`.
+fn typed_cases(typed: &'static str, want: fn(bool) -> Side) {
+    for which in [Field::Name, Field::Composer] {
+        for size in [PHONE, WIDE] {
+            for rtl in [false, true] {
+                let got = on_own_thread(move || typed_case(size, rtl, which, typed));
+                assert_eq!(
+                    got,
+                    want(rtl),
+                    "{which:?} {typed:?} {}x{} rtl={rtl}",
+                    size.0,
+                    size.1
+                );
+            }
+        }
+    }
+}
+
+/// Item 27: Latin typed stands at the left in both directions.
+#[test]
+fn typed_latin_stands_at_the_left_in_both_directions() {
+    typed_cases("Ada Lovelace", |_| Side::Left);
+}
+
+/// Item 27: digits alone, no strong character, at the window's start edge.
+#[test]
+fn typed_digits_alone_stand_at_the_start_edge() {
+    typed_cases("2026", start);
+}
+
+/// Item 27: punctuation alone, no strong character, at the start edge.
+#[test]
+fn typed_punctuation_alone_stands_at_the_start_edge() {
+    typed_cases("?!.,", start);
+}
+
+/// Item 27: Hebrew typed stands at the right in both directions.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn typed_hebrew_stands_at_the_right_in_both_directions() {
+    typed_cases("שלום עולם", |_| Side::Right);
+}
+
+/// Item 27: a Hebrew word, then Latin words, at the first word's side.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn typed_hebrew_then_latin_stands_at_the_right_in_both_directions() {
+    typed_cases("שלום and then Latin words", |_| Side::Right);
+}
+
+/// `which` given a text, then emptied, then focused by a press: where its
+/// caret stands, and the composer's placeholder at the start edge.
+fn emptied_case(size: (u32, u32), rtl: bool, which: Field) -> (Side, (f32, f32)) {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("{which:?} emptied {}x{} rtl={rtl}", size.0, size.1);
+    let input = field(&mut screen, which);
+    let address = matches!(which, Field::Address);
+    input.set_accessible_value(if address {
+        "/ip4/192.0.2.1/tcp/4001"
+    } else {
+        "Ada"
+    });
+    screen.settle();
+    if address {
+        let ink = screen.drawn();
+        // From 2 px above the field's text, in its box's padding: the
+        // multi-line field draws its first line from its top left pixel,
+        // which `lines` takes as the fill.
+        let b = Edges::of(&input);
+        let read = Edges {
+            top: b.top - 2.0,
+            ..b
+        };
+        assert_eq!(
+            side_of(&ink, read, &what),
+            Side::Left,
+            "{what}: the address from the left"
+        );
+    }
+    input.set_accessible_value("");
+    screen.settle();
+    let b = Edges::of(&input);
+    let before = screen.drawn();
+    if matches!(which, Field::Composer) {
+        // Read across the placeholder's width over the field's line: its
+        // box is the pill's whole height, whose rounded ends are not fill.
+        let placeholder = Edges {
+            top: b.top,
+            bottom: b.bottom,
+            ..Edges::of(&screen.by_id("AppWindow::composer-placeholder"))
+        };
+        assert!(
+            words_at_start(
+                &before,
+                placeholder,
+                rtl,
+                &format!("{what}: the placeholder")
+            ),
+            "{what}: the placeholder short of its far edge"
+        );
+    }
+    screen.click(&input);
+    // The caret blinks: frames over more than one blink, each against
+    // the first, so the caret is what comes and goes whichever phase the
+    // press left it in (the address field holds focus from its page's
+    // opening, so the press alone need change nothing).
+    let first = screen.drawn();
+    let mut frames = Vec::new();
+    for _ in 0..4 {
+        screen
+            .now
+            .set(screen.now.get() + Duration::from_millis(300));
+        slint::platform::update_timers_and_animations();
+        frames.push(screen.drawn());
+    }
+    let caret = caret_in(&first, &frames, b, &what);
+    (caret_side(caret, &what), caret)
+}
+
+/// Item 27: an emptied name field's and composer's caret stand at the
+/// start edge, the address field's at the left in both directions. Each
+/// caret's distance from its box's edges is printed (`--nocapture`).
+#[test]
+fn an_emptied_fields_caret_stands_at_its_edge() {
+    for which in [Field::Name, Field::Composer, Field::Address] {
+        for size in [PHONE, WIDE] {
+            for rtl in [false, true] {
+                let (got, (from_left, from_right)) =
+                    on_own_thread(move || emptied_case(size, rtl, which));
+                eprintln!(
+                    "caret {which:?} {}x{} rtl={rtl}: {from_left} px from the left, {from_right} px from the right",
+                    size.0, size.1
+                );
+                let want = if matches!(which, Field::Address) {
+                    Side::Left
+                } else {
+                    start(rtl)
+                };
+                assert_eq!(got, want, "{which:?} {}x{} rtl={rtl}", size.0, size.1);
+            }
+        }
+    }
+}
+
+fn received_text(n: i64, body: &str) -> Received {
+    let mut r = received_from(P);
+    r.row = RowId::from_stored(100 + n);
+    r.envelope.app_message_id = format!("{:032x}", 2_000 + n);
+    body.clone_into(&mut r.envelope.text);
+    r.received_at = 10 + n.unsigned_abs();
+    r
+}
+
+/// Long enough to wrap in a bubble at both widths.
+const LATIN: &str = "The quick brown fox jumps over the lazy dog, then keeps on running across the wide field until the evening comes and the light goes";
+const HEBREW: &str = "שלום עולם, זהו משפט ארוך בעברית שנכתב כדי לעטוף לשתי שורות או יותר בתוך הבועה של ההודעה שהתקבלה כאן ועכשיו, ועוד מילים";
+
+/// A received message of `paragraphs`, each its own line of the body: the
+/// side each paragraph's ink stands at in its bubble, and how many lines
+/// the most wrapped one drew.
+fn received_case(
+    size: (u32, u32),
+    rtl: bool,
+    paragraphs: &'static [&'static str],
+) -> (Vec<Side>, usize) {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("received {}x{} rtl={rtl}", size.0, size.1);
+    screen
+        .model
+        .received(received_text(1, &paragraphs.join("\n\n")));
+    screen.view.select(direct(P));
+    screen.settle();
+    let ink = screen.drawn();
+    let mut most = 0;
+    let sides = paragraphs
+        .iter()
+        .map(|p| {
+            let b = Edges::of(&screen.one(p, &what));
+            most = most.max(ink.lines(b).len());
+            side_of(&ink, b, &format!("{what}: {p:?}"))
+        })
+        .collect();
+    (sides, most)
+}
+
+/// Every paragraph of a received message at `want`'s side in its bubble,
+/// at both widths and in both directions.
+fn received_cases(paragraphs: &'static [&'static str], want: fn(bool) -> Side) {
+    let mut most = 0;
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            let (sides, lines) = on_own_thread(move || received_case(size, rtl, paragraphs));
+            most = most.max(lines);
+            assert_eq!(
+                sides,
+                vec![want(rtl); paragraphs.len()],
+                "{paragraphs:?} {}x{} rtl={rtl}",
+                size.0,
+                size.1
+            );
+        }
+    }
+    assert!(
+        most >= 2,
+        "a wrapped paragraph was read: at most {most} lines"
+    );
+}
+
+/// Item 27: a received Latin paragraph, wrapped, at its bubble's left.
+#[test]
+fn a_received_latin_paragraph_stands_at_the_left() {
+    received_cases(&[LATIN], |_| Side::Left);
+}
+
+/// Item 27: a received Hebrew paragraph, wrapped, at its bubble's right.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn a_received_hebrew_paragraph_stands_at_the_right() {
+    received_cases(&[HEBREW], |_| Side::Right);
+}
+
+/// Item 27: a received Hebrew word then Latin words, at the right.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn a_received_hebrew_then_latin_paragraph_stands_at_the_right() {
+    received_cases(
+        &[
+            "שלום and then the rest of this paragraph goes on in Latin words for long enough to wrap onto a second line",
+        ],
+        |_| Side::Right,
+    );
+}
+
+/// Item 27: Hebrew then Latin paragraphs, both at the right.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn received_hebrew_then_latin_paragraphs_stand_at_the_right() {
+    received_cases(&[HEBREW, "And a Latin one"], |_| Side::Right);
+}
+
+/// Item 27: Latin then Hebrew paragraphs, both at the left.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn received_latin_then_hebrew_paragraphs_stand_at_the_left() {
+    received_cases(&[LATIN, "שלום עולם"], |_| Side::Left);
+}
+
+/// Item 27: digits alone, then a Latin paragraph: the first paragraph
+/// with a strong character decides, so both at the left, right to left
+/// too, not at the window's start edge.
+#[test]
+fn received_digits_then_latin_paragraphs_stand_at_the_left() {
+    received_cases(&["2026", LATIN], |_| Side::Left);
+}
+
+/// A Chats row's preview: the side its ink stands at in its box.
+fn preview_case(size: (u32, u32), rtl: bool, channel: bool) -> Side {
+    use slint::Model as _;
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("preview channel={channel} {}x{} rtl={rtl}", size.0, size.1);
+    let shown = if channel {
+        // A channel with no post: its preview is the app's words.
+        let id = ChannelId::parse("x").expect("a channel id");
+        screen.model.channels_listed(vec![(id, 1)], Vec::new());
+        text(UiText::ChannelNoPostsYet)
+    } else {
+        screen.model.received(received_text(1, "Hello there"));
+        "Hello there"
+    };
+    screen.settle();
+    let rows = screen.view.window().get_conversations();
+    let index = (0..rows.row_count())
+        .position(|i| rows.row_data(i).is_some_and(|r| r.preview == shown))
+        .unwrap_or_else(|| panic!("{what}: a row previewing {shown:?}"));
+    let mut previews: Vec<Edges> =
+        ElementHandle::find_by_element_id(screen.view.window(), "AppWindow::row-preview")
+            .map(|e| Edges::of(&e))
+            .collect();
+    assert_eq!(
+        previews.len(),
+        rows.row_count(),
+        "{what}: one preview a row"
+    );
+    previews.sort_by(|a, b| a.top.total_cmp(&b.top));
+    let ink = screen.drawn();
+    side_of(&ink, previews[index], &what)
+}
+
+/// The look's section 7: a row's preview of a received message stands at
+/// its text's side, and one in the app's own words at the start edge.
+#[test]
+fn a_rows_preview_stands_at_its_texts_side() {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            assert_eq!(
+                on_own_thread(move || preview_case(size, rtl, false)),
+                Side::Left,
+                "a received Latin preview {}x{} rtl={rtl}",
+                size.0,
+                size.1
+            );
+            assert_eq!(
+                on_own_thread(move || preview_case(size, rtl, true)),
+                start(rtl),
+                "a channel's words {}x{} rtl={rtl}",
+                size.0,
+                size.1
+            );
+        }
+    }
 }

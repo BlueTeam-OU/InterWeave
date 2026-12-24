@@ -368,6 +368,10 @@ export struct MoveDialogShown {
     cancel: string,
 }
 
+// A text's first strong character (ui-model `direction::first_strong`):
+// `none` where no paragraph has one.
+export enum FirstStrong { none, ltr, rtl }
+
 export struct ConversationRow {
     handle: int,
     // A left swipe hides the conversation (section 10): offered only when
@@ -390,6 +394,10 @@ export struct ConversationRow {
     // channel with no post, or one a session refused, the words in its
     // place (channel join sections 5.3 and 8).
     preview: string,
+    // A received message's preview, its first strong character; `none`
+    // for a preview in the app's own words, or holding them (one's own
+    // "You: ..."), which stands at the start edge.
+    preview-strong: FirstStrong,
     // Words that end the second line after the preview: a left or a
     // not-joined channel's tag (channel join sections 6.4 and 7.3); empty
     // for none.
@@ -537,6 +545,10 @@ export struct MessageRow {
     source-cut-line: string,
     // The body drawn from the block tree, and its links.
     lines: [BodyLine],
+    // The body's first strong character, over its lines in order: every
+    // line of the body stands at its side (the look's section 7, text of
+    // several paragraphs).
+    body-strong: FirstStrong,
     links: [LinkRow],
     reply: string,
     actions: [ActionRow],
@@ -553,6 +565,7 @@ export struct MessageRow {
     // identity's initials, and `CardSentLabel` under them.
     card: bool,
     card-name: string,
+    card-name-strong: FirstStrong,
     card-letters: string,
     card-has-photo: bool,
     card-photo: image,
@@ -871,6 +884,26 @@ export global Drawn {
     // which a screen reader writes, does not. Given by Rust
     // (`cluster::spoken`; tests/long_message.rs and tests/cards.rs).
     pure callback spoken(string) -> string;
+}
+
+// The side text a person typed or received stands at (the look's section
+// 7): its first strong character's, whatever the window's direction, and
+// the window's start edge for text with none. Slint's `start` is the
+// physical left, so the side is named. A row the model built carries its
+// text's `FirstStrong`; a field asks `of` with its own text, so its side
+// follows the text as it changes (tests/rtl_body.rs).
+export global Bidi {
+    // Given by Rust in every window built (`wire_drawn`): unset, it would
+    // answer `none` and every such text would stand at the start edge.
+    pure callback strong(string) -> FirstStrong;
+    public pure function side(strong: FirstStrong, rtl: bool) -> TextHorizontalAlignment {
+        strong == FirstStrong.ltr ? TextHorizontalAlignment.left
+            : strong == FirstStrong.rtl ? TextHorizontalAlignment.right
+            : rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left
+    }
+    public pure function of(text: string, rtl: bool) -> TextHorizontalAlignment {
+        self.side(self.strong(text), rtl)
+    }
 }
 
 // `Touch` is declared in identities.slint, beside the press area that
@@ -4584,8 +4617,9 @@ component IdentityScreen inherits FocusScope {
 component NameField inherits VerticalLayout {
     in property <string> label;
     in property <string> error;
-    // The label and the error are the app's words and stand at the start
-    // edge; the typed name keeps its own direction (not set here).
+    // The window's direction: the label and the error are the app's words
+    // and stand at the start edge, and so does a name with no strong
+    // character, or none typed.
     in property <bool> rtl;
     in property <string> focus-key;
     in property <int> focus-seq;
@@ -4642,6 +4676,9 @@ component NameField inherits VerticalLayout {
             font-size: Type.body-large;
             color: Palette.on-surface;
             vertical-alignment: center;
+            // The typed name at its first strong character's side, the
+            // start edge with none or empty, as the composer's draft.
+            horizontal-alignment: Bidi.of(self.text, root.rtl);
             single-line: true;
             read-only: root.read-only || root.inert || !Layers.acts(0);
             // Kept enabled while it holds focus (see the own card's
@@ -8056,12 +8093,14 @@ export component AppWindow inherits Window {
                                             horizontal-stretch: 0;
                                             accessible-role: none;
                                         }
-                                        OneLine {
+                                        row-preview := OneLine {
                                             horizontal-stretch: 1;
                                             text: row.preview;
                                             font-size: Type.body-medium;
                                             ink: Palette.on-surface-variant;
-                                            horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                            // A received message's side; the app's
+                                            // words at the start edge (`preview-strong`).
+                                            horizontal-alignment: Bidi.side(row.preview-strong, root.rtl);
                                         }
                                         if !root.rtl && row.tag != "": Text {
                                             text: row.tag;
@@ -9104,6 +9143,10 @@ export component AppWindow inherits Window {
                                 // kept, each line checked on its own (section 5.3).
                                 single-line: false;
                                 wrap: char-wrap;
+                                // Addresses, machine strings: from the left in
+                                // both directions, the empty field's caret too
+                                // (the look's section 7; tests/rtl_body.rs).
+                                horizontal-alignment: left;
                                 font-family: root.code-font;
                                 font-size: Type.body-medium;
                                 color: Palette.on-surface;
@@ -11704,7 +11747,8 @@ export component AppWindow inherits Window {
                                                     color: item.ink;
                                                     font-size: Type.body-large;
                                                     font-weight: 700;
-                                                    horizontal-alignment: item.text-alignment;
+                                                    // A name: its own side, as a body's.
+                                                    horizontal-alignment: Bidi.side(row.card-name-strong, root.rtl);
                                                     accessible-role: none;
                                                 }
                                                 Text {
@@ -11765,7 +11809,11 @@ export component AppWindow inherits Window {
                                                         : line.level == 1 ? 20rem / 14
                                                         : line.level == 2 ? 18rem / 14
                                                         : Type.body-large;
-                                                    horizontal-alignment: item.text-alignment;
+                                                    // Every line at the side of the body's
+                                                    // first strong character, the start
+                                                    // edge with none (the look's section 7;
+                                                    // tests/rtl_body.rs).
+                                                    horizontal-alignment: Bidi.side(row.body-strong, root.rtl);
                                                     accessible-role: text;
                                                     accessible-label: Drawn.spoken(line.marker != "" && !line.joined ? line.marker + " " + self.text : self.text);
                                                 }
@@ -12241,7 +12289,7 @@ export component AppWindow inherits Window {
                                 }
                                 // The placeholder: the field's own label, "Message",
                                 // shown while it is empty. Not a second node.
-                                if root.draft == "": Text {
+                                if root.draft == "": composer-placeholder := Text {
                                     x: 20px;
                                     width: parent.width - 40px;
                                     height: parent.height;
@@ -12249,7 +12297,9 @@ export component AppWindow inherits Window {
                                     font-size: Type.body-large;
                                     color: Palette.on-surface-variant;
                                     vertical-alignment: center;
-                                    horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                    // The app's words, at the start edge, as the
+                                    // empty field's caret is.
+                                    horizontal-alignment: root.start-text;
                                     accessible-role: none;
                                 }
                                 // One line of the field's type, measured: a line is
@@ -12299,7 +12349,11 @@ export component AppWindow inherits Window {
                                     width: parent.width;
                                     height: self.preferred-height;
                                     vertical-alignment: center;
-                                    horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                    // The draft at the side of its first strong
+                                    // character, asked again as it changes; with
+                                    // none, or empty, at the start edge (the
+                                    // look's section 7; tests/rtl_body.rs).
+                                    horizontal-alignment: Bidi.of(self.text, root.rtl);
                                     font-size: Type.body-large;
                                     color: Palette.on-surface;
                                     text <=> root.draft;
