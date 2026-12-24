@@ -1764,8 +1764,16 @@ where focus lands — with its dialog changed for ADR-0067:
     answered holds its id again, it is held again with its rows, as an
     identity that a settle finds appears (§6.2), and nothing is
     announced. A list that failed changes nothing. The first identity
-    is always held; a replacement's new identity stays held while a
-    replaces record names it (the exception below); and an id that a
+    is always held; either identity that a replaces record names stays
+    held while the record names it: the new one as the exception below
+    says, and the old one with no lease, shown from its rows and
+    reading `IdentityUnavailable`, as the wait below shows it while the
+    list lacks both ids, and the same where the list holds the new
+    identity's id and the old identity's key file is kept, because
+    Finish replacing is on the old identity's page and runs from its
+    rows, and this rule takes no rows while a key file is there, so a
+    record nothing could settle would be left (architect-cto's ruling,
+    REPLY 01a2a6b4-e403, ADR-0061 decision 7); and an id that a
     pending-add record names was never held (§6.2). The rule deletes only an identity's rows, with the replaces
     record that names it as the old identity (below): it never takes a
     pending-add record (§6.2), which is deleted only as §6.2 says
