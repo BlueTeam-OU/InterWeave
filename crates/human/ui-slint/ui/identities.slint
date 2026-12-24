@@ -923,8 +923,9 @@ export component IdentitySwitcher inherits Rectangle {
     in property <IdSwitcherView> view;
     in property <bool> narrow;
     in property <bool> rtl;
-    // Where the wide dialog's top left corner is, in this element: under
-    // Chats' bar, the list pane's, where the switch is.
+    // Where the wide dialog's top corner at the start edge is, in this
+    // element: under Chats' bar, the list pane's, where the switch is. Its
+    // left corner left to right, its right corner right to left.
     in property <length> anchor-x;
     in property <length> anchor-y;
     callback closed();
@@ -956,7 +957,7 @@ export component IdentitySwitcher inherits Rectangle {
     panel := FocusScope {
         focus-on-tab-navigation: false;
         focus-on-click: false;
-        x: root.narrow ? 0px : root.anchor-x;
+        x: root.narrow ? 0px : root.rtl ? root.anchor-x - self.width : root.anchor-x;
         y: root.narrow ? root.height - self.height : root.anchor-y;
         width: root.narrow ? root.width : min(360px, root.width - 16px);
         height: min(body.preferred-height,

@@ -504,10 +504,17 @@ impl IdentityViews {
     /// Where focus goes from the change's Undo that went, by anything but
     /// its press, since the last render: from `placed`, this render's page
     /// focus and whether its control is new, kept when it names one or a
-    /// switch focus was `taken`; else the page's button while it is drawn,
-    /// else the title (cards §5.2, "When a snackbar goes while its Undo
-    /// has focus"). Read before the draw drops the Undo, so its key is
-    /// still the focus id.
+    /// switch focus was `taken`; else, on an identity's page, the page's
+    /// button while it is drawn, else the title; on any other card page
+    /// -- the Contacts list, a contact's page, Your identities, the add
+    /// form -- the title of the page shown, as identities F16 gives for
+    /// an Undo withdrawn while focused (cards §5.2, "When a snackbar goes
+    /// while its Undo has focus";
+    /// `an_undo_going_on_another_card_page_gives_focus_to_its_title`). On
+    /// Chats, which has no card page, nothing: a change's snackbar there
+    /// is Chats' pane's, and moving focus from it is not this rule's.
+    /// Read before the draw drops the Undo, so its key is still the focus
+    /// id.
     fn went_to(
         &mut self,
         window: &AppWindow,
@@ -520,12 +527,13 @@ impl IdentityViews {
             return placed;
         }
         self.undo_went_seen = went;
-        if placed.0.is_some()
-            || taken
-            || window.get_focus_id() != CHANGE_UNDO_FOCUS
-            || window.get_cards_page() != crate::generated::CardsPage::OwnCard
-        {
+        if placed.0.is_some() || taken || window.get_focus_id() != CHANGE_UNDO_FOCUS {
             return placed;
+        }
+        match window.get_cards_page() {
+            crate::generated::CardsPage::None => return placed,
+            crate::generated::CardsPage::OwnCard => {}
+            _ => return (Some(LIST_TITLE_FOCUS.to_owned()), false),
         }
         if window.get_own_overflow_shown() {
             (Some(OVERFLOW_FOCUS.to_owned()), true)

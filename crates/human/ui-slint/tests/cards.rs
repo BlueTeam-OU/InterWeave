@@ -4150,8 +4150,9 @@ fn one(view: &View, label: &str) -> ElementHandle {
 /// overflow at the end, mirrored right to left, and Tab goes back arrow,
 /// title, overflow in either direction; the overflow's menu opens under
 /// its button. On a narrow window the page is the window; on a wide one
-/// it is the pane after the list and its 1 px divider, which are not
-/// mirrored, so the bar's ends are the pane's. A contact's page and an
+/// it is the pane beside the list and its 1 px divider, after them left
+/// to right and before them right to left (the panes mirror, acceptance
+/// 27), so the bar's ends are the pane's. A contact's page and an
 /// identity's, whose overflow is placed over its slot from after the
 /// page; and pages without an overflow, whose title reaches the bar's
 /// end. Mutations: the back arrow's place not mirrored; the contact
@@ -4166,10 +4167,15 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
     for rtl in [false, true] {
         for width in [360.0_f32, 1000.0] {
             let how = format!("rtl={rtl} width={width}");
-            // The pane's start: after the list and its divider when wide.
-            let pane_left = if width < 600.0 { 0.0 } else { 280.0 + 1.0 };
+            // The pane's edges: when wide, the list and its divider stand
+            // at the left left to right, at the right right to left.
+            let (pane_left, pane_right) = match (width < 600.0, rtl) {
+                (true, _) => (0.0, width),
+                (false, false) => (280.0 + 1.0, width),
+                (false, true) => (0.0, width - 280.0 - 1.0),
+            };
             // The bar's ends, inside the page's 12 px padding.
-            let (start, end) = (pane_left + 12.0, width - 12.0);
+            let (start, end) = (pane_left + 12.0, pane_right - 12.0);
             // The bar's edge a control at its start, or its end, is on.
             let (start_at, end_at) = if rtl { (end, start) } else { (start, end) };
             let edge = |e: &common::Edges, at: f32| {
@@ -4232,7 +4238,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
                     button.right
                 );
                 assert!(
-                    item.left >= pane_left && item.right <= width,
+                    item.left >= pane_left && item.right <= pane_right,
                     "{how} {what}: the menu over the page, not the list"
                 );
             };
