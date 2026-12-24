@@ -3104,13 +3104,11 @@ are on `main` (§1), so no case waits on one.
     endpoint's id on the daemon's admin socket. The old identity is
     not the default when the call is sent, since that call refuses to
     remove the default endpoint (`LOCAL-IPC.md`, the endpoint set's
-    methods). No recorded
-    command sends that call today: `transportctl` has no command that
-    removes an endpoint, and human-cli's `identities remove` is the
-    client's own Remove. So, until a way to send that call is
-    recorded, the three runs are blocked, not failed; recording that
-    way is rust-ui-dev's work. The removal outside the app in
-    identity-key acceptance 47 waits on the same way. None of the
+    methods). The call is sent as `remove_outside` in
+    `tests/desktop-e2e/tests/human_app/replaced_lacking.rs` sends it
+    for identity-key acceptance 47's runs: through the admin binding's
+    `remove_endpoint`, its answer `removed`, and then the list no
+    longer holding the id. None of the
     three runs configures an endpoint again, so none waits on a way to
     configure one. The last step of the run
     before the step-2 run does wait on such a way. A further run starts

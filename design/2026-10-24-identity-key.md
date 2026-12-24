@@ -1216,8 +1216,9 @@ already knows**:
   Remove that did not finish after deleting its rows, and the
   replacement is shown as done. Everything the person confirmed for
   the new identity is then stored (its card; the list; the contacts;
-  the trusted set as far as the copy could read it and not at all
-  where the copy's read answered `EndpointUnknown` (§5.4, "Where the
+  the trusted set as far as the copies could read it, which, where
+  the read answered `EndpointUnknown`, is the peers that an earlier,
+  stopped copy wrote and no others (§5.3, step 2; §5.4, "Where the
   trusted set did not follow"); the default where step 4 moved it),
   and the old identity can neither send nor receive (identities §7:
   its session is closed once its rows are deleted). So the session
