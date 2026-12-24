@@ -391,12 +391,13 @@ async fn another_rows_remove_waits_while_a_removal_is_held_and_returns_in_place(
 /// item 10's presses on it: with A's removal held, Add an address opens
 /// the page with focus on the field, `AddWaitingOther` drawn under Add
 /// and announced once. The field takes no typing; Open an image, Paste an
-/// image and Add each keep their label and Tab stop (their unavailable
-/// read unavailable, [`read_unavailable_while_held`]), and Enter on each does
+/// image and Add each keep their label and Tab stop (each read
+/// unavailable, [`read_unavailable_while_held`]), and Enter on each does
 /// nothing (no dialog, no
 /// `AddressNeeded`, focus kept). The answer released, the line goes,
-/// nothing is announced for its end, focus stays on Add, and the daemon's
-/// list is as it was at the presses: none of them sent a change.
+/// nothing is announced for its end, focus stays on Add, the three read
+/// available again, and the daemon's list is as it was at the presses:
+/// none of them sent a change.
 /// Mutation (2026-12-22, the hooked client rebuilt): ui-slint's
 /// `add_waits_said` never saying the other change's wait failed it,
 /// `AddWaitingOther` never announced.
@@ -501,6 +502,21 @@ async fn an_add_page_opened_during_a_held_removal_says_its_wait_once() {
     );
     let is_add = |e: &Element| e.name == text(UiText::AddAction);
     until_focused(&run.window, "Add, unmoved", is_add, &log).await;
+    for (what, key) in [
+        ("Open an image", UiText::OpenCodeImage),
+        ("Paste an image", UiText::PasteCodeImage),
+        ("Add", UiText::AddAction),
+    ] {
+        let control = run
+            .window
+            .until(what, move |e| e.name == text(key), &log)
+            .await;
+        assert_eq!(
+            run.window.enabled_now(&control).await,
+            Some(true),
+            "{what}, released: read available again"
+        );
+    }
     // `before` was read with A's removal already applied (`until_held`).
     assert_eq!(
         transportctl_ok(&world.a, &["peers", "addresses"], ""),
