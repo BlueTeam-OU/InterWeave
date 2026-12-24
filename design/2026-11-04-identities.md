@@ -1361,13 +1361,13 @@ Outcomes other than Done, each with nothing half-made shown as made:
   shows no overflow button. The rule holds on every identity's page,
   so a Make default that leaves the overflow with no item (two or more
   held, on an identity that was not the default) takes its button
-  away, and focus then goes to the page's title, overriding cards §9 item 1's focus table's
-  "stays on the overflow button" for that case; its Undo brings the
-  button back, and focus is then as that table gives it (§11 F31). An
+  away, and focus then goes to the page's title, as cards §9 item 1's
+  row "Make default, and its Undo" gives; its Undo brings the
+  button back, and focus is then as that row gives it (§11 F31). An
   Undo that the device refuses changes nothing (cards §5.2, "When the
   device refuses"): the identity stays the default, its overflow keeps
   no item and no button is drawn, so focus goes to the page's title,
-  not to the overflow button that paragraph names, and the snackbar is
+  as that paragraph gives for a page with no button, and the snackbar is
   `IdentityChangeFailed`'s Make default text naming the identity the
   Undo would have made the default again (§11 F31). When focus was on an item of the editor's
   overflow menu, the menu closes and focus goes to the overflow button,
