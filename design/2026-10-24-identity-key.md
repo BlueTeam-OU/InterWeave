@@ -834,11 +834,12 @@ already knows**:
     deletes the record together with the new identity's rows. The
     old identity then stands as before, with `KeyReplaceFailed` under
     its actions for this session and Replace offered again; the next
-    Replace opens §5.2's dialog and makes a new key. That holds where
-    the list holds the old identity's id. Where the list lacks it and
-    its key file is kept, the old identity stands this way only until
-    the next list that answers without its id, which un-holds it
-    (identities §7, "Once no record names it"). Emptying the key
+    Replace opens §5.2's dialog and makes a new key. The old identity
+    stands this way where the list holds its id. Where the list lacks
+    that id and the old identity's key file is kept, the old identity
+    stands this way only until the next list that answers without that
+    id, and that list un-holds it (identities §7, "Once no record
+    names it"). Emptying the key
     path fails in the same ways as Remove's does (ADR-0063 decision 2,
     §5.3 step 5): an entry this user cannot remove, a read-only or busy
     file system, an I/O error, a platform key that cannot be
@@ -1172,9 +1173,10 @@ already knows**:
   is made the default first, as for every default); the record goes
   in that Remove's transaction, and the old identity's page then shows
   this state's block with Replace again; where the list lacks the old
-  identity's id and its key file is kept, it does so only until the
-  next list that answers without that id (identities §7, "Once no
-  record names it"). The key is checked whenever
+  identity's id and the old identity's key file is kept, the page
+  shows that block only until the next list that answers without
+  that id (identities §7, "Once no record names it"). The key is
+  checked whenever
   the old or the new identity's page is shown and before Finish
   replacing runs; a key that goes missing while the page is open
   shows this case at the next showing, and Finish replacing pressed
@@ -2246,12 +2248,12 @@ blocked.
     record is discarded, and the next list deletes the old identity's
     rows. The kept-key run is the plain set-up with the old identity's
     key file left at its key path, damaged (`KeyDamaged`, §3), in place
-    of an empty key path. After the discard, its page shows
-    `KeyReplaceFailed` and Replace. Then make the device answer
-    `admin.endpoints.list` by a reconnection: the old identity is no
-    longer listed in Your identities, the switcher or the switch, and
-    its rows are still in the store (identities §7, "Once no record
-    names it").
+    of an empty key path. After the discard, the old identity's page
+    shows `KeyReplaceFailed` and Replace. Then make the device answer
+    `admin.endpoints.list` by a reconnection. After that list, the old
+    identity is no longer listed in Your identities, the switcher or
+    the switch, and its rows are still in the store (identities §7,
+    "Once no record names it").
 39. The process ended between the add and the card (a seam): the new
     identity is listed by its alias; Finish replacing writes its card
     with the old card's name and photo as they are then (the old

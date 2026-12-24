@@ -1843,11 +1843,12 @@ where focus lands — with its dialog changed for ADR-0067:
     identity's rows and the record stay. If the settle keeps the
     record, they wait for a later list. If it registers the new
     identity, the rule takes them at the next list that answers, as
-    above. If it discards the record, the old identity is one that no
-    record names, and the next list that answers without its id treats
-    it as it treats any identity: it takes its rows where its key path
-    holds no key file, and un-holds it where its key file is kept
-    (below, "Once no record names it").
+    above. If it discards the record, no record names the old identity
+    any more, and the next list that answers without the old identity's
+    id treats the old identity as it treats any identity: where the old
+    identity's key path holds no key file, that list takes its rows,
+    and where its key file is kept, that list un-holds it (below, "Once
+    no record names it").
     While its rows wait, the old identity is shown from its rows as it
     was shown before the list lacked its id: it stays in Your
     identities and the switcher, and its page shows what identity-key
@@ -1869,55 +1870,60 @@ where focus lands — with its dialog changed for ADR-0067:
     falsified if,
     in a test, a person reports it as stuck or as a fault.
     **Once no record names it** (ADR-0061 decision 7, A 2026-12-24;
-    architect-cto's REPLY 01a2a6df-82b3): a replaces record ends by a
-    discard (identity-key §5.3, the `refused` answer) or in the new
-    identity's Remove (identity-key §5.3, "The new identity's key is
-    missing", or Remove chosen on the new identity while the
-    replacement is unfinished). If the old identity is an added one,
-    the device then lists no endpoint for it, and its key file is
-    kept, the old identity is one that no record names. (The first
-    identity is always held, so this case is never the first
-    identity's.) The next list that answers without its id un-holds
-    it, as "Kept rows are not a held identity" says above: it leaves
-    Your identities, the switcher and the switch, its rows kept. There
-    is a snackbar only if it was in front, and the landing and focus
-    are as given above for an identity that leaves, by F22's row
-    (§11). This design adds no state, no list moment and no words for
-    this case. That list may come at once: a reconnection, the app's
-    open or any other read of the list. Until it comes, the old
-    identity's page shows what identity-key §5.3 shows: after a
-    discard, `KeyReplaceFailed` with Replace; after the new identity's
-    Remove, its key's state with Replace. A Replace confirmed before
-    that list writes a record that names the old identity again, and
-    the old identity then stays held as above. After the new identity's
-    Remove, the app lands as cards §5.2 says. If the old identity then
-    leaves while that Remove's snackbar shows, and was in front, its
-    own snackbar takes that snackbar's place, since one snackbar shows
-    at a time (cards §6.2). After that list, the advice in
-    `KeyReplaceFailed`, `KeyReplaceNewKeyMissing` and
-    `KeyReplaceNewRemove` to replace the old identity again cannot be
-    followed, since the old identity is no longer listed. Its
-    conversations come back if its endpoint is configured again. Only
-    a change outside the app leads here: the client never takes an
-    identity's endpoint out while its key file is there (Remove and
-    identity-key §5.3 step 5 empty the key path first). Each identity
-    whose endpoint such a change takes out leaves this way, with no
-    words. **Evidence**: consistency with every other identity that
-    is not listed (Nielsen's heuristic 4, consistency and standards).
-    **Not chosen**: a variant of those three lines for an old identity
-    that the list lacks, saying that removing the new identity, or
-    the next list after a discard, takes the old identity off the
-    list. It would be a further wording of one block, for a state
-    that only a change to the configuration outside the app reaches.
-    That change makes every other identity leave without a word, so
-    the variant would make this one leave differently. Also not
-    chosen: a line on the old identity's page saying that it will
+    architect-cto's REPLY 01a2a6df-82b3): a replaces record is
+    discarded (identity-key §5.3, the `refused` answer), or it is
+    deleted in the new identity's Remove (Remove chosen in identity-key
+    §5.3's case "The new identity's key is missing", or chosen on the
+    new identity while the replacement is unfinished). This case is the
+    old identity's when, after the record ends in either of those ways,
+    all three of these hold: it is an added identity, the device lists
+    no endpoint for it, and its key file is kept. (The first identity
+    is always held, so this case is never the first identity's.) The
+    next list that answers without the old identity's id un-holds it,
+    as "Kept rows are not a held identity" says above: it leaves Your
+    identities, the switcher and the switch, and its rows are kept.
+    There is a snackbar only if the old identity was in front, and the
+    landing and focus are as given above for an identity that leaves,
+    by F22's row (§11). This design adds no state, no list moment and
+    no words for this case. The next list that answers without the old
+    identity's id can come at any moment after the record ends: at a
+    reconnection, when the app opens, or at any other read of the
+    list. Until that list comes, the old identity's page shows what
+    identity-key §5.3 shows: after a discard, `KeyReplaceFailed` with
+    Replace; after the new identity's Remove, the state of the old
+    identity's key, with Replace. If the person confirms Replace
+    before that list comes, the Replace writes a record that names the
+    old identity again, and the old identity then stays held as above.
+    After the new identity's Remove, the app lands as cards §5.2 says.
+    If the old identity was in front and then leaves while that
+    Remove's snackbar shows, the old identity's snackbar takes the
+    place of the Remove's snackbar, since one snackbar shows at a time
+    (cards §6.2). After that list, the advice in `KeyReplaceFailed`,
+    `KeyReplaceNewKeyMissing` and `KeyReplaceNewRemove` to replace the
+    old identity again cannot be followed, since the old identity is
+    no longer listed. The old identity's conversations come back if its
+    endpoint is configured again. Only a change made outside the app
+    leads to this case: the client never takes an identity's endpoint
+    out while its key file is there (Remove and identity-key §5.3 step
+    5 empty the key path first). Each identity whose endpoint such a
+    change takes out leaves this way, with no words. **Evidence**:
+    consistency with every other identity that is not listed
+    (Nielsen's heuristic 4, consistency and standards).
+    **Not chosen**: a variant of those three texts (`KeyReplaceFailed`,
+    `KeyReplaceNewKeyMissing` and `KeyReplaceNewRemove`) for an old
+    identity that the list lacks, saying that removing the new
+    identity, or the next list after a discard, takes the old identity
+    off the list. It would be a further wording of one block, for a
+    state that only a change to the configuration outside the app
+    reaches. That change makes every other identity leave with no
+    words, so the variant would make this one leave differently. Also
+    not chosen: a line on the old identity's page saying that it will
     leave. The line would announce a moment that the person cannot
-    see coming, and the only way to keep the identity is Replace,
+    know in advance, and the only way to keep the identity is Replace,
     which the page already offers. **Hypothesis**: a person who meets
-    this case does not report the conversations as lost; falsified
-    if, in a test, a person who sees the identity leave reports it
-    that way.
+    this case does not report the old identity's conversations as
+    lost; falsified if, in a test, a person who sees the old identity
+    leave reports its conversations as lost.
 
 **Turn off this identity** (the first identity) stands as cards §5.2
 says. One addition: its trust stays. Turned off, it admits nothing
@@ -3053,17 +3059,18 @@ are on `main` (§1), so no case waits on one.
     a held identity", the rule's exception for either identity that a
     replaces record names). This run does not configure an endpoint
     again, so it is not blocked as the step above is (the last step of
-    the run before this one). In a further run, with a fresh set-up of
-    the run before (a replacement stopped in step 2, the list holding
-    the new identity's id, and the old identity's endpoint taken out
-    with its key file not deleted), and with the new identity's key
-    file then deleted (`KeyReplaceNewKeyMissing` on the old identity's
-    page): Open {new}, Remove the new identity, and make the device
-    answer `admin.endpoints.list` by a reconnection. The old identity
-    is then no longer listed in Your identities, the switcher or the
-    switch, and its rows are still in the store (§7, "Once no record
-    names it"). This run does not configure an endpoint again either.
-    The discard's run is identity-key acceptance 38's kept-key run. A
+    the run before this one). A further run starts from a fresh set-up
+    of the step-2 run: a replacement stopped in step 2, the list
+    holding the new identity's id, and the old identity's endpoint
+    taken out with the old identity's key file not deleted. Then
+    delete the new identity's key file, so that the old identity's
+    page shows `KeyReplaceNewKeyMissing`. Choose Open {new}, choose
+    Remove on the new identity, and make the device answer
+    `admin.endpoints.list` by a reconnection. The old identity is then
+    no longer listed in Your identities, the switcher or the switch,
+    and its rows are still in the store (§7, "Once no record names
+    it"). This run does not configure an endpoint again either. The run
+    for the discard is identity-key acceptance 38's kept-key run. A
     test is owed in `cleaning.rs`, beside
     `an_identity_whose_key_file_is_there_keeps_its_rows`, that asserts
     that the old identity of a replaces record as in the step-2 run stays
