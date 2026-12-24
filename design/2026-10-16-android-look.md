@@ -702,12 +702,26 @@ From the top:
     direction: Latin text runs left to right and stands at the left;
     Arabic or Hebrew text runs right to left and stands at the right.
     Text with no strong character (only digits, punctuation or emoji)
-    takes the window's direction. This holds wherever the text is: in a
-    text field (the composer included; a field for a machine string
-    has its own rule, below), a bubble, a row's preview, a
-    card's name. A field's direction follows its text as the text
-    changes. An empty field's caret and placeholder stand at the start
-    edge.
+    runs left to right and stands at the start edge, in a field and in
+    a bubble alike: in a right-to-left window, "1." stays "1." and
+    stands at the right. The field and the bubble show such text in
+    the same order, so a message does not change when it is sent.
+    Running such text left to right differs from Android's default,
+    which runs such text in the window's direction. The difference is
+    a limit of the UI toolkit, not a preference: Slint 1.19.1 runs a
+    paragraph with no strong character left to right whatever the
+    window's direction, and only a direction mark in the text would
+    change that paragraph's direction (rust-ui-dev-02's reading of its
+    source, REPLY 01a2a6f5-80e7). A mark could be added to a text the
+    app only shows, such as a bubble, but a mark in a field would be
+    written into the person's draft or name. With a mark in the bubble
+    only, the composer would show "1." and the sent bubble ".1". No
+    mark is added to any text. The rules of this bullet hold wherever
+    the text is: in a text field (the composer included; a field for a
+    machine string has its own rule, below), a bubble, a row's
+    preview, a card's name. A field's direction follows its text as
+    the text changes. An empty field's caret and placeholder stand at
+    the start edge.
   - Text of several paragraphs (a message or a draft with line breaks)
     stands at one side as a whole: the side of the first paragraph that
     has a strong character. Each paragraph still runs in its own
@@ -719,18 +733,16 @@ From the top:
     side: when a message's first paragraph is digits alone and its
     second is Latin, both paragraphs stand at the left, in a
     right-to-left window too. Where no paragraph has a strong
-    character, the text takes the window's direction. A paragraph with
-    no strong character runs in the window's direction, both inside a
-    text of several paragraphs and on its own. Slint 1.19.1 runs such a
-    paragraph left to right whatever the window's direction
-    (rust-ui-dev-02's reading, REPLY 01a2a659-4aaf, point 1), so the
-    order of such a paragraph in a right-to-left window is an open
-    question to rust-ui-dev-02. Acceptance 27 checks the side of a
-    paragraph with no strong character, not its order. This shared side
-    differs from Android's default, which aligns each paragraph by its
-    own direction. The difference is a limit of the UI toolkit, not a
-    preference: Slint 1.19.1 gives one text element one alignment for
-    all its paragraphs (rust-ui-dev-02's reading of its source, REPLY
+    character, the text stands at the start edge. A paragraph with no
+    strong character runs left to right (the bullet above, on text a
+    person typed or received), both inside a text of several
+    paragraphs and on its own. Acceptance 27's view tests check the
+    side of such a paragraph, and its phone run checks the order of
+    its characters. This shared side differs from Android's default,
+    which aligns each paragraph by its own direction. The difference
+    is a limit of the UI toolkit, not a preference: Slint 1.19.1 gives
+    one text element one alignment for all its paragraphs
+    (rust-ui-dev-02's reading of its source, REPLY
     01a2a659-4aaf). Drawing each paragraph as its own element would give
     each its own side, but a screen reader would then read one message
     as several items, and selecting or copying across paragraphs would
@@ -1334,8 +1346,12 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     mirroring makes the panes case fail. A view test is not the phone
     run. The same edges, seen in screenshots on the Pixel 9a in
     a right-to-left locale, are owed, and this item is not met until
-    that run is made. On origin/main at 5d717989d the panes did not
-    mirror, a card page's body did not mirror (only its bar did), and
-    an identity page's key fingerprint was aligned right while its
-    label was aligned left (rust-ui-dev-02's measurement in their
-    QUESTION 01a2a429, at 412×915 and 1100×750 with Latin text).
+    that run is made. The phone run also checks the order of text with
+    no strong character (§7): when "1." is typed in the composer, the
+    composer shows the full stop at the right of the 1, and once the
+    message is sent, its bubble shows the same order. On origin/main
+    at 5d717989d the panes did not mirror, a card page's body did not
+    mirror (only its bar did), and an identity page's key fingerprint
+    was aligned right while its label was aligned left
+    (rust-ui-dev-02's measurement in their QUESTION 01a2a429, at
+    412×915 and 1100×750 with Latin text).
