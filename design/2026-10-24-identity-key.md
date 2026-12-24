@@ -1309,12 +1309,12 @@ reads the old identity's lists again when it resumes"; ADR-0067
 decision 5, A 2026-12-24). Therefore, where a step after step 2
 stopped a replacement and a later session finishes it, that finishing
 run reads again: while the old identity's endpoint is still gone, the
-read answers `EndpointUnknown` again, and the finishing run shows the line. In one
-case no line shows, and that is not a gap: where the old identity's
-endpoint was added again outside this client before the finishing run,
-that add wrote the endpoint's set empty (ADR-0067 decision 6), and the
-read answers with that empty set. That empty set is the set that the
-copy carries, so the trusted set did follow.
+read answers `EndpointUnknown` again, and the finishing run shows the
+line. In one case no line shows, and that is not a gap: where the old
+identity's endpoint was added again outside this client before the
+finishing run, that add wrote the endpoint's set empty (ADR-0067
+decision 6), and the read answers with that empty set. That empty set
+is the set that the copy carries, so the trusted set did follow.
 **Alternative named:** a line of its own on {new}'s Trust page.
 Rejected: the person reads the result on the card page, and the Trust
 page is opened only by a person who already suspects a gap (Nielsen's

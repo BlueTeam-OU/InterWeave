@@ -3093,11 +3093,12 @@ are on `main` (§1), so no case waits on one.
     `KeyReplacedTrustNotCarried` under `KeyReplaced` (identity-key §5.4,
     "Where the trusted set did not follow"), and the new identity's
     Trust page shows the same peers as in the step-2 run. The variant
-    fails where `KeyReplacedTrustNotCarried` does not show, and, as the
-    step-2 run does, where the press after the restart ends in
-    `KeyReplaceUnfinished` again, where step 5 stops after the old
-    identity's rows are deleted, or where the Trust page shows a peer
-    other than those.
+    fails where `KeyReplacedTrustNotCarried` does not show. It also
+    fails by the step-2 run's rules: where the press after the restart
+    ends in `KeyReplaceUnfinished` again, where step 5 stops after the
+    old identity's rows are deleted, or where the new identity's Trust
+    page shows a peer that the Trust page did not show in the step-2
+    run.
     The step-2 run, its variant and the further run below are desktop
     only, as identity-key acceptance 47 is, and each takes the endpoint
     out in the same way as acceptance 47. None configures an endpoint
