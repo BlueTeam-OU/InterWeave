@@ -1387,12 +1387,13 @@ passed.
       Cancel from the row's menu leaves the row unchanged and shows the
       same snackbar;
     - on a device or the desktop window: blocked, not passed, until a
-      test build can stop the service answering Cancels. No test hook
-      does that (rust-ui-dev, 2026-12-24): the service answers a Cancel
-      in the same turn it takes it, and the send hold
-      (`INTERWEAVE_TEST_SEND_HOLD_FILE`) holds sends, not Cancels. A hook
-      that holds a Cancel's answer would be a new app-core test hook,
-      and none has been asked for;
+      test build can hold back the service's answers to Cancels. No
+      test hook holds back those answers (found by rust-ui-dev-01,
+      2026-12-24): the service answers each Cancel in the same step in
+      which it receives the Cancel, and the send-hold hook
+      (`INTERWEAVE_TEST_SEND_HOLD_FILE`) holds back sends, not Cancels.
+      A hook that holds back a Cancel's answer would be a new app-core
+      test hook, and none has been asked for;
     - the announcement as a screen reader speaks it: blocked on Android
       until the app has an accessibility tree (the release gate); on the
       desktop, blocked with the window check above.
