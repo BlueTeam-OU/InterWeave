@@ -5,8 +5,11 @@
 //! pressed, its answer awaited", "a row's menu opened while any address
 //! change awaits its answer", "the add page opened while another
 //! change awaits its answer" and "a snackbar's Undo or Try again pressed
-//! while a change awaits its answer", the last with item 10), read over
-//! AT-SPI as a screen reader reads it, the keys the display's (XTEST).
+//! while a change awaits its answer", the last with item 10, and §5.2's
+//! names of a held snackbar action, `SnackActionWaitingOther` and
+//! `SnackActionUnderWay`), read over AT-SPI as a screen reader reads it,
+//! the keys the display's (XTEST). A Try again is reached by a removal
+//! the daemon refuses at its admin connection's open ([`Crowd`]).
 //!
 //! The client is the hooked build ([`hooked_binary`]): while the file
 //! `INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE` names exists, an address
@@ -25,14 +28,21 @@
 //! wait's look (its contrast is ui-slint's
 //! `the_held_controls_are_drawn_at_full_contrast_during_another_changes_wait`),
 //! an add held (the same hook holds
-//! it; no case here), a wait begun under an already open add page, the
+//! it; no case here), an Undo held by its own change (ui-slint's
+//! `a_held_snackbar_actions_name_says_which_change_holds_it`; here a Try
+//! again is), a Try again after an Undo not made or an unknown change,
+//! a wait begun under an already open add page, the
 //! snackbar's own timing rows, and Android, whose window has no
 //! accessibility tree to read (look spec §7).
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use interweave_human_ui_model::{UiText, fill, placeholder_en, short_peer};
+use interweave_ipc_client::IpcBinding;
+use interweave_local_client_api::{AdminBinding, AdminCapability, AdminPort as _};
+use interweave_transport_api::TransportError;
 
 use crate::a11y::{Bus, Element, Window, describe};
 use crate::common::{Home, PATIENCE};
@@ -66,10 +76,13 @@ fn fresh() -> (String, String) {
 /// A snackbar's Undo while another change holds it, as its accessible
 /// name reads (§5.2).
 fn undo_waiting_other() -> String {
-    fill(
-        text(UiText::SnackActionWaitingOther),
-        &[("action", text(UiText::Undo))],
-    )
+    held_action(UiText::SnackActionWaitingOther, UiText::Undo)
+}
+
+/// A snackbar's action while `hold` holds it, as its accessible name
+/// reads (§5.2).
+fn held_action(hold: UiText, action: UiText) -> String {
+    fill(text(hold), &[("action", text(action))])
 }
 
 fn press(name: String) -> impl Fn(&Element) -> bool {
@@ -222,6 +235,269 @@ async fn remove_by_action(run: &Held<'_>, short: &str) {
         let control = run.window.until(what, press(name), &log).await;
         run.window.activate(&control, "click").await;
     }
+}
+
+/// The daemon's admin places taken by connections of the test's own,
+/// so the app's next admin connection -- the one a removal opens -- is
+/// refused `Overloaded` at its open, which the app reads as a removal not
+/// made (`classify_address`, `Unavailable`): the removal's snackbar is
+/// `RemoveFailed` with Try again, a real refusal of the real daemon. Each
+/// connection is opened until one is refused, so the count is the
+/// daemon's, whatever the app holds itself (its standing status
+/// connection). The app also opens short admin connections of its own (an
+/// endpoint list's read), and one open as the crowd fills gives its place
+/// back a moment later, to the app's next open: so the crowd tops itself
+/// up until a round a second after the last admits none. Without the top
+/// up the removal was once admitted (run 2026-12-24, the second case
+/// below); with it, one run of six counted 2 places then 1 more a second
+/// later, the other five 3 at once. While crowded, `transportctl` is refused too, so nothing here
+/// reads the daemon's list until [`Self::leave`].
+struct Crowd(Vec<<IpcBinding as AdminBinding>::Admin>);
+
+impl Crowd {
+    async fn fill(home: &Home) -> Self {
+        let binding = home.binding();
+        let mut held = Vec::new();
+        for round in 0.. {
+            let mut admitted = 0;
+            loop {
+                match binding
+                    .admin(BTreeSet::from([AdminCapability::Status]))
+                    .await
+                {
+                    Ok(port) => {
+                        held.push(port);
+                        admitted += 1;
+                    }
+                    Err(TransportError::Overloaded) => break,
+                    Err(e) => panic!("an admin connection of the crowd: {e:?}"),
+                }
+                assert!(
+                    held.len() <= 16,
+                    "the daemon admitted more than ipc.max_admin_clients allows"
+                );
+            }
+            if round > 0 && admitted == 0 {
+                break;
+            }
+            assert!(round < 20, "the crowd never stopped growing");
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        Self(held)
+    }
+
+    /// Every place given back: each close answered, so the daemon has
+    /// freed it (`LOCAL-CLIENT.md`, closing an admin port is awaited).
+    async fn leave(self) {
+        for port in self.0 {
+            port.close().await.expect("a crowd connection closed");
+        }
+    }
+}
+
+/// A's removal refused at its open ([`Crowd`]): its snackbar
+/// `RemoveFailed`, its action Try again by its label alone, read
+/// available -- the control that a later read of it unavailable is the
+/// hold's -- and A still in the daemon's list once the crowd has left.
+async fn a_failed_removal(run: &Held<'_>, world: &World) -> Element {
+    let log = || run.log();
+    let crowd = Crowd::fill(&world.a).await;
+    remove_by_action(run, &run.a.1).await;
+    let [_, again] = run
+        .window
+        .until_snackbar_and_undo(
+            "the removal's failure",
+            &|e: &Element| e.name == text(UiText::RemoveFailed),
+            &press(text(UiText::TryAgain).to_owned()),
+            &log,
+        )
+        .await;
+    crowd.leave().await;
+    assert!(listed(&world.a, &run.a.0), "A's removal not made");
+    assert_eq!(
+        run.window.enabled_now(&again).await,
+        Some(true),
+        "Try again, nothing held: read available"
+    );
+    again
+}
+
+/// The focus table's row of a snackbar's Try again pressed while a change
+/// awaits its answer, and §5.2's `SnackActionWaitingOther`: A's removal
+/// refused (its Try again shown, read available), then a Remove of B
+/// held; Try again reads `SnackActionWaitingOther`, unavailable over
+/// AT-SPI ([`read_unavailable_while_held`]); reached by Tab and pressed by
+/// Return it keeps focus, and sends nothing (A still listed). B's answer released, B's removal's snackbar replaces
+/// the failure, its Undo read available, and A is still listed past the
+/// time a Try again queued behind B would have gone.
+/// Mutation (2026-12-24, the hooked client rebuilt): ui-slint's Peers
+/// snackbar names of the two holds swapped failed it, no Try again named
+/// by B's hold ever in the tree.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
+async fn a_try_again_held_by_another_change_reads_unavailable_and_sends_nothing() {
+    let _focus = display::exclusive().await;
+    let world = two_daemons().await;
+    let bus = Bus::connect().await;
+    let mut run = start(&world, &bus).await;
+    let log = || run.log();
+    a_failed_removal(&run, &world).await;
+
+    run.lay();
+    remove_by_action(&run, &run.b.1).await;
+    run.until_held(&world, &run.b, 0).await;
+    let held = press(held_action(
+        UiText::SnackActionWaitingOther,
+        UiText::TryAgain,
+    ));
+    let again = run
+        .window
+        .until("Try again named by B's hold", &held, &log)
+        .await;
+    read_unavailable_while_held(&run.window, &again, "Try again").await;
+    let tree = run.window.read().await;
+    assert!(
+        !tree.iter().any(press(text(UiText::TryAgain).to_owned())),
+        "no Try again by its label alone while held\n{}",
+        describe(&tree)
+    );
+    // Pressed as a keyboard presses it: Tab to it, Return, focus kept.
+    tab_until_focused(&run.window, "the held Try again", &held, &log).await;
+    let mut moves = run.window.focus_moves().await;
+    moves.settle(Duration::from_millis(300)).await;
+    Hand::new().key(RETURN);
+    assert!(
+        !moves.gains_within(Duration::from_millis(1000)).await,
+        "Return on the held Try again moves no focus"
+    );
+    assert_eq!(
+        run.window.focused_now(&again).await,
+        Some(true),
+        "focus kept on the held Try again\n{}",
+        describe(&run.window.read().await)
+    );
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while tokio::time::Instant::now() < deadline {
+        assert!(
+            listed(&world.a, &run.a.0),
+            "the held Try again sent nothing"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    run.release();
+    let undo = |e: &Element| {
+        e.name == text(UiText::Undo)
+            && e.actions == ["click"]
+            && e.description == text(UiText::ConfirmAddressRemoved)
+    };
+    let free = run
+        .window
+        .until("B's removal's Undo, the wait over", undo, &log)
+        .await;
+    assert_eq!(
+        run.window.enabled_now(&free).await,
+        Some(true),
+        "B's Undo, the wait over: read available"
+    );
+    // A Try again sent at the press would wait behind B's held removal
+    // and go once its answer is handed over: A is watched past that.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        assert!(
+            listed(&world.a, &run.a.0),
+            "A still listed: Try again sent nothing"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(run.client.terminate().success(), "{}", run.client.log());
+}
+
+/// §5.2's `SnackActionUnderWay` and the focus table's row of a snackbar's
+/// action pressed while its own change awaits its answer: A's removal
+/// refused, Try again focused and pressed by Return with the answer held.
+/// The removal reaches the daemon (A unlisted) while the window still
+/// draws A's row and the failure's snackbar; Try again, focus kept on it,
+/// reads `SnackActionUnderWay`, unavailable over AT-SPI, and that name
+/// is announced once as the hold begins. Return on it again moves no
+/// focus. Released, A's row goes, the removal's snackbar shows, and
+/// nothing is said again of the hold.
+/// Mutations (2026-12-24, the hooked client rebuilt): ui-slint's Peers
+/// snackbar names of the two holds swapped failed it, no Try again named
+/// by its own hold ever in the tree; and the hold's announcement dropped
+/// (`said_hold` never set) failed it, the name never announced.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
+async fn a_try_again_held_by_its_own_removal_reads_unavailable_and_says_so_once() {
+    let _focus = display::exclusive().await;
+    let world = two_daemons().await;
+    let bus = Bus::connect().await;
+    let mut run = start(&world, &bus).await;
+    let log = || run.log();
+    a_failed_removal(&run, &world).await;
+    let again = press(text(UiText::TryAgain).to_owned());
+    tab_until_focused(&run.window, "Try again", &again, &log).await;
+
+    run.lay();
+    let own = held_action(UiText::SnackActionUnderWay, UiText::TryAgain);
+    let mut said = run.window.announcements().await;
+    let hand = Hand::new();
+    hand.key(RETURN);
+    until_unlisted(&world.a, &run.a.0).await;
+    let pressed = run
+        .window
+        .until("Try again named by its own hold", press(own.clone()), &log)
+        .await;
+    read_unavailable_while_held(&run.window, &pressed, "Try again").await;
+    assert_eq!(
+        run.window.focused_now(&pressed).await,
+        Some(true),
+        "focus kept on Try again\n{}",
+        describe(&run.window.read().await)
+    );
+    let tree = run.window.read().await;
+    assert!(
+        tree.iter().any(row(&run.a.1)),
+        "A's row drawn while its removal's answer is held\n{}",
+        describe(&tree)
+    );
+    said.until(&own, &log).await;
+    let more = said.within(Duration::from_millis(1500)).await;
+    assert!(
+        !more.iter().any(|s| s.contains(&own)),
+        "the hold's name said once: then {more:?}"
+    );
+    let mut moves = run.window.focus_moves().await;
+    moves.settle(Duration::from_millis(300)).await;
+    hand.key(RETURN);
+    assert!(
+        !moves.gains_within(Duration::from_millis(1000)).await,
+        "Return on the held Try again moves no focus"
+    );
+
+    run.release();
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while run.window.read().await.iter().any(row(&run.a.1)) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "A's row never went with its answer\n{}",
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    run.window
+        .until(
+            "the removal's snackbar",
+            |e: &Element| e.name == text(UiText::ConfirmAddressRemoved),
+            &log,
+        )
+        .await;
+    let ended = said.within(Duration::from_millis(1500)).await;
+    assert!(
+        !ended.iter().any(|s| s.contains(&own)),
+        "nothing said again of the hold as it ends: {ended:?}"
+    );
+    assert!(run.client.terminate().success(), "{}", run.client.log());
 }
 
 /// §8 "Remove pressed, its answer awaited": focus on that row's menu
