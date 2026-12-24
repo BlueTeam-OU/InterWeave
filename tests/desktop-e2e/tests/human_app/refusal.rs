@@ -353,6 +353,20 @@ async fn a_store_whose_key_is_lost_is_discarded_and_recreated_on_the_persons_wor
         .until("Cancel", button(text(UiText::Cancel)), || client.log())
         .await;
     screen.activate(&cancel, "click").await;
+    // The dialog closed before anything is compared or pressed again: a
+    // read taken at once can still hold this dialog's Delete stored data,
+    // and that press, reaching the app while the second press's plan is
+    // still being built, is ignored (`StoreRecovery::confirm`): no
+    // discard, no line in the log, the lease wait below times out (j431).
+    // Mutation: a 2 s sleep at the top of the app's `on_dialog_cancel`
+    // fails this case so without this wait, and passes it with it.
+    screen
+        .until_gone(
+            "the first dialog's Delete stored data",
+            button(text(UiText::DiscardStoreConfirm)),
+            || client.log(),
+        )
+        .await;
     let discard = screen
         .until(
             "Delete stored data…",

@@ -668,6 +668,38 @@ impl Window<'_> {
         }
     }
 
+    /// Wait until the tree holds no element `found` accepts. When
+    /// `activate` returns the action has been sent, not run: the app runs
+    /// it, and the adapter drops the nodes it removed, on turns of their
+    /// own, so a read made at once can still hold what the action closes
+    /// -- and a press found there reaches the app after the close, where
+    /// it does nothing (refusal.rs' discard case, j431).
+    pub(crate) async fn until_gone(
+        &self,
+        what: &str,
+        found: impl Fn(&Element) -> bool,
+        log: impl Fn() -> String,
+    ) {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        let mut reads = Vec::new();
+        loop {
+            let started = tokio::time::Instant::now();
+            let tree = self.read().await;
+            reads.push(started.elapsed());
+            if !tree.iter().any(&found) {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "still in the tree: {what}\n{}\n{}{}",
+                describe(&tree),
+                log(),
+                deadline_message(None, &[], &reads)
+            );
+            tokio::time::sleep(POLL).await;
+        }
+    }
+
     /// The text `element` holds, read through its AT-SPI Text interface as
     /// a screen reader reads a field's value: all of it.
     pub(crate) async fn text_of(&self, element: &Element) -> String {
