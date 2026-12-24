@@ -719,22 +719,28 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       pointer do, it closes 2 minutes after it appeared, as §6 caps a
       snackbar. Every other closer of §5 closes it.
     - **Another snackbar already shown.** If a snackbar with an action
-      (an Undo) is shown when the refusal comes, that snackbar stays,
-      with its action, and the refusal is only announced. A refusal
-      never takes away the Undo of an earlier action, as a late answer
-      never does (§6's first bullet). A snackbar without an action is
-      replaced by the refusal's. When the Undo stays, a sighted person
-      who does not use a screen reader sees no words about the
-      refusal. After a swipe by touch they see only the row springing
-      back at once, unlike the delayed spring-back of a Cancel still
-      waiting. After a Cancel chosen from the menu they see nothing at
-      all: the row does not change, as for a Cancel still waiting. This
-      residual is accepted, for every kind of Undo. The Undo of a
-      Dismiss or of a Cancel is the only way back for that message.
-      Keep and Unkeep have their reverse in the row's menu, but a
-      single rule for every Undo, that a refusal never takes it away,
-      makes the snackbar predictable. These two reasons outweigh
-      showing words in a case that only a stalled service reaches.
+      (an Undo, or channel-join-leave §7.3's Try again, as §6 counts
+      them) is shown when the refusal comes, that snackbar stays, with
+      its action, and the refusal is only announced. A refusal never
+      takes away an earlier snackbar's action, as a late answer never
+      takes away an Undo (§6's first bullet). A snackbar without an
+      action is replaced by the refusal's. When the action stays, a
+      sighted person who does not use a screen reader sees no words
+      about the refusal. After a swipe by touch they see only the row
+      springing back at once, unlike the delayed spring-back of a Cancel
+      still waiting. After a Cancel chosen from the menu they see
+      nothing at all: the row does not change, as for a Cancel still
+      waiting. This residual is accepted, for every kind of Undo and for
+      a channel's Try again. The Undo of a Dismiss or of a Cancel is the
+      only way back for that message. Keep and Unkeep have their reverse
+      in the row's menu, and after a failed Leave, Leave channel can be
+      chosen again from the conversation's overflow. Even so, a single
+      rule for every snackbar action makes the snackbar predictable: a
+      refusal never takes the action away. For Try again the rule also
+      leaves the snackbar's words on screen: after
+      `LeaveFailedMorePending` those words tell the person why the Leave
+      dialog opens again with new counts. These reasons outweigh showing
+      the refusal's words in a case that only a stalled service reaches.
     - **A Cancel that succeeds while the refusal's snackbar shows.** An
       earlier Cancel still waiting may succeed while the refusal's
       snackbar is shown. That Cancel's own snackbar then replaces the
@@ -967,6 +973,11 @@ snackbar Undo; right = nothing."
   unkept inbound message (kind A) or an accepted outbound one (kind D).
   If any row is unread, kept or pending, the row does not move either
   way. A right swipe never moves the row.
+- **Never offered on the row of a joined or configured channel**, as
+  channel-join-leave §5.3 defines those channels, whether or not its
+  posts are read. Channel-join-leave §5.3's rule (2026-12-13) narrows
+  the "Offered" rule above for such a row, and gives the reasons. For
+  every other row the owner's ruling is unchanged.
 - **Gesture** as §4: the same slop, angle rule, threshold, fling, haptic
   tick and edge-inset rule. The revealed label reads "Hide", beside
   Dismiss's icon.
@@ -1140,8 +1151,11 @@ passed.
     - a drag right does not move it.
 
     A conversation holding an unread, kept or pending message moves in
-    neither direction. Its screen's "Hide conversation" control does
-    the same as the swipe and is shown only when the swipe is offered.
+    neither direction. The row of a joined or configured channel does
+    not move either, whether or not its posts are read (§10;
+    channel-join-leave acceptance 2b checks it). On the conversation's
+    screen, the "Hide conversation" control does the same as the swipe
+    and is shown only when the swipe is offered.
 
     With TalkBack on (under the precondition above), "Conversation
     hidden" is announced and Undo is reachable. Where focus lands is
