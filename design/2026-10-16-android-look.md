@@ -752,12 +752,12 @@ From the top:
     paragraph stands at the side of its own direction.
   - A field for a machine string (an address, a pasted PeerId) runs
     left to right from its first character: its text and caret stand at
-    the left. Its caret stands at the left while it is empty too, so the
-    caret does not move when the first character is typed. Such a
-    field has no placeholder: no design note gives the address field
-    one, and §9's string table lists only the composer's (an
-    earlier revision of this bullet placed a placeholder there that the
-    app never had; rust-ui-dev-02's QUESTION 01a2a78d).
+    the left. Its caret stands at the left while the field is empty
+    too, so the caret does not move when the first character is typed.
+    Such a field has no placeholder: no design note defines one for it,
+    and §9's string table lists only the composer's placeholder. An
+    earlier revision of this bullet gave the field a placeholder; the
+    app never had one (rust-ui-dev-02's QUESTION 01a2a78d).
   A received name stays inside its bidirectional isolate wherever it is
   shown (contact cards §3). Which digits a locale draws is
   language-culture's, not this note's. Acceptance 27 checks these
