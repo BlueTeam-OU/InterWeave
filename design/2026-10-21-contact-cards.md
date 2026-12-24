@@ -722,8 +722,9 @@ as the add's wait (identities §6.2) for its answer. From the moment
 one is chosen until it ends:
 
 - The menu has closed and focus stays on the overflow button (§9 item
-  1's focus table). The overflow button shows a progress indicator in
-  place of its icon, and its accessible name is `IdentityChanging`
+  1's focus table); for an Undo, its snackbar closes as it is pressed
+  (§5.7.3) and focus goes to the overflow button. The overflow button
+  shows a progress indicator in place of its icon, and its accessible name is `IdentityChanging`
   ("Changing {identity}"; with one identity, its form that names no
   identity), so a screen reader that reads it says the change is under
   way; nothing is announced when it starts. The button still opens
@@ -3051,7 +3052,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Remove this identity: the dialog opens / is cancelled | Cancel / the overflow button | keyboard |
    | an identity removed, two or more left (in front or not) | the next row, else the previous | keyboard |
    | an identity removed, one left | Chats' title | keyboard |
-   | Turn off / Turn on this identity, and the Undo | stays on the overflow button | keyboard |
+   | Turn off / Turn on this identity, and Turn off's Undo | Turn off or Turn on: stays on the overflow button while it runs (the row "Make default, Turn off, Turn on or an Undo while it runs") and when it ends done, the button still drawn, since an identity turned off is offered Turn on and one turned on is not the default and is offered Make default (§5.2); Turn off's Undo: the snackbar closes as it is pressed and focus goes to the overflow button, and stays there when the Undo ends done | keyboard: with two identities held and on, the second the default, Turn off the first on its page: focus on the overflow button; Shift+Tab to the snackbar's Undo and press Enter: the snackbar closes and focus is on the overflow button; Turn off again and choose Turn on from the menu: focus on the overflow button |
    | a change refused (Make default, Remove, Turn off, Turn on, or an Undo of one) | Remove: the identity page's overflow button, its dialog closed first (identities F29); the others, as §5.2's "When the device refuses" gives: focus on the overflow button, or in its open menu, is on the button when the page, as it was, still has the button, the menu closed, and goes to the page's title when the page has no button (as after a refused Undo of a Make default, identities F31); focus on the Undo of a snackbar that the refusal's own snackbar replaces goes as the row "a snackbar goes while its Undo has focus" says, and on the Switch back of a switch's snackbar that the refusal's snackbar replaces, as the row "a switch's snackbar goes while focus is on Switch back" says; focus anywhere else stays where it is | keyboard; the page's title: identities acceptance 14a's refused-Undo run; focus on a replaced snackbar's Undo or Switch back, or anywhere else, when the refusal comes: blocked, not passed, until a hook can hold a change's answer and then refuse it (item 25; no build has one, rust-ui-dev's to add); the view's part of the replaced Undo's case has the test `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end` in `crates/human/ui-slint/tests/identities.rs`, which runs a refused end as well as a done one, and does not replace the keyboard run |
    | the switch activated | the switcher's chosen row | keyboard |
    | the switcher closed with nothing changed | the switch | keyboard |
