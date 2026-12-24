@@ -952,7 +952,14 @@ un-holds nothing, as it deletes nothing. The first identity is not
 un-held: it is turned off and stays listed. The new identity of a
 replaces record and the id of a pending-add record are what those
 records say they are, a list's silence being no proof that an add
-is gone.
+is gone. The old identity a replaces record names stays held while
+the record names it, shown from its rows with no lease as the
+amendment of 2026-12-02 (ii) has it while the list lacks both ids,
+and the same where the list holds the new id and the old key file
+is kept: the replacement is finished from the old identity's page
+and from its rows, so un-holding it would leave a record nothing
+can settle and rows the rule cannot take while that key file is
+there.
 
 Not chosen: holding the identity while its key file is there. The
 client would then present, and send as, an identity whose endpoint
