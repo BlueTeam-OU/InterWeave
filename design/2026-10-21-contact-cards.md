@@ -474,8 +474,8 @@ are:
 
 - Back (Android), Escape (desktop) and the page's back arrow;
 - an identity switch (§5.7.3);
-- a notification's conversation opening over the editor, on either
-  layout;
+- a notification opened over the editor, which shows its identity's
+  Chats (§5.7.5), on either layout;
 - Add another identity, an item of the editor's overflow menu when
   the person holds one identity; it opens the add form, another
   editor (§5.1);
@@ -864,12 +864,10 @@ end, or at its 2 minutes), focus goes to the switch when the screen
 shows the switch, as focus does when Continue editing closes the
 unsaved-changes dialog that a Switch back opened (§5.7.3): the switch
 then names the identity in front, and from the switch the person can
-return to the previous identity with one choice. On a screen that
-does not show the switch, focus goes to the title of the page shown.
-For example, in a conversation that covers Chats on a narrow layout
-(§5.7.5), focus goes to the conversation's header title, which is
-where focus went when a notification of another identity opened that
-conversation. When a switch of identity, or leaving the screen,
+return to the previous identity with one choice. The switch is always
+there to take focus: the snackbar shows only on Chats, beside the
+switch, and closes when Chats is covered (§5.7.3, "Where the switch's
+snackbar shows, and when it closes"). When a switch of identity, or leaving the screen,
 closes the snackbar, focus goes where that switch or that way of
 leaving puts it, not where this rule puts it.
 
@@ -1393,7 +1391,7 @@ visibility of system status; heuristic 9, recovery).
     puts it (§9 item 1's table), not where "After Share" puts it. If
     Share sent nothing, the opening is dropped. The sheet shows what
     "A Share that sent nothing" says, and the person finds the
-    notification's conversation in Chats, as
+    notification's news in its identity's Chats, as
     after Continue editing (§5.7.3). The reason: the line is the only
     place where the person learns that the card was not sent. A switch
     would close the sheet, and the line with it, since a switch closes
@@ -2364,7 +2362,7 @@ either layout. **An unsaved card edit** (an identity's page with changes,
 §5.2) is asked about before any switch: `CardDiscardChanges` opens
 first; Close without saving lets the switch go on, and Continue editing cancels it,
 leaving everything as it was — for a notification's switch too, whose
-conversation the person then finds in Chats once they switch.
+news the person then finds in that identity's Chats once they switch.
 Switch back is asked about the same way, and its snackbar closes as
 Switch back is pressed, before the dialog opens, as a snackbar closes
 on its action: Continue editing does not bring it back, and focus goes
@@ -2392,6 +2390,27 @@ previous identity by the same rule; its text is announced. Focus goes to
 the switch, which now names the new identity. A switch is not a
 destructive act, so it is not confirmed beforehand; its result is named
 right after, and undone by the same act.
+
+**Where the switch's snackbar shows, and when it closes.** The snackbar
+shows with the switch, at the foot of Chats: the whole screen on a
+narrow layout, the list pane on a wide one. It closes when Chats stops
+being shown, as any snackbar closes when its screen is left (§5.2): on
+a narrow layout, when a conversation, Contacts, Trust, Your identities
+or a page covers Chats; and when a wide window is made narrow while
+its second pane holds something, since that then covers Chats.
+Coming back to Chats does not bring it back, and nothing about the
+switch is shown in what was opened. A sheet or a dialog over Chats
+does not close it, and on a wide layout opening something in the
+second pane does not close it either, since Chats is still shown beside
+it. So Switch back is offered only beside the switch, and from the
+switch the same switch is one choice away (§5.2). The reason: the
+switch's result was named and announced where the switch was made, and
+the switch goes on naming the identity in front; a snackbar kept
+hidden under a covering screen would come back later announcing a
+switch that had not just happened (heuristic 1, visibility of system
+status), and a Switch back drawn in a conversation the person chose
+after the switch would offer, there, an act that closes that
+conversation (rust-ui-dev-02's QUESTION 01a2a923, option (b)).
 
 **When the app starts**, the identity in front is the one that was in
 front when it last closed, named on the switch as always; if that
@@ -2437,16 +2456,22 @@ the person wants hidden; the switch happens on opening, after the
 unlock (ADR-0061 d. 9). The service's persistent
 notification names no identity: there is one runtime (ADR-0061 d. 9).
 
-Opening a notification of the identity in front opens its conversation,
-as today. Opening one of **another identity** switches first, visibly,
-before anything of that identity is shown: a full-screen transition
-with that identity's 96 dp avatar and `SwitchingTo` ("Switching to
-{identity}"), held for at least one second and until the conversation
-is ready, announced; then the conversation opens, and the snackbar
-`ConfirmIdentitySwitched` with Switch back shows in it. Switch back
-there closes the conversation and shows the previous identity's Chats.
-Back from the conversation goes to the new identity's Chats. Under
+A notification names an identity and a count, never a conversation
+(identities §9), so opening one shows an identity's Chats and opens no
+conversation. Opening a notification of the identity in front shows
+its Chats, with no transition, and focus on the title of that Chats, as
+after a transition. Opening one of **another identity**
+switches first, visibly, before anything of that identity is shown: a
+full-screen transition with that identity's 96 dp avatar and
+`SwitchingTo` ("Switching to {identity}"), held for at least one second
+and until that identity's Chats is ready, announced; then its Chats
+shows, with the snackbar `ConfirmIdentitySwitched` and Switch back, as
+after any switch (§5.7.3), and focus on the title of that Chats
+(identities F18). Under
 reduced motion the transition has no movement and keeps its duration.
+(Until 2026-12-24 this paragraph had the notification open its
+conversation, with the switch's snackbar in it; identities §9 had
+already replaced that, and the build follows identities §9.)
 (The one second is a hypothesis: long enough to read a name and a face,
 short enough not to be a wait; falsified if people in a test reply as
 the identity they were in before, or do not say which identity they are
@@ -3034,7 +3059,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    |---|---|---|
    | Your identities / Your card / Contacts opened from the menu, or Your identities from the switcher | the page title (focusable heading) | keyboard |
    | Trust opened from the menu | its title (look spec §5) | keyboard |
-   | a conversation opened by Close without saving in the card editor's unsaved-changes dialog: a row picked in the list, or a notification of the identity in front (§5.2) | the conversation's header title, never the composer (the reason message-swipe §7 gives); a conversation opened any other way is outside this spec (§11) | keyboard: on a wide window, with a name changed in the card editor, pick a conversation row, then Close without saving: focus on the header title, the on-screen keyboard closed; with a name changed, open a notification of the identity in front by keyboard, then Close without saving: the same |
+   | a conversation opened by Close without saving in the card editor's unsaved-changes dialog, by a row picked in the list (§5.2); or a notification of the identity in front carried out by it, which opens no conversation and shows Chats (§5.7.5) | the conversation's header title, never the composer (the reason message-swipe §7 gives); for the notification, the title of Chats; a conversation opened any other way is outside this spec (§11) | keyboard: on a wide window, with a name changed in the card editor, pick a conversation row, then Close without saving: focus on the header title, the on-screen keyboard closed; with a name changed, open a notification of the identity in front by keyboard, then Close without saving: Chats shows, focus on its title |
    | a card saved | the identity's row in the list, else the control that opened the page (the sheet's Edit your card or Add your name); back on the share sheet with that control no longer shown, where focus would go if the sheet opened in the state it now shows (§5.2, §5.3) | keyboard: from a sheet whose card has no name, Add your name, type a name, Save: focus on Cancel, Share shown; the same with the route label left as the name: focus on Cancel, Share shown |
    | a card's Save with an invalid field | the first invalid field | keyboard |
    | a card's valid Save while it runs (§5.2, "While Save runs") | stays on Save, its accessible name `CardSaving`; the fields, the photo's buttons and the overflow button are not reached | keyboard, with item 28's held preparation; desktop screen reader: Save read as `CardSaving` |
@@ -3060,9 +3085,9 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | the switch activated | the switcher's chosen row | keyboard |
    | the switcher closed with nothing changed | the switch | keyboard |
    | a switch, from the switcher or Switch back | the switch, naming the new identity | keyboard |
-   | a notification of another identity opened | the transition's text, then the conversation's header title | keyboard; TalkBack blocked (§8) |
-   | Switch back inside that conversation | the switch on the previous identity's Chats | keyboard |
-   | a switch's snackbar goes while focus is on Switch back, by anything but its press: for example replaced by the snackbar of a change's end, or at its 2 minutes (§5.2, "When a snackbar goes while its Undo has focus") | the switch when the screen shows it; else the title of the page shown (for example, in a conversation that covers Chats on a narrow layout, the conversation's header title); when a switch of identity, or leaving the screen, closes the snackbar, focus goes where that switch or that way of leaving puts it | keyboard: with two identities held, switch from the switcher, move focus to Switch back with Tab or Shift+Tab, and wait: at the snackbar's 2 minutes focus is on the switch; replaced by a change's end: with two identities held, the first one in front, and the first turned off on its page, Turn on chosen there with its answer held, then a switch from the switcher, focus moved to Switch back, and the answer released: focus on the switch, blocked, not passed, as item 25's Turn on runs are; the conversation's header title: both runs above with the first identity in front and a notification of the second opened on Android in place of the switch, the change's-end run blocked as above, and both blocked until the build shows the switch's snackbar in a conversation that covers Chats on a narrow layout, as §5.7.5 gives (it draws it only in the list pane, which is hidden there; rust-ui-dev-02's REPLY 01a2a412, theirs to build) |
+   | a notification of another identity opened | the transition's text, then the title of that identity's Chats (identities F18; §5.7.5) | keyboard; TalkBack blocked (§8) |
+   | a conversation, Contacts, Trust, Your identities or a page opened over Chats on a narrow layout while the switch's snackbar shows (§5.7.3, "Where the switch's snackbar shows, and when it closes") | where that way of opening puts it; the snackbar closes, and Back to Chats does not bring it back | keyboard: on a narrow window with two identities held, switch from the switcher, then, within its 2 minutes, open a conversation from Chats and go Back: no snackbar on Chats, and Tab and Shift+Tab reach no Switch back; on the desktop, again on a wide window with a conversation open in the second pane while the snackbar shows, then the window made narrow: the snackbar closed, and widening the window again does not bring it back |
+   | a switch's snackbar goes while focus is on Switch back, by anything but its press: for example replaced by the snackbar of a change's end, or at its 2 minutes (§5.2, "When a snackbar goes while its Undo has focus") | the switch, which every screen that shows the snackbar shows (§5.7.3, "Where the switch's snackbar shows, and when it closes"); when a switch of identity, or leaving the screen, closes the snackbar, focus goes where that switch or that way of leaving puts it | keyboard: with two identities held, switch from the switcher, move focus to Switch back with Tab or Shift+Tab, and wait: at the snackbar's 2 minutes focus is on the switch; replaced by a change's end: with two identities held, the first one in front, and the first turned off on its page, Turn on chosen there with its answer held, then a switch from the switcher, focus moved to Switch back, and the answer released: focus on the switch, blocked, not passed, as item 25's Turn on runs are; both runs again with the first identity in front and a notification of the second opened on Android in place of the switch: focus on the switch, the change's-end run blocked as above |
    | the share sheet opens | Cancel when the primary would send the card (Share, Share without the photo) or no primary is offered; Add your name when the card has no name (§5.3, "Focus when the sheet opens") | keyboard: open the sheet from the overflow with Enter, press Enter again: the sheet closes and nothing is sent (no own card row appears); open it again, Tab: focus on Edit your card, Tab: focus on Share; open the sheet in the same way for an identity whose card has no name: focus on Add your name |
    | the sheet closes after Share | the control that opened it; the header title when that was the empty conversation's offer | keyboard |
    | a Share, or Share without the photo, while it runs (§5.3, "While Share runs") | stays where it was; from 400 ms, Share's accessible name is `ShareCardSending`; Cancel and Edit your card are not reached, and Back, Escape and a tap on the scrim do nothing | keyboard, with item 31's held Share; desktop screen reader: Share read as `ShareCardSending` once the indicator shows |
@@ -3335,7 +3360,12 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     switch; on a wide window, with the switch's snackbar showing beside
     the editor, Switch back opens the same dialog with the snackbar
     gone, and Continue editing leaves it gone, focus on the switch, the
-    editor's change kept and the identity in front unchanged.
+    editor's change kept and the identity in front unchanged. On a
+    narrow layout the switch's snackbar closes when a conversation is
+    opened from Chats, and Back to Chats does not bring it back; on a
+    wide window opening a conversation leaves it showing (§5.7.3,
+    "Where the switch's snackbar shows, and when it closes"; item 1's
+    row for it has the runs).
 21. **A conversation never changes identity.** Messages and a card sent
     from a `work` conversation all carry `source_endpoint` `work`,
     measured at the counterparty, before and after any switch; nothing
@@ -3343,8 +3373,9 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     identity.
 22. **Notifications.** A message to `work` while `human` is in front
     posts a notification naming `work`; opening it shows the transition
-    naming `work` for at least a second before the conversation, then
-    the conversation under `work` with its snackbar; with content hidden
+    naming `work` for at least a second before `work`'s Chats, then
+    `work`'s Chats with the switch's snackbar, and no conversation
+    opened (§5.7.5); with content hidden
     on the lock screen, the redacted notification names no identity.
     The switch's badge counts the unread item, and names nothing.
 23. **Removing an identity** is offered on added identities only,
@@ -3453,7 +3484,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     `CardDiscardChanges`, its two actions stacked, Close without saving
     above Continue editing, each the dialog's full width at 100 % and
     200 % text on a 360 dp phone: Back; Escape on the desktop; an
-    identity switch; a notification's conversation; and on a wide
+    identity switch; a notification opened; and on a wide
     window, a conversation picked in the list, Trust, Contacts and
     Your identities from the app options and the switcher's Your
     identities; and, with one identity, Add another identity in the
@@ -3696,8 +3727,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     the phone opens that notification from the notification shade: no
     transition starts, and the sheet stays as in (b). Released as a
     Share that made the row: the sheet closes, the row is in `human`'s
-    conversation, and then the transition to `work` shows and its
-    conversation opens with `ConfirmIdentitySwitched`. Run again, with
+    conversation, and then the transition to `work` shows and `work`'s
+    Chats shows with `ConfirmIdentitySwitched`. Run again, with
     the Share released as one that sent nothing: no transition,
     `ShareCardNotSent` focused, `human` still in front, and `work`'s
     conversation is in `work`'s Chats after a switch. Both again with a
@@ -3726,8 +3757,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     closes, no `ShareCardNotSent` shows, and after the start the
     conversation shows a row exactly when the store holds one. With
     (b)'s Share held and a notification of `work` opened while it is
-    held (as in (g)), then the stop: after the start, `work`'s
-    conversation opens with the transition, as if the notification had
+    held (as in (g)), then the stop: after the start, the transition
+    to `work` shows, then `work`'s Chats, as if the notification had
     been opened at the moment the sheet closed. With Edit your card
     chosen on the sheet, so that its page is in front of the sheet, then
     the stop and the start: if the page still shows after the start,
@@ -3746,7 +3777,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     sheet and choose Share: `ShareCardNotSent` focused at once, and no
     row. With (b)'s Share held and a notification of `work` opened
     while it is held, then this stop: once the window shows again,
-    `work`'s conversation opens at once, without waiting for the service
+    the transition to `work` and then `work`'s Chats show at once, without waiting for the service
     to run again.
     (j) The identity in front leaving the held list with the sheet up,
     in the run of identities acceptance 13 in which something other
@@ -4219,12 +4250,12 @@ Existing keys reused unchanged: `AppOptions` (look spec §9; the Chats
   its field names the identity it replies as (§5.7.5).
 - **Focus when a conversation opens in another way.** Item 1's table
   names where focus goes when a conversation opens by Close without
-  saving in the card editor's unsaved-changes dialog, by a notification
-  of another identity, or by the share sheet closing on an empty
-  conversation's offer. The other ways a conversation opens are: from
-  the list, by a notification of the identity in front, and by §6.3's
+  saving in the card editor's unsaved-changes dialog, or by the share
+  sheet closing on an empty conversation's offer. A notification opens
+  no conversation (§5.7.5). The other ways a conversation opens are:
+  from the list, and by §6.3's
   Open conversation on a contact's route row. Where focus goes for
-  these three ways is not specified here. It belongs to the conversation's own
+  these two ways is not specified here. It belongs to the conversation's own
   design, and §6.3's Open conversation follows whatever that design
   says for an opened conversation.
 - **Starting a conversation with a PeerId no contact or conversation
