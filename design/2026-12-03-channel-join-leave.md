@@ -282,23 +282,24 @@ channel shows only once something of it is held. The person needs to
 see that the Join took effect, and an empty channel would otherwise
 look like a Join that did nothing.
 
-**A joined channel's row offers no Hide conversation**, from its
-overflow or by the swipe (rust-ui-dev-02's U5), whether or not a post
-has come. This holds while the identity in front has joined the
-channel, or the configuration names it. Elsewhere Hide is offered
-where every item the conversation shows is read and not kept, and that
-rule, read alone, is true of an empty conversation, since it shows no
-item, and of a channel whose posts have all been read. A joined
-channel is listed from its stored join, and a configured one from the
-configuration, so a Hide there would say the row was hidden while the
-row stays. And the row is the one place where the person finds the
-channel again, to read it or to Leave it: if it were hidden, the
-channel would not be on the list until a post arrives, and a post may
-never arrive. The way to take a joined channel off the list is Leave
-(§7). A configured channel cannot be left here (`ChannelFromSettings`,
-§9), and its row stays while the configuration names it. Once a
-channel is left (§7.3), or for a channel never joined, Hide works as
-on any row.
+**A joined or configured channel's row offers no Hide conversation**, in
+its overflow or by the swipe on the row (rust-ui-dev-02's U5), whether
+or not a post has arrived. This holds while the identity in front has
+joined the channel, or while the configuration names the channel
+(`channels.desired`, §7.1). On every other row, Hide is offered only
+when every item the conversation shows is read and not kept. Read alone,
+that rule would offer Hide on a channel with no posts, since its
+conversation shows no item, and on a channel whose posts have all been
+read. A joined channel is listed from its stored join, and a configured
+one from the configuration, so a Hide on such a row would say the row is
+hidden while the row stays on the list. The row is also the only place
+where the person finds the channel again, to read it or to Leave it: if
+the row were hidden, the channel would not be on the list until a post
+arrives, and a post may never arrive. The way to take a joined channel
+off the list is Leave (§7). A configured channel cannot be left in the
+client (§7.1; `ChannelFromSettings`, §9), and its row stays while the
+configuration names it. For a channel that has been left (§7.3), or that
+was never joined, Hide works as on any other row.
 
 ## 6. When a Join is refused
 
@@ -913,13 +914,14 @@ observable on the running build, on the desktop and on Android.
    After a restart the order is the same. A post arriving in `j.one`
    moves it to the top. The empty rows of `j.two`, `cfg.a` and `cfg.b`
    offer no Hide conversation in their overflow, and no swipe hides
-   them. Once `j.one`'s post is read and not kept, its row still
-   offers no Hide conversation in its overflow or by the swipe. Then:
-   B leaves `k.one`, which holds an unread post older than every other
-   row, and joins it again: `k.one` stands at the top. A joins `cfg.c`, then the configuration is made to name `cfg.c` and
-   the client is restarted: `cfg.c`, with no post, stands at the time
-   of A's Join, among the timed rows, not after them. In 11's state,
-   the refused channel stands at the time of its Join.
+   them. After `j.one`'s post is read and not kept, its overflow
+   offers no Hide conversation, and no swipe hides it. Then: B leaves
+   `k.one`, which holds an unread post older than every other row, and
+   joins it again: `k.one` stands at the top. A joins `cfg.c`, then
+   the configuration is made to name `cfg.c` and the client is
+   restarted: `cfg.c`, with no post, stands at the time of A's Join,
+   among the timed rows, not after them. In 11's state, the refused
+   channel stands at the time of its Join.
 4. Under A, with two identities held, Join of an id in
    `channels.desired` shows `AlreadyJoinedSettingsAs`, opens the
    conversation and writes no stored join; with A alone held, the same
