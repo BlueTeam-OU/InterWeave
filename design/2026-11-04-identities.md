@@ -2984,8 +2984,10 @@ are on `main` (§1), so no case waits on one.
     overflow button is gone and focus is on the page's title; Undo on
     the snackbar brings Make default and the button back, and focus is
     on the overflow button. In a second run the Undo's write is made to
-    fail: `IdentityChangeFailed` shows, naming the first identity, the
-    added identity stays the default, no overflow button is drawn, and
+    fail (blocked, not passed, until a hook can make the device refuse
+    it, as cards acceptance 25's refused call is):
+    `IdentityChangeFailed` shows, naming the first identity, the added
+    identity stays the default, no overflow button is drawn, and
     focus is on the page's title. *(§6.2, F31.)*
 15. Advertise: no screen offers a control for it; with `advertise: true`
     authored and the assertion made to fail, the identity shows

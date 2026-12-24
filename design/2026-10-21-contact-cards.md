@@ -3053,7 +3053,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | an identity removed, two or more left (in front or not) | the next row, else the previous | keyboard |
    | an identity removed, one left | Chats' title | keyboard |
    | Turn off / Turn on this identity, and Turn off's Undo | Turn off or Turn on: stays on the overflow button while it runs (the row "Make default, Turn off, Turn on or an Undo while it runs") and when it ends done, the button still drawn, since an identity turned off is offered Turn on and one turned on is not the default and is offered Make default (§5.2); Turn off's Undo: the snackbar closes as it is pressed and focus goes to the overflow button, and stays there when the Undo ends done | keyboard: with two identities held and on, the second the default, Turn off the first on its page: focus on the overflow button; Shift+Tab to the snackbar's Undo and press Enter: the snackbar closes and focus is on the overflow button; Turn off again and choose Turn on from the menu: focus on the overflow button |
-   | a change refused (Make default, Remove, Turn off, Turn on, or an Undo of one) | Remove: the identity page's overflow button, its dialog closed first (identities F29); the others, as §5.2's "When the device refuses" gives: focus on the overflow button, or in its open menu, is on the button when the page, as it was, still has the button, the menu closed, and goes to the page's title when the page has no button (as after a refused Undo of a Make default, identities F31); focus on the Undo of a snackbar that the refusal's own snackbar replaces goes as the row "a snackbar goes while its Undo has focus" says, and on the Switch back of a switch's snackbar that the refusal's snackbar replaces, as the row "a switch's snackbar goes while focus is on Switch back" says; focus anywhere else stays where it is | keyboard; the page's title: identities acceptance 14a's refused-Undo run; focus on a replaced snackbar's Undo or Switch back, or anywhere else, when the refusal comes: blocked, not passed, until a hook can hold a change's answer and then refuse it (item 25; no build has one, rust-ui-dev's to add); the view's part of the replaced Undo's case has the test `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end` in `crates/human/ui-slint/tests/identities.rs`, which runs a refused end as well as a done one, and does not replace the keyboard run |
+   | a change refused (Make default, Remove, Turn off, Turn on, or an Undo of one) | Remove: the identity page's overflow button, its dialog closed first (identities F29); the others, as §5.2's "When the device refuses" gives: focus on the overflow button, or in its open menu, is on the button when the page, as it was, still has the button, the menu closed, and goes to the page's title when the page has no button (as after a refused Undo of a Make default, identities F31); focus on the Undo of a snackbar that the refusal's own snackbar replaces goes as the row "a snackbar goes while its Undo has focus" says, and on the Switch back of a switch's snackbar that the refusal's snackbar replaces, as the row "a switch's snackbar goes while focus is on Switch back" says; focus anywhere else stays where it is | keyboard; for Make default, Turn off, Turn on and an Undo of one, blocked, not passed, as item 25's refused call is; the page's title: identities acceptance 14a's refused-Undo run, blocked in the same way; focus on a replaced snackbar's Undo or Switch back, or anywhere else, when the refusal comes: blocked, not passed, until a hook can hold a change's answer and then refuse it (item 25; no build has one, rust-ui-dev's to add); the view's part of the replaced Undo's case has the test `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end` in `crates/human/ui-slint/tests/identities.rs`, which runs a refused end as well as a done one, and does not replace the keyboard run |
    | the switch activated | the switcher's chosen row | keyboard |
    | the switcher closed with nothing changed | the switch | keyboard |
    | a switch, from the switcher or Switch back | the switch, naming the new identity | keyboard |
@@ -3366,8 +3366,19 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     is off or no identity on (the sequence: Make default X, Turn off
     `human`, then Make default `human` is not offered and Remove X is
     not offered); a refused call shows `IdentityChangeFailed` and
-    changes nothing; with the device's answer to Make default held
-    for 10 seconds, the overflow button shows its progress indicator
+    changes nothing (this run is blocked, not passed, until a hook can
+    make the device refuse Make default, Turn off, Turn on or an Undo
+    of one; no build records a way to make it refuse, rust-ui-dev's to
+    add; meanwhile `crates/human/transport-client/tests/endpoint_admin.rs`
+    proves that a refusal is read as one, with no list read back
+    (`a_default_set_is_done_and_a_refusal_changed_nothing`,
+    `an_enabled_change_is_done_or_refused_by_name`), and the model tests
+    `a_refused_change_and_a_refused_undo_each_name_their_identity` and
+    `a_refused_or_unknown_turn_names_its_identity_and_its_direction`,
+    in `crates/human/ui-model/src/identity_default.rs`, prove the
+    snackbar's text, that no Undo is offered and the page as it was;
+    none proves what the page shows); with the device's answer to Make
+    default held for 10 seconds, the overflow button shows its progress indicator
     and reads `IdentityChanging`, its menu's items and Remove on every
     identity's page are disabled, and Back leaves the page while the
     change goes on, its snackbar shown on the screen in front (this
