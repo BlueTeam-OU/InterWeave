@@ -697,11 +697,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       same words announced politely. What it must say: the message was
       not canceled; it is still waiting to be sent, as its status says;
       Cancel can be chosen again later, once earlier cancels have been
-      answered. Proposed English, language-culture's to finalise:
-      "Not canceled. Too many cancels are still waiting for an answer.
-      Try again in a moment." (key `CancelRefusedTooMany`, proposed,
-      §9). The words name no peer, so a post in a channel's
-      conversation uses the same words.
+      answered. The English: "Not canceled, still waiting to be
+      sent. Too many other Cancels have not finished yet. Choose
+      Cancel again after one of them has finished." (key
+      `CancelRefusedTooMany`, §9). The words name no peer, so a post
+      in a channel's conversation uses the same words.
     - **How long it stays.** As add-a-peer §5.7's snackbars without an
       action: at least 10 s, longer where the platform's accessibility
       timeout asks for it, never more than 2 minutes, and it does not
@@ -842,16 +842,21 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   | snackbar and announcement after a conversation hide | Conversation hidden | `ConfirmConversationHidden` |
   | announcement after any Undo | Action undone | `ActionUndone` |
 
-  These are final. One more is proposed, not final: language-culture's
-  pass is owed.
+  These are final. One more text is final from language-culture's pass
+  of 2026-12-24; its key is still proposed.
 
-  | where it is shown | text (proposed) | `UiText` key (proposed) |
+  | where it is shown | text | `UiText` key (proposed) |
   |---|---|---|
-  | snackbar without an action, and announcement, after a first Cancel the client refused because too many are waiting (§8) | Not canceled. Too many cancels are still waiting for an answer. Try again in a moment. | `CancelRefusedTooMany` |
+  | snackbar without an action, and announcement, after a first Cancel the client refused because too many are waiting (§8) | Not canceled, still waiting to be sent. Too many other Cancels have not finished yet. Choose Cancel again after one of them has finished. | `CancelRefusedTooMany` |
 
   It must say that the message was not canceled, that it is still
   waiting to be sent, and that Cancel can be chosen again later. It
-  names no peer, so a channel's conversation uses it unchanged. "Action undone", not "Restored": the Undo of Keep
+  names no peer and no message, so a channel's conversation uses it
+  unchanged. It says "after one of them has finished" because one
+  answer, of any kind, makes room for one more Cancel (app-core's
+  `cancels_in_flight_stay_within_what_can_be_held`). It names no time,
+  because only a stalled service reaches this case, and then no time
+  is known. "Action undone", not "Restored": the Undo of Keep
   leaves a message not kept, and nothing is restored. The snackbar texts are new
   `UiText` keys even where a status label has the same words: a status
   label names a state, and a snackbar names what just happened.
