@@ -13,9 +13,9 @@ use interweave_human_client_api::{
 use interweave_human_core::{AppMessageId, RowId};
 use interweave_human_ui_model::LabelKey;
 use interweave_human_ui_model::{
-    Announce, Confirmation, ConversationKey, FocusTarget, Intent, ItemKey, ListedInbound,
-    NewestRow, Reply, RowAction, SESSION_ITEM_CAP, StoredSummary, SwipeOffer, Table, UiModel,
-    UndoClosed,
+    Announce, ChannelsInput, Confirmation, ConversationKey, FocusTarget, Intent, ItemKey,
+    LeaveCounts, LeaveEnding, ListedInbound, NewestRow, Reply, RowAction, SESSION_ITEM_CAP,
+    StoredSummary, SwipeOffer, Table, UiModel, UndoClosed,
 };
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
@@ -1010,6 +1010,63 @@ fn a_cancels_success_replaces_a_newer_snackbar_without_an_action() {
         "its record is kept for the Undo"
     );
     assert!(!shown(&model, &key(&p)).contains(&c), "the row has gone");
+}
+
+/// Acceptance 19 (swipe spec §6, a newer snackbar's action is an Undo or
+/// a channel's Try again): a channel post's Cancel waits, the channel's
+/// Leave fails, and the Cancel's success leaves "Leave failed" with its Try
+/// again, only announced and its record let go; with that snackbar closed
+/// first, the Cancel shows its own with its Undo. Mutation: `newer_up`
+/// reading the swipe snackbar alone (the Cancel's own replaces Try again).
+#[test]
+fn a_cancels_success_leaves_a_newer_leave_failed_snackbar_its_try_again() {
+    for closed_first in [false, true] {
+        let case = format!("closed first {closed_first}");
+        let mut model = UiModel::new();
+        let channel = ChannelId::parse("general").expect("channel");
+        model.channels_listed(vec![(channel.clone(), 1)], Vec::new());
+        let (conversation, c) = channel_post(&mut model, "general", 1, 1);
+        model.cancel_requested(row(1));
+        let _ = model.channels_input(ChannelsInput::OpenLeave(channel.clone()));
+        model.leave_counted(&channel, Some(LeaveCounts::default()));
+        let _ = model.channels_input(ChannelsInput::ConfirmLeave);
+        model.leave_ended(&channel, &LeaveEnding::Failed);
+        let failed = model.channel_snackbar().expect("Leave failed");
+        assert!(failed.try_again, "control, {case}: with Try again");
+        if closed_first {
+            let _ = model.channels_input(ChannelsInput::SnackbarClosed(failed.id));
+            assert_eq!(model.channel_snackbar(), None, "control, {case}");
+        }
+        cancel(&mut model, 1, true);
+        let cancelled = Confirmation::Cancelled {
+            may_have_reached: false,
+            channel: true,
+        };
+        if closed_first {
+            let snack = model.snackbar().expect("the Cancel's own");
+            assert_eq!(snack.confirms, cancelled, "{case}");
+            assert!(snack.undo, "{case}: with its Undo");
+            assert!(model.take_released().cancelled.is_empty(), "{case}");
+        } else {
+            assert_eq!(model.channel_snackbar(), Some(failed), "{case}: it stays");
+            assert_eq!(model.snackbar(), None, "{case}: no snackbar of its own");
+            let outcome = model.outcome().expect("an outcome");
+            assert_eq!(
+                outcome.announce,
+                Some(Announce::Confirmed(cancelled)),
+                "{case}: announced in its words"
+            );
+            assert_eq!(
+                model.take_released().cancelled,
+                [row(1)],
+                "{case}: no Undo, so its record goes now"
+            );
+        }
+        assert!(
+            !shown(&model, &conversation).contains(&c),
+            "{case}: the row has gone"
+        );
+    }
 }
 
 #[test]

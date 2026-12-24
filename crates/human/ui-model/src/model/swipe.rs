@@ -681,12 +681,14 @@ impl UiModel {
     /// holds the record an Undo would restore (§8).
     ///
     /// A snackbar opened after this Cancel was issued -- the person acted
-    /// again while it waited -- stays if it offers an Undo: the cancel is
-    /// then only announced, and offers no Undo of its own (§6). One with no
+    /// again while it waited -- stays if it offers an Undo or a channel's
+    /// Try again: the cancel is then only announced, and offers no Undo of
+    /// its own (§6). One with no
     /// action, as the refusal of a later Cancel for too many waiting, is
     /// replaced by this Cancel's snackbar and its Undo, since it holds no
     /// way back to keep (§8,
-    /// `a_cancels_success_replaces_a_newer_snackbar_without_an_action`).
+    /// `a_cancels_success_replaces_a_newer_snackbar_without_an_action`,
+    /// `a_cancels_success_leaves_a_newer_leave_failed_snackbar_its_try_again`).
     pub fn cancelled(&mut self, row: RowId, restorable: bool) {
         let issued = self.swipe.cancelling.remove(&row);
         // An own card row's Cancelled no person asked for (the root marks
@@ -740,11 +742,18 @@ impl UiModel {
             may_have_reached,
             channel: matches!(conversation, ConversationKey::Channel { .. }),
         };
+        // A channel's snackbar draws its id from the same marks, so its
+        // Try again is newer by the same test (§6,
+        // `a_cancels_success_leaves_a_newer_leave_failed_snackbar_its_try_again`).
         let newer_up = issued.is_some_and(|at| {
             self.swipe
                 .open
                 .as_ref()
                 .is_some_and(|o| o.id > at && self.undo_offered(&o.undo))
+                || self
+                    .channels
+                    .snack()
+                    .is_some_and(|s| s.id > at && s.try_again)
         });
         if newer_up {
             // No snackbar, so no Undo: what an Undo would have needed goes
