@@ -725,9 +725,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
       (an Undo, or channel-join-leave §7.3's Try again, as §6 counts
       them) is shown when the refusal comes, that snackbar stays, with
       its action, and the refusal is only announced. A refusal never
-      takes away an earlier snackbar's action, as a late answer never
-      takes away an action (§6's first bullet). A snackbar without an
-      action is replaced by the refusal's. When the action stays, a
+      takes away an earlier snackbar's action, just as a late answer
+      never takes away the action of a snackbar opened by something the
+      person did later (§6's first bullet). A snackbar without an action
+      is replaced by the refusal's. When the action stays, a
       sighted person who does not use a screen reader sees no words
       about the refusal. After a swipe by touch they see only the row
       springing back at once, unlike the delayed spring-back of a Cancel
@@ -1190,11 +1191,14 @@ passed.
     "Leave failed" snackbar has already closed before the success
     arrives, the Cancel's own snackbar shows, with its Undo. The ui-model
     test
-    `a_cancels_success_leaves_a_newer_leave_failed_snackbar_its_try_again`
-    checks both cases, at 45301e1fe on rust-ui-dev-01's branch (not yet
-    on main), where the build at 65ce0daee had replaced the "Leave
-    failed" snackbar with the Cancel's own. In the ui-slint view tests, which delay the
-    Cancel's answer (as the tests of item 24 do), a Cancel swiped by
+    `a_cancels_success_leaves_a_newer_leave_failed_snackbar_its_try_again`,
+    at 45301e1fe on rust-ui-dev-01's branch (not yet on main), checks
+    both "Leave failed" cases: the snackbar still shown when the success
+    arrives, and the snackbar closed before the success arrives. The
+    build before that test, at 65ce0daee, replaced the "Leave failed"
+    snackbar, while it was still shown, with the Cancel's own. In the
+    ui-slint view tests, which delay the Cancel's answer (as the tests
+    of item 24 do), a Cancel swiped by
     touch slides the row out, and its space stays open: the rows below
     do not move. With no answer, the row starts to spring back between
     1.5 s and 2 s after the commit (§8). It is drawn in the state the
@@ -1438,11 +1442,11 @@ passed.
       failed" snackbar shown first (channel-join-leave §7.3), that
       snackbar stays with its Try again and the refusal is only
       announced. The app-core test
-      `a_cancel_refused_for_too_many_leaves_leave_failed_its_try_again`
-      checks the "Leave failed" case, at cef710365 on rust-ui-dev-01's
-      branch (not yet on main). A second such Cancel
-      gives the refusal again. A second Cancel of a row whose own Cancel
-      is waiting, at the limit, sends nothing and shows nothing. With
+      `a_cancel_refused_for_too_many_leaves_leave_failed_its_try_again`,
+      at cef710365 on rust-ui-dev-01's branch (not yet on main), checks
+      the "Leave failed" case. Another row's first Cancel, at the limit,
+      gives the refusal again. A second Cancel of a row whose own
+      Cancel is waiting, at the limit, sends nothing and shows nothing. With
       the refusal's snackbar shown, the success of a Cancel sent before
       the refused one shows that Cancel's snackbar, with its Undo, in
       place of the refusal's. This last check has no test yet, and the
