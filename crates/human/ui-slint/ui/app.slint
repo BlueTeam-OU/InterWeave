@@ -10651,8 +10651,12 @@ export component AppWindow inherits Window {
                                 // The ring at the start edge and the line
                                 // beside it: the ring, no stop, declared on
                                 // the side it stands, the line once (as the
-                                // key's title above).
+                                // key's title above). At the start edge as a
+                                // row, so the line keeps its own width and
+                                // its ring with it (replacing.rs
+                                // `the_progress_line_keeps_its_width_beside_its_ring`).
                                 if root.own-key-progress != "": HorizontalLayout {
+                                    alignment: root.start-row;
                                     spacing: 8px;
                                     if !root.rtl: VerticalLayout {
                                         alignment: center;
