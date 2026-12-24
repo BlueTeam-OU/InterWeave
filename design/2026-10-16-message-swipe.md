@@ -1419,7 +1419,11 @@ passed.
       pending, and the outcome carries `CancelRefusedTooMany` as a
       snackbar without an action and as a polite announcement. With a
       "Dismissed" snackbar shown first, that snackbar stays with its
-      Undo and the refusal is only announced. A second such Cancel
+      Undo and the refusal is only announced; with a channel's "Leave
+      failed" snackbar shown first (channel-join-leave §7.3), that
+      snackbar stays with its Try again and the refusal is only
+      announced. The "Leave failed" check has no test yet; the test is
+      rust-ui-dev's. A second such Cancel
       gives the refusal again. A second Cancel of a row whose own Cancel
       is waiting, at the limit, sends nothing and shows nothing. With
       the refusal's snackbar shown, the success of a Cancel sent before

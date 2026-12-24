@@ -252,8 +252,9 @@ From the top:
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
   - the **name** in body large (today's "...x6gY6Eri / human"), on one
-    line, cut with an ellipsis where it meets the time column, and bold
-    when the conversation has unread messages; its side follows what it
+    line, bounded by the time column and cut with an ellipsis at the
+    end of its direction (§7), and bold when the conversation has
+    unread messages; its side follows what it
     shows (§7's RTL item, a Chats row's title);
   - the **last message** under it in body medium, one line, cut with an
     ellipsis (§5.2);
@@ -841,12 +842,12 @@ From the top:
       right. The short PeerId and the route inside the mark run left to
       right, isolated as every machine string is. The side is decided
       by the name's first strong character, not by the title's: the
-      name is isolated in the title as drawn (contact cards §3), so the
-      first strong character of the drawn title is the short PeerId's
-      first Latin letter. The title takes its side from the name only,
-      so a contact's row does not change sides when a mark appears
-      (another contact takes the same name, or the contact gains a
-      second route) or disappears. A row's preview of one's own message
+      name is isolated in the title as drawn (contact cards §3), so,
+      whether or not the mark is isolated too, the drawn title's first
+      strong character is never the name's. The title takes its side
+      from the name only, so a contact's row does not change sides
+      when a mark appears (another contact takes the same name, or the
+      contact gains a second route) or disappears. A row's preview of one's own message
       stands at the start edge because it holds the app's words
       ("You: "). The title templates above hold only punctuation around
       the name and the mark, and no words, so that reason does not
