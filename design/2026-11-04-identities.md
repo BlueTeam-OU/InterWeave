@@ -545,24 +545,22 @@ Cards §5.1 stands, with these changes:
   each identity is shown by its name alone, as above.
   The names compared are the ones held when the line is drawn; a line
   drawn again after a rename compares again. For the old identity of a
-  replacement, three lines, `KeyReplaced`,
-  `KeyReplacedTrustNotCarried` and `IdentityRemoveUnfinishedRows`, compare a name other than the one
-  held, when they are drawn on the new identity's page after step 5
-  deleted the old identity's card (2026-12-07, j267; 2026-12-08,
-  j276). By then the
-  old identity's card is gone, so no card name is held for it: after
-  a finished step 5 the old identity is in no list (identity-key
-  §5.4), and after a stop in step 5 (identity-key §5.3, "stopped in
-  step 5") its row in Your identities names it by its alias
-  (the bullet "The row's second line", above). For the old identity,
-  each of these lines compares the name read from the old identity's
-  card just before step 5 deleted the card (identity-key §5.3), and
-  also shows that name. In
-  `KeyReplaced` and in `KeyReplacedTrustNotCarried`, that name is
-  {old}. It exists only in the session
-  that made the replacement and is not stored (identity-key §12,
-  "Q-link"). Each line compares that name with the new identity's
-  card name at the moment the line is drawn.
+  replacement, three lines, `KeyReplaced`, `KeyReplacedTrustNotCarried`
+  and `IdentityRemoveUnfinishedRows`, compare a name other than the
+  one held, when they are drawn on the new identity's page after
+  step 5 deleted the old identity's card (2026-12-07, j267;
+  2026-12-08, j276). By then the old identity's card is gone, so no
+  card name is held for it: after a finished step 5 the old identity
+  is in no list (identity-key §5.4), and after a stop in step 5
+  (identity-key §5.3, "stopped in step 5") its row in Your identities
+  names it by its alias (the bullet "The row's second line", above).
+  For the old identity, each of these lines compares the name read
+  from the old identity's card just before step 5 deleted the card
+  (identity-key §5.3), and also shows that name. In `KeyReplaced` and
+  in `KeyReplacedTrustNotCarried`, that name is {old}. It exists only
+  in the session that made the replacement and is not stored
+  (identity-key §12, "Q-link"). Each line compares that name with the
+  new identity's card name at the moment the line is drawn.
   The alias need not match the new identity's card name, so a
   comparison by the alias could leave the person reading "Could not
   finish removing Ada" on the page of the new identity, also named
@@ -3102,16 +3100,19 @@ are on `main` (§1), so no case waits on one.
     in the step-2 run.
     The step-2 run, its variant and the further run below are desktop
     only, as identity-key acceptance 47 is. Each takes the old
-    identity's endpoint out by an `admin.endpoints.remove` of its id on
-    the daemon's admin socket, with the old identity not the default,
-    since that call refuses the default (`LOCAL-IPC.md`, the endpoint
-    set's methods). No recorded command sends that call today:
-    `transportctl` has no remove, and human-cli's `identities remove`
-    is the client's own Remove. So the three runs are blocked, not
-    failed, until a way to send it is recorded, rust-ui-dev's to
-    record; identity-key acceptance 47's removal outside the app
-    waits on the same way. None configures an endpoint again, so none
-    waits on a way to configure one. The last step of the run
+    identity's endpoint out with an `admin.endpoints.remove` of that
+    endpoint's id on the daemon's admin socket. The old identity is
+    not the default when the call is sent, since that call refuses to
+    remove the default endpoint (`LOCAL-IPC.md`, the endpoint set's
+    methods). No recorded
+    command sends that call today: `transportctl` has no command that
+    removes an endpoint, and human-cli's `identities remove` is the
+    client's own Remove. So, until a way to send that call is
+    recorded, the three runs are blocked, not failed; recording that
+    way is rust-ui-dev's work. The removal outside the app in
+    identity-key acceptance 47 waits on the same way. None of the
+    three runs configures an endpoint again, so none waits on a way to
+    configure one. The last step of the run
     before the step-2 run does wait on such a way. A further run starts
     from a fresh set-up of the step-2 run: a replacement stopped in
     step 2, the list holding the new identity's id, the old identity's
