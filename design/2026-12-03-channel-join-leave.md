@@ -284,24 +284,25 @@ look like a Join that did nothing.
 
 **A joined or configured channel's row offers no Hide conversation**, in
 its overflow or by the swipe on the row (rust-ui-dev-02's U5), whether
-or not a post has arrived. This holds while the identity in front has
-joined the channel, or, while the first identity is in front, while
-the configuration names the channel (`channels.desired`, §7.1, which
-holds the first identity's joins). A configured channel, in this
-section, is one of those. On every other row, Hide is offered only
-when every item the conversation shows is read and not kept. Read alone,
-that rule would offer Hide on a channel with no posts, since its
-conversation shows no item, and on a channel whose posts have all been
-read. A joined channel is listed from its stored join, and a configured
-one from the configuration, so a Hide on such a row would say the row is
-hidden while the row stays on the list. The row is also the only place
-where the person finds the channel again, to read it or to Leave it: if
-the row were hidden, the channel would not be on the list until a post
-arrives, and a post may never arrive. The way to take a joined channel
-off the list is Leave (§7). A configured channel cannot be left in the
-client (§7.1; `ChannelFromSettings`, §9), and its row stays while the
-configuration names it. For a channel that has been left (§7.3), or that
-was never joined, Hide works as on any other row.
+or not a post has arrived. This applies while the identity in front has
+joined the channel. It also applies while the first identity is in front
+and the configuration names the channel (`channels.desired`, §7.1, which
+holds the first identity's joins). In this section, "configured channel"
+means a channel that the configuration names, and it has that meaning
+only while the first identity is in front. On every other row, Hide is
+offered only when every item the conversation shows is read and not
+kept. Read alone, that rule would offer Hide on a channel with no posts,
+since its conversation shows no item, and on a channel whose posts have
+all been read. A joined channel is listed from its stored join, and a
+configured one from the configuration, so a Hide on such a row would say
+the row is hidden while the row stays on the list. The row is also the
+only place where the person finds the channel again, to read it or to
+Leave it: if the row were hidden, the channel would not be on the list
+until a post arrives, and a post may never arrive. The way to take a
+joined channel off the list is Leave (§7). A configured channel cannot
+be left in the client (§7.1; `ChannelFromSettings`, §9), and its row
+stays while the configuration names it. For a channel that has been left
+(§7.3), or that was never joined, Hide works as on any other row.
 
 ## 6. When a Join is refused
 
@@ -707,13 +708,12 @@ last bullet's.
   §6; rust-ui-dev-02's U6): at its timeout (6 s, or the platform's
   accessibility timeout where longer, waiting while the person is on
   their way to Try again, never more than 2 minutes: the swipe note
-  §6), on
-  a swipe away, when another snackbar replaces it (a Cancel refused
-  because too many are waiting does not: its refusal is only
-  announced, the swipe note §8), when the
-  conversation is no longer shown (it is closed, or another page opens
-  over it: the swipe note's "leaving the conversation"), and when the
-  app goes to the background or is killed. Once it closes, Try again
+  §6), on a swipe away, when another snackbar replaces it (the
+  refusal of a Cancel because too many Cancels are waiting does not
+  replace it: that refusal is only announced, the swipe note §8), when
+  the conversation is no longer shown (it is closed, or another page
+  opens over it: the swipe note's "leaving the conversation"), and when
+  the app goes to the background or is killed. Once it closes, Try again
   is gone, and nothing was changed, so nothing is lost: Leave channel
   in the overflow is the way to try again. Where Try again had focus
   when the snackbar closed, focus goes to the conversation's overflow
@@ -881,11 +881,11 @@ TalkBack does not reach the app yet (identities §11), so the TalkBack
 checks of these rows are blocked until it does. That is a
 precondition, not a pass.
 
-No gesture is added. The swipe Hide on a row is the swipe note's
-(§10), except that a joined or configured channel's row offers none
-(§5.3), and Leave is
-never a swipe: a gesture that ends the posts is one accidental move
-from an act the person cannot undo.
+No gesture is added. The Hide swipe on a row is the one the swipe
+note gives (§10), except that the row of a joined or configured
+channel offers none (§5.3). Leave is never a swipe: a gesture that
+ends the posts is one accidental move from an act the person cannot
+undo.
 
 ## 11. Acceptance
 
