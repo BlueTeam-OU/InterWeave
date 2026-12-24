@@ -4833,11 +4833,12 @@ fails a release criterion, so it is the owner's to fire at that gate,
 if the clause is held a release criterion and is still unmet. The
 bullet's other clauses (the snackbar still
 shown after 10 s, the list not scrolled back by the app) are not
-carried by this record and are the run's to state. The test of the
-carried clause is on main, ignored
+carried by this record and are the run's to state. As this record was
+written the test of the carried clause was on main, ignored
 (`crates/human/ui-slint/tests/snack_wait.rs`,
 `the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it`, d1de4b4a0
-on #920), ready to be un-ignored; its ignore reason and comment,
+on #920), ready to be un-ignored, and it has been un-ignored since (the
+Met paragraph below); its ignore reason and comment,
 written before this ruling as a decision for the designer and on the
 span's rule, were reworded to this record by rust-ui-dev (45d4ac75e).
 The deferral ends, and architect-cto
@@ -4930,11 +4931,13 @@ that hold). No build has those names yet: none of the three is in
 view test as rust-ui-dev's to add, so until they are built a screen
 reader is still told nothing of that hold. A press on any of them is
 refused, which the case proves for
-the ones it reaches. The case pins what the adapter reports today
+the ones it reaches. As this was written the case pinned what the
+adapter reported on Slint 1.18.1
 (`tests/desktop-e2e/tests/human_app/peers_held.rs`,
-`read_usable_though_held`, 3ded55574 on rust-ui-dev's branch, not yet
-on main as this is written), so the bump fails it and whoever lands
-the bump turns it to assert the state's absence. The bump carries the
+`read_usable_though_held`, 3ded55574 on rust-ui-dev's branch, not then
+on main), so that the bump would fail it and whoever landed the bump
+would turn it to assert the state's absence, which the Met paragraph
+below records as done. The bump carries the
 fix only if its lock reaches `accesskit_atspi_common` 0.21.0 or later:
 Slint 1.19.1 accepts any `accesskit_winit` 0.34, and an early one
 names `accesskit_unix` 0.23.0 and through it 0.20.0, which lacks the
