@@ -268,13 +268,13 @@ first identity's `channels.desired` that a stored join also names takes
 that join's time. A channel of the configuration with no stored join
 has no join time. Before its first post it stands after every row that
 has a time, and such channels are ordered by ChannelId, byte by byte,
-so that each start lists them in the same order. From its first post
-it has that post's time, as any channel has its last post's, and
-stands among the timed rows: a post just arrived puts it at the top.
-The client's start gives them no time: a time taken at each start
-would move them to the top at every start, for no act of the person's. A refused stored join
-(§8) still has its `joined_at`, and its channel is ordered by that
-time, as any joined channel is.
+so that each start lists them in the same order. The client's start
+gives them no time: a time taken at each start would move them to the
+top at every start, for no act of the person's. From its first post,
+such a channel has the time of its last post, as any channel does, and
+stands among the timed rows: a post that has just arrived puts it at
+the top. A refused stored join (§8) still has its `joined_at`, and its
+channel is ordered by that time, as any joined channel is.
 
 **A channel with no posts is still a row.** This holds for every
 channel the identity in front has joined, `channels.desired` included
@@ -918,11 +918,11 @@ observable on the running build, on the desktop and on Android.
    offer no Hide conversation in their overflow, and no swipe hides
    them. After `j.one`'s post is read and not kept, its overflow
    offers no Hide conversation, and no swipe hides it. A post then
-   arriving in `cfg.a` moves `cfg.a` to the top, above `j.one`, and
+   arrives in `cfg.a`, and `cfg.a` moves to the top, above `j.one`;
    `cfg.b` stays last. After that post is read and not kept, `cfg.a`'s
-   overflow offers no Hide conversation either, and no swipe hides it. Then: B
-   leaves `k.one`, which holds an unread post older than every other
-   row, and joins it again: `k.one` stands at the top. A joins
+   overflow offers no Hide conversation either, and no swipe hides it.
+   Then: B leaves `k.one`, which holds an unread post older than every
+   other row, and joins it again: `k.one` stands at the top. A joins
    `cfg.c`, then the configuration is made to name `cfg.c` and the
    client is restarted: `cfg.c`, with no post, stands at the time of
    A's Join, among the timed rows, not after them. In 11's state, the
