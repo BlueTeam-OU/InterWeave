@@ -3695,6 +3695,93 @@ mod tests {
         assert!(leave_failed_shown(&side));
     }
 
+    /// Swipe spec section 8, "Another snackbar already shown", acceptance
+    /// item 25: with a channel's "Leave failed" snackbar up, a first Cancel
+    /// refused because too many wait leaves it, with its Try again, and
+    /// the refusal is only announced -- as a "Dismissed" snackbar's Undo
+    /// stays (`tests/root.rs`,
+    /// `a_cancel_refused_for_too_many_leaves_a_snackbar_with_an_undo`).
+    /// Mutation: `channel_action_up` ignored in `cancel_refused_too_many`
+    /// (the refusal's snackbar opens, and Try again goes).
+    #[test]
+    fn a_cancel_refused_for_too_many_leaves_leave_failed_its_try_again() {
+        use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
+        use interweave_human_client_api::Destination;
+        use interweave_human_ui_model::{Announce, Confirmation};
+        use interweave_transport_api::TransportIdentity;
+        let mut side = leave_pressed(false);
+        let peer = TransportIdentity::parse("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN")
+            .expect("a PeerId");
+        // Pending rows, each still pending: a Cancel is offered for them.
+        let rows: Vec<RowId> = (1..CANCELLED_CAP)
+            .map(|i| RowId::from_stored(i64::try_from(i).expect("small")))
+            .collect();
+        for (n, row) in rows.iter().enumerate() {
+            let destination = Destination::Direct {
+                peer: peer.clone(),
+                endpoint: None,
+            };
+            side.apply(Update::Sent {
+                key: ConversationKey::Direct {
+                    peer: peer.clone(),
+                    endpoint: None,
+                },
+                row: *row,
+                destination,
+                envelope: HumanChatV2 {
+                    v: 2,
+                    kind: MessageKind::Text,
+                    app_message_id: format!("{n:032x}"),
+                    text: format!("pending {n}"),
+                    reply_to: None,
+                    sent_at_ms: None,
+                    from_endpoint: None,
+                },
+                at: 1,
+            });
+        }
+        let waiting = CANCELLED_CAP - 2;
+        side.surface_mut().0 = rows[..waiting]
+            .iter()
+            .map(|row| ViewEvent::Intent(Intent::Cancel(*row)))
+            .collect();
+        assert_eq!(
+            side.turn().len(),
+            waiting,
+            "control: all sent, none answered"
+        );
+        assert!(side.take_problems().is_empty(), "control: none refused yet");
+        assert!(leave_failed_shown(&side), "control: Try again is up");
+        let before = side.model().outcome().map(|o| o.id);
+
+        side.surface_mut().0 = vec![ViewEvent::Intent(Intent::Cancel(rows[waiting]))];
+        assert_eq!(side.turn(), [], "nothing is sent");
+        assert!(leave_failed_shown(&side), "it stays, Try again and all");
+        assert!(
+            side.model().snackbar().is_none(),
+            "no refusal's snackbar: {:?}",
+            side.model().snackbar()
+        );
+        let outcome = side.model().outcome().expect("an outcome");
+        assert_ne!(
+            Some(outcome.id),
+            before,
+            "announced as an outcome of its own"
+        );
+        assert_eq!(
+            outcome.announce,
+            Some(Announce::Confirmed(Confirmation::CancelRefusedTooMany))
+        );
+        assert_eq!(
+            side.take_problems(),
+            [Problem::Command {
+                command: Command::Cancel(rows[waiting]),
+                why: Failure::TooMany,
+            }],
+            "still logged"
+        );
+    }
+
     /// Leave channel is an act of the identity in front, its counts asked
     /// first and the dialog's Leave carrying the two pending counts it showed;
     /// what is told lands on that identity's model; a stop tells a Leave
