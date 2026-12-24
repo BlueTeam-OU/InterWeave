@@ -865,9 +865,12 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   It must say that the message was not canceled, that it is still
   waiting to be sent, and that Cancel can be chosen again later. It
   names no peer and no message, so a channel's conversation uses it
-  unchanged. It says "after one of them has finished" because one
-  answer, of any kind, makes room for one more Cancel (app-core's
-  `cancels_in_flight_stay_within_what_can_be_held`). It names no time,
+  unchanged. It says "after one of them has finished" because a Cancel
+  counts as waiting only until its answer, done or failed, reaches
+  app-core's model side, which then drops it from the count
+  (`model_side.rs`, `Update::Done` and `Update::Failed`; read at
+  492a2c627). No test yet answers one Cancel at the limit and then
+  sees the next one sent; that test is rust-ui-dev's. It names no time,
   because only a stalled service reaches this case, and then no time
   is known. "Action undone", not "Restored": the Undo of Keep
   leaves a message not kept, and nothing is restored. The snackbar texts are new
