@@ -2244,7 +2244,14 @@ blocked.
     plain set-up, the old identity `anna` and the new `anna-2`, the
     freed `anna` is chosen again, the add is refused `exists`, the
     record is discarded, and the next list deletes the old identity's
-    rows.
+    rows. The kept-key run is the plain set-up with the old identity's
+    key file left at its key path, damaged (`KeyDamaged`, §3), in place
+    of an empty key path. After the discard, its page shows
+    `KeyReplaceFailed` and Replace. Then make the device answer
+    `admin.endpoints.list` by a reconnection: the old identity is no
+    longer listed in Your identities, the switcher or the switch, and
+    its rows are still in the store (identities §7, "Once no record
+    names it").
 39. The process ended between the add and the card (a seam): the new
     identity is listed by its alias; Finish replacing writes its card
     with the old card's name and photo as they are then (the old
