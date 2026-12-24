@@ -92,7 +92,7 @@ pub use model::cards::{
 pub use model::directory::{ContactsState, DirectoryContact, PHOTO_CAP, PhotoAsk, PhotoState};
 pub use model::replies::ReplyAsk;
 pub use model::route_move::{MoveConfirmation, MoveDialog, MoveInput, MoveRow};
-pub use model::summaries::{NewestRow, StoredSummary};
+pub use model::summaries::{NewestAsk, NewestRow, StoredSummary};
 pub use model::window::{
     Anchor, DrawnAt, Edge, GapSpan, HELD_ROW_CAP, MarkKind, MarkPlace, PageAsk, PageEnd, PageMark,
     PageOrder, PageRows, WindowEvent, WindowInput, WindowMark,
@@ -109,7 +109,7 @@ pub use peers::{
     ADDRESS_BOUND, AddNote, AddResult, Barred, BlockHeld, BlockProblem, BlockState, BlockView,
     CODE_LINES, ConnectAdd, LineSelection, LineSource, ListProblem, PeerRow, Peers, PeersFocus,
     PeersInput, PeersSnack, Refusal, RowReadBack, RowState, ScanControl, ScanVerdict, ShowProblem,
-    ShowState, TYPED_LINES, TrustLine, is_address_list, lines_of,
+    ShowState, SnackHold, TYPED_LINES, TrustLine, is_address_list, lines_of,
 };
 pub use picker::{MAX_CHIPS, PHRASE_WORDS, PhraseEntry, Suggestions, WordPicker};
 pub use presence::{PresenceGate, Prompted};

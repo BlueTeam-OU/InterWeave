@@ -904,6 +904,9 @@ pub struct UiModel {
     /// The windowed mode's summaries, once the model started from them
     /// ([`UiModel::started`]); `None` for a model given a whole listing.
     windowed: Option<summaries::Summaries>,
+    /// The last [`summaries::NewestAsk::seq`], kept here so it runs on
+    /// across a re-base, which replaces the summaries.
+    newest_asked: u64,
     /// The open conversation's window, in the windowed mode.
     windows: window::Windows,
     /// What the store said of replies' targets not held (§5.2).
@@ -969,6 +972,7 @@ impl UiModel {
             swipe: swipe::SwipeState::default(),
             cards: cards::Cards::default(),
             windowed: None,
+            newest_asked: 0,
             windows: window::Windows::default(),
             replies: replies::Replies::default(),
             directory: directory::Directory::default(),
@@ -1424,8 +1428,11 @@ impl UiModel {
             .and_then(|key| self.items.get(key))
             .map(|item| item.conversation.clone())
             .or_else(|| self.cards.unread_conversation(row));
-        if let (Some(windowed), Some(conversation)) = (self.windowed.as_mut(), conversation) {
-            windowed.left_unread(&conversation);
+        if let Some(conversation) = conversation.filter(|_| self.windowed.is_some()) {
+            if let Some(windowed) = self.windowed.as_mut() {
+                windowed.left_unread(&conversation);
+            }
+            self.row_left_store(&conversation, ItemKey(Table::Unread, row));
         }
         self.windows.forget(Table::Unread, row);
         self.release(Table::Unread, row);
@@ -1449,6 +1456,19 @@ impl UiModel {
         if let Some(item) = self.items.get_mut(&key) {
             if let Some(windowed) = self.windowed.as_mut() {
                 windowed.kept_changed(&item.conversation, true);
+                if item.direction == Direction::Inbound {
+                    windowed.kept_as_newest(
+                        &item.conversation,
+                        key,
+                        summaries::NewestRow {
+                            table: Table::Kept,
+                            row: kept_row,
+                            received_at: item.local_at,
+                            preview: summaries::held_preview(&item.body),
+                            card: item.card.is_some(),
+                        },
+                    );
+                }
             }
             item.rows.push((Table::Kept, kept_row));
             self.by_row.insert((Table::Kept, kept_row), key);
@@ -1478,8 +1498,11 @@ impl UiModel {
         let conversation = key
             .and_then(|k| self.items.get(&k))
             .map(|i| i.conversation.clone());
-        if let (Some(windowed), Some(conversation)) = (self.windowed.as_mut(), conversation) {
-            windowed.kept_changed(&conversation, false);
+        if let Some(conversation) = conversation.filter(|_| self.windowed.is_some()) {
+            if let Some(windowed) = self.windowed.as_mut() {
+                windowed.kept_changed(&conversation, false);
+            }
+            self.row_left_store(&conversation, ItemKey(Table::Kept, kept_row));
         }
         self.windows.forget(Table::Kept, kept_row);
         self.release(Table::Kept, kept_row);
@@ -1577,14 +1600,15 @@ impl UiModel {
                     // remember past the snackbar
                     // (`Summaries::newest_dismissed`). The preview then
                     // comes from the newest held shown row or proposal,
-                    // chosen below; when nothing held replaces it, the
-                    // stored newest stays the preview, as it was before
-                    // the Hide, because the rows that would replace it
-                    // are only in the store (unread rows the window has
-                    // not loaded, a card set aside as corrupt). The
-                    // store-backed fix, a relist on the model's request,
-                    // is job j407
-                    // (`a_dismissed_newest_with_nothing_held_keeps_its_preview`).
+                    // chosen below. A newest row that left the store
+                    // (read, or its Keep removed) is replaced by the
+                    // newest the store holds now, which the model asks
+                    // for when the row leaves ([`UiModel::take_newest_asks`]);
+                    // until that answer comes, or if it cannot, the
+                    // stored newest stays the preview. A set-aside card
+                    // the store still counts keeps its row listed with
+                    // the start's preview
+                    // (`a_set_aside_newest_keeps_its_preview_when_the_store_answers_none`).
                     let dismissed = windowed.newest_dismissed(&stored.conversation);
                     let mut summary =
                         row(&stored.conversation, (!dismissed).then(|| last.clone()), at);

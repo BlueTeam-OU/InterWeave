@@ -175,6 +175,9 @@ fn touch(view: &View, phase: TouchPhase, at: LogicalPosition) {
             id: 0,
             position: i_slint_core::lengths::LogicalPoint::new(at.x, at.y),
             phase,
+            // No sample time: the runtime takes the current animation tick, as for a mouse event.
+            event_time: None,
+            history: i_slint_core::input::TouchHistory::default(),
         }));
 }
 

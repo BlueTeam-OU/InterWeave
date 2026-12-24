@@ -9,6 +9,14 @@
 //! from the panes -- held a desktop window wider than 600 px whatever it
 //! was resized to. So the views are compiled again here, as the build
 //! does, and any warning fails.
+//!
+//! A warning or an error fails; an info does not. Slint 1.19 began
+//! reporting infos, which its compiler calls suggestions that do not
+//! affect the compilation: that no edition is set (the views keep 1.18's
+//! language behaviour on purpose, since 1.19's changes layout, Flickable,
+//! default geometry and states, a migration of its own), and that a
+//! binding restates a property's default (35 in the views at the bump,
+//! left as written).
 
 #![allow(clippy::expect_used)]
 
@@ -28,7 +36,17 @@ fn the_views_compile_without_a_warning() {
     let config = CompilerConfiguration::new(OutputFormat::Llr);
     let (_, diag, _) =
         spin_on::spin_on(i_slint_compiler::compile_syntax_node(syntax, diag, config));
-    let all = diag.to_string_vec();
+    let all: Vec<String> = diag
+        .iter()
+        .filter(|d| {
+            matches!(
+                d.level(),
+                i_slint_compiler::diagnostics::DiagnosticLevel::Error
+                    | i_slint_compiler::diagnostics::DiagnosticLevel::Warning
+            )
+        })
+        .map(ToString::to_string)
+        .collect();
     assert!(
         all.is_empty(),
         "the views compile with diagnostics:\n{}",

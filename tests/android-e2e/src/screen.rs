@@ -1014,7 +1014,8 @@ impl Screens {
                 false,
                 format!(
                     "{line:?} holds a character `input text` would mangle or key events \
-                     cannot type (a capital or a shifted symbol: the Slint 1.18.1 limit)"
+                     cannot type (a capital or a shifted symbol: Slint 1.18.1's limit, \
+                     not yet measured on 1.19.1)"
                 ),
             );
         }
@@ -1747,10 +1748,11 @@ pub fn app_lines(log: &str) -> Vec<String> {
 
 /// Whether `input text` types `line` as it is: it reads `%s` as a space,
 /// the device shell would read its metacharacters, and it sends key
-/// events, whose Shift the app's Slint 1.18.1 backend drops
+/// events, whose Shift the app's Slint 1.18.1 backend dropped
 /// (apps/human-android/README.md): no capital and no shifted symbol
-/// reaches the field. A `PeerId` has capitals, so the field route cannot
-/// take one over adb until that bump; a lowercased one is refused as not
+/// reached the field. 1.19.1's backend reads the key's meta state, which
+/// no phone has measured yet, so the rule stands until one does: a
+/// `PeerId` has capitals, so the field route does not take one over adb; a lowercased one is refused as not
 /// an address (A40 and Pixel, 2026-11-08/09).
 fn typable(line: &str) -> bool {
     !line.is_empty()

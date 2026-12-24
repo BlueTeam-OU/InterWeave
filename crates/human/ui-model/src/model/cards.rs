@@ -26,7 +26,7 @@ use interweave_human_core::{NameKeys, RowId};
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
 use super::swipe::{Confirmation, FocusTarget};
-use super::{ConversationKey, Intent, RouteLabel, UiModel};
+use super::{ConversationKey, Intent, ItemKey, RouteLabel, Table, UiModel};
 use crate::labels::{UiText, fill, isolated, placeholder_en, short_peer};
 use unicode_normalization::UnicodeNormalization as _;
 
@@ -1230,10 +1230,15 @@ impl UiModel {
         self.close_card_snackbar();
         // Resolved while still unread, its unread row is gone from the
         // store: the count loses it.
-        if let (Some(windowed), Some(conversation)) =
-            (self.windowed.as_mut(), self.cards.unread_conversation(row))
+        if let Some(conversation) = self
+            .cards
+            .unread_conversation(row)
+            .filter(|_| self.windowed.is_some())
         {
-            windowed.left_unread(&conversation);
+            if let Some(windowed) = self.windowed.as_mut() {
+                windowed.left_unread(&conversation);
+            }
+            self.row_left_store(&conversation, ItemKey(Table::Unread, row));
         }
         let resolved = self.cards.resolved(row);
         self.card_marks_follow();

@@ -3925,10 +3925,12 @@ impl View {
                 // `an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation`).
                 // No template says an unread count without a time, so a row
                 // with a count has a `last` to take it from: the model gives
-                // a windowed row with unread rows the stored newest at the
-                // least, even when a Hide dismissed it
-                // (`a_dismissed_newest_with_nothing_held_keeps_its_preview`
-                // and `a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide`,
+                // a windowed row with unread rows the store's newest, as the
+                // store last said it: the model asks again when that row
+                // left, and keeps the start's row when the store holds one
+                // it cannot show, a set-aside card
+                // (`a_dismissed_newest_is_replaced_by_the_stores_next_newest`
+                // and `a_set_aside_newest_keeps_its_preview_when_the_store_answers_none`,
                 // ui-model `tests/swipe.rs`).
                 let description = if summary.last.is_none() {
                     fill(

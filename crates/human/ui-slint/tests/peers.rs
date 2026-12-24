@@ -4627,6 +4627,41 @@ fn a_kept_peers_models_older_trust_line_does_not_lower_what_the_view_has_said() 
     });
 }
 
+/// `UndoCheckedListed` said under a kept model is not said again when that
+/// model is drawn after a newer one's. Mutation: `undo_listed_seen`
+/// assigned the model's mark instead of raised to it (`peers.rs`).
+#[test]
+fn a_kept_peers_models_older_undo_checked_listed_does_not_lower_what_the_view_has_said() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let a = peer();
+    kept_models_say_nothing_twice(&[added(&a)], |view, model| {
+        let _ = model.peers_input(PeersInput::Remove(at(&a)));
+        model.address_removed(
+            &at(&a),
+            Ok(AddressAnswer {
+                outcome: AddressOutcome::Removed,
+                list: Ok(AddressList::default()),
+            }),
+        );
+        let _ = model.peers_input(PeersInput::Undo);
+        model.addresses_added(
+            &[at(&a)],
+            Err(AddressChangeFailure::Unconfirmed(
+                AddressProblem::Unavailable,
+            )),
+        );
+        model.addresses_read(Err(AddressProblem::Unavailable));
+        let _ = model.peers_input(PeersInput::SnackClosed { from_action: false });
+        view.render(model);
+        let before = announcement_slots(view);
+        model.addresses_read(Ok(AddressList {
+            addresses: vec![added(&a)],
+        }));
+        view.render(model);
+        assert_ne!(announcement_slots(view), before, "control: said");
+    });
+}
+
 /// A snackbar announced under a kept model is not announced again when that
 /// model is drawn after a newer one's. Mutation: `snack_seen` assigned the
 /// model's count instead of raised to it (`peers.rs`).
@@ -4960,6 +4995,145 @@ fn failed_removal_then_dropped(moved: bool) {
     );
 }
 
+/// An Undo left unknown whose snackbar the person closed, focus put on
+/// Add an address meanwhile, the read that decides it listing the
+/// address (design section 8): `UndoCheckedListed` is announced once, no
+/// line is drawn, and focus stays where it was.
+#[test]
+fn an_undo_a_read_lists_after_its_snackbar_went_is_announced_once_and_moves_no_focus() {
+    use interweave_human_client_api::{
+        AddressAnswer, AddressChangeFailure, AddressOutcome, AddressProblem,
+    };
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a) = (peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a)]);
+    let _ = model.peers_input(PeersInput::Remove(at(&a)));
+    model.address_removed(
+        &at(&a),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Removed,
+            list: Ok(AddressList { addresses: vec![] }),
+        }),
+    );
+    let _ = model.peers_input(PeersInput::Undo);
+    model.addresses_added(
+        &[at(&a)],
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    let _ = model.peers_turn();
+    model.addresses_read(Err(AddressProblem::Unavailable));
+    settle_view(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_peers_snack_text().as_str(),
+        text(UiText::UndoUnknown),
+        "control: on show"
+    );
+    focus_on(&mut view, &mut model, "add-address");
+    let id = view.window().get_peers_snack_id();
+    view.window().invoke_peers_snack_closed(id);
+    let _ = intents(&mut view, &mut model);
+    assert!(!view.window().get_peers_snack_shown(), "gone");
+    // The read that decides it is the next one that arrives, as the one a
+    // session becoming ready starts.
+    model.addresses_read(Ok(AddressList {
+        addresses: vec![added(&a)],
+    }));
+    view.render(&model);
+    let slots = |view: &View| {
+        [
+            view.window().get_announcement_a().to_string(),
+            view.window().get_announcement_b().to_string(),
+        ]
+    };
+    let said = slots(&view);
+    let listed = text(UiText::UndoCheckedListed);
+    assert_eq!(
+        said.iter().filter(|s| s.as_str() == listed).count(),
+        1,
+        "said once, alone: {said:?}"
+    );
+    assert!(!view.window().get_peers_snack_shown(), "no visible line");
+    settle_view(&mut view, &mut model);
+    assert_eq!(slots(&view), said, "said once");
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "add-address",
+        "focus stays where it was"
+    );
+}
+
+/// A `RemoveFailed` landing once a failed read has left Peers unreadable
+/// says no `PeerRowGoneAfterAct` when a later read lacks the row, and moves
+/// no focus (design sections 5.7 and 8). `batched`: the failed read, the
+/// answer and the later read all reach the model before the view renders,
+/// with focus still on the row's menu. A pin: it passes without the model's
+/// change too, since the failed read's own focus request for the problem
+/// line is a fresh one in that render and holds back any read back; the
+/// model's `a_failed_removal_landing_on_unreadable_peers_*` tests are what
+/// fail without it.
+#[test]
+fn a_failed_removal_on_unreadable_peers_says_no_row_gone_after_a_later_read() {
+    for batched in [false, true] {
+        failed_removal_on_unreadable_peers(batched);
+    }
+}
+
+fn failed_removal_on_unreadable_peers(batched: bool) {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let case = format!("batched {batched}");
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, a, b) = (peer(), peer(), peer());
+    // Added rows show newest first: B, A.
+    open_peers(&mut view, &mut model, &me, &[], &[added(&a), added(&b)]);
+    let menu = format!("row-menu:{}", row_handle(&view, &at(&b)));
+    focus_on(&mut view, &mut model, &menu);
+    // A read on its way as Remove is pressed, and failing before its answer.
+    let _ = model.peers_input(PeersInput::Opened);
+    let _ = model.peers_input(PeersInput::Remove(at(&b)));
+    model.addresses_read(Err(AddressProblem::Unavailable));
+    if !batched {
+        settle_view(&mut view, &mut model);
+    }
+    model.address_removed(
+        &at(&b),
+        Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+    );
+    if !batched {
+        settle_view(&mut view, &mut model);
+        assert!(
+            !view.window().get_peers_snack_shown(),
+            "{case}: no snackbar"
+        );
+    }
+    let focus_before = view.window().get_focus_id().to_string();
+    model.addresses_read(Ok(AddressList {
+        addresses: vec![added(&a)],
+    }));
+    view.render(&model);
+    let slots = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    let after_act = text(UiText::PeerRowGoneAfterAct);
+    assert!(
+        !slots.iter().any(|s| s.contains(after_act)),
+        "{case}: {slots:?}"
+    );
+    assert!(!view.window().get_peers_snack_shown(), "{case}");
+    if !batched {
+        settle_view(&mut view, &mut model);
+        assert_eq!(
+            view.window().get_focus_id().as_str(),
+            focus_before,
+            "{case}: focus not moved"
+        );
+    }
+}
+
 /// Focus on the Try again of a `RemoveFailed` snackbar that a read
 /// takes away with its row: the snackbar goes, focus goes to the row
 /// drawn after the row's place, `PeerRowGoneAfterAct` said first (design
@@ -5278,8 +5452,10 @@ fn removed_done(model: &mut UiModel, b: &TransportIdentity, rows: Vec<PeerAddres
 }
 
 /// One address change at a time (design section 5.2): while one awaits
-/// its answer, Remove in any row's menu reads `RemoveWaiting`, is
-/// unavailable to a screen reader, and a press -- Enter or its
+/// its answer, Remove in any row's menu reads `RemoveWaiting`, is marked
+/// unavailable in its accessible state (read so over Linux's AT-SPI:
+/// desktop-e2e `peers_held.rs`, `read_unavailable_while_held`), and a
+/// press -- Enter or its
 /// accessible action -- sends nothing, the menu staying open and focus
 /// on it; when the answer ends the wait it reads Remove again where it
 /// is, focus unmoved, since it is not the removal's place.
@@ -5372,12 +5548,137 @@ fn a_snackbars_action_is_held_while_its_change_is_awaited() {
         view.window().get_peers_snack_shown(),
         "drawn until the answer"
     );
-    let undo = labelled(&view, text(UiText::Undo));
-    assert_eq!(undo.len(), 1, "under its own label");
+    assert_eq!(
+        view.window().get_peers_snack_action().as_str(),
+        text(UiText::Undo),
+        "drawn under its own label"
+    );
+    let undo = labelled(&view, &held_name(UiText::SnackActionUnderWay, UiText::Undo));
+    assert_eq!(undo.len(), 1, "named by its own change's hold");
     assert_eq!(undo[0].accessible_enabled(), Some(false), "unavailable");
     undo[0].invoke_accessible_default_action();
     settle_view(&mut view, &mut model);
     assert!(intents(&mut view, &mut model).is_empty(), "nothing sent");
+}
+
+/// A held snackbar action's accessible name: its label, then which
+/// change holds it.
+fn held_name(hold: UiText, action: UiText) -> String {
+    fill(text(hold), &[("action", text(action))])
+}
+
+/// The snackbar's action named by the change that holds it (design
+/// section 5.2, `SnackActionUnderWay`, `SnackActionWaitingOther`): its
+/// label alone while free; `SnackActionWaitingOther` while another change
+/// -- an add Back left out -- awaits its answer, back to its label when
+/// that wait ends with the same snackbar kept; `SnackActionUnderWay`
+/// while its own Undo awaits, through the read back of a lost answer.
+/// Its drawn label is `Undo` throughout. Each hold's name is announced
+/// once, politely, as it begins with focus on the action, its own press
+/// included, and its end says nothing (section 5.2). Mutations: the name
+/// set only as a new snackbar shows (no hold's name reaches the snackbar
+/// on show); the two holds swapped; the rising edge said on every render
+/// (said again through the read back); the announcement dropped.
+#[test]
+fn a_held_snackbar_actions_name_says_which_change_holds_it() {
+    use interweave_human_client_api::{AddressChangeFailure, AddressProblem};
+    let (mut view, mut model, _clock) = removed();
+    let id = view.window().get_peers_snack_id();
+    focus_on(&mut view, &mut model, "peers-snack-action");
+    let undo = text(UiText::Undo);
+    let other = held_name(UiText::SnackActionWaitingOther, UiText::Undo);
+    let own = held_name(UiText::SnackActionUnderWay, UiText::Undo);
+    let drawn = |view: &View| view.window().get_peers_snack_action().to_string();
+    assert_eq!(labelled(&view, undo).len(), 1, "control: its label alone");
+    let before = announcements(&view);
+
+    // Another change: an add Back left out.
+    let c = at(&peer());
+    let mut asked = model.peers_input(PeersInput::OpenAdd);
+    asked.extend(model.peers_input(PeersInput::FieldChanged(c.clone())));
+    asked.extend(model.peers_input(PeersInput::Add));
+    asked.extend(model.peers_input(PeersInput::Close));
+    assert_eq!(asked, vec![Intent::AddAddresses(vec![c.clone()])]);
+    focus_on(&mut view, &mut model, "peers-snack-action");
+    let held = labelled(&view, &other);
+    assert_eq!(held.len(), 1, "another change's hold");
+    assert_eq!(held[0].accessible_enabled(), Some(false));
+    assert!(labelled(&view, undo).is_empty(), "not its label alone");
+    assert_eq!(drawn(&view), undo, "drawn as ever");
+    let said = announcements(&view);
+    assert_eq!(
+        said.iter().filter(|s| s.contains(&other)).count(),
+        1,
+        "the hold's name said once as it begins: {said:?} (before {before:?})"
+    );
+    // A stretch that must say nothing starts from empty slots, so any
+    // announcement in it shows: settle_view renders twice, and the two
+    // slots flip back to what they were after two of the same.
+    let quiet = |view: &View| {
+        view.window().set_announcement_a("".into());
+        view.window().set_announcement_b("".into());
+    };
+    quiet(&view);
+
+    // That wait ends, the same snackbar kept: its label alone again.
+    model.addresses_added(
+        std::slice::from_ref(&c),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added { peer: None },
+            list: Ok(AddressList {
+                addresses: vec![PeerAddress {
+                    address: c.clone(),
+                    ..added(&peer())
+                }],
+            }),
+        }),
+    );
+    settle_view(&mut view, &mut model);
+    assert_eq!(view.window().get_peers_snack_id(), id, "control: the same");
+    assert_eq!(
+        announcements(&view),
+        [String::new(), String::new()],
+        "its end says nothing"
+    );
+    assert!(labelled(&view, &other).is_empty(), "the hold's name went");
+    let free = labelled(&view, undo);
+    assert_eq!(free.len(), 1, "its label alone");
+    assert_eq!(free[0].accessible_enabled(), Some(true));
+
+    // Its own Undo, through a lost answer's read back.
+    press(&view, undo);
+    let sent = intents(&mut view, &mut model);
+    assert_eq!(sent.len(), 1, "the Undo sent: {sent:?}");
+    settle_view(&mut view, &mut model);
+    let pressed = announcements(&view);
+    assert_eq!(
+        pressed.iter().filter(|s| s.contains(&own)).count(),
+        1,
+        "its own hold's name said once, at its press: {pressed:?}"
+    );
+    assert_eq!(labelled(&view, &own).len(), 1, "its own change's hold");
+    assert!(labelled(&view, &other).is_empty());
+    assert_eq!(drawn(&view), undo, "drawn as ever");
+    let Intent::AddAddresses(lines) = &sent[0] else {
+        panic!("an add: {sent:?}")
+    };
+    quiet(&view);
+    model.addresses_added(
+        lines,
+        Err(AddressChangeFailure::Unconfirmed(
+            AddressProblem::Unavailable,
+        )),
+    );
+    assert_eq!(model.peers_turn(), Some(Intent::ReadAddresses));
+    settle_view(&mut view, &mut model);
+    assert!(model.peers().busy(), "control: the read back");
+    assert_eq!(view.window().get_peers_snack_id(), id, "control: the same");
+    assert_eq!(labelled(&view, &own).len(), 1, "through the read back");
+    assert_eq!(
+        announcements(&view),
+        [String::new(), String::new()],
+        "the read back says it again nowhere"
+    );
 }
 
 /// The moment-2 class rule (j430): a control the render makes for a

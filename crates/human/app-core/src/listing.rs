@@ -16,8 +16,8 @@ use interweave_human_store::{
     WindowLimits,
 };
 use interweave_human_ui_model::{
-    ConversationKey, ListedInbound, ListedOutbound, NewestRow, PageAsk, PageEnd, PageMark,
-    PageOrder, PageRows, ReplyAsk, StoredSummary, Table,
+    ConversationKey, ListedInbound, ListedOutbound, NewestAsk, NewestRow, PageAsk, PageEnd,
+    PageMark, PageOrder, PageRows, ReplyAsk, StoredSummary, Table,
 };
 use interweave_transport_api::MediaType;
 
@@ -121,29 +121,11 @@ pub(crate) fn summaries(store: &HumanStore) -> Result<Summarised, StoreError> {
         .map(|c| (c.conversation, c.kept))
         .collect();
     let counted_through = store.unread_high_water()?;
-    let newest_only = PageLimits::new(1, PAGE_BYTES).unwrap_or_else(|_| unreachable!());
     let mut summaries = Vec::new();
     let mut read = 0;
     for conversation in store.shown_conversations()? {
-        let page = store.conversation_page(&conversation, None, newest_only)?;
-        read += u64::try_from(page.items.len()).unwrap_or(u64::MAX);
-        let newest = page.items.first().and_then(|row| {
-            let table = if row.kept_at.is_some() {
-                Table::Kept
-            } else {
-                Table::Unread
-            };
-            if let Some(message) = inbound(row) {
-                Some(NewestRow::message(
-                    table,
-                    row.row_id,
-                    row.received_at,
-                    &message.envelope.text,
-                ))
-            } else {
-                card(row).map(|_| NewestRow::card(row.row_id, row.received_at))
-            }
-        });
+        let (newest, rows) = newest_row(store, &conversation)?;
+        read += rows;
         summaries.push(StoredSummary {
             unread: counts.get(&conversation).copied().unwrap_or(0),
             // What keeps a left or not-joined channel listed
@@ -164,6 +146,57 @@ pub(crate) fn summaries(store: &HumanStore) -> Result<Summarised, StoreError> {
         counted_through,
         read,
     })
+}
+
+/// A conversation's newest unread or kept row the app can show, and how
+/// many rows were read to find it: one. The start, a relist and
+/// [`newest`] all build a [`NewestRow`] here, so each previews a row
+/// alike.
+///
+/// # Errors
+/// The store's, when the page cannot be read.
+fn newest_row(
+    store: &HumanStore,
+    conversation: &StoreConversation,
+) -> Result<(Option<NewestRow>, u64), StoreError> {
+    let newest_only = PageLimits::new(1, PAGE_BYTES).unwrap_or_else(|_| unreachable!());
+    let page = store.conversation_page(conversation, None, newest_only)?;
+    let read = u64::try_from(page.items.len()).unwrap_or(u64::MAX);
+    let newest = page.items.first().and_then(|row| {
+        let table = if row.kept_at.is_some() {
+            Table::Kept
+        } else {
+            Table::Unread
+        };
+        if let Some(message) = inbound(row) {
+            Some(NewestRow::message(
+                table,
+                row.row_id,
+                row.received_at,
+                &message.envelope.text,
+            ))
+        } else {
+            card(row).map(|_| NewestRow::card(row.row_id, row.received_at))
+        }
+    });
+    Ok((newest, read))
+}
+
+/// The newest row the store holds of `ask`'s conversation, and how many
+/// rows were read for it (counted in the facade's `rows_read`, as a
+/// start's are). A conversation the store cannot name (a peer's default
+/// endpoint) holds none.
+///
+/// # Errors
+/// The store's.
+pub(crate) fn newest(
+    store: &HumanStore,
+    ask: &NewestAsk,
+) -> Result<(Option<NewestRow>, u64), StoreError> {
+    match stored_conversation(&ask.conversation) {
+        Some(conversation) => newest_row(store, &conversation),
+        None => Ok((None, 0)),
+    }
 }
 
 /// A conversation as the store's rows name it, or `None` for a peer's

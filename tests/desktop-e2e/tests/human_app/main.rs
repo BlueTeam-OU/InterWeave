@@ -45,6 +45,7 @@ mod moving_races;
 mod offer;
 mod opening;
 mod package;
+mod peers_held;
 mod peers_undo;
 mod reading;
 mod refusal;
