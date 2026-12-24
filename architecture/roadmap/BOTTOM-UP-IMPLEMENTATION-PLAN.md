@@ -4875,8 +4875,41 @@ the tree holds no evidence of it beyond the workspace test above. Not
 shown still: what the deferral asked of the patch, now asked of the
 release — a focused text field scrolled out of view keeps its focus on
 1.19.1, and whether its input method, on Android its soft keyboard and
-input connection, stays up with it is measured on neither the desktop
-nor a phone.
+input connection, stays up with it was, as this paragraph landed,
+measured on neither the desktop nor a phone.
+
+Measured 2026-12-24, the desktop half and in isolation, no further
+(rust-ui-dev's REPLY 01a2a79a-6b82; their report, with the case in the
+tree): `a_field_wheeled_out_of_view_keeps_its_input_method`
+(`crates/human/ui-slint/tests/ime_scrolled_out.rs`, 22967cff8) drives
+the real view and model on the toolkit's testing backend in a 320 by
+320 window and reads the requests i-slint-core 1.19.1 made of the
+window's input method, as that backend's window recorded them. On the
+Peers add page with a long address refused, a click into the address
+field sent Enable; ten wheel steps took the field wholly out of view
+and sent Update requests and no Disable, the last with a cursor
+rectangle above the scroll area's top; a character committed as the
+winit backend delivers a commit landed once in the field, the rest of
+its text unchanged, and the cursor's move brought the field back into
+view, which is the toolkit's TextInput revealing its cursor and not
+the client; Tab away sent one Disable, the control that the record
+was live. architect-cto ran the case on d5a175998 the same day and it
+passed; the mutation is rust-ui-dev's account, which architect-cto
+has not repeated: with the page's scroll area moving focus to Add as
+it flicks, the scroll assertion failed on two Disables. Read and not
+measured (rust-ui-dev's reading of the 1.19.1 source; architect-cto
+has not read it): the winit backend withdraws the input method, and
+the Android backend hides the soft keyboard, on Disable and on no
+other request, and core sends Disable when focus leaves the field and
+at the field's deinit. What this shows is that the toolkit's core
+does not ask for the input method to be taken down by the scroll, and
+that a commit still reaches the field. Not shown still: an input
+method on a desktop platform (the host had neither ibus nor fcitx,
+and the testing backend opens no window a platform sees), which by
+the cursor rectangle it was given would be placed out of view while
+the field is; and a phone, its soft keyboard, input connection and
+keyboard geometry, which stays open and is rust-ui-dev's to measure
+on a device.
 
 Found after the close, from rust-ui-dev's desktop case for the
 add-a-peer design's held controls (2026-12-22, OBSERVATION
