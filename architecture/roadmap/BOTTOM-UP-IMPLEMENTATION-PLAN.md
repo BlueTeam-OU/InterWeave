@@ -4980,6 +4980,56 @@ ruling's other branch, a vendored adapter, is closed unused. Still not
 measured: a screen reader's own speech, and the Windows and macOS
 adapters.
 
+Shown 2026-12-24 for three of those four (rust-ui-dev's j453, the pull
+request that lands this paragraph; the cases and the measurement are
+rust-ui-dev's report, which architect-cto read against the cases and
+did not run again): "Not read over AT-SPI by any case, and so not yet
+shown" above was the state of 2026-12-23, and from this pull request
+it stands for the first row's Scan alone. The third row's Try again
+held by another change: `peers_held.rs`
+`a_try_again_held_by_another_change_reads_unavailable_and_sends_nothing`
+(a6bb29033) read it named `SnackActionWaitingOther` and unavailable;
+reached by Tab and pressed by Return it kept focus, and the address
+stayed in the daemon's list, past the time a Try again queued behind
+the held removal would have gone. An action held by its own change:
+`a_try_again_held_by_its_own_removal_reads_unavailable_and_says_so_once`
+(the same commit) read Try again named `SnackActionUnderWay` and
+unavailable, focus kept on it, and that name announced once as the
+hold began and not again as it ended. The fourth row:
+`identities_held_undo.rs`
+`an_undo_held_by_a_turn_on_reads_waiting_and_unavailable` (575a8573d)
+read a Turn off's Undo, held by a Turn on, named `IdentityUndoWaiting`
+and unavailable, a Shift+Tab stop on which Return moved no focus, and
+focus on the page's overflow button once the Turn on ended. How each
+is reached: Try again by a refusal of the real daemon, the test
+holding every admin place the daemon admits so that the app's removal
+is refused `Overloaded` at its open and shows `RemoveFailed`; the held
+identity Undo by a new test hook,
+`INTERWEAVE_TEST_IDENTITY_CHANGE_HOLD_FILE` (588bc89ff, app-core's
+`test-hooks`, its own cases in
+`crates/human/app-core/tests/identity_change_hold.rs`), which keeps a
+Make default's or a Turn's ending from the window after the daemon has
+answered. The control that each read is live: the same action read
+available before the hold was laid, and in the identity case the
+daemon listing the identity on while the window still showed the held
+Undo. Measured on Linux under Xvfb, through the real daemon, the real
+adapter and the accessibility bus, with the hooked client; each case
+passed 3 or 4 runs. Mutations, each failing its case: ui-slint's two
+hold names swapped (both Peers cases); the hold's announcement dropped
+(the own-change case); the identity hold's variable misnamed, so
+nothing was held; and the held Undo's name left empty. Not shown: that
+Return on the held identity Undo sent nothing (that Undo would turn the
+identity on as the Turn on holding it does, and the daemon logs no
+`set_enabled`; ui-slint's
+`a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end`
+holds that the press asks nothing); the Undo form of an action held by
+its own change, which stays a view test
+(`a_held_snackbar_actions_name_says_which_change_holds_it`); an
+identity Undo held by a Make default or by an Undo; and any run in CI,
+the three being hooked cases that `desktop hooked cases` does not name
+as this is written. Still not measured: a screen reader's own speech,
+and the Windows and macOS adapters.
+
 ## 19. Stage 16 — Claude Code Channel bridge
 
 ### Objective
