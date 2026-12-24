@@ -915,7 +915,8 @@ observable on the running build, on the desktop and on Android.
    moves it to the top. The empty rows of `j.two`, `cfg.a` and `cfg.b`
    offer no Hide conversation in their overflow, and no swipe hides
    them. After `j.one`'s post is read and not kept, its overflow
-   offers no Hide conversation, and no swipe hides it. Then: B leaves
+   offers no Hide conversation, and no swipe hides it. The same for
+   `cfg.a` after a post arrives in it and is read and not kept. Then: B leaves
    `k.one`, which holds an unread post older than every other row, and
    joins it again: `k.one` stands at the top. A joins `cfg.c`, then
    the configuration is made to name `cfg.c` and the client is
