@@ -9890,8 +9890,14 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // A machine string: at the left and left to
+                                // right in both directions, every wrapped line
+                                // from the left (the look's section 7;
+                                // tests/rtl_body.rs
+                                // `machine_strings_stand_at_the_left_in_both_directions`).
                                 Text {
                                     text: route.peer;
+                                    horizontal-alignment: left;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
                                     wrap: char-wrap;
@@ -9909,8 +9915,10 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // A machine string, as the PeerId above.
                                 if route.fingerprint != "": Text {
                                     text: route.fingerprint;
+                                    horizontal-alignment: left;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
                                     wrap: char-wrap;
@@ -10401,11 +10409,14 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // A machine string, as a contact's PeerId: at
+                                // the left in both directions, so not set
+                                // by the window's direction.
                                 FocusLine {
                                     text: root.own-fingerprint;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
-                                    rtl: root.rtl;
+                                    rtl: false;
                                     focus-key: "own-key-fingerprint";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-key-fingerprint";
@@ -10734,8 +10745,10 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // A machine string, as a contact's PeerId.
                                 Text {
                                     text: root.own-peer;
+                                    horizontal-alignment: left;
                                     font-family: root.code-font;
                                     font-size: Type.body-medium;
                                     wrap: char-wrap;
@@ -14681,11 +14694,16 @@ export component AppWindow inherits Window {
                             font-size: Type.body-small;
                             font-weight: 700;
                             color: Palette.on-surface-variant;
+                            horizontal-alignment: root.start-text;
                             accessible-role: text;
                             accessible-label: Drawn.spoken(self.text);
                         }
+                        // The conversation's PeerId or ChannelId, a
+                        // machine string: at the left in both directions,
+                        // its label at the start edge above it.
                         Text {
                             text: root.header-id;
+                            horizontal-alignment: left;
                             font-family: root.code-font;
                             font-size: Type.body-medium;
                             wrap: char-wrap;

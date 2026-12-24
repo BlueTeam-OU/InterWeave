@@ -756,3 +756,137 @@ fn a_card_pages_body_stands_at_the_start_edge() {
         }
     }
 }
+
+/// A card page's machine strings: each value from the left content edge,
+/// its label at the start edge. Returns the most lines one value drew.
+fn card_machine_case(size: (u32, u32), rtl: bool, page: &'static str) -> usize {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("{page} {}x{} rtl={rtl}", size.0, size.1);
+    if page == "contact" {
+        screen.open_contact();
+    } else {
+        screen.open_identity();
+        assert_eq!(
+            screen.view.window().get_own_fingerprint(),
+            FINGERPRINT,
+            "{what}: the fingerprint as the model gave it"
+        );
+    }
+    let window = screen.view.window();
+    let (peer_label, key_label) = (
+        window.get_peer_id_label().to_string(),
+        window.get_fingerprint_label().to_string(),
+    );
+    let pairs = if page == "contact" {
+        [(peer_label, P), (key_label, FINGERPRINT)]
+    } else {
+        [(key_label, FINGERPRINT), (peer_label, Q)]
+    };
+    let flick = Edges::of(&screen.by_id("AppWindow::cards-flick"));
+    let (left, right) = (flick.left + COLUMN_PAD, flick.right - COLUMN_PAD);
+    let ink = screen.drawn();
+    let mut most = 0;
+    for (label, value) in &pairs {
+        let value_box = Edges::of(&screen.one(value, &what));
+        most = most.max(machine_at_left(
+            &ink,
+            value_box,
+            left,
+            &format!("{what}: {value:?}"),
+        ));
+        // The label: the element read just above the value.
+        let labels: Vec<_> = screen
+            .labelled(label)
+            .into_iter()
+            .map(|e| Edges::of(&e))
+            .filter(|b| b.bottom <= value_box.top + NEAR && value_box.top - b.bottom < 16.0)
+            .collect();
+        assert_eq!(labels.len(), 1, "{what}: {label:?} just above its value");
+        let b = labels[0];
+        assert!(
+            near(b.left, left) && near(b.right, right),
+            "{what}: {label:?} across the column: {b:?}"
+        );
+        let short = words_at_start(&ink, b, rtl, &format!("{what}: {label:?}"));
+        assert!(short, "{what}: {label:?} short of its far edge");
+    }
+    most
+}
+
+/// The id line of a conversation's Details: its value from the dialog's
+/// left content edge, its label at the start edge.
+fn details_case(size: (u32, u32), rtl: bool, channel: bool) -> usize {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!(
+        "details {} {}x{} rtl={rtl}",
+        if channel { "channel" } else { "direct" },
+        size.0,
+        size.1
+    );
+    let key = if channel {
+        let id = ChannelId::parse("x").expect("a channel id");
+        screen
+            .model
+            .channels_listed(vec![(id.clone(), 1)], Vec::new());
+        ConversationKey::Channel(id)
+    } else {
+        direct(P)
+    };
+    screen.settle();
+    screen.view.select(key);
+    screen.settle();
+    screen.press(text(UiText::MoreOptions));
+    screen.press(text(UiText::Details));
+    let window = screen.view.window();
+    let (label, value) = (
+        window.get_details_id_label().to_string(),
+        window.get_header_id().to_string(),
+    );
+    assert_eq!(
+        label,
+        text(if channel {
+            UiText::DetailsChannelId
+        } else {
+            UiText::DetailsPeerId
+        }),
+        "{what}: the line's label"
+    );
+    let dialog = Edges::of(&screen.by_id("AppWindow::details-box"));
+    let (left, right) = (dialog.left + DIALOG_PAD, dialog.right - DIALOG_PAD);
+    let ink = screen.drawn();
+    let value_box = Edges::of(&screen.one(&value, &what));
+    let lines = machine_at_left(&ink, value_box, left, &format!("{what}: {value:?}"));
+    let label_box = screen
+        .labelled(&label)
+        .into_iter()
+        .map(|e| Edges::of(&e))
+        .find(|b| dialog.holds(b.left + 1.0, b.top + 1.0))
+        .unwrap_or_else(|| panic!("{what}: {label:?} in the dialog"));
+    assert!(
+        near(label_box.left, left) && near(label_box.right, right),
+        "{what}: {label:?} across the dialog: {label_box:?}"
+    );
+    assert!(
+        words_at_start(&ink, label_box, rtl, &format!("{what}: {label:?}")),
+        "{what}: {label:?} short of its far edge"
+    );
+    lines
+}
+
+/// Item 27, Machine strings: see the file's header. A value long enough
+/// to wrap is among them, so a line after the first is read too.
+#[test]
+fn machine_strings_stand_at_the_left_in_both_directions() {
+    let mut most = 0;
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            for page in ["contact", "identity"] {
+                most = most.max(on_own_thread(move || card_machine_case(size, rtl, page)));
+            }
+            for channel in [false, true] {
+                most = most.max(on_own_thread(move || details_case(size, rtl, channel)));
+            }
+        }
+    }
+    assert!(most >= 2, "a wrapped value was read: at most {most} lines");
+}
