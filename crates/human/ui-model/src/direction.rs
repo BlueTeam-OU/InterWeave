@@ -5,11 +5,21 @@
 //! it stands at the side of its first strong character, and text with none
 //! at the window's start edge, which is a view's to know.
 //!
-//! The toolkit already runs each paragraph in the order its own first
-//! strong character gives, left to right with none; only the side a text
-//! stands at is set by a view, and one text element has one side for all
-//! its paragraphs. So the side is the first paragraph's that has a strong
-//! character: a paragraph of digits alone does not decide it.
+//! The toolkit orders the characters of each paragraph by that
+//! paragraph's own first strong character, left to right with none (not
+//! read by a test here: ui-slint's `tests/rtl_body.rs` leaves it to the
+//! phone run).
+//! What a view sets is the side a text stands at, and it gives all of a
+//! text's paragraphs one side, a received message's drawn lines among
+//! them. So the side is the first paragraph's that has a strong
+//! character: a paragraph of digits alone does not decide it. Tests:
+//! ui-slint's `tests/rtl_body.rs`
+//! `received_digits_then_latin_paragraphs_stand_at_the_left`,
+//! `received_hebrew_then_latin_paragraphs_stand_at_the_right` and
+//! `received_latin_then_hebrew_paragraphs_stand_at_the_left` (the last
+//! two `#[ignore]`d for a font that draws Hebrew), each every paragraph
+//! at the first strong one's side; here
+//! `a_paragraph_with_no_strong_character_gives_way_to_the_next`.
 
 use icu_properties::CodePointMapData;
 use icu_properties::props::BidiClass;

@@ -893,7 +893,7 @@ export global Drawn {
 // text's `FirstStrong`; a field asks `of` with its own text, so its side
 // follows the text as it changes (tests/rtl_body.rs).
 export global Bidi {
-    // Given by Rust in every window built (`wire_drawn`): unset, it would
+    // Given by Rust in every app window built (`wire_bidi`): unset, it would
     // answer `none` and every such text would stand at the start edge.
     pure callback strong(string) -> FirstStrong;
     public pure function side(strong: FirstStrong, rtl: bool) -> TextHorizontalAlignment {
