@@ -576,9 +576,11 @@ jobs:
     # read from INTERWEAVE_TEST_SHARE_HOLD_FILE,
     # INTERWEAVE_TEST_SHARE_START_HOLD_FILE and
     # INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE, app-core's test-hooks, which
-    # human-desktop's turns on too) and peers_held.rs' four (a peer's
-    # Remove held by INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE, app-core's
-    # test-hooks too), each
+    # human-desktop's turns on too) and peers_held.rs' six (a peer's
+    # Remove or Try again held by INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE,
+    # app-core's test-hooks too) and identities_held_undo.rs' one (an
+    # identity's Undo held by INTERWEAVE_TEST_IDENTITY_CHANGE_HOLD_FILE,
+    # app-core's test-hooks too), each
     # #[ignore]d in the Tests run,
     # which starts the shipped client, and panicking without
     # INTERWEAVE_HOOKED_DESKTOP (moving_races.rs, hooked_binary).
@@ -587,7 +589,7 @@ jobs:
     # are not run here. A job
     # of its own, not steps of `rust`: that job ran 27 to 32 minutes on
     # main on 2026-12-11 against its then 35-minute cap, and a second build of
-    # the client plus twenty-five windowed cases does not fit beside it.
+    # the client plus twenty-eight windowed cases does not fit beside it.
     #
     # The hooked client is not a shipped one: tree-checks'
     # check_shipped_test_hooks.sh holds the release command lines to no
@@ -608,8 +610,14 @@ jobs:
     # measured outside CI (not here), so 25 still leaves room.
     # peers_held.rs' four took 9 to 16 s each, about 55 s together, also
     # measured outside CI (develop-qzapp, Xvfb through with_display.sh,
-    # 2026-12-22), not on a runner.
-    timeout-minutes: 25
+    # 2026-12-22), not on a runner. The three after them (peers_held.rs'
+    # two Try again cases, identities_held_undo.rs' one) took 10 to 35 s
+    # each, the two peers_held ones about 15 s of it waiting on the
+    # daemon's admin places, measured the same way on 2026-12-24. With
+    # twenty-five, main's last six runs to 2026-12-24 took 12m29s to
+    # 18m08s; those three add up to 2 min, so the cap moved from 25 to 30
+    # to keep a cold cargo cache's room.
+    timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_CACHE_PATHS: |
@@ -683,7 +691,7 @@ jobs:
         run: cargo build -p interweave-human-desktop --features test-hooks --target-dir target/hooked --locked
 
       # One run per case, each named whole: a filter matching nothing
-      # fails (--no-tests=fail), and in one filter ORing the twenty-five a
+      # fails (--no-tests=fail), and in one filter ORing the twenty-eight a
       # renamed case would leave the others matching and the step green
       # (the rust job's rollback row says the same). The selection is
       # Tests' own (--workspace --all-targets), so the first run builds
@@ -691,7 +699,7 @@ jobs:
       # A failing case does not stop the loop: every case runs and the
       # step names each one that failed, as .config/nextest.toml's
       # fail-fast = false does for Tests.
-      - name: The twenty-five hooked desktop cases
+      - name: The twenty-eight hooked desktop cases
         env:
           INTERWEAVE_HOOKED_DESKTOP: ${{ github.workspace }}/target/hooked/debug/human-desktop
         run: |
@@ -722,7 +730,10 @@ jobs:
             peers_held::a_held_remove_keeps_its_row_drawn_and_focus_on_its_menu_button \
             peers_held::another_rows_remove_waits_while_a_removal_is_held_and_returns_in_place \
             peers_held::an_add_page_opened_during_a_held_removal_says_its_wait_once \
-            peers_held::an_undo_pressed_during_a_held_removal_sends_nothing
+            peers_held::an_undo_pressed_during_a_held_removal_sends_nothing \
+            peers_held::a_try_again_held_by_another_change_reads_unavailable_and_sends_nothing \
+            peers_held::a_try_again_held_by_its_own_removal_reads_unavailable_and_says_so_once \
+            identities_held_undo::an_undo_held_by_a_turn_on_reads_waiting_and_unavailable
           do
             bash tools/ci/with_display.sh cargo nextest run --workspace --all-targets --locked --profile ci \
               --run-ignored only --no-tests=fail \
