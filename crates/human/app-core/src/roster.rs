@@ -435,6 +435,15 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// answered and the settle that read starts has been told
     /// ([`replace::HeldEnd`]).
     held_end: Option<replace::HeldEnd>,
+    /// TEST/DEBUG BUILDS ONLY: the file whose existence parks an identity
+    /// change's ending's told
+    /// ([`crate::test_hooks::IDENTITY_CHANGE_HOLD_FILE_VARIABLE`]).
+    #[cfg(feature = "test-hooks")]
+    identity_change_hold: Option<std::path::PathBuf>,
+    /// TEST/DEBUG BUILDS ONLY: the endings parked by that hold, each with
+    /// the turn's clock when it came, in the order they came.
+    #[cfg(feature = "test-hooks")]
+    parked_ends: std::collections::VecDeque<(IdentityTold, u64)>,
     /// The one change of the default whose answer is waited for.
     default_change: Option<DefaultChange<A>>,
     /// How many changes of the default have ended in this run: a list
@@ -1005,6 +1014,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             enabled_ends: 0,
             turned: BTreeMap::new(),
             held_end: None,
+            #[cfg(feature = "test-hooks")]
+            identity_change_hold: crate::test_hooks::env_identity_change_hold_file(),
+            #[cfg(feature = "test-hooks")]
+            parked_ends: std::collections::VecDeque::new(),
             default_change: None,
             default_ends: 0,
             migrated_acknowledged: false,
@@ -1614,6 +1627,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.poll_enabled(now);
         self.poll_list(now);
         self.release_end(now).await;
+        #[cfg(feature = "test-hooks")]
+        self.release_parked(now);
         routed
     }
 
@@ -2391,18 +2406,20 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             }
             IdentityAct::MakeDefault(to) => {
                 if let Some(ending) = self.make_default(&to, now) {
-                    self.change_told
-                        .push(IdentityTold::DefaultEnded { to, ending });
+                    self.tell_end(IdentityTold::DefaultEnded { to, ending }, now);
                 }
                 self.poll_default(now);
             }
             IdentityAct::SetEnabled { identity, on } => {
                 if let Some(ending) = self.set_enabled(&identity, on, now) {
-                    self.change_told.push(IdentityTold::EnabledEnded {
-                        identity,
-                        on,
-                        ending,
-                    });
+                    self.tell_end(
+                        IdentityTold::EnabledEnded {
+                            identity,
+                            on,
+                            ending,
+                        },
+                        now,
+                    );
                 }
                 self.poll_enabled(now);
             }
@@ -2528,8 +2545,51 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             DefaultEnd::Refused => DefaultEnding::Refused,
             DefaultEnd::Unknown => DefaultEnding::Unknown,
         };
-        self.change_told
-            .push(IdentityTold::DefaultEnded { to, ending });
+        self.tell_end(IdentityTold::DefaultEnded { to, ending }, now);
+    }
+
+    /// Tell the ending of a Make default, Turn off or Turn on: every such
+    /// told goes through here, so the hook that parks them has one place.
+    /// Without the `test-hooks` feature this is `change_told.push`.
+    fn tell_end(&mut self, told: IdentityTold, now: u64) {
+        #[cfg(feature = "test-hooks")]
+        {
+            if crate::test_hooks::identity_change_held(self.identity_change_hold.as_deref(), 0) {
+                self.parked_ends.push_back((told, now));
+                return;
+            }
+            self.release_parked(now);
+        }
+        #[cfg(not(feature = "test-hooks"))]
+        let _ = now;
+        self.change_told.push(told);
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: hand over, in the order they came, the
+    /// parked endings no longer held; one still held keeps those behind it.
+    #[cfg(feature = "test-hooks")]
+    fn release_parked(&mut self, now: u64) {
+        while let Some((_, came)) = self.parked_ends.front() {
+            if crate::test_hooks::identity_change_held(
+                self.identity_change_hold.as_deref(),
+                now.saturating_sub(*came),
+            ) {
+                return;
+            }
+            if let Some((told, _)) = self.parked_ends.pop_front() {
+                self.change_told.push(told);
+            }
+        }
+    }
+
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while a
+    /// file exists at `file`, the told of a Make default, Turn off or Turn
+    /// on's ending is parked, not handed over; `None` lifts it. What
+    /// [`crate::test_hooks::IDENTITY_CHANGE_HOLD_FILE_VARIABLE`] sets when
+    /// the roster is built.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_identity_changes_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.identity_change_hold = file;
     }
 
     /// Whether `endpoint`, a held identity, is on by the newest list
@@ -2626,11 +2686,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         let on = change.on();
         self.enabled_change = None;
         let ending = self.enabled_ended(&identity, on, end, now);
-        self.end_or_hold(IdentityTold::EnabledEnded {
-            identity,
-            on,
-            ending,
-        });
+        self.end_or_hold(
+            IdentityTold::EnabledEnded {
+                identity,
+                on,
+                ending,
+            },
+            now,
+        );
     }
 
     /// What a Turn off or Turn on that ended does, whoever asked it: the
@@ -3055,6 +3118,13 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         if let Some(held) = self.held_end.take() {
             self.change_told.push(held.told);
         }
+        // A parked ending is told with the close too: nothing turns after.
+        #[cfg(feature = "test-hooks")]
+        self.change_told.extend(
+            std::mem::take(&mut self.parked_ends)
+                .into_iter()
+                .map(|(told, _)| told),
+        );
         for held in &mut self.held {
             if !self.closed.contains(&held.endpoint) {
                 held.side.close().await;

@@ -653,9 +653,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// lacking no list moment settles it, so its Turn off keeps its Undo
     /// (§5.4; acceptance 47 (d)'s last part). An end still held is told
     /// first.
-    pub(super) fn end_or_hold(&mut self, told: IdentityTold) {
+    pub(super) fn end_or_hold(&mut self, told: IdentityTold, now: u64) {
         if let Some(earlier) = self.held_end.take() {
-            self.change_told.push(earlier.told);
+            self.tell_end(earlier.told, now);
         }
         let holds = matches!(
             &told,
@@ -676,7 +676,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 answered: false,
             });
         } else {
-            self.change_told.push(told);
+            self.tell_end(told, now);
         }
     }
 
@@ -707,7 +707,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         }
         self.start_owed();
         if let Some(held) = self.held_end.take() {
-            self.change_told.push(held.told);
+            self.tell_end(held.told, now);
         }
         self.poll_replace(now).await;
     }

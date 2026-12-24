@@ -332,6 +332,38 @@ pub const PEERS_ANSWER_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_PEERS_ANSWER_
 /// in `tests/silent_settings.rs`).
 pub const PEERS_ANSWER_HOLD_LIMIT: Duration = Duration::from_secs(120);
 
+/// The variable naming a file whose existence holds the ANSWER of an
+/// identity change from the window, for contact-cards design section 5.2
+/// "While a change runs" and section 9 item 1's held-Undo row: the change
+/// (Make default, Turn off and Turn on, `IdentityAct::SetEnabled`) is sent
+/// and answered by the daemon as always, and once its ending is known,
+/// while a file exists at that path its told (`IdentityTold::DefaultEnded`,
+/// `IdentityTold::EnabledEnded`) is not handed over -- the window keeps the
+/// change running, so a snackbar's Undo reached meanwhile reads
+/// `IdentityUndoWaiting`. Removed the file, or
+/// [`IDENTITY_CHANGE_HOLD_LIMIT`] passed since the ending came, the next
+/// turn hands the tolds over, in the order the endings came.
+///
+/// What the roster itself does while a told is parked: it has seen the
+/// answer and acts on it as without the hook (the default or the
+/// identity's `on` is the new one, the end is a list moment, the facts of
+/// a Turn are told as always); only the ending's told, which the window
+/// reads as "the change is over", is kept back. The hook makes the roster
+/// refuse and queue nothing it did not before: a change asked while one is
+/// parked meets the roster's own rules as without the hook, and its own
+/// ending, if known, is parked behind the first. Nothing else is held:
+/// reads, Remove, Replace, Leave and the adds are told at once. Unset or
+/// empty, nothing is held. Read once, when the roster is built; a test lays
+/// one with `Roster::hold_identity_changes_while`
+/// (`tests/identity_change_hold.rs`).
+pub const IDENTITY_CHANGE_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_IDENTITY_CHANGE_HOLD_FILE";
+
+/// The longest a parked ending waits, from when it came: bounded so a test
+/// that forgets the file does not keep the window's change running for good
+/// (`a_parked_ending_is_told_past_the_limit_with_the_file_still_there` in
+/// `tests/identity_change_hold.rs`).
+pub const IDENTITY_CHANGE_HOLD_LIMIT: Duration = Duration::from_secs(120);
+
 /// The variable naming a file that holds the own card's photo
 /// preparations, for contact-cards design acceptance 28 (b) to (d2): a
 /// preparation that ends while a file exists at that path holds its
@@ -470,6 +502,20 @@ pub(crate) fn env_peers_answer_hold_file() -> Option<PathBuf> {
 pub(crate) fn peers_answer_held(file: Option<&std::path::Path>, waited_ms: u64) -> bool {
     file.is_some_and(std::path::Path::exists)
         && u128::from(waited_ms) < PEERS_ANSWER_HOLD_LIMIT.as_millis()
+}
+
+/// The identity changes' hold file, from [`IDENTITY_CHANGE_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_identity_change_hold_file() -> Option<PathBuf> {
+    env_file(IDENTITY_CHANGE_HOLD_FILE_VARIABLE)
+}
+
+/// Whether an identity change's ending that came `waited_ms` ago is still
+/// held under `file`: a file named and there, and
+/// [`IDENTITY_CHANGE_HOLD_LIMIT`] not yet passed. `waited_ms` is the
+/// caller's clock, not the wall's.
+pub(crate) fn identity_change_held(file: Option<&std::path::Path>, waited_ms: u64) -> bool {
+    file.is_some_and(std::path::Path::exists)
+        && u128::from(waited_ms) < IDENTITY_CHANGE_HOLD_LIMIT.as_millis()
 }
 
 /// The own photo's hold file, from [`OWN_PHOTO_HOLD_FILE_VARIABLE`].
