@@ -1752,7 +1752,21 @@ where focus lands — with its dialog changed for ADR-0067:
     that list does not hold and whose key path holds no key file.
     Nothing is deleted on a list that failed, and an identity whose key
     file is still there keeps its rows, since it can be configured
-    again. The rule deletes only an identity's rows, with the replaces
+    again. **Kept rows are not a held identity** (ADR-0061 decision 1:
+    an identity is an endpoint's standing, not its rows; architect-cto's
+    REPLY 01a2a643-6f17): an added identity whose id a list that
+    answered lacks, with its key file still at its key path, is no
+    longer held. It leaves Your identities, the switcher and the
+    switch, as one whose key file and endpoint were both removed does
+    (below). While it is not held its rows are not shown and do
+    nothing: no unread count, no notification, and its pending
+    messages are not tried, since it has no lease. When a list that
+    answered holds its id again, it is held again with its rows, as an
+    identity that a settle finds appears (§6.2), and nothing is
+    announced. A list that failed changes nothing. The first identity
+    is always held; a replacement's new identity stays held while a
+    replaces record names it (the exception below); and an id that a
+    pending-add record names was never held (§6.2). The rule deletes only an identity's rows, with the replaces
     record that names it as the old identity (below): it never takes a
     pending-add record (§6.2), which is deleted only as §6.2 says
     (ADR-0061 decision 7, A 2026-11-26).
@@ -1783,13 +1797,16 @@ where focus lands — with its dialog changed for ADR-0067:
     done leaves them (cards §5.2), with no snackbar of its own: after a
     Remove, the person already chose to remove it, and
     `IdentityRemoveUnfinishedRows` did not say it was staying. An
-    identity whose key file and endpoint were removed by other means,
-    with no Remove chosen, also leaves with no snackbar, like any
-    endpoint that is taken out of the configuration. In one case there
-    is a snackbar: when that identity was in front, the default comes in
+    identity whose endpoint was removed by other means, with no Remove
+    chosen, also leaves with no snackbar, like any endpoint that is
+    taken out of the configuration, whether its key file was removed
+    too (its rows deleted) or not (its rows kept, above). In one case
+    there is a snackbar: when that identity was in front, the default comes in
     front, and the snackbar is `ConfirmIdentityRemovedSwitched` when two
     or more identities are left, or `ConfirmIdentityRemoved` when one is
-    left, as after a Remove done (cards §5.2). The exception is a
+    left, as after a Remove done (cards §5.2). Neither says anything
+    of the identity's conversations, so each stays true of an identity
+    whose rows are kept and can come back. The exception is a
     replacement's switch waiting at that moment, behind a Share or across
     a stop of the network service (across a stop, only where the start
     after the stop meets the condition in cards §5.3's sub-bullet on
@@ -2944,7 +2961,15 @@ are on `main` (§1), so no case waits on one.
     message's row. In a run where something other than this client
     takes an identity's endpoint out of the configuration, and its key
     file is not deleted, the identity's rows are still there after
-    the next list that answers. Needs D1. *(`human-client-ui.md` §13
+    the next list that answers, and the identity is no longer listed in
+    Your identities, the switcher or the switch; with its endpoint
+    configured again and the next list that answers holding its id,
+    it is listed again with its conversations, contacts and card, and
+    no snackbar shows (§7, "Kept rows are not a held identity"; the
+    build un-holds no such identity yet,
+    `crates/human/app-core/tests/cleaning.rs`
+    `an_identity_whose_key_file_is_there_keeps_its_rows` asserting it
+    held, rust-ui-dev's to change). Needs D1. *(`human-client-ui.md` §13
     bullets 17, 36; exit gate.)*
 13a. Remove while it runs (§7, "While Remove runs"): with the
     device's answer to the remove held for 10 seconds, the dialog stays
