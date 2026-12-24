@@ -99,6 +99,8 @@ There is no permanent general conversation-history table containing delivered ou
 
 Content-free application metadata may be stored separately when needed for indexes, contact routing, migration, diagnostics, bounded duplicate suppression, or UI preferences. Such metadata must not be sufficient to reconstruct deleted message bodies. The duplicate-suppression record is STATE.md's `read_pairs` (A 2026-10-03): origin, application message id and a time, bounded, nothing of the body — so a message read and not kept stays gone across a restart even when a copy arrives again.
 
+The rows of an added identity whose EndpointId an answered `admin.endpoints.list` lacks while its key file is at its key path stay in the store (ADR-0061 decision 7, A 2026-12-24). The client does not hold that identity meanwhile: it shows, counts and notifies nothing of those rows and attempts none of its pending outbound. They are that identity's again, as they were, once a list that answered holds its id. An identity a replaces record names, the old one as the new one, and the id of a pending-add record are outside this paragraph and stay as those records have them.
+
 ## 6. Backup eligibility
 
 Android system backup/device transfer remains disabled for the human store.
