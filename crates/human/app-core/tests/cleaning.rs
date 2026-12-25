@@ -205,6 +205,35 @@ async fn a_list_that_holds_the_id_again_holds_it_again_and_tells_nothing() {
     assert_eq!(device.unread_of(&a), 1, "its session drains again");
 }
 
+/// An identity held again takes its place in the held order (identities
+/// §6.1): the first, then the others by their own card's creation time.
+/// Two added identities, the first of them with the earlier card, the
+/// earlier un-held by a list that lacks it and held again by one that names
+/// it: it is listed before the later one, and the front does not
+/// change. Mutation: `hold_added` pushing to the end (`self.held.push`)
+/// -- the returning identity is listed last.
+#[tokio::test]
+async fn an_identity_held_again_takes_its_place_in_the_held_order() {
+    let device = Device::new(2);
+    let (early, late) = (device.added(0), device.added(1));
+    device.script(|s| s.listed = vec![view(&human()), view(&late)]);
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    assert!(!holds(&roster, &early), "un-held by the first list");
+    let _ = roster.take_held_more();
+    let front = roster.front().clone();
+
+    device.script(|s| s.listed = vec![view(&human()), view(&early), view(&late)]);
+    roster.add(AddAct::ListOpened, 5);
+    for now in 6..10 {
+        roster.turn(now).await;
+    }
+    assert!(holds(&roster, &early), "held again");
+    let order: Vec<EndpointId> = roster.held().cloned().collect();
+    assert_eq!(order, [human(), early, late], "its own place");
+    assert_eq!(roster.front(), &front, "the front does not change");
+}
+
 /// A list that failed un-holds nothing: an identity whose key file is
 /// kept stays held while every list errs. Mutation: a failed list read as
 /// one with no endpoint -- it is un-held.
