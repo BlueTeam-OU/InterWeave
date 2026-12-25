@@ -1812,32 +1812,42 @@ fn machine_and_latin_titles_stand_at_the_left_in_both_directions() {
     assert!(wrong.is_empty(), "not at the left: {wrong:#?}");
 }
 
-/// `name` titling `P`'s row alone, then with its mark once `S`'s
+/// The peer the mark cases title: its short form, the mark, ends in
+/// narrow letters, so "Ada" with its mark fits a two-pane row's title
+/// area with room to spare. `P`'s tail ("4kx6nXTN") left it 2 px on
+/// `DejaVu Sans`, CI's font (run 51752920532: ink 77..211 in 77..213,
+/// reproduced here with `DejaVu Sans` as the only font), and this tail 32
+/// px; on Noto Sans `P` left 28. A title that does not fit is cut, and
+/// the cut title is the one case not narrower than its area
+/// (`cut_case`).
+const M: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBjitfijrti";
+
+/// `name` titling `M`'s row alone, then with its mark once `S`'s
 /// contact takes the same name: both titles as drawn.
 fn mark_case(size: (u32, u32), rtl: bool, name: &'static str) -> (Title, Title) {
     let alone = on_own_thread(move || {
         let mut alone = Screen::new(size, rtl);
-        alone.titled(vec![named("c1", name, P)], &[(P, "human"), (S, "human")]);
-        assert_eq!(alone.model.title(&direct(P)), name, "alone");
-        alone.title_of(&direct(P), "alone")
+        alone.titled(vec![named("c1", name, M)], &[(M, "human"), (S, "human")]);
+        assert_eq!(alone.model.title(&direct(M)), name, "alone");
+        alone.title_of(&direct(M), "alone")
     });
     let marked = on_own_thread(move || marked_title(size, rtl, name));
     (alone, marked)
 }
 
-/// `name` titling `P`'s row with its mark, `S`'s contact of the same name.
+/// `name` titling `M`'s row with its mark, `S`'s contact of the same name.
 fn marked_title(size: (u32, u32), rtl: bool, name: &'static str) -> Title {
     let mut marked = Screen::new(size, rtl);
     marked.titled(
-        vec![named("c1", name, P), named("c2", name, S)],
-        &[(P, "human"), (S, "human")],
+        vec![named("c1", name, M), named("c2", name, S)],
+        &[(M, "human"), (S, "human")],
     );
-    let title = marked.model.title(&direct(P));
+    let title = marked.model.title(&direct(M));
     assert!(
         title.starts_with(name) && title.len() > name.len(),
         "the mark appeared: {title:?}"
     );
-    marked.title_of(&direct(P), "marked")
+    marked.title_of(&direct(M), "marked")
 }
 
 /// Item 27: `name`'s row has its title at `want` alone and with its mark
