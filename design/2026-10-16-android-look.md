@@ -1518,22 +1518,24 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       directions. Each row titled with a contact name, whether the name
       is Latin, is Hebrew or has no strong character, has its title on
       the same side before and after its mark appears, when a second
-      contact takes the same name. A mutation
-      that aligns the title or the author line by the window's start
-      edge makes the Latin-name cases, the case of a short PeerId
-      without a route and the author-line case fail right to left. A
-      mutation that decides a marked title's side by the drawn title's
-      first strong character makes the case of the
-      Hebrew name with its mark fail. It does not make the case of the
-      name with no strong character fail: the name and the mark's parts
+      contact takes the same name. A mutation that aligns the title or
+      the author line by the window's start edge makes the Latin-name
+      cases, the case of a short PeerId without a route and the
+      author-line case fail right to left. A mutation that decides a
+      marked title's side by the drawn title's first strong character
+      makes the case of the Hebrew name with its mark fail. The same
+      mutation does not make the marked case of the name with no strong
+      character fail: the name and the machine strings inside the mark
       are each isolated in the drawn title, so the drawn title has no
-      strong character outside an isolate and its side is the start
-      edge either way. Two other mutations make that case fail: one that
-      holds the title of a name with no strong character at the left
-      makes it fail right to left, and one that leads such a title with
-      a right-to-left mark (RLM) makes the mark's side fail. The cases of a name with no
-      strong character, alone and with its mark, need only a font that
-      draws Latin, and they run by default.
+      strong character outside an isolate, and its side is the start
+      edge with the mutation and without it. Two other mutations make
+      that marked case fail. One holds the title of a name with no
+      strong character at the left, and it makes that case fail right to
+      left. The other puts the character U+200F RIGHT-TO-LEFT MARK (RLM)
+      first in such a title, and it makes that case fail where it checks
+      that the name's mark stands at the right of the name. The cases of
+      a name with no strong character, alone and with its mark, need
+      only a font that draws Latin, and they run by default.
     - **A reply line and an own card row.** A received bubble with a
       reply line, once with a Latin body and once with a Hebrew body,
       has the reply line at the right of the bubble's text area in both
