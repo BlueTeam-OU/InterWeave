@@ -319,6 +319,10 @@ pub struct ConversationSummary {
     /// title sits in other text -- a row, a header, an announcement. A
     /// terminal or a script gets [`ConversationSummary::title`], plain.
     pub drawn_title: String,
+    /// What the title shows, which decides where a Chats row draws it
+    /// (design/2026-10-16-android-look.md section 7, a Chats row's title):
+    /// a machine string at the left, a contact's name at its own side.
+    pub title_shows: TitleShows,
     /// How many of its messages are unread.
     pub unread: usize,
     /// The time the list orders it by: the latest local time of any of
@@ -342,6 +346,21 @@ pub struct ConversationSummary {
     /// it joined; `None` for a direct conversation, and for every channel
     /// before the root said.
     pub channel: Option<crate::channels::ChannelStanding>,
+}
+
+/// What a conversation's title shows (design/2026-10-16-android-look.md
+/// section 7, a Chats row's title): the kind decides the side a row
+/// draws it at, never the drawn title's own first strong character,
+/// which is never the name's -- the name is isolated in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleShows {
+    /// A short `PeerId`, a short `PeerId` and a route, or a channel's
+    /// "#" and its `ChannelId`: left to right, at the left.
+    Machine,
+    /// A contact's name, alone or with its mark, and the name's own first
+    /// strong character (`None` for a name with none): the title stands
+    /// at that side and runs in that direction.
+    Name(Option<crate::direction::Strong>),
 }
 
 /// The last message of a conversation, as the list previews it.
@@ -1573,6 +1592,7 @@ impl UiModel {
             key: key.clone(),
             title: self.contact_title(key, &shared, Isolate::No),
             drawn_title: self.contact_title(key, &shared, Isolate::Yes),
+            title_shows: self.title_shows(key),
             unread: 0,
             last_activity: at,
             avatar: Avatar::of(key),
@@ -1721,6 +1741,35 @@ impl UiModel {
         self.contact_title(key, &self.peers_with_routes(), Isolate::Yes)
     }
 
+    /// What [`UiModel::drawn_title`] shows: a contact's name, with its
+    /// first strong character, whenever the title holds one -- alone,
+    /// `ContactTitle` or `ContactTitleTwinBoth` -- and else a machine
+    /// string. Decided by the same contact [`Self::contact_title`] names,
+    /// so the side does not change when a mark appears or goes
+    /// (`a_titles_kind_is_its_names_with_or_without_its_mark`).
+    #[must_use]
+    pub fn title_shows(&self, key: &ConversationKey) -> TitleShows {
+        self.titled_contact(key)
+            .map_or(TitleShows::Machine, |contact| {
+                TitleShows::Name(crate::direction::first_strong(&crate::cluster::drawable(
+                    &contact.name,
+                )))
+            })
+    }
+
+    /// The contact a direct conversation's title names, if any.
+    fn titled_contact(&self, key: &ConversationKey) -> Option<&cards::ContactView> {
+        if let ConversationKey::Direct {
+            peer,
+            endpoint: Some(at),
+        } = key
+        {
+            self.cards.contact_for(peer, at)
+        } else {
+            None
+        }
+    }
+
     /// The title, its contact's name once the route belongs to one (plan
     /// §29 step 2, `human-client-ui.md` §4), with the short `PeerId` beside
     /// it when another contact's name is the same by the same-name rule
@@ -1754,7 +1803,7 @@ impl UiModel {
             peer,
             endpoint: Some(at),
         } = key
-            && let Some(contact) = self.cards.contact_for(peer, at)
+            && let Some(contact) = self.titled_contact(key)
         {
             if contact.routes.len() >= 2 && self.other_conversation_with(peer, at) {
                 return fill(

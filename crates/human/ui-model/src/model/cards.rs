@@ -3624,6 +3624,65 @@ mod tests {
         );
     }
 
+    /// The look's section 7, a Chats row's title: what a title shows is a
+    /// machine string -- a short `PeerId`, a `DirectTitle` or a channel's
+    /// -- or a contact's name, with the NAME's first strong character,
+    /// alone or with its mark, so a second contact of the same name gives
+    /// the row a mark and not another side; a name with no strong
+    /// character has none. The summaries the list draws carry the same.
+    /// Mutations: `title_shows` taking `first_strong` of the drawn title
+    /// (its name isolated, so `Ltr` from the mark or `None` alone) fails
+    /// it at the Hebrew name; `Machine` for every title fails it at "Ada".
+    #[test]
+    fn a_titles_kind_is_its_names_with_or_without_its_mark() {
+        use crate::TitleShows;
+        use crate::direction::Strong;
+        let hebrew = "\u{5e9}\u{5e8}\u{5d4}";
+        let mut model = UiModel::new();
+        received_on(&mut model, 1, P);
+        received_on(&mut model, 2, Q);
+        let channel = ConversationKey::Channel(
+            interweave_transport_api::ChannelId::parse("room").expect("a channel id"),
+        );
+        assert_eq!(model.title_shows(&direct(P, "human")), TitleShows::Machine);
+        assert_eq!(model.title_shows(&direct(P, "other")), TitleShows::Machine);
+        assert_eq!(model.title_shows(&channel), TitleShows::Machine);
+        for (name, strong) in [
+            ("Ada", Some(Strong::Ltr)),
+            (hebrew, Some(Strong::Rtl)),
+            ("2026", None),
+        ] {
+            model.contacts_listed(vec![contact("c1", name, P)]);
+            let alone = model.drawn_title(&direct(P, "human"));
+            assert_eq!(alone, crate::labels::isolated(name), "{name:?} alone");
+            assert_eq!(
+                model.title_shows(&direct(P, "human")),
+                TitleShows::Name(strong),
+                "{name:?} alone"
+            );
+            model.contacts_listed(vec![contact("c1", name, P), contact("c2", name, Q)]);
+            assert_ne!(
+                model.drawn_title(&direct(P, "human")),
+                alone,
+                "{name:?}: the mark appeared"
+            );
+            for p in [P, Q] {
+                assert_eq!(
+                    model.title_shows(&direct(p, "human")),
+                    TitleShows::Name(strong),
+                    "{name:?} with its mark"
+                );
+            }
+            assert!(
+                model
+                    .conversations()
+                    .iter()
+                    .all(|s| s.title_shows == TitleShows::Name(strong)),
+                "{name:?}: the list's rows say the same"
+            );
+        }
+    }
+
     /// Twin titles (`human-client-ui.md` §13 bullet 9, design 6.1) ask the
     /// store's same-name rule, not exact equality: two contacts whose names
     /// are the same by any one key each carry their own short `PeerId`, a
