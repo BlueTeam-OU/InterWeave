@@ -952,6 +952,62 @@ pub(crate) fn view(endpoint: &EndpointId) -> EndpointAdminView {
     }
 }
 
+/// An endpoint list's row for `endpoint`, on and the default.
+pub(crate) fn as_default(endpoint: &EndpointId) -> EndpointAdminView {
+    let mut v = view(endpoint);
+    v.default = true;
+    v
+}
+
+/// `told` as short tags, each identity named by `names`, so a test can
+/// compare a batch's order whole: `Left(b)`, `DefaultEnded(b,Done)`,
+/// `EnabledEnded(b,on,Done)`, `Profile(default=a;human,a)` (an endpoint
+/// off suffixed `-off`); any other told is `Other`.
+pub(crate) fn tags(
+    told: &[interweave_human_app_core::IdentityTold],
+    names: &[(&EndpointId, &str)],
+) -> Vec<String> {
+    use interweave_human_app_core::IdentityTold;
+    let name = |e: &str| {
+        names
+            .iter()
+            .find(|(id, _)| id.as_str() == e)
+            .map_or_else(|| e.to_owned(), |(_, n)| (*n).to_owned())
+    };
+    told.iter()
+        .map(|t| match t {
+            IdentityTold::Left(e) => format!("Left({})", name(e.as_str())),
+            IdentityTold::DefaultEnded { to, ending } => {
+                format!("DefaultEnded({},{ending:?})", name(to.as_str()))
+            }
+            IdentityTold::EnabledEnded {
+                identity,
+                on,
+                ending,
+            } => format!(
+                "EnabledEnded({},{},{ending:?})",
+                name(identity.as_str()),
+                if *on { "on" } else { "off" }
+            ),
+            IdentityTold::Profile(f) => format!(
+                "Profile(default={};{})",
+                f.default
+                    .as_ref()
+                    .map_or_else(|| "-".to_owned(), |d| name(d.as_str())),
+                f.endpoints
+                    .iter()
+                    .map(|e| {
+                        let n = name(e.key.as_str());
+                        if e.on { n } else { format!("{n}-off") }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+            _ => "Other".to_owned(),
+        })
+        .collect()
+}
+
 /// The roster's first turns, done: every session open.
 pub(crate) async fn started(roster: &mut Roster<Data, Admins>) {
     for now in 0..3 {
