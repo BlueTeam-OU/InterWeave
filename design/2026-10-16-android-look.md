@@ -1495,10 +1495,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       as long as a PeerId, so the title of such a row is wider than a
       row's title area at every width, and that title is always cut. A
       cut title fills its area, so its side cannot be seen; the case of
-      this row checks instead that the title is cut with its ellipsis
-      at the title's right, the end of a left-to-right title, with the
-      layout set left to right and right to left alike (§7). On
-      the Chats list, a row titled with a short PeerId without a route
+      this row checks instead, with the layout set left to right and
+      right to left alike, that the title is cut with its ellipsis at
+      the title's right, the end of a left-to-right title (§7). On the
+      Chats list, a row titled with a short PeerId without a route
       and a channel's row ("#" and its ChannelId) each have their title
       at the left of the title's area; a row titled with a Latin
       contact name has its title at the left; so does a row
@@ -1512,12 +1512,13 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       right to left alike, and the mark stands at the left of the name.
       A row titled with a contact name that has no strong character
       (such as "2026", a name of digits only), whether alone or with
-      its mark, has its title at the start edge: at the left with the layout set left to
-      right, at the right with the layout set right to left, and the
-      mark stands at the right of the name in both directions. Each row
-      titled with a contact name, Latin, Hebrew or with no strong
-      character, has its title on the same side before and after its
-      mark appears, when a second contact takes the same name. A mutation
+      its mark, has its title at the start edge: at the left with the
+      layout set left to right, at the right with the layout set right
+      to left, and the mark stands at the right of the name in both
+      directions. Each row titled with a contact name, whether the name
+      is Latin, is Hebrew or has no strong character, has its title on
+      the same side before and after its mark appears, when a second
+      contact takes the same name. A mutation
       that aligns the title or the author line by the window's start
       edge makes the Latin-name cases, the case of a short PeerId
       without a route and the author-line case fail right to left. A
