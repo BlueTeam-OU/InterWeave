@@ -1635,13 +1635,20 @@ fn route(p: &str, at: &str) -> ConversationKey {
     }
 }
 
-/// A message received from `p` on its route `at`.
+/// A message received from `p` on its route `at`, now: a row shows
+/// today's time, short, which leaves its title the most room (a date
+/// takes a wrapped column, and a marked title would not fit a two-pane
+/// row beside it).
 fn received_on(p: &str, at: &str, n: i64, body: &str) -> Received {
     let mut r = received_text(n, body);
     r.origin = Origin::Direct {
         peer: peer(p),
         endpoint: endpoint_id(at),
     };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970");
+    r.received_at = u64::try_from(now.as_millis()).expect("a time") + n.unsigned_abs();
     r
 }
 
@@ -1845,6 +1852,14 @@ fn mark_cases(name: &'static str, want: Side) {
             let (alone, marked) = mark_case(size, rtl, name);
             assert_eq!(marked.side(&what), want, "{what}: with its mark");
             assert_eq!(alone.side(&what), want, "{what}: alone");
+            // Narrower than its area: neither end cut.
+            for (t, which) in [(&alone, "alone"), (&marked, "marked")] {
+                assert_eq!(
+                    ellipsis_ends(t, &what),
+                    (false, false),
+                    "{what}: {which}, not cut"
+                );
+            }
             let (a0, a1) = alone.line(&what);
             let (m0, m1) = marked.line(&what);
             // The name's columns, read from each box's own left.
