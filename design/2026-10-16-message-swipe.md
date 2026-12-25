@@ -892,11 +892,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   from the count (`model_side.rs`, `Update::Done` and
   `Update::Failed`; read at 492a2c627). The app-core test
   `one_cancel_answered_at_the_limit_lets_the_next_one_go`, at
-  65ce0daee on rust-ui-dev-01's branch (not yet on main), gives one
-  Cancel at the limit its answer and then checks that the refused
-  row's next Cancel is sent and not refused. It names no time,
-  because only a stalled service reaches this case, and then no time
-  is known. "Action undone", not "Restored": the Undo of Keep
+  65ce0daee on rust-ui-dev-01's branch (not yet on main), lets one
+  of the waiting Cancels get its answer while their count is at the
+  limit, and then checks that the refused row's next Cancel is sent
+  and not refused. The text names no time, because only a stalled
+  service reaches this case, and then no time is known. "Action undone", not "Restored": the Undo of Keep
   leaves a message not kept, and nothing is restored. The snackbar texts are new
   `UiText` keys even where a status label has the same words: a status
   label names a state, and a snackbar names what just happened.
@@ -1291,7 +1291,7 @@ passed.
     | Keep refused because the copy is gone (`CopyGone`), Keep chosen from that row's menu | that row's first remaining control | tests |
     | the same, focus elsewhere | stays where it was | tests |
     | Cancel refused | by swipe, stays where it was; from the menu, that row's first control: the row never left | tests |
-    | a first Cancel refused because too many are waiting (§8) | by swipe, stays where it was; from the menu, that row's first control; the refusal's snackbar takes no focus | tests; the ui-slint view tests (item 25); the focus target from the menu by `a_cancel_refused_for_too_many_from_the_menu_leaves_the_row_and_shows_the_snackbar`, at 0ae54de74 on rust-ui-dev-01's branch (not yet on main) |
+    | a first Cancel refused because too many are waiting (§8) | by swipe, stays where it was; from the menu, that row's first control; the refusal's snackbar takes no focus | tests; the ui-slint view tests (item 25); the focus target from the menu, checked by `a_cancel_refused_for_too_many_from_the_menu_leaves_the_row_and_shows_the_snackbar`, at 0ae54de74 on rust-ui-dev-01's branch (not yet on main) |
     | Cancel refused after the person left the conversation | stays where it is; the refusal is only announced | tests |
     | Cancel succeeds after the person left the conversation | stays where it is; the success is only announced | the ui-slint view tests with a slowed store |
     | a Cancel, from the menu or by a touch swipe, and focus moved out of or into the row before the success | as §7 judges it when the row leaves: the next row's first control (else the previous, else the header title) if focus is in the row then, else it stays where it is | the ui-slint view tests with a slowed store |
