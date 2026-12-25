@@ -20,11 +20,17 @@
 //!   list at 412 x 600, at large text, above a keyboard over its lower
 //!   300 px, and each second pane and the list in a 900 x 300 window.
 //! - A card page's body: on a contact's page, an identity's page and the
-//!   add-identity form, the body's controls checked (a contact's photo,
-//!   Save and Open conversation; an identity's and the form's photo
-//!   circle and Add a photo) stand with their edge at the body's content
-//!   edge at the start (the right, right to left), and the ink of every
-//!   label and caption drawn in the body begins at the start edge.
+//!   add-identity form, each with and without a photo, every button
+//!   drawn in the body (a contact's Save and Open conversation; an
+//!   identity's Add or Change a photo and Save; the form's Add or Change a
+//!   photo and Create; Remove photo on the identity page and the form),
+//!   the photo circles, stand with their edge at the body's content edge
+//!   at the start (the right, right to left); a contact's Remove photo
+//!   stands in the photo's row, beside the circle on its end side, 16 px
+//!   from it; a contact route's menu button stands at the row's END (the
+//!   left content edge right to left); each name field's box fills the
+//!   column; and the ink of every label and caption drawn in the body
+//!   begins at the start edge.
 //! - Machine strings: a contact's `PeerId` and fingerprint, an identity's
 //!   key fingerprint and `PeerId`, and the id line of a conversation's
 //!   Details (its `PeerId`, or a channel's `ChannelId`) stand at the left
@@ -62,7 +68,16 @@
 //! fails `typed_latin_stands_at_the_left_in_both_directions` at "Composer
 //! "Ada Lovelace" 412x915 rtl=true"; a card row's `card_name_strong` set
 //! to `FirstStrong::None` -- fails `a_card_rows_name_stands_at_its_texts_side`
-//! at "Ada" right to left; the conversation pane without its hidden
+//! at "Ada" right to left; the add form's Create row at `alignment: start`
+//! -- fails `a_card_pages_body_stands_at_the_start_edge` at "add form
+//! 412x915 rtl=true: button 1" (the Create); the contact route row's
+//! columns not mirrored (Open conversation `col: 0`, the menu `col: 1`
+//! both ways) -- fails the same test at "contact 412x915 rtl=true: "Open
+//! conversation""; the contact photo row's circle not moved (declared first
+//! in both directions) -- fails it at "contact 412x915 rtl=true: the
+//! photo". (The menu's column alone set to 1 breaks the body's width and
+//! fails the padding check first, so the menu's END edge assertion has no
+//! mutation of its own here); the conversation pane without its hidden
 //! minimum guard -- fails
 //! `a_phones_list_under_the_keyboard_is_not_stretched_by_the_hidden_pane`,
 //! the list ending at 338 for a room to 300.
@@ -94,8 +109,8 @@ use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{Origin, Received};
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
-    ContactView, ConversationKey, IdentityView, RouteView, RuntimeHost, UiModel, UiText, isolated,
-    placeholder_en,
+    AddForm, AddFrom, AddValues, ContactView, ConversationKey, IdentityView, Photo, RouteView,
+    RuntimeHost, UiModel, UiText, isolated, placeholder_en,
 };
 use interweave_human_ui_slint::{CardsPage, View, ViewEvent};
 use interweave_test_support::endpoint_keys::endpoint_id;
@@ -121,6 +136,7 @@ const NEAR: f32 = 0.5;
 /// stand at that edge: a glyph's side bearing.
 const BEARING: f32 = 4.0;
 const P: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
+const R: &str = "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e";
 const Q: &str = "12D3KooWK99VoVxNE7XzyBwXEzW7xhK7Gpv85r9F3V3fyKSUKPH5";
 /// Long enough to wrap at a phone's width, so a line after the first is
 /// read too.
@@ -186,14 +202,27 @@ fn received_from(p: &str) -> Received {
 }
 
 fn contact() -> ContactView {
+    contact_with(false)
+}
+
+/// A photo that is drawn: the page offers Remove photo for it.
+fn a_photo() -> Photo {
+    Photo {
+        width: 2,
+        height: 2,
+        rgba: vec![200; 16],
+    }
+}
+
+fn contact_with(photo: bool) -> ContactView {
     ContactView {
         contact_id: "c1".to_owned(),
         name: "Ada".to_owned(),
         name_from_card: true,
         name_at: Some(1_792_843_200_000),
         photo_from_card: None,
-        photo_at: None,
-        photo: None,
+        photo_at: photo.then_some(1_792_843_200_000),
+        photo: photo.then(a_photo),
         routes: vec![RouteView {
             peer: peer(P),
             endpoint: endpoint_id("human"),
@@ -202,9 +231,26 @@ fn contact() -> ContactView {
     }
 }
 
+fn own_view(photo: bool) -> IdentityView {
+    use interweave_human_ui_model::OwnKey;
+    IdentityView {
+        endpoint: endpoint_id("human"),
+        name: "Ada".to_owned(),
+        given: "Ada".to_owned(),
+        surname: None,
+        has_photo: photo,
+        photo: photo.then(a_photo),
+        key: OwnKey::Ready {
+            fingerprint: FINGERPRINT.to_owned(),
+        },
+        peer: Some(peer(Q)),
+        person_saved: true,
+    }
+}
+
 /// One identity held and in front, its page's card Ada, its key ready.
 fn identity_model() -> UiModel {
-    use interweave_human_ui_model::{HeldIdentity, IdentityKey, IdentityState, OwnKey};
+    use interweave_human_ui_model::{HeldIdentity, IdentityKey, IdentityState};
     let mut model = UiModel::new();
     model
         .identities_mut()
@@ -223,19 +269,7 @@ fn identity_model() -> UiModel {
         .expect("a held list");
     model.identities_mut().start(None);
     model.identities_mut().set_adds(true);
-    model.identity_shown(IdentityView {
-        endpoint: endpoint_id("human"),
-        name: "Ada".to_owned(),
-        given: "Ada".to_owned(),
-        surname: None,
-        has_photo: false,
-        photo: None,
-        key: OwnKey::Ready {
-            fingerprint: FINGERPRINT.to_owned(),
-        },
-        peer: Some(peer(Q)),
-        person_saved: true,
-    });
+    model.identity_shown(own_view(false));
     model.contacts_listed(vec![contact()]);
     model.received(received_from(P));
     model
@@ -674,13 +708,24 @@ fn the_panes_mirror_right_to_left_and_tab_goes_list_then_pane() {
     );
 }
 
-/// The page shown, in its window: the body's content edges, then the
-/// controls and texts of item 27's body part.
-fn body_case(size: (u32, u32), rtl: bool, page: &'static str) {
-    let mut screen = Screen::new(size, rtl);
-    let what = format!("{page} {}x{} rtl={rtl}", size.0, size.1);
-    let controls: Vec<String> = match page {
+/// `page` opened in `screen`, with a photo or without; the labels of the
+/// controls both the page and its photo variant draw.
+fn open_body(screen: &mut Screen, page: &str, photo: bool) -> Vec<String> {
+    match page {
         "contact" => {
+            // A second contact, so a route may be moved to it and the
+            // route's menu button is drawn.
+            let bea = ContactView {
+                contact_id: "c2".to_owned(),
+                name: "Bea".to_owned(),
+                routes: vec![RouteView {
+                    peer: peer(R),
+                    endpoint: endpoint_id("human"),
+                    fingerprint: None,
+                }],
+                ..contact()
+            };
+            screen.model.contacts_listed(vec![contact_with(photo), bea]);
             screen.open_contact();
             vec![
                 text(UiText::Save).to_owned(),
@@ -688,20 +733,68 @@ fn body_case(size: (u32, u32), rtl: bool, page: &'static str) {
             ]
         }
         "identity" => {
+            screen.model.identity_shown(own_view(photo));
             screen.open_identity();
             vec![
-                text(UiText::AddPhoto).to_owned(),
+                text(if photo {
+                    UiText::ChangePhoto
+                } else {
+                    UiText::AddPhoto
+                })
+                .to_owned(),
                 screen.view.window().get_own_circle_label().to_string(),
             ]
         }
         _ => {
             screen.open_add_form();
+            let mut form = AddForm::open(AddFrom::Identities, true, 0);
+            assert!(form.edit(AddValues {
+                name: "Ada".to_owned(),
+                surname: String::new(),
+                photo,
+            }));
+            if photo {
+                let seq = form.photo_chosen().expect("a choice");
+                form.photo_prepared(seq, Some((vec![0; 4], a_photo())));
+            }
+            screen.model.identities_mut().set_form(Some(form));
+            screen.settle();
+            assert_eq!(
+                screen.view.window().get_cards_page(),
+                CardsPage::AddIdentity
+            );
             vec![
-                text(UiText::AddPhoto).to_owned(),
+                text(if photo {
+                    UiText::ChangePhoto
+                } else {
+                    UiText::AddPhoto
+                })
+                .to_owned(),
                 screen.view.window().get_add_form().circle.to_string(),
             ]
         }
-    };
+    }
+}
+
+/// The page shown, in its window: the body's content edges, then the
+/// controls and texts of item 27's body part.
+fn body_case(size: (u32, u32), rtl: bool, page: &'static str, photo: bool) {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!(
+        "{page}{} {}x{} rtl={rtl}",
+        if photo { " with a photo" } else { "" },
+        size.0,
+        size.1
+    );
+    // Remove photo is drawn only for a photo, so the case with one is its
+    // own run.
+    let mut controls = open_body(&mut screen, page, photo);
+    // The contact page's Remove photo is not at the body's start edge: its
+    // lines stand beside the photo's circle (checked below), unlike the
+    // identity page's and the form's, whose buttons are under the circle.
+    if photo && page != "contact" {
+        controls.push(text(UiText::RemovePhoto).to_owned());
+    }
     let (pane_left, pane_right) = screen.pane();
     let flick = Edges::of(&screen.by_id("AppWindow::cards-flick"));
     assert!(
@@ -738,6 +831,103 @@ fn body_case(size: (u32, u32), rtl: bool, page: &'static str) {
             .collect();
         assert_eq!(circles.len(), 1, "{what}: the contact's photo");
         at_start(Edges::of(&circles[0]), &format!("{what}: the photo"));
+        if photo {
+            // app.slint: "The photo at the start edge and its lines beside
+            // it": the lines column, Remove photo included, stands on the
+            // photo's end side, 16 px from the circle (section 7's mirror).
+            let remove = Edges::of(&screen.one(text(UiText::RemovePhoto), &what));
+            let circle = Edges::of(&circles[0]);
+            if rtl {
+                assert!(
+                    near(remove.right, circle.left - 16.0),
+                    "{what}: Remove photo's right edge 16 px left of the photo {circle:?}: {remove:?}"
+                );
+            } else {
+                assert!(
+                    near(remove.left, circle.right + 16.0),
+                    "{what}: Remove photo's left edge 16 px right of the photo {circle:?}: {remove:?}"
+                );
+            }
+        }
+    }
+
+    // Every button the body draws, found by what it is rather than by its
+    // label, so a control added to a page is held to the start edge too:
+    // Remove photo, Open conversation, Save, Create and the rest (look 27:
+    // "every other control in the body"). Each stands at the start edge
+    // because its row is aligned `root.start-row`.
+    let in_body = |e: &ElementHandle| {
+        let b = Edges::of(e);
+        e.computed_opacity() > 0.0
+            && e.size().width > 0.0
+            && b.top >= flick.top
+            && b.bottom <= flick.bottom
+            && b.left >= flick.left - NEAR
+    };
+    let of_type = |name: &str| -> Vec<ElementHandle> {
+        ElementQuery::from_root(screen.view.window())
+            .find_all()
+            .into_iter()
+            .filter(|e| e.type_name().as_deref() == Some(name))
+            .filter(in_body)
+            .collect()
+    };
+    let (actions, creates) = (of_type("ActionButton"), of_type("CreateButton"));
+    let beside_photo = text(UiText::RemovePhoto);
+    for (i, b) in actions.iter().chain(&creates).enumerate() {
+        if page == "contact" && b.accessible_label().is_some_and(|l| l == beside_photo) {
+            continue;
+        }
+        at_start(Edges::of(b), &format!("{what}: button {i}"));
+    }
+    // At the least: a contact's Save and Open conversation; an identity's
+    // and the form's Add (or Change) photo and Save (or Create); and in
+    // each Remove photo when there is a photo.
+    assert!(
+        actions.len() + creates.len() >= 2 + usize::from(photo),
+        "{what}: the body's buttons found: {}",
+        actions.len() + creates.len()
+    );
+    if page != "contact" {
+        assert_eq!(creates.len(), 1, "{what}: the page's Save or Create");
+    }
+    // The contact's route menu button stands at the row's END, not its
+    // start: look section 7 mirrors a trailing control to the row's end, so
+    // right to left it stands at the left content edge and left to right at
+    // the right one, Open conversation being the one at the start.
+    if page == "contact" {
+        let menus = of_type("IconButton");
+        assert_eq!(menus.len(), 1, "{what}: the route's menu button");
+        let b = Edges::of(&menus[0]);
+        if rtl {
+            assert!(
+                near(b.left, start_left),
+                "{what}: the route menu at the left content edge {start_left}: {b:?}"
+            );
+        } else {
+            assert!(
+                near(b.right, start_right),
+                "{what}: the route menu at the right content edge {start_right}: {b:?}"
+            );
+        }
+    }
+    // Name fields: the box fills the column, so both its edges are the
+    // body's content edges (the text inside is inset, and which side it
+    // stands at is the typed-text cases' question, not this one's).
+    let boxes: Vec<_> = ElementHandle::find_by_element_id(screen.view.window(), "NameField::box")
+        .filter(|e| e.size().width > 0.0)
+        .collect();
+    assert_eq!(
+        boxes.len(),
+        if page == "contact" { 1 } else { 2 },
+        "{what}: the name fields' boxes"
+    );
+    for (i, e) in boxes.iter().enumerate() {
+        let b = Edges::of(e);
+        assert!(
+            near(b.left, start_left) && near(b.right, start_right),
+            "{what}: name field {i} fills the column {start_left}..{start_right}: {b:?}"
+        );
     }
 
     // Every label and caption in the body: the texts read in it, and the
@@ -788,9 +978,11 @@ fn body_case(size: (u32, u32), rtl: bool, page: &'static str) {
 #[test]
 fn a_card_pages_body_stands_at_the_start_edge() {
     for page in ["contact", "identity", "add form"] {
-        for size in [PHONE, WIDE] {
-            for rtl in [false, true] {
-                on_own_thread(move || body_case(size, rtl, page));
+        for photo in [false, true] {
+            for size in [PHONE, WIDE] {
+                for rtl in [false, true] {
+                    on_own_thread(move || body_case(size, rtl, page, photo));
+                }
             }
         }
     }
