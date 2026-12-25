@@ -138,6 +138,9 @@ pub(crate) struct IdentityViews {
     /// The newest going of a change's Undo acted on
     /// (`Identities::undo_went`).
     undo_went_seen: Option<u64>,
+    /// The newest leaving by the rule acted on
+    /// (`Identities::row_left`).
+    row_left_seen: Option<u64>,
     /// The switch's snackbar whose time runs, by id.
     snack_timed: Option<u64>,
     /// Polls the clock of an identity snackbar with an action
@@ -397,6 +400,7 @@ impl IdentityViews {
             composer,
             focus_seen: None,
             undo_went_seen: None,
+            row_left_seen: None,
             snack_timed: None,
             wait_timer: slint::Timer::default(),
             snack_announced: None,
@@ -581,15 +585,13 @@ impl IdentityViews {
     /// Undo); the page's title once the button is gone under focus (F31);
     /// from an Undo, held or not, whose snackbar a change's end replaced,
     /// the new Undo, the button or the title (cards §5.2);
-    /// Chats' title (F11, F22); the row in place of one that left, when
-    /// focus was on it (F22). `drawn` is the rows of the list and of the
-    /// switcher as the render before this one drew them.
+    /// Chats' title (F11, F22). The row in place of one that left by the
+    /// rule is [`Self::row_left_focus`]'s, not a request's.
     fn page_focus(
         &self,
         window: &AppWindow,
         model: &UiModel,
         to: IdentityFocus,
-        drawn: &Drawn,
     ) -> Option<(String, bool)> {
         let ids = model.identities();
         // A page over the list -- the add form -- keeps its own focus.
@@ -702,30 +704,47 @@ impl IdentityViews {
             {
                 Some((replace_focus_key(IdentityFocus::ReplaceBefore(0))?, true))
             }
-            IdentityFocus::RowIfOnLeft => {
-                let (left, row) = (ids.focus_from()?, ids.focus_row()?);
-                let was = |place: Option<&str>, keys: &[IdentityKey]| {
-                    place
-                        .and_then(|at| at.parse::<usize>().ok())
-                        .and_then(|at| keys.get(at))
-                        == Some(left)
-                };
-                if was(on.strip_prefix("identities-row:"), &drawn.list) {
-                    let at = self.list_keys.borrow().iter().position(|k| k == row)?;
-                    return Some((format!("identities-row:{at}"), true));
-                }
-                if was(on.strip_prefix("identity-row:"), &drawn.switcher) {
-                    // The switcher's rows take focus from within it.
-                    let at = self.rows.borrow().iter().position(|k| k == row)?;
-                    window.set_id_switcher_focus(format!("row:{at}").into());
-                    window.set_id_switcher_focus_seq(
-                        window.get_id_switcher_focus_seq().wrapping_add(1),
-                    );
-                }
-                None
-            }
             _ => None,
         }
+    }
+
+    /// Where an identity's leaving by the rule (F22,
+    /// [`interweave_human_ui_model::Identities::row_left`]) puts focus:
+    /// the row in place of the one that left, when focus was on that row
+    /// in Your identities or the switcher (the switcher's rows take it
+    /// from within, so `None` is returned for them); anywhere else it
+    /// stays. Apart from [`Self::page_focus`]: the slot's request of the
+    /// same render -- a change's end -- acts only on a card page, never on
+    /// a row, so each acts where the other does not
+    /// (`a_leaving_and_a_change_end_in_one_render_each_move_their_focus`).
+    fn row_left_focus(
+        &self,
+        window: &AppWindow,
+        model: &UiModel,
+        drawn: &Drawn,
+    ) -> Option<(String, bool)> {
+        let ids = model.identities();
+        if ids.add_form().is_some() {
+            return None;
+        }
+        let on = window.get_focus_id();
+        let (left, row) = (ids.focus_from()?, ids.focus_row()?);
+        let was = |place: Option<&str>, keys: &[IdentityKey]| {
+            place
+                .and_then(|at| at.parse::<usize>().ok())
+                .and_then(|at| keys.get(at))
+                == Some(left)
+        };
+        if was(on.strip_prefix("identities-row:"), &drawn.list) {
+            let at = self.list_keys.borrow().iter().position(|k| k == row)?;
+            return Some((format!("identities-row:{at}"), true));
+        }
+        if was(on.strip_prefix("identity-row:"), &drawn.switcher) {
+            let at = self.rows.borrow().iter().position(|k| k == row)?;
+            window.set_id_switcher_focus(format!("row:{at}").into());
+            window.set_id_switcher_focus_seq(window.get_id_switcher_focus_seq().wrapping_add(1));
+        }
+        None
     }
 
     /// Whether the card page shown is the one a replacement's focus
@@ -1044,7 +1063,21 @@ impl IdentityViews {
             if to == IdentityFocus::Switch && switch.is_some() {
                 focus = Some(SWITCH_FOCUS);
             }
-            if let Some((target, made)) = self.page_focus(window, model, to, &before) {
+            if let Some((target, made)) = self.page_focus(window, model, to) {
+                page_focus = Some(target);
+                appears = made;
+            }
+        }
+        // The leaving's own mark, in the same render as the request: each
+        // moves focus only from a place the other does not act on, so
+        // where the request placed nothing the row's is taken.
+        if let Some(mark) = ids.row_left()
+            && self.row_left_seen.is_none_or(|seen| mark > seen)
+        {
+            self.row_left_seen = Some(mark);
+            if let Some((target, made)) = self.row_left_focus(window, model, &before)
+                && page_focus.is_none()
+            {
                 page_focus = Some(target);
                 appears = made;
             }

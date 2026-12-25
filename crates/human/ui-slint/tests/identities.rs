@@ -2456,6 +2456,69 @@ fn a_row_that_leaves_under_focus_hands_focus_to_its_neighbour() {
     assert_eq!(focus_id(&view), "identity-row:1");
 }
 
+/// Identities F22 and cards §5.2 in ONE render: an identity leaves by the
+/// rule and another identity's change ends in the same update, each
+/// moving focus from its own place. On Your identities, focus on the
+/// leaving row (c's, the last) goes to the previous row though the end,
+/// told after the leaving, asks `ChangeEnded`; on c's page over the
+/// list, its menu open while its Make default runs, the end told before
+/// b's leaving still closes the menu and puts focus on the button.
+/// Mutations: the view ignoring the leaving's mark -- focus is not moved
+/// to the row; the model asking the leaving's focus in the slot again --
+/// the menu stays open.
+#[test]
+fn a_leaving_and_a_change_end_in_one_render_each_move_their_focus() {
+    use interweave_human_ui_model::DefaultEnding;
+
+    // Your identities: b's Make default runs, its page closed.
+    let (mut view, mut model) = listed(&["a", "b", "c"], 1000.0);
+    model.identities_mut().set_changes(true);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    assert_eq!(
+        model
+            .identities_mut()
+            .act(IdentityIntent::MakeDefault(key("b")), false),
+        FrontOutcome::SettingDefault(key("b"))
+    );
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    turn(&mut view, &mut model);
+    settle_focus();
+    tab_to(&view, "identities-row:2", 12);
+    hold(&mut model, held(&["a", "b"]));
+    model.identities_mut().left(&key("c"));
+    model
+        .identities_mut()
+        .default_ended(&key("b"), DefaultEnding::Refused);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(
+        model.identities().change_snackbar().is_some(),
+        "the premise: the change ended"
+    );
+    assert_eq!(focus_id(&view), "identities-row:1", "the row before c's");
+
+    // c's page over the list, its menu open while its Make default runs.
+    let (mut view, mut model) = paged(&["a", "b", "c"], "c", 1000.0);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    settle_focus();
+    open_overflow_running(&view, "c");
+    settle_focus();
+    hold(&mut model, held(&["a", "c"]));
+    model
+        .identities_mut()
+        .default_ended(&key("c"), DefaultEnding::Refused);
+    model.identities_mut().left(&key("b"));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(view.window().get_own_overflow_shown(), "the button stays");
+    assert!(!view.window().get_own_menu_open(), "the menu closed");
+    assert_eq!(focus_id(&view), "own-options", "on the button");
+}
+
 /// Cards §5.2: the default's page says so with its help; an added
 /// default says why it offers no Remove; with no identity the default,
 /// Your identities says `IdentityNoDefault` above the rows. Mutation:
@@ -3284,12 +3347,12 @@ fn a_make_default_undo_closing_at_two_minutes_moves_focus_to_the_title() {
 /// answers (identity-key acceptance 47 (e)'s removal outside the app):
 /// three held, the second the default, Make default chosen on the third
 /// and done, Tab to its Undo; then the second identity's endpoint is gone
-/// from the held list, and its leaving by the rule asks focus from the
+/// from the held list, and its leaving by the rule marks focus for the
 /// rows (F22), with Your identities open under the page: the snackbar and
 /// its Undo close and focus goes from the Undo as the row says, to the
 /// overflow button while it is drawn, else to the page's title.
-/// Mutation: the going carried as a focus request (the leaving's
-/// `RowIfOnLeft` overwrites it, and focus is lost with the Undo).
+/// Mutation: the going's mark not acted on (`went_to` returning at
+/// once) -- focus is lost with the Undo.
 #[test]
 fn a_make_default_undo_withdrawn_by_a_list_moves_focus_from_the_undo() {
     let abc = ["a", "b", "c"];

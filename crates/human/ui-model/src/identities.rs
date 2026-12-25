@@ -591,11 +591,6 @@ pub enum IdentityFocus {
     },
     /// Chats' title: a Remove left one identity (F11, F22).
     ChatsTitle,
-    /// An identity left the list by the rule (F22): focus goes to the row
-    /// [`Identities::focus_row`] names when it was on the row of the
-    /// identity that left ([`Identities::focus_from`]), in Your identities
-    /// or the switcher, and otherwise stays where it was.
-    RowIfOnLeft,
     /// The Replace or Finish dialog's Cancel: it opened (identity-key §8).
     ReplaceCancel,
     /// The key block's replacement action, on the page of
@@ -1039,8 +1034,11 @@ struct ChangeState {
     /// What the held lists dropped, until a Remove's end or a leaving by
     /// the rule asks: at most [`IDENTITY_CAP`], the oldest dropped first.
     departed: Vec<Departed>,
-    /// The identity a [`IdentityFocus::RowIfOnLeft`] request is about.
+    /// The identity the newest [`Identities::row_left`] is about.
     focus_from: Option<IdentityKey>,
+    /// The mark of the newest leaving by the rule with Your identities or
+    /// the switcher shown: [`Identities::row_left`].
+    row_left: Option<u64>,
     /// The newest endpoint list that answered; `None` before one has.
     profile: Option<ProfileFacts>,
     /// A change of the default, from its choice until its end.
@@ -2348,8 +2346,14 @@ impl Identities {
             self.ask_focus(IdentityFocus::Row);
         } else if gone.list_shown || gone.switcher_shown {
             self.focus_row = next;
+            // A mark of its own, not the one focus request: it moves
+            // focus only from the leaving row, where no other request
+            // acts, and a change's end told in the same update asks
+            // `ChangeEnded`, which acts only on a card page; one slot
+            // would lose either to the other
+            // (`a_leaving_and_a_change_end_in_one_update_both_ask_in_either_order`).
             self.change.focus_from = Some(gone.key);
-            self.ask_focus(IdentityFocus::RowIfOnLeft);
+            self.change.row_left = Some(crate::mark::next_mark());
         }
         // The landing's snackbar is shown where it lands, not on the page
         // it was shown from before the person was moved
@@ -3045,11 +3049,24 @@ impl Identities {
         self.change.snackbar.as_ref().map(|(id, said)| (*id, said))
     }
 
-    /// The identity that left, which an [`IdentityFocus::RowIfOnLeft`]
-    /// request is about.
+    /// The identity that left, which [`Self::row_left`] is about.
     #[must_use]
     pub const fn focus_from(&self) -> Option<&IdentityKey> {
         self.change.focus_from.as_ref()
+    }
+
+    /// The mark of the newest time an identity left the list by the rule
+    /// (F22) while Your identities or the switcher was shown: focus goes
+    /// to the row [`Self::focus_row`] names when it was on the row of the
+    /// identity that left ([`Self::focus_from`]), in Your identities or
+    /// the switcher, and otherwise stays where it was. Apart from
+    /// [`Self::focus_request`], so a request asked in the same update --
+    /// a change's end asks [`IdentityFocus::ChangeEnded`] -- neither
+    /// replaces it nor is replaced by it
+    /// (`a_leaving_and_a_change_end_in_one_update_both_ask_in_either_order`).
+    #[must_use]
+    pub const fn row_left(&self) -> Option<u64> {
+        self.change.row_left
     }
 
     /// A Create ended Done with `key` (identities §6.2 step 4): Your
@@ -3206,10 +3223,10 @@ impl Identities {
     /// button of the page shown, else to the page's title (cards §5.2,
     /// "When a snackbar goes while its Undo has focus"); focus anywhere
     /// else stays. Apart from [`Self::focus_request`] because the act
-    /// that withdraws it may ask focus of its own from elsewhere -- an
-    /// identity leaving asks [`IdentityFocus::RowIfOnLeft`] from its row
-    /// -- and the view acts on this only where that request put focus
-    /// nowhere; a change's end asks [`IdentityFocus::ChangeEnded`],
+    /// that withdraws it may move focus of its own from elsewhere -- an
+    /// identity leaving marks [`Self::row_left`] for its row -- and the
+    /// view acts on this only where that put focus nowhere; a change's
+    /// end asks [`IdentityFocus::ChangeEnded`],
     /// which moves focus from the Undo itself
     /// (`an_undo_withdrawn_or_replaced_says_it_went`).
     #[must_use]
@@ -3243,7 +3260,8 @@ impl Identities {
         self.switch_went = Some(crate::mark::next_mark());
     }
 
-    /// The row an [`IdentityFocus::Row`] request names.
+    /// The row an [`IdentityFocus::Row`] request names, and the one
+    /// [`Self::row_left`] moves focus to.
     #[must_use]
     pub const fn focus_row(&self) -> Option<&IdentityKey> {
         self.focus_row.as_ref()

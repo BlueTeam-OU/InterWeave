@@ -1260,9 +1260,10 @@ mod tests {
     /// front, removed outside the app, whose leaving's snackbar then shows
     /// (§5.2, "Where it lands") -- or by an endpoint list that answers
     /// says it went, and so does the leaving's snackbar replacing it while
-    /// the Undo still stands. With the list open under the page, the leaving also
-    /// asks `RowIfOnLeft` (F22), which would have overwritten a focus
-    /// request of the going: the reason it is a signal of its own.
+    /// the Undo still stands. With the list open under the page, the
+    /// leaving also marks its row (`row_left`, F22): the going is a mark
+    /// of its own too, beside the one focus request, so neither the
+    /// leaving nor a request asked in the same update can take it away.
     /// Mutations: dropped from `withdraw_undo`; dropped from
     /// `show_change`.
     #[test]
@@ -1274,7 +1275,7 @@ mod tests {
         let mut m = model(&abc, Some("b"));
         make_default_done(&mut m, &abc, "c");
         assert!(m.change_undo().is_some(), "control");
-        let before = m.undo_went();
+        let (before, marked) = (m.undo_went(), m.row_left());
         let without_b: Vec<_> = holding(&abc, Some("c"))
             .into_iter()
             .filter(|h| h.key != key("b"))
@@ -1287,7 +1288,7 @@ mod tests {
             snackbar(&m).is_some_and(|t| t.contains("removed")),
             "replaced"
         );
-        assert_eq!(focus(&m), Some(IdentityFocus::RowIfOnLeft), "F22 asks too");
+        assert!(m.row_left() > marked, "F22 marks its row too");
         assert_eq!(
             m.identity_page().map(|p| p.key),
             Some(key("c")),
@@ -1437,13 +1438,6 @@ mod tests {
         assert_eq!(m.undo_went(), went);
     }
 
-    // -----------------------------------------------------------------
-    // Review risk tracing (j353, risk B): one focus request is held, and
-    // a change's end and an identity's leaving by the rule each ask one
-    // in the same update. These record what the model DOES today, not
-    // what it should do; each names the mutation it was checked against.
-    // -----------------------------------------------------------------
-
     /// The held list `holding(tags, default)` without `gone`.
     fn without(tags: &[&str], default: Option<&str>, gone: &str) -> Vec<HeldIdentity> {
         holding(tags, default)
@@ -1465,204 +1459,63 @@ mod tests {
         })
     }
 
-    /// TRACE (risk B (1)). Make default of c from c's page, the page
-    /// closed so Your identities shows; then, in one update as the root
-    /// applies it, the held list without b, `left(b)`, and
-    /// `default_ended(c, Done)`: the leaving asks `RowIfOnLeft`, and the
-    /// end's `ChangeEnded` replaces it -- one request is held, the last.
-    /// `focus_from` still names b. Records current behaviour for review
-    /// risk tracing. Mutation checked: `ask_focus` keeping the first
-    /// request asked (`get_or_insert`) -- `RowIfOnLeft` survives.
+    /// Cards §5.2 and F22 in one update: Make default of c from c's page,
+    /// then, as the root applies one batch, the held list without b and,
+    /// in either order, b's leaving by the rule and c's change ended
+    /// done -- with Your identities shown (c's page closed) and with c's
+    /// page still shown over it. Both survive: the slot holds the end's
+    /// `ChangeEnded`, and the leaving's mark (`row_left`) moved, naming b
+    /// as the row left and c as the row after; the end's snackbar and its
+    /// Undo stay. Mutation: `land` asking the leaving's focus in the slot
+    /// again (`ask_focus(IdentityFocus::Row)` in place of the mark) --
+    /// `ChangeEnded` is lost where the leaving comes second.
     #[test]
-    fn trace_a_leaving_then_a_change_end_in_one_update_keeps_change_ended() {
+    fn a_leaving_and_a_change_end_in_one_update_both_ask_in_either_order() {
         let abc = ["a", "b", "c"];
-        let mut m = model(&abc, Some("a"));
-        open_page(&mut m, "c");
-        assert_eq!(
-            m.act(IdentityIntent::MakeDefault(key("c")), false),
-            FrontOutcome::SettingDefault(key("c"))
-        );
-        m.act(IdentityIntent::ClosePage, false);
-        assert!(m.identities_open() && m.identity_page().is_none());
-
-        m.held_changed(without(&abc, Some("c"), "b")).unwrap();
-        m.left(&key("b"));
-        assert_eq!(focus(&m), Some(IdentityFocus::RowIfOnLeft), "control");
-        m.default_ended(&key("c"), DefaultEnding::Done);
-        assert_eq!(
-            focus(&m),
-            Some(IdentityFocus::ChangeEnded {
-                button_left: false,
-                undo: true
-            }),
-            "the end's request replaced the leaving's"
-        );
-        assert_eq!(m.focus_from(), Some(&key("b")), "the leaving's from stays");
-        assert_eq!(
-            said(&m),
-            Some((UiText::ConfirmDefaultSet, Some(name("c")))),
-            "the end's snackbar, on the list"
-        );
-        assert!(m.change_undo().is_some(), "with its Undo");
-    }
-
-    /// TRACE (risk B (2)). As (1), the end told before the leaving:
-    /// `RowIfOnLeft` replaces `ChangeEnded`; the end's snackbar and its
-    /// Undo stay (a leaving by the rule of an identity not in front shows
-    /// none). Records current behaviour for review risk tracing.
-    /// Mutation checked: as (1), `ask_focus` keeping the first request --
-    /// `ChangeEnded` survives.
-    #[test]
-    fn trace_a_change_end_then_a_leaving_in_one_update_keeps_row_if_on_left() {
-        let abc = ["a", "b", "c"];
-        let mut m = model(&abc, Some("a"));
-        open_page(&mut m, "c");
-        m.act(IdentityIntent::MakeDefault(key("c")), false);
-        m.act(IdentityIntent::ClosePage, false);
-
-        m.held_changed(without(&abc, Some("c"), "b")).unwrap();
-        m.default_ended(&key("c"), DefaultEnding::Done);
-        assert!(
-            matches!(focus(&m), Some(IdentityFocus::ChangeEnded { .. })),
-            "control"
-        );
-        m.left(&key("b"));
-        assert_eq!(focus(&m), Some(IdentityFocus::RowIfOnLeft));
-        assert_eq!(m.focus_row(), Some(&key("c")));
-        assert_eq!(said(&m), Some((UiText::ConfirmDefaultSet, Some(name("c")))));
-        assert!(m.change_undo().is_some(), "the Undo stays");
-
-        // The same order with c's page still shown over the list: the
-        // list counts as shown (`identities_open`), so the leaving of b
-        // asks `RowIfOnLeft` here too, replacing the end's request on the
-        // page whose overflow the end changed.
-        let mut m = model(&abc, Some("a"));
-        open_page(&mut m, "c");
-        m.act(IdentityIntent::MakeDefault(key("c")), false);
-        m.held_changed(without(&abc, Some("c"), "b")).unwrap();
-        m.default_ended(&key("c"), DefaultEnding::Done);
-        assert!(
-            matches!(focus(&m), Some(IdentityFocus::ChangeEnded { .. })),
-            "control"
-        );
-        m.left(&key("b"));
-        assert_eq!(m.identity_page().map(|p| p.key), Some(key("c")));
-        assert_eq!(focus(&m), Some(IdentityFocus::RowIfOnLeft));
-    }
-
-    /// TRACE (risk B (3), risk A's shape at the model). Make default of b
-    /// runs from b's page; b leaves by the rule (the held list without b,
-    /// the default a, then `left(b)`): the page closes to Your
-    /// identities, focus asked for the row after. Then
-    /// `default_ended(b, Done)`: the running change survived the leaving,
-    /// so the end shows `ConfirmDefaultSet` naming b -- an identity no
-    /// longer held -- with an Undo whose page is b, `ChangeEnded`
-    /// replacing the row's request. That Undo pressed asks the default
-    /// back to a, its focus the overflow button of b's page, which is not
-    /// drawn; its end shows nothing. Records current behaviour for review
-    /// risk tracing. Mutation checked: `held_changed` dropping a running
-    /// change whose page's identity is gone -- `default_ended` does
-    /// nothing and no snackbar names b.
-    #[test]
-    fn trace_a_make_default_ending_after_its_identity_left() {
-        let abc = ["a", "b", "c"];
-        let mut m = model(&abc, Some("a"));
-        open_page(&mut m, "b");
-        assert_eq!(
-            m.act(IdentityIntent::MakeDefault(key("b")), false),
-            FrontOutcome::SettingDefault(key("b"))
-        );
-        // Separate updates: the list, then the end.
-        m.held_changed(without(&abc, Some("a"), "b")).unwrap();
-        m.left(&key("b"));
-        assert_eq!(focus(&m), Some(IdentityFocus::Row), "as removed: F22");
-        assert!(m.identities_open() && m.identity_page().is_none());
-        assert_eq!(m.focus_row(), Some(&key("c")));
-
-        m.default_ended(&key("b"), DefaultEnding::Done);
-        assert_eq!(
-            said(&m),
-            Some((UiText::ConfirmDefaultSet, Some(name("b")))),
-            "the snackbar names the identity that left"
-        );
-        assert!(m.change_undo().is_some(), "an Undo is offered");
-        assert_eq!(
-            focus(&m),
-            Some(IdentityFocus::ChangeEnded {
-                button_left: false,
-                undo: true
-            })
-        );
-        assert_eq!(m.changed_page(), Some(&key("b")));
-
-        let id = m.change_snackbar().map(|(id, _)| id).unwrap();
-        assert_eq!(
-            m.act(IdentityIntent::UndoChange(id), false),
-            FrontOutcome::SettingDefault(key("a")),
-            "the Undo asks a, which is the default already"
-        );
-        assert_eq!(focus(&m), Some(IdentityFocus::OverflowButton));
-        // `undo_change` sets the changed page to the Undo's page: b's.
-        assert_eq!(m.changed_page(), Some(&key("b")), "of a page not drawn");
-        assert_eq!(m.identity_page(), None, "no page is shown");
-        m.held_changed(without(&abc, Some("a"), "b")).unwrap();
-        m.default_ended(&key("a"), DefaultEnding::Done);
-        assert_eq!(said(&m), None, "an Undo done shows nothing");
-        assert!(matches!(
-            focus(&m),
-            Some(IdentityFocus::ChangeEnded { undo: false, .. })
-        ));
-
-        // One update in the roster's one-turn order: the held list, then
-        // the end, the stale facts, the leaving. The snackbar naming b
-        // and its Undo stay; the leaving's `Row` is the request left.
-        let mut m = model(&abc, Some("a"));
-        open_page(&mut m, "b");
-        m.act(IdentityIntent::MakeDefault(key("b")), false);
-        m.held_changed(without(&abc, None, "b")).unwrap();
-        m.default_ended(&key("b"), DefaultEnding::Done);
-        let _ = m.profile_told(facts(&["a", "c"], &[], Some("b")));
-        m.left(&key("b"));
-        assert_eq!(said(&m), Some((UiText::ConfirmDefaultSet, Some(name("b")))));
-        assert!(m.change_undo().is_some(), "its Undo stays");
-        assert_eq!(focus(&m), Some(IdentityFocus::Row));
-    }
-
-    /// TRACE (risk B (3), Turn on). b off, its Turn on run from its page;
-    /// b leaves by the rule, then `enabled_ended(b, true, Done)`: the end
-    /// shows `ConfirmIdentityOn` naming b, which is no longer held, with
-    /// no Undo, and `ChangeEnded` replaces the leaving's `Row`. Records
-    /// current behaviour for review risk tracing. Mutation checked: as
-    /// the Make default trace's -- the end does nothing.
-    #[test]
-    fn trace_a_turn_on_ending_after_its_identity_left() {
-        let abc = ["a", "b", "c"];
-        let mut m = model(&abc, Some("a"));
-        m.profile_told(facts(&abc, &["b"], Some("a"))).unwrap();
-        open_page(&mut m, "b");
-        assert_eq!(
-            m.act(IdentityIntent::TurnOn(key("b")), false),
-            FrontOutcome::SettingEnabled {
-                key: key("b"),
-                on: true
+        for page_shown in [false, true] {
+            for end_first in [false, true] {
+                let how = format!("page shown {page_shown}, end first {end_first}");
+                let mut m = model(&abc, Some("a"));
+                open_page(&mut m, "c");
+                assert_eq!(
+                    m.act(IdentityIntent::MakeDefault(key("c")), false),
+                    FrontOutcome::SettingDefault(key("c"))
+                );
+                if !page_shown {
+                    m.act(IdentityIntent::ClosePage, false);
+                }
+                let marked = m.row_left();
+                m.held_changed(without(&abc, Some("c"), "b")).unwrap();
+                if end_first {
+                    m.default_ended(&key("c"), DefaultEnding::Done);
+                    m.left(&key("b"));
+                } else {
+                    m.left(&key("b"));
+                    m.default_ended(&key("c"), DefaultEnding::Done);
+                }
+                assert!(
+                    matches!(
+                        focus(&m),
+                        Some(IdentityFocus::ChangeEnded { undo: true, .. })
+                    ),
+                    "{how}: the end's request: {:?}",
+                    focus(&m)
+                );
+                assert!(m.row_left() > marked, "{how}: the leaving's mark");
+                assert_eq!(m.focus_from(), Some(&key("b")), "{how}");
+                assert_eq!(m.focus_row(), Some(&key("c")), "{how}");
+                assert_eq!(
+                    m.identity_page().map(|p| p.key),
+                    page_shown.then(|| key("c")),
+                    "{how}"
+                );
+                assert_eq!(
+                    said(&m),
+                    Some((UiText::ConfirmDefaultSet, Some(name("c")))),
+                    "{how}"
+                );
+                assert!(m.change_undo().is_some(), "{how}: with its Undo");
             }
-        );
-        m.held_changed(without(&abc, Some("a"), "b")).unwrap();
-        m.left(&key("b"));
-        assert_eq!(focus(&m), Some(IdentityFocus::Row));
-        m.enabled_ended(&key("b"), true, DefaultEnding::Done);
-        assert_eq!(
-            said(&m),
-            Some((UiText::ConfirmIdentityOn, Some(name("b")))),
-            "the snackbar names the identity that left"
-        );
-        assert_eq!(m.change_undo(), None);
-        assert_eq!(
-            focus(&m),
-            Some(IdentityFocus::ChangeEnded {
-                button_left: false,
-                undo: false
-            })
-        );
+        }
     }
 }
