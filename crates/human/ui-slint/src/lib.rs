@@ -29,7 +29,7 @@ use interweave_human_ui_model::{
     Announce, Avatar, AvatarHue, ConversationKey, ConversationSummary, Direction, ErrorClass,
     FocusTarget, HeldIdentity, HostText, IdentityKey, Intent, ItemKey, ItemStatus, LabelKey,
     MessageItem, OutcomeFrom, Reply, Retention, RowAction, RuntimeHost, SessionNotice, Snackbar,
-    StartBusy, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
+    StartBusy, TitleShows, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
     UnlockLineKind, announced_change, attention_class, fill, next_age_change, placeholder_en,
     short_peer, waiting_text,
 };
@@ -3970,6 +3970,8 @@ impl View {
                 ConversationRow {
                     handle: self.conversation_handles.of(&summary.key),
                     title: summary.drawn_title.as_str().into(),
+                    title_drawn: row_title(summary).into(),
+                    title_strong: title_strong(summary.title_shows),
                     description: description.into(),
                     selected: self.shown.as_ref() == Some(&summary.key),
                     hide: swipe::kind(hide.then_some(RowAction::Hide)),
@@ -5930,6 +5932,35 @@ fn preview_strong(summary: &ConversationSummary, preview: &str) -> generated::Fi
     } else {
         generated::FirstStrong::None
     }
+}
+
+/// The side a Chats row's title stands at (the look's section 7, a Chats
+/// row's title): a machine string's at the left, as a left-to-right one;
+/// a contact's name's at its own first strong character's, with or
+/// without its mark, never the drawn title's, whose name is isolated.
+const fn title_strong(shows: TitleShows) -> generated::FirstStrong {
+    match shows {
+        TitleShows::Machine => generated::FirstStrong::Ltr,
+        TitleShows::Name(strong) => strong_named(strong),
+    }
+}
+
+/// A Chats row's title as the row draws it: a title holding a contact's
+/// name led by a direction mark of the name's direction, RLM or LRM, so
+/// the paragraph -- the order of the name and its mark, and the side the
+/// ellipsis of a cut title stands at -- runs as the name does. The toolkit
+/// gives a text no base direction: a paragraph takes its first strong
+/// character outside an isolate, and the name is inside one
+/// ([`ConversationSummary::drawn_title`]). Drawn only: the row's label,
+/// and every other place the title is shown, take the title without it
+/// (tests/rtl_body.rs `a_rows_label_and_an_author_line_say_no_direction_mark`).
+fn row_title(summary: &ConversationSummary) -> String {
+    let mark = match summary.title_shows {
+        TitleShows::Name(Some(Strong::Rtl)) => "\u{200f}",
+        TitleShows::Name(Some(Strong::Ltr)) => "\u{200e}",
+        TitleShows::Name(None) | TitleShows::Machine => "",
+    };
+    format!("{mark}{}", summary.drawn_title)
 }
 
 /// `direction::first_strong` as the views name it.
