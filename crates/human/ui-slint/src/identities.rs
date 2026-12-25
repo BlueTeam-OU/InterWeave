@@ -1070,7 +1070,8 @@ impl IdentityViews {
         }
         // The leaving's own mark, in the same render as the request: each
         // moves focus only from a place the other does not act on, so
-        // where the request placed nothing the row's is taken.
+        // where the request placed nothing the row's is taken
+        // (a_leaving_and_a_change_end_in_one_render_each_move_their_focus).
         if let Some(mark) = ids.row_left()
             && self.row_left_seen.is_none_or(|seen| mark > seen)
         {

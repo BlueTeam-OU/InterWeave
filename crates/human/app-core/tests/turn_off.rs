@@ -501,7 +501,8 @@ async fn an_identity_turned_on_again_joins_its_rows_and_the_configurations() {
 /// leased (not held), and the read back the end owes follows in the same
 /// turn. b listed again, on, is held again and leased. Turn off cannot
 /// meet this: `set_enabled` allows it on the first identity alone, which
-/// is never un-held. Mutation: `enabled_made` not telling the facts
+/// is never un-held (`cleaning.rs`
+/// `the_first_identity_is_never_unheld`). Mutation: `enabled_made` not telling the facts
 /// again -- the batch at the end lacks its first `Profile`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_on_of_an_identity_unheld_while_it_ran_ends_and_holds_nothing() {
