@@ -1225,6 +1225,36 @@ mod tests {
         assert_eq!(m.focus_request(), asked, "nor asked");
     }
 
+    /// Cards §5.2, "When a snackbar goes while its Undo has focus", for
+    /// Switch back: a change's end whose snackbar takes the switch's place
+    /// -- Make default chosen on `c`'s page, the person back on Chats and
+    /// a switch made while it runs -- says the switch's snackbar went.
+    /// Mutation: `show_change` closing it without the mark.
+    #[test]
+    fn a_changes_end_in_the_switch_snackbars_place_says_it_went() {
+        let abc = ["a", "b", "c"];
+        let mut m = model(&abc, Some("a"));
+        open_page(&mut m, "c");
+        assert_eq!(
+            m.act(IdentityIntent::MakeDefault(key("c")), false),
+            FrontOutcome::SettingDefault(key("c"))
+        );
+        m.act(IdentityIntent::ClosePage, false);
+        m.act(IdentityIntent::CloseIdentities, false);
+        m.act(IdentityIntent::OpenSwitcher, false);
+        assert!(matches!(
+            m.act(IdentityIntent::Choose(key("b")), false),
+            FrontOutcome::Switched(_)
+        ));
+        assert!(m.switch_snackbar().is_some(), "control: up");
+        assert_eq!(m.switch_went(), None, "control: no going yet");
+        m.held_changed(holding(&abc, Some("c"))).unwrap();
+        m.default_ended(&key("c"), DefaultEnding::Done);
+        assert!(m.change_snackbar().is_some(), "control: the end's");
+        assert_eq!(m.switch_snackbar(), None, "in its place");
+        assert!(m.switch_went().is_some(), "a going");
+    }
+
     /// Cards §5.2, "When a snackbar goes while its Undo has focus": a Make
     /// default's Undo withdrawn by a held list -- the previous default, in
     /// front, removed outside the app, whose leaving's snackbar then shows
