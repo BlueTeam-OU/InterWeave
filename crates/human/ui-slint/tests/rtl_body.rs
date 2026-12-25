@@ -1850,15 +1850,20 @@ fn marked_title(size: (u32, u32), rtl: bool, name: &'static str) -> Title {
     marked.title_of(&direct(M), "marked")
 }
 
-/// Item 27: `name`'s row has its title at `want` alone and with its mark
-/// beside it, and the name drawn where it was alone, the mark on its far
-/// side: the columns of the name alone are drawn the same in the marked
-/// title, and the marked title's other ink lies past them away from
-/// `want`.
-fn mark_cases(name: &'static str, want: Side) {
+/// Item 27: `name`'s row has its title at `want(rtl)` alone and with its
+/// mark beside it, the mark at the name's `mark` side. Where the mark
+/// stands away from the title's side the name keeps its place in the box,
+/// and its columns are drawn the same in the marked title. Where the mark
+/// stands on the title's side the name moves by the mark's width, a
+/// fraction of a pixel, and is shaded differently (seen right to left with
+/// "2026": the same stroke at 206 alone and 228 marked), so it is found by
+/// its ink: the name's per-column ink matches the marked line's end away
+/// from `mark` better than the end at `mark`.
+fn mark_cases(name: &'static str, want: fn(bool) -> Side, mark: Side) {
     for size in [PHONE, WIDE] {
         for rtl in [false, true] {
             let what = format!("{name:?} {}x{} rtl={rtl}", size.0, size.1);
+            let want = want(rtl);
             let (alone, marked) = mark_case(size, rtl, name);
             assert_eq!(marked.side(&what), want, "{what}: with its mark");
             assert_eq!(alone.side(&what), want, "{what}: alone");
@@ -1872,30 +1877,80 @@ fn mark_cases(name: &'static str, want: Side) {
             }
             let (a0, a1) = alone.line(&what);
             let (m0, m1) = marked.line(&what);
-            // The name's columns, read from each box's own left.
-            let shift = |x: usize, t: &Title| x - t.b.left.ceil() as usize;
-            for x in a0..a1 {
-                let at = marked.b.left.ceil() as usize + shift(x, &alone);
-                assert_eq!(
-                    alone.column(x),
-                    marked.column(at),
-                    "{what}: the name is drawn where it stood alone (column {})",
-                    shift(x, &alone)
+            let width = a1 - a0 + 1;
+            assert!(
+                m1 - m0 + 1 > width + 8,
+                "{what}: the mark beside the name ({a0}..{a1} alone, {m0}..{m1} marked)"
+            );
+            if mark == want {
+                let name_ink = alone.ink_profile(a0, width);
+                let (near, far) = match mark {
+                    Side::Right => (m0, m1 + 1 - width),
+                    Side::Left => (m1 + 1 - width, m0),
+                };
+                let (name_end, mark_end) = (
+                    marked.profile_distance(&name_ink, near),
+                    marked.profile_distance(&name_ink, far),
                 );
-            }
-            match want {
-                Side::Left => assert!(
-                    shift(m1, &marked) > shift(a1, &alone) + 8
-                        && shift(m0, &marked) == shift(a0, &alone),
-                    "{what}: the mark at the name's right ({a0}..{a1} alone, {m0}..{m1} marked)"
-                ),
-                Side::Right => assert!(
-                    shift(m0, &marked) + 8 < shift(a0, &alone)
-                        && shift(m1, &marked) == shift(a1, &alone),
-                    "{what}: the mark at the name's left ({a0}..{a1} alone, {m0}..{m1} marked)"
-                ),
+                let total: i64 = name_ink.iter().sum();
+                assert!(
+                    name_end < mark_end && name_end * 2 < total,
+                    "{what}: the name at the marked line's end away from its mark \
+                     (ink distance {name_end} there, {mark_end} at the mark's end, \
+                     the name's ink {total})"
+                );
+            } else {
+                // The name's columns, read from each box's own left.
+                let shift = |x: usize, t: &Title| x - t.b.left.ceil() as usize;
+                let kept = match want {
+                    Side::Left => shift(m0, &marked) == shift(a0, &alone),
+                    Side::Right => shift(m1, &marked) == shift(a1, &alone),
+                };
+                assert!(
+                    kept,
+                    "{what}: the name where it stood alone ({a0}..{a1} alone, {m0}..{m1} marked)"
+                );
+                for x in a0..=a1 {
+                    let at = marked.b.left.ceil() as usize + shift(x, &alone);
+                    assert_eq!(
+                        alone.column(x),
+                        marked.column(at),
+                        "{what}: the name is drawn as it was alone (column {})",
+                        x - a0
+                    );
+                }
             }
         }
+    }
+}
+
+impl Title {
+    /// The ink of `width` columns from `x`: each column's darkness summed.
+    fn ink_profile(&self, x: usize, width: usize) -> Vec<i64> {
+        (x..x + width)
+            .map(|c| {
+                self.column(c)
+                    .iter()
+                    .map(|&(r, g, b, _)| 765 - i64::from(r) - i64::from(g) - i64::from(b))
+                    .sum()
+            })
+            .collect()
+    }
+
+    /// How far `profile` is from this title's ink from `x`, at the best of
+    /// one column either way (a name moved by a fraction of a pixel).
+    fn profile_distance(&self, profile: &[i64], x: usize) -> i64 {
+        [x.saturating_sub(1), x, x + 1]
+            .into_iter()
+            .map(|from| {
+                self.ink_profile(from, profile.len())
+                    .iter()
+                    .zip(profile)
+                    .map(|(a, b)| (a - b).abs())
+                    .sum::<i64>()
+            })
+            .min()
+            .expect("three offsets")
     }
 }
 
@@ -1905,7 +1960,23 @@ fn mark_cases(name: &'static str, want: Side) {
 /// aligned by the window's start edge fails it right to left.
 #[test]
 fn a_latin_names_title_and_its_mark_stand_at_the_left() {
-    mark_cases("Ada", Side::Left);
+    mark_cases("Ada", |_| Side::Left, Side::Right);
+}
+
+/// Item 27: a name with no strong character ("2026"), alone and with its
+/// mark, at the start edge -- the left left to right, the right right to
+/// left -- the mark at the name's right in both directions, and the same
+/// side before and after the mark appears. Mutations: the title of a name
+/// with no strong character held at the left (`TitleShows::Name(None)`
+/// as `FirstStrong::Ltr` in `title_strong`) fails it right to left at the
+/// marked title; the name led by an RLM in `row_title` fails it at the
+/// mark's side. The title's side decided by the drawn title's first
+/// strong character does not: the drawn title isolates the mark's short
+/// `PeerId` as well as the name, so it holds no strong character outside
+/// an isolate and the side is the start edge's either way.
+#[test]
+fn a_no_strong_names_title_and_its_mark_stand_at_the_start_edge() {
+    mark_cases("2026", start, Side::Right);
 }
 
 /// Item 27: a Hebrew name, alone and with its mark, at the right in both
@@ -1917,7 +1988,7 @@ fn a_latin_names_title_and_its_mark_stand_at_the_left() {
 #[test]
 #[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
 fn a_hebrew_names_title_and_its_mark_stand_at_the_right() {
-    mark_cases(HEBREW_NAME, Side::Right);
+    mark_cases(HEBREW_NAME, |_| Side::Right, Side::Left);
 }
 
 /// Which ends of a title's line are an ellipsis: from that end inward,
