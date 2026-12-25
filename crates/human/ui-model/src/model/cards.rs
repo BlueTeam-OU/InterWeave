@@ -3632,7 +3632,8 @@ mod tests {
     /// character has none. The summaries the list draws carry the same.
     /// Mutations: `title_shows` taking `first_strong` of the drawn title
     /// (its name isolated, so `Ltr` from the mark or `None` alone) fails
-    /// it at the Hebrew name; `Machine` for every title fails it at "Ada".
+    /// it at "Ada" alone, `Name(None)`; `Machine` for every title fails it
+    /// at "Ada" alone too.
     #[test]
     fn a_titles_kind_is_its_names_with_or_without_its_mark() {
         use crate::TitleShows;

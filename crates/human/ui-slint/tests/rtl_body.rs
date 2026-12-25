@@ -83,14 +83,37 @@
 //! at "Ada" right to left; the conversation pane without its hidden
 //! minimum guard -- fails
 //! `a_phones_list_under_the_keyboard_is_not_stretched_by_the_hidden_pane`,
-//! the list ending at 338 for a room to 300.
+//! the list ending at 338 for a room to 300. Row titles and the rest: the
+//! row title aligned `root.rtl ? right : left` -- fails
+//! `machine_and_latin_titles_stand_at_the_left_in_both_directions` right
+//! to left at "Ada", the short `PeerId` and "#x", and
+//! `a_latin_names_title_and_its_mark_stand_at_the_left`; the title's side
+//! taken from `first_strong(&summary.drawn_title)` -- fails
+//! `a_hebrew_names_title_and_its_mark_stand_at_the_right` at "with its
+//! mark"; the row drawn without its direction mark -- fails that test at
+//! the name's columns and `a_cut_hebrew_titles_ellipsis_stands_at_its_left`
+//! (the ellipsis then at the right); the author line given
+//! `item.text-alignment` -- fails
+//! `a_channel_bubbles_author_line_stands_at_the_left` right to left; the
+//! row labelled by `row.title-drawn` -- fails
+//! `a_rows_label_and_an_author_line_say_no_direction_mark` at the Chats
+//! list; the reply line given `Bidi.side(row.body-strong, root.rtl)` --
+//! fails both reply tests; the card row's photo drawn first in both
+//! directions -- fails both own card row photo tests right to left; the
+//! address field aligned by the window's start edge -- fails
+//! `a_just_opened_fields_caret_stands_at_its_edge` and
+//! `a_peer_id_pasted_into_an_empty_address_field_stands_at_the_left`
+//! right to left.
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
 //! fonts; a Peers page address, which no element names for a test (its
 //! rows' lines are `accessible-role: none`); emoji alone, which a host's
 //! fonts may not draw (item 27 leaves it to the phone run); the order of
 //! characters in a paragraph with no strong character, which the phone
-//! run checks.
+//! run checks; the order of a pasted `PeerId`'s characters, which hold no
+//! right-to-left letter; where a short `PeerId` and a route stand within
+//! a row's title, which a route's length always cuts at these widths (its
+//! ellipsis is read at its right instead).
 
 #![cfg(feature = "desktop")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
