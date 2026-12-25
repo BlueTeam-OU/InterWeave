@@ -1775,7 +1775,7 @@ fn machine_titles_case(size: (u32, u32), rtl: bool) -> Vec<(String, Side)> {
             // title at these widths, so that title is cut, and it runs left
             // to right from the left when its ellipsis stands at its right
             // (its own short `PeerId`'s "…" is at its left).
-            let side = if (2..4).contains(&i) {
+            let stands = if (2..4).contains(&i) {
                 drawn.assert_cut(&what);
                 let (_, at_right) = ellipsis_ends(&drawn, &what);
                 assert!(at_right, "{what}: cut at its right");
@@ -1783,7 +1783,7 @@ fn machine_titles_case(size: (u32, u32), rtl: bool) -> Vec<(String, Side)> {
             } else {
                 drawn.side(&what)
             };
-            (title, side)
+            (title, stands)
         })
         .collect()
 }
@@ -2017,13 +2017,13 @@ fn author_case(size: (u32, u32), rtl: bool, body: &'static str) -> (Side, f32, f
     assert_eq!(authors.len(), 1, "{what}: one author line");
     let ink = screen.drawn();
     let author = Edges::of(&authors[0]);
-    let side = side_of(&ink, author, &what);
+    let stands = side_of(&ink, author, &what);
     let width = |b: Edges| {
         let lines = ink.lines(b);
         lines.iter().map(|l| l.last - l.first).fold(0.0, f32::max)
     };
     let body = Edges::of(&screen.one(body, &what));
-    (side, width(author), width(body))
+    (stands, width(author), width(body))
 }
 
 /// Item 27: a channel's received bubble's author line, a short `PeerId`,

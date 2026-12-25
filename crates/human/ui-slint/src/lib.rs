@@ -5953,7 +5953,7 @@ const fn title_strong(shows: TitleShows) -> generated::FirstStrong {
 /// character outside an isolate, and the name is inside one
 /// ([`ConversationSummary::drawn_title`]). Drawn only: the row's label,
 /// and every other place the title is shown, take the title without it
-/// (tests/rtl_body.rs `a_rows_label_and_an_author_line_say_no_direction_mark`).
+/// (`tests/rtl_body.rs` `a_rows_label_and_an_author_line_say_no_direction_mark`).
 fn row_title(summary: &ConversationSummary) -> String {
     let mark = match summary.title_shows {
         TitleShows::Name(Some(Strong::Rtl)) => "\u{200f}",
