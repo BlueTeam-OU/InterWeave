@@ -285,7 +285,9 @@ configured channel with no stored join again stands after every row
 that has a time, ordered by ChannelId. The client has no record of the
 time of a post it no longer holds (RETENTION.md: a post read and not
 kept leaves the store; STATE.md leaves the place of a configured
-channel without a post to this design), so a restart cannot give the
+channel before a post to this design, and this design gives the same
+place to such a channel once the client holds none of its posts), so
+a restart cannot give the
 channel back the place that the post gave it. To give the channel the
 time of such a post after a restart, the client would need a stored
 time that STATE.md does not have. Whether to add one is
@@ -729,7 +731,9 @@ last bullet's.
   their way to Try again, never more than 2 minutes: the swipe note
   §6), on a swipe away, when another snackbar replaces it (the
   refusal of a Cancel because too many Cancels are waiting does not
-  replace it: that refusal is only announced, the swipe note §8), when
+  replace it: that refusal is only announced, the swipe note §8; nor
+  does the success of a Cancel issued before the Leave failed: that
+  success is only announced, the swipe note §6), when
   the conversation is no longer shown (it is closed, or another page
   opens over it: the swipe note's "leaving the conversation"), and when
   the app goes to the background or is killed. Once it closes, Try again
