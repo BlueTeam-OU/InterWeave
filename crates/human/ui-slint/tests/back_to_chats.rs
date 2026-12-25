@@ -172,6 +172,10 @@ fn turn(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                 ViewEvent::Intent(Intent::Hide(item)) => model.hide(item),
                 ViewEvent::Intent(Intent::HideConversation(key)) => model.hide_conversation(&key),
                 ViewEvent::Intent(Intent::MarkRead(row)) => model.read(row),
+                // The share sheet's opening and leaving, as model_side
+                // applies them.
+                ViewEvent::Intent(Intent::ShareSheetOpened(key)) => model.share_sheet_opened(&key),
+                ViewEvent::Intent(Intent::ShareSheetLeft) => model.share_sheet_left(),
                 ViewEvent::Intent(intent) => out.push(intent),
                 ViewEvent::Undo(id) => out.extend(model.undo(id)),
                 ViewEvent::SnackbarClosed(id) => model.snackbar_closed(id),
@@ -1417,6 +1421,282 @@ fn a_front_notification_behind_a_page_and_the_identity_page_focuses_the_heading(
     focus_try_again(&view);
     view.show_front_chats();
     view.show_identity(None);
+    let _ = turn(&mut view, &mut model);
+    assert_on_heading(&view);
+}
+
+// --- a notification of the identity in front: item 1's row --------------
+//
+// contact-cards §5.7.5 and its item-1 row "a notification of the identity
+// in front opened": the row's keyboard runs, at the view.
+
+/// The identity in front, with a key: named, the share sheet offers Edit
+/// your card; not, "No name yet" and Add your name in its place.
+fn front_identity(named: bool) -> interweave_human_ui_model::IdentityView {
+    let name = if named {
+        "Ada".to_owned()
+    } else {
+        human().as_str().to_owned()
+    };
+    interweave_human_ui_model::IdentityView {
+        endpoint: human(),
+        name: name.clone(),
+        given: name,
+        surname: None,
+        has_photo: false,
+        photo: None,
+        key: interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+        peer: Some(peer()),
+        person_saved: named,
+    }
+}
+
+/// Press the control labelled `label`, the first the window draws.
+fn press(view: &View, label: &str) {
+    let found = labelled(view, label);
+    assert!(!found.is_empty(), "a control labelled {label:?}");
+    found[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+}
+
+/// Tab until focus is on `id` itself.
+fn tab_until(view: &View, id: &str) {
+    for _ in 0..80 {
+        if focus_id(view) == id {
+            return;
+        }
+        key(view, Key::Tab);
+    }
+    panic!("Tab never reached {id}");
+}
+
+/// `key`'s conversation shown, its share sheet up from the overflow.
+fn sheet_over(view: &mut View, model: &mut UiModel, key: &ConversationKey) {
+    view.set_window_focused(true);
+    view.select(key.clone());
+    let _ = turn(view, model);
+    press(view, text(UiText::MoreOptions));
+    let share: Vec<ElementHandle> = labelled(view, text(UiText::ShareCard))
+        .into_iter()
+        .filter(|e| e.type_name().as_deref() == Some("MenuItem"))
+        .collect();
+    assert_eq!(share.len(), 1, "the overflow's Share a card");
+    share[0].invoke_accessible_default_action();
+    let _ = turn(view, model);
+    assert!(view.window().get_share_open(), "control: the sheet is up");
+}
+
+/// The sheet's control labelled `label` pressed, opening the editor in
+/// the sheet's place; nothing changed in it.
+fn editor_from_the_sheet(view: &mut View, model: &mut UiModel, label: UiText) {
+    press(view, text(label));
+    let _ = turn(view, model);
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "control: the editor"
+    );
+    assert!(
+        !view.window().get_share_open(),
+        "control: in the sheet's place"
+    );
+}
+
+/// Run 1: narrow, from a conversation with focus on its header title:
+/// Chats shows, focus on that conversation's row. Mutation (as run): the
+/// narrow notification recording no conversation left in
+/// `take_chats_asked` -- focus is not on the row.
+#[test]
+fn a_front_notification_from_the_header_title_focuses_the_conversations_row() {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    let key = direct(&peers[2]);
+    view.render(&model);
+    open(&mut view, &mut model, &key);
+    tab_until(&view, "header-title");
+    view.show_front_chats();
+    let _ = turn(&mut view, &mut model);
+    assert_list_shown(&view);
+    assert_on_row(&view, &model, &key);
+}
+
+/// Run 2: narrow, from Contacts opened from the menu: Chats shows, focus
+/// on its title -- a page opened from the menu, "anywhere else".
+/// Mutation (as run): no focus asked when the notification closes a
+/// page -- focus stays on the Contacts title that went.
+#[test]
+fn a_front_notification_over_contacts_from_the_menu_focuses_chats_title() {
+    let mut view = narrow();
+    let (mut model, _peers) = chats(5);
+    view.set_window_focused(true);
+    let _ = turn(&mut view, &mut model);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::ContactsTitle));
+    let _ = turn(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "control: Contacts"
+    );
+    view.show_front_chats();
+    let _ = turn(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert_list_shown(&view);
+    assert_on_heading(&view);
+}
+
+/// Run 3: wide, a conversation in the second pane, focus on its composer:
+/// the conversation stays shown, focus stays on the composer. Mutation
+/// (as run): `front_keeps_conversation` false for a conversation -- the
+/// notification takes Chats beside the list.
+#[test]
+fn a_front_notification_beside_the_list_leaves_focus_on_the_composer() {
+    let mut view = view_of(RuntimeHost::Daemon, 1000.0);
+    let (mut model, peers) = chats(5);
+    let key = direct(&peers[2]);
+    view.set_window_focused(true);
+    view.render(&model);
+    view.select(key);
+    let _ = turn(&mut view, &mut model);
+    let title = view.window().get_header_title().to_string();
+    tab_until(&view, "composer");
+    view.show_front_chats();
+    let _ = turn(&mut view, &mut model);
+    assert!(!view.window().get_narrow(), "control: wide");
+    assert_eq!(view.window().get_header_title().as_str(), title, "stays");
+    assert_eq!(focus_id(&view), "composer");
+}
+
+/// The general rule's narrow case with the sheet itself up: the sheet
+/// closes with its conversation, focus on that conversation's row.
+/// Mutation (as run): the narrow notification recording no conversation
+/// left -- focus is not on the row.
+#[test]
+fn a_front_notification_over_the_share_sheet_in_a_narrow_window_focuses_the_row() {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    model.identity_shown(front_identity(true));
+    let key = direct(&peers[2]);
+    view.render(&model);
+    sheet_over(&mut view, &mut model, &key);
+    view.show_front_chats();
+    let _ = turn(&mut view, &mut model);
+    assert!(!view.window().get_share_open(), "closed with it");
+    assert_list_shown(&view);
+    assert_on_row(&view, &model, &key);
+}
+
+/// Run 4: narrow, the share sheet over a direct conversation and the
+/// editor opened by its Edit your card, nothing changed: Chats shows,
+/// focus on that conversation's row -- the page over the conversation
+/// closed with it. Mutation (as run): `card_page_over_shown` dropped
+/// from the conversation left -- focus stays on the editor's title that
+/// went.
+#[test]
+fn a_front_notification_over_the_editor_from_the_sheet_in_a_narrow_window_focuses_the_row() {
+    let mut view = narrow();
+    let (mut model, peers) = chats(5);
+    model.identity_shown(front_identity(true));
+    let key = direct(&peers[2]);
+    view.render(&model);
+    sheet_over(&mut view, &mut model, &key);
+    editor_from_the_sheet(&mut view, &mut model, UiText::EditCard);
+    view.show_front_chats();
+    let _ = turn(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert!(!view.window().get_share_open(), "the sheet went with it");
+    assert_list_shown(&view);
+    assert_on_row(&view, &model, &key);
+}
+
+/// Runs 5 and 6: wide, the editor opened from a sheet by Edit your card,
+/// or by Add your name on a sheet whose card has no name, nothing
+/// changed: the editor closes, the sheet shows again over its
+/// conversation, focus on the control that opened the page, as after
+/// Back from it. Mutations (as run): `front_keeps_conversation` false
+/// for a card page -- the sheet stays closed; the page closed onward
+/// (`CloseOnward`, forgetting the way back) -- the same.
+#[test]
+fn a_front_notification_over_the_editor_from_a_beside_sheet_returns_to_the_sheet() {
+    for (named, opener, id) in [
+        (true, UiText::EditCard, "share-edit"),
+        (false, UiText::CreateCard, "share-create"),
+    ] {
+        let mut view = view_of(RuntimeHost::Daemon, 1000.0);
+        let (mut model, peers) = chats(5);
+        model.identity_shown(front_identity(named));
+        let key = direct(&peers[2]);
+        view.render(&model);
+        sheet_over(&mut view, &mut model, &key);
+        let title = view.window().get_header_title().to_string();
+        editor_from_the_sheet(&mut view, &mut model, opener);
+        view.show_front_chats();
+        let _ = turn(&mut view, &mut model);
+        assert_eq!(
+            view.window().get_cards_page(),
+            interweave_human_ui_slint::CardsPage::None,
+            "{id}: the editor closed"
+        );
+        assert!(view.window().get_share_open(), "{id}: the sheet again");
+        assert_eq!(
+            view.window().get_header_title().as_str(),
+            title,
+            "{id}: over its conversation"
+        );
+        assert_eq!(focus_id(&view), id, "{id}: its opener");
+    }
+}
+
+/// Runs 5's case with the identity page raised over the editor and the
+/// notification queued behind it: the editor still goes back to its
+/// sheet, focus on Edit your card, whatever the identity page's close
+/// asked first. Mutation (as run): the notification taking a beside
+/// sheet's card page onward (`CloseOnward`) -- the sheet stays closed.
+#[test]
+fn a_front_notification_behind_the_identity_page_over_a_beside_sheets_editor_returns_to_the_sheet()
+{
+    let mut view = view_of(RuntimeHost::Daemon, 1000.0);
+    let (mut model, peers) = chats(5);
+    model.identity_shown(front_identity(true));
+    let key = direct(&peers[2]);
+    view.render(&model);
+    sheet_over(&mut view, &mut model, &key);
+    editor_from_the_sheet(&mut view, &mut model, UiText::EditCard);
+    view.show_identity(Some(recovery_page()));
+    settle();
+    focus_try_again(&view);
+    view.show_front_chats();
+    view.show_identity(None);
+    let _ = turn(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "the sheet again");
+    assert_eq!(focus_id(&view), "share-edit");
+}
+
+/// "Anywhere else": wide, Trust opened from the menu while a conversation
+/// showed beside the list: the page closes, focus on Chats' title.
+/// Mutation (as run): no focus asked when the notification closes a
+/// page -- focus stays on the menu item that went.
+#[test]
+fn a_front_notification_over_trust_beside_the_list_focuses_chats_title() {
+    let mut view = view_of(RuntimeHost::Daemon, 1000.0);
+    let (mut model, peers) = chats(5);
+    let key = direct(&peers[2]);
+    view.set_window_focused(true);
+    view.render(&model);
+    view.select(key);
+    let _ = turn(&mut view, &mut model);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::TrustHeading));
+    let _ = turn(&mut view, &mut model);
+    view.show_front_chats();
     let _ = turn(&mut view, &mut model);
     assert_on_heading(&view);
 }

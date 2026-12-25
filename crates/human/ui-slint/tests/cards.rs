@@ -5650,6 +5650,60 @@ fn a_same_name_warning_links_its_contact_and_back_returns_to_the_link() {
     );
 }
 
+/// Contact-cards 5.7.5: on a phone, a notification of the identity in
+/// front opened while the contact page a proposal's link opened is over
+/// its conversation: the page closes with the conversation, Chats shows,
+/// focus on that conversation's row ("also where a page of this note
+/// ... over that conversation closed with it"). Mutation (as run): the
+/// link's page left out of `card_page_over_shown` -- focus goes nowhere
+/// on the list.
+#[test]
+fn a_front_notification_over_a_contact_a_link_opened_on_a_phone_focuses_the_row() {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    let mut model = UiModel::new();
+    model.contacts_listed(vec![contact("c1", "Ada", Q)]);
+    model.card_received(proposal(
+        1,
+        P,
+        card("Ada", false),
+        ProposalContext {
+            same_name: vec![ContactRef {
+                contact_id: "c1".to_owned(),
+                name: "Ada".to_owned(),
+            }],
+            ..context()
+        },
+    ));
+    let _ = shown(&mut view, &mut model, P);
+    let link = fill(text(UiText::ShowContact), &[("name", &isolated("Ada"))]);
+    press(&view, &link);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact,
+        "control: the link's contact"
+    );
+    view.show_front_chats();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert!(view.window().get_list_shown(), "Chats");
+    assert!(
+        focus(&view).starts_with("conversation:"),
+        "the conversation's row: {}",
+        focus(&view)
+    );
+}
+
 /// Contact-cards design section 9's focus table, "contact deleted": the
 /// Contacts list's first row once the list is drawn without the deleted
 /// contact, else the page's back arrow, the empty text being no focus

@@ -104,7 +104,9 @@ pub trait Surface {
     /// ([`ModelSide::open_notification`]; identities §9): a surface with
     /// the list beside the open conversation keeps that conversation, and
     /// one that shows them one at a time shows Chats as
-    /// [`Self::show_chats`] does. Closes a page in either layout. As
+    /// [`Self::show_chats`] does. Closes a page in either layout; beside
+    /// the list, a card page a share sheet opened goes back to that sheet,
+    /// which stays up over its conversation (contact-cards §5.7.5). As
     /// [`Self::show_chats`] by default.
     fn show_front_chats(&mut self) {
         self.show_chats();
@@ -1887,7 +1889,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// identity in front, switching nothing, through
     /// [`Surface::show_chats`]; the rest show the identity in front's
     /// Chats through [`Surface::show_front_chats`]: a page the person was
-    /// on closes, and a conversation beside the list stays. False, and
+    /// on closes, and a conversation beside the list stays, with a share
+    /// sheet over it that a card page it opened goes back to. False, and
     /// nothing done, while the model side has no identity named (the
     /// caller keeps the open until it has).
     ///

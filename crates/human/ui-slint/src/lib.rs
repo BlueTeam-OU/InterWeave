@@ -2174,12 +2174,16 @@ impl View {
 
     /// A notification of the identity in front opened: its Chats. In a
     /// narrow window as [`Self::show_chats`], focus then going to the
-    /// conversation's row (design/2026-10-16-android-look.md section 5).
+    /// conversation's row (design/2026-10-16-android-look.md section 5),
+    /// also when a card page or the share sheet over it closes with it.
     /// Beside the list the conversation stays -- shown, selected, its
     /// reader and snackbar, and focus where it is -- since the list is
-    /// already on screen; a page in the conversation's place is closed as
-    /// ever, in either width. Apart from [`Self::show_chats`], which a
-    /// store discard's restart and the switcher need to close everything.
+    /// already on screen, and a card page its share sheet opened goes back
+    /// to that sheet, focus on the sheet's control that opened it; any
+    /// other page in the conversation's place is closed as ever, in either
+    /// width, focus on the title of Chats (contact-cards section 5.7.5).
+    /// Apart from [`Self::show_chats`], which a store discard's restart and
+    /// the switcher need to close everything.
     pub fn show_front_chats(&self) {
         let _ = self.shared.borrow_mut().push(Input::FrontChats);
     }
@@ -3298,10 +3302,40 @@ impl View {
         }
     }
 
+    /// Whether a notification of the identity in front leaves the
+    /// conversation shown (contact-cards design 5.7.5): beside the list,
+    /// the conversation in the second pane, and a card page its share
+    /// sheet opened there, which closes back to that sheet -- the sheet
+    /// stays up over its conversation. Trust, Peers and any other card
+    /// page close to Chats in either width, and in a narrow window Chats
+    /// takes the conversation's place.
+    fn front_keeps_conversation(&self) -> bool {
+        !self.window.get_narrow()
+            && match self.page {
+                Page::Conversation => true,
+                Page::Cards => self
+                    .cards
+                    .sheet_under()
+                    .is_some_and(|key| self.shown.as_ref() == Some(key)),
+                Page::Trust | Page::Peers | Page::Connect => false,
+            }
+    }
+
+    /// The conversation a card page shown is over -- the one whose share
+    /// sheet or proposal link opened it, still the one shown under it.
+    fn card_page_over_shown(&self) -> Option<&ConversationKey> {
+        (self.page == Page::Cards)
+            .then(|| self.cards.sheet_under().or(self.cards.link_under()))
+            .flatten()
+            .filter(|key| self.shown.as_ref() == Some(*key))
+    }
+
     /// Take the root's Chats `input` ([`Input::Chats`], or a notification of
     /// the identity in front, [`View::show_front_chats`]): as
     /// [`Self::take_chats`], except that beside the list a notification
-    /// leaves the open conversation, which it does not replace.
+    /// leaves the open conversation, which it does not replace, and a card
+    /// page its share sheet opened goes back to that sheet
+    /// ([`Self::front_keeps_conversation`]).
     ///
     /// Only the notification is a way of leaving for Chats (design
     /// 2026-10-16-android-look section 5): in a narrow window it keeps the
@@ -3319,8 +3353,13 @@ impl View {
         // closed nothing would drop the next notification's placement.
         let covered = self.heading_for_chats.take();
         let front = *input == Input::FrontChats;
-        if front && !self.window.get_narrow() && self.page == Page::Conversation {
-            return false;
+        if front && self.front_keeps_conversation() {
+            // A card page the beside sheet opened closes as its Back
+            // closes it, back to that sheet, focus on the sheet's control
+            // that opened it (contact-cards 5.7.5;
+            // `a_front_notification_over_the_editor_from_a_beside_sheet_returns_to_the_sheet`).
+            return self.page == Page::Cards
+                && self.take_cards_input(model, cards::CardsInput::Close, out);
         }
         // Read before `take_chats` clears `shown` and `left_for_chats`.
         // A Back pressed before the notification was queued has hidden the
@@ -3330,9 +3369,15 @@ impl View {
         let back_waiting = self.page == Page::Conversation
             && self.window.get_list_shown()
             && self.shared.borrow().inputs.contains(&Input::Left);
+        // A card page over the conversation -- one its share sheet or a
+        // proposal's link opened -- closes with it: the conversation is
+        // the one left (contact-cards 5.7.5, "also where a page of this
+        // note or a sheet over that conversation closed with it";
+        // `a_front_notification_over_the_editor_from_the_sheet_in_a_narrow_window_focuses_the_row`).
         let left = self
             .on_screen()
             .or_else(|| self.shown.as_ref().filter(|_| back_waiting))
+            .or_else(|| self.card_page_over_shown())
             .filter(|_| front && self.window.get_narrow() && !covered)
             .cloned();
         // A Back taken before this notification in the same take already
@@ -3340,10 +3385,20 @@ impl View {
         // placement stays (`back_then_a_front_notification_in_one_take_focuses_the_row`).
         // The root's own Chats replaces it, as `take_chats` says.
         let left_by_back = self.left_for_chats.take().filter(|_| front);
+        let on_page = self.page != Page::Conversation;
         let ended = self.take_chats(model, out);
         self.left_for_chats = left.or(left_by_back);
         if self.left_for_chats.is_some() {
             self.wake_after(Duration::ZERO);
+        } else if front && on_page && self.page == Page::Conversation {
+            // "Anywhere else" (contact-cards 5.7.5): a page the
+            // notification closed, over no conversation it leaves -- one
+            // opened from the menu, in either width -- took the focused
+            // control with it, and Slint moves focus nowhere then: the
+            // title of Chats
+            // (`a_front_notification_over_contacts_from_the_menu_focuses_chats_title`,
+            // `a_front_notification_over_trust_beside_the_list_focuses_chats_title`).
+            self.focus_key_after_draw("heading".to_owned());
         }
         ended
     }
