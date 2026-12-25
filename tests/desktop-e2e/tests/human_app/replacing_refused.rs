@@ -196,8 +196,8 @@ async fn replace_on_a_degraded_store_is_refused_before_step_one() {
                     log()
                 )
             });
-        let (_, replace_y, _, replace_h) = window.extents(&replace).await;
-        let (_, line_y, _, _) = window.extents(&line).await;
+        let settled = window.extents_settled(&[&replace, &line], &log).await;
+        let ((_, replace_y, _, replace_h), (_, line_y, _, _)) = (settled[0], settled[1]);
         assert!(
             line_y >= replace_y + replace_h,
             "the line under Replace: line at {line_y}, Replace {replace_y}+{replace_h}"
