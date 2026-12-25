@@ -282,15 +282,15 @@ or until the session's bound drops the post (start-window §7.1). Once
 the client holds no post of the channel, no post gives the channel a
 time. A joined channel then stands at its `joined_at` again, and a
 configured channel with no stored join again stands after every row
-that has a time, ordered by ChannelId. The client has no record of the
-time of a post it no longer holds (RETENTION.md: a post read and not
-kept leaves the store; STATE.md leaves the place of a configured
-channel before a post to this design, and this design gives the same
-place to such a channel once the client holds none of its posts), so
-a restart cannot give the
-channel back the place that the post gave it. To give the channel the
-time of such a post after a restart, the client would need a stored
-time that STATE.md does not have. Whether to add one is
+that has a time, ordered by ChannelId. STATE.md leaves it to this
+design where a configured channel stands before a post, and this
+design gives such a channel the place it has before a post, once the
+client holds none of its posts. The client has no record of the time
+of a post it no longer holds (RETENTION.md: a post read and not kept
+leaves the store), so a restart cannot give a channel back the place
+that such a post gave it. To give a channel the time of such a post
+after a restart, the client would need a stored time that STATE.md
+does not have. Whether to add one is
 architect-cto's decision, not this design's. A refused
 stored join (§8) still has its `joined_at`, and its channel is ordered
 by that time, as any joined channel is.
@@ -729,11 +729,11 @@ last bullet's.
   §6; rust-ui-dev-02's U6): at its timeout (6 s, or the platform's
   accessibility timeout where longer, waiting while the person is on
   their way to Try again, never more than 2 minutes: the swipe note
-  §6), on a swipe away, when another snackbar replaces it (the
-  refusal of a Cancel because too many Cancels are waiting does not
-  replace it: that refusal is only announced, the swipe note §8; nor
-  does the success of a Cancel issued before the Leave failed: that
-  success is only announced, the swipe note §6), when
+  §6), on a swipe away, when another snackbar replaces it (two
+  outcomes do not replace it, because each is only announced: the
+  refusal of a Cancel because too many Cancels are waiting, as the
+  swipe note §8 says; and the success of a Cancel issued before the
+  Leave failed, as the swipe note §6 says), when
   the conversation is no longer shown (it is closed, or another page
   opens over it: the swipe note's "leaving the conversation"), and when
   the app goes to the background or is killed. Once it closes, Try again
