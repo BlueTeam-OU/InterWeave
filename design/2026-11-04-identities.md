@@ -3093,8 +3093,9 @@ are on `main` (§1), so no case waits on one.
     switcher or the switch (§7, "Kept rows are not a held identity";
     `crates/human/app-core/tests/cleaning.rs`
     `an_identity_whose_key_file_is_there_keeps_its_rows_and_is_not_held`
-    asserts that such an identity is not held and that its rows and
-    key file stay). From the take-out until
+    asserts that such an identity is not held once a list that answers
+    lacks its id, and that its rows and its key file stay). From the
+    take-out until
     that list, the identity's row does not read `IdentityNotHidden`
     (§7): the run fails if any read of the row that the run makes in
     that time gives that text. A state shown between two of the run's
@@ -3221,9 +3222,10 @@ are on `main` (§1), so no case waits on one.
     `crates/human/app-core/tests/replacing.rs`
     `neither_identity_a_replaces_record_names_is_unheld_while_it_names_them`
     asserts that the old identity of a replaces record, as in the
-    step-2 run, stays held while the record names it, and that once the
-    record ends the next list that answers without its id un-holds it,
-    with its rows kept.
+    step-2 run, stays held while the record names it, even when a list
+    that answers lacks its id, and that, once the record has ended, the
+    next list that answers without its id un-holds it, with its rows
+    kept.
     Needs D1.
     *(`human-client-ui.md` §13 bullets 17, 36; exit gate.)*
 13a. Remove while it runs (§7, "While Remove runs"): with the
