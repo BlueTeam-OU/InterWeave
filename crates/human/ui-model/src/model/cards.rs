@@ -3612,16 +3612,62 @@ mod tests {
             "two contacts of one name are told apart in the title"
         );
         assert!(p_title.contains("Ada") && q_title.contains("Ada"));
+        assert_eq!(p_title, drawn_marked("Ada", P));
+    }
+
+    /// The look's section 7: a mark's short `PeerId` and route, machine
+    /// strings, are each in a left-to-right isolate where the title is
+    /// drawn, so a right-to-left name does not reorder them; plain for a
+    /// terminal. Mutation: the mark's parts left bare in the drawn title
+    /// fails it.
+    #[test]
+    fn a_marks_machine_strings_are_isolated_where_drawn() {
+        let hebrew = "\u{5e9}\u{5e8}\u{5d4}";
+        let tail = &P[P.len() - 8..];
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![contact("c1", hebrew, P), contact("c2", hebrew, Q)]);
         assert_eq!(
-            p_title,
-            crate::labels::fill(
-                placeholder_en::text(UiText::ContactTitle),
-                &[
-                    ("name", &crate::labels::isolated("Ada")),
-                    ("peer", &crate::labels::short_peer(P))
-                ]
-            )
+            model.drawn_title(&direct(P, "human")),
+            format!("\u{2068}{hebrew}\u{2069} (\u{2066}\u{2026}{tail}\u{2069})")
         );
+        assert_eq!(
+            model.title(&direct(P, "human")),
+            format!("{hebrew} (\u{2026}{tail})")
+        );
+    }
+
+    /// [`marked`] as a view draws it: the name and the short `PeerId` each
+    /// isolated.
+    fn drawn_marked(name: &str, p: &str) -> String {
+        crate::labels::fill(
+            placeholder_en::text(UiText::ContactTitle),
+            &[
+                ("name", &crate::labels::isolated(name)),
+                (
+                    "peer",
+                    &format!("\u{2066}{}\u{2069}", crate::labels::short_peer(p)),
+                ),
+            ],
+        )
+    }
+
+    /// [`marked_both`] as a view draws it: the name, the short `PeerId`
+    /// and the route each isolated.
+    fn drawn_marked_both(name: &str, p: &str, route: &str) -> String {
+        crate::labels::fill(
+            placeholder_en::text(UiText::ContactTitleTwinBoth),
+            &[
+                ("name", &crate::labels::isolated(name)),
+                (
+                    "peer",
+                    &format!("\u{2066}{}\u{2069}", crate::labels::short_peer(p)),
+                ),
+                (
+                    "route",
+                    &format!("\u{2066}{}\u{2069}", endpoint(route).as_str()),
+                ),
+            ],
+        )
     }
 
     /// The look's section 7, a Chats row's title: what a title shows is a
@@ -3776,7 +3822,7 @@ mod tests {
             assert_eq!(model.title(&direct(p, "human")), marked("Ada", p));
             assert_eq!(
                 model.drawn_title(&direct(p, "human")),
-                marked(&crate::labels::isolated("Ada"), p)
+                drawn_marked("Ada", p)
             );
         }
         assert_ne!(
@@ -3791,7 +3837,7 @@ mod tests {
         summaries.sort();
         let mut expected: Vec<(String, String)> = [P, Q]
             .iter()
-            .map(|p| (marked("Ada", p), marked(&crate::labels::isolated("Ada"), p)))
+            .map(|p| (marked("Ada", p), drawn_marked("Ada", p)))
             .collect();
         expected.sort();
         assert_eq!(summaries, expected, "the list's rows say the same");
@@ -3984,7 +4030,7 @@ mod tests {
             );
             assert_eq!(
                 model.drawn_title(&direct(P, "human")),
-                marked_both(&crate::labels::isolated("Ada"), P, "human"),
+                drawn_marked_both("Ada", P, "human"),
                 "{run}"
             );
             assert_eq!(

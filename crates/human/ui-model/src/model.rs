@@ -316,7 +316,8 @@ pub struct ConversationSummary {
     pub title: String,
     /// The title as a view draws it: the same, a contact's name inside a
     /// first-strong isolate ([`crate::labels::isolated`]), since a drawn
-    /// title sits in other text -- a row, a header, an announcement. A
+    /// title sits in other text -- a row, a header, an announcement -- and
+    /// its mark's short `PeerId` and route each in a left-to-right one. A
     /// terminal or a script gets [`ConversationSummary::title`], plain.
     pub drawn_title: String,
     /// What the title shows, which decides where a Chats row draws it
@@ -1799,6 +1800,15 @@ impl UiModel {
             Isolate::Yes => crate::labels::isolated(n),
             Isolate::No => crate::cluster::drawable(n).into_owned(),
         };
+        // A mark's short `PeerId` and route are machine strings: drawn,
+        // each in a left-to-right isolate, so beside a right-to-left name
+        // they still run left to right, the short `PeerId`'s "…" at its
+        // left (the look's section 7, a Chats row's title;
+        // `a_marks_machine_strings_are_isolated_where_drawn`).
+        let machine = |m: &str| match isolate {
+            Isolate::Yes => format!("\u{2066}{m}\u{2069}"),
+            Isolate::No => m.to_owned(),
+        };
         if let ConversationKey::Direct {
             peer,
             endpoint: Some(at),
@@ -1810,8 +1820,8 @@ impl UiModel {
                     placeholder_en::text(UiText::ContactTitleTwinBoth),
                     &[
                         ("name", &name(&contact.name)),
-                        ("peer", &short_peer(peer.as_str())),
-                        ("route", at.as_str()),
+                        ("peer", &machine(&short_peer(peer.as_str()))),
+                        ("route", &machine(at.as_str())),
                     ],
                 );
             }
@@ -1824,7 +1834,7 @@ impl UiModel {
                     placeholder_en::text(UiText::ContactTitle),
                     &[
                         ("name", &name(&contact.name)),
-                        ("peer", &short_peer(peer.as_str())),
+                        ("peer", &machine(&short_peer(peer.as_str()))),
                     ],
                 );
             }
