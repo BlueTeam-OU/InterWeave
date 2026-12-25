@@ -3849,6 +3849,7 @@ dependencies = [
  "interweave-human-client-api",
  "interweave-human-core",
  "interweave-human-store",
+ "interweave-human-transport-client",
  "interweave-local-client-api",
  "interweave-local-client-fake",
  "interweave-profile-config",
