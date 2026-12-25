@@ -5659,10 +5659,35 @@ fn a_same_name_warning_links_its_contact_and_back_returns_to_the_link() {
 /// on the list.
 #[test]
 fn a_front_notification_over_a_contact_a_link_opened_on_a_phone_focuses_the_row() {
+    let view = link_page_then_front(390.0);
+    assert!(view.window().get_list_shown(), "Chats");
+    assert!(
+        focus(&view).starts_with("conversation:"),
+        "the conversation's row: {}",
+        focus(&view)
+    );
+}
+
+/// The same beside the list: §5.7.5 keeps only a share sheet up over its
+/// conversation, so the link's page is "anywhere else" -- it closes,
+/// focus on the title of Chats (the coordinator's ruling of 2026-12-25).
+/// Mutation (as run): no focus asked when the notification closes a page
+/// -- focus stays on the page's back arrow that went.
+#[test]
+fn a_front_notification_over_a_contact_a_link_opened_beside_the_list_focuses_chats_title() {
+    let view = link_page_then_front(1000.0);
+    assert!(!view.window().get_narrow(), "control: wide");
+    assert_eq!(focus(&view), "conversations-heading");
+}
+
+/// A window `width` wide showing P's proposal, its same-name link pressed
+/// to the contact's page, then a notification of the identity in front
+/// opened and taken.
+fn link_page_then_front(width: f32) -> View {
     let mut view = view();
     view.window()
         .window()
-        .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        .set_size(slint::LogicalSize::new(width, 1600.0));
     let mut model = UiModel::new();
     model.contacts_listed(vec![contact("c1", "Ada", Q)]);
     model.card_received(proposal(
@@ -5696,12 +5721,7 @@ fn a_front_notification_over_a_contact_a_link_opened_on_a_phone_focuses_the_row(
         view.window().get_cards_page(),
         interweave_human_ui_slint::CardsPage::None
     );
-    assert!(view.window().get_list_shown(), "Chats");
-    assert!(
-        focus(&view).starts_with("conversation:"),
-        "the conversation's row: {}",
-        focus(&view)
-    );
+    view
 }
 
 /// Contact-cards design section 9's focus table, "contact deleted": the

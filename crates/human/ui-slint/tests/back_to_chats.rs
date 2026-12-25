@@ -1700,3 +1700,70 @@ fn a_front_notification_over_trust_beside_the_list_focuses_chats_title() {
     let _ = turn(&mut view, &mut model);
     assert_on_heading(&view);
 }
+
+/// "Anywhere else", narrow: Trust opened by the unlock notice's Details
+/// over a conversation -- Trust is no page of the cards note, so it is
+/// not a page over that conversation -- closes at the notification,
+/// Chats shows, focus on its title, never the conversation's row. Two
+/// ways to Trust: the window's `unlock-details` with the conversation in
+/// front (the path `open-unlock-details` runs), and the notice's own
+/// Details on Chats after Back from the conversation, which stays the
+/// view's shown one. Mutations (as run): the conversation under Trust
+/// counted as the one left in `take_chats_asked` -- focus on its row; no
+/// focus asked when the notification closes a page -- focus stays on
+/// Trust's unlock line that went.
+#[test]
+fn a_front_notification_over_trust_from_unlock_details_focuses_chats_title() {
+    use interweave_human_client_api::{ClientEvent, SessionState};
+    use interweave_human_ui_model::{KeyUnlock, ResealLeft, UnlockFacts, UnlockReason};
+    for from_notice in [false, true] {
+        let mut view = narrow();
+        let (mut model, peers) = chats(5);
+        model.client_event(ClientEvent::Session(SessionState::Ready {
+            endpoint: Some(human()),
+        }));
+        // P-up: the notice with Details (design/2026-11-05-unlock-policy-pending.md).
+        model.unlock_facts(
+            Some(UnlockFacts {
+                in_force: KeyUnlock::BackgroundCompatible,
+                configured: Some(KeyUnlock::UserPresence),
+                pending: Some(ResealLeft::Failed(UnlockReason::Storage)),
+                restart_needs_unlock: Some(false),
+            }),
+            1,
+            false,
+        );
+        let key = direct(&peers[2]);
+        view.set_window_focused(true);
+        view.render(&model);
+        open(&mut view, &mut model, &key);
+        if from_notice {
+            assert!(view.back());
+            let _ = turn(&mut view, &mut model);
+            assert_on_row(&view, &model, &key);
+            let details: Vec<ElementHandle> = labelled(&view, text(UiText::UnlockPendingDetails))
+                .into_iter()
+                .filter(|e| {
+                    e.accessible_description().as_deref() == Some(text(UiText::UnlockPendingNotice))
+                })
+                .collect();
+            assert_eq!(details.len(), 1, "control: the notice's Details");
+            details[0].invoke_accessible_default_action();
+        } else {
+            view.window().invoke_unlock_details();
+        }
+        let _ = turn(&mut view, &mut model);
+        assert!(
+            view.window().get_trust_page(),
+            "{from_notice}: control: Trust"
+        );
+        view.show_front_chats();
+        let _ = turn(&mut view, &mut model);
+        assert!(
+            !view.window().get_trust_page(),
+            "{from_notice}: Trust closed"
+        );
+        assert_list_shown(&view);
+        assert_on_heading(&view);
+    }
+}
