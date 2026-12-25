@@ -1523,7 +1523,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       cases, the case of a short PeerId without a route and the
       author-line case fail right to left. A mutation that decides a
       marked title's side by the drawn title's first strong character
-      makes the case of the Hebrew name with its mark fail. The same
+      makes the case of the Hebrew name with its mark fail with the
+      layout set left to right. The same
       mutation does not make the marked case of the name with no strong
       character fail: the name and the machine strings inside the mark
       are each isolated in the drawn title, so the drawn title has no
