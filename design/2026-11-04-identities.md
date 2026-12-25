@@ -3091,10 +3091,10 @@ are on `main` (§1), so no case waits on one.
     identity's rows are still there after the next list that answers,
     and the identity is no longer listed in Your identities, the
     switcher or the switch (§7, "Kept rows are not a held identity";
-    the build still holds such an identity, and
     `crates/human/app-core/tests/cleaning.rs`
-    `an_identity_whose_key_file_is_there_keeps_its_rows` asserts that
-    it stays held, rust-ui-dev's to change). From the take-out until
+    `an_identity_whose_key_file_is_there_keeps_its_rows_and_is_not_held`
+    asserts that such an identity is not held and that its rows and
+    key file stay). From the take-out until
     that list, the identity's row does not read `IdentityNotHidden`
     (§7): the run fails if any read of the row that the run makes in
     that time gives that text. A state shown between two of the run's
@@ -3217,12 +3217,13 @@ are on `main` (§1), so no case waits on one.
     no longer listed in Your identities, the switcher or the switch,
     and its rows are still in the store (§7, "Once no record names
     it"). This run does not configure an endpoint again either. The run
-    for the discard is identity-key acceptance 38's kept-key run. A
-    test is owed in `cleaning.rs`, beside
-    `an_identity_whose_key_file_is_there_keeps_its_rows`, that asserts
-    that the old identity of a replaces record as in the step-2 run stays
-    held. That test is rust-ui-dev's to write when
-    `an_identity_whose_key_file_is_there_keeps_its_rows` changes.
+    for the discard is identity-key acceptance 38's kept-key run.
+    `crates/human/app-core/tests/replacing.rs`
+    `neither_identity_a_replaces_record_names_is_unheld_while_it_names_them`
+    asserts that the old identity of a replaces record, as in the
+    step-2 run, stays held while the record names it, and that once the
+    record ends the next list that answers without its id un-holds it,
+    with its rows kept.
     Needs D1.
     *(`human-client-ui.md` §13 bullets 17, 36; exit gate.)*
 13a. Remove while it runs (§7, "While Remove runs"): with the
