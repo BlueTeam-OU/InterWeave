@@ -1237,7 +1237,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// answered before the change applied, so the list's default is not
     /// taken and the facts tell the roster's own, the read back that the
     /// change's end owes deciding
-    /// (`a_list_read_before_a_change_ended_keeps_the_changed_default`).
+    /// (`a_list_read_before_a_change_ended_keeps_the_changed_default`),
+    /// unless the roster's own names an endpoint the answer lacks.
     /// The rest of the answer is taken as from any read: a change of the
     /// default changes no endpoint's presence, nor whether it is enabled,
     /// so the held list, the endpoints and the rule read the same.
@@ -1250,7 +1251,17 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     where
         A: AssertingBinding,
     {
-        if !stale_default {
+        // A stale read's default is still taken where the roster's own
+        // names an endpoint the read lacks: the change ended on an
+        // identity this read un-holds (ADR-0061 A 2026-12-24), and facts
+        // naming a default absent from their own endpoints would be told
+        // (`a_make_default_end_and_its_identitys_unhold_in_one_turn_tell_the_listed_default`).
+        // Not one held since the read started, whose add the answer may
+        // predate, as the un-hold below spares it.
+        let own_absent = self.default.as_ref().is_some_and(|d| {
+            !views.iter().any(|v| &v.endpoint == d) && !self.held_while_read.contains(d)
+        });
+        if !stale_default || own_absent {
             self.default = views.iter().find(|v| v.default).map(|v| v.endpoint.clone());
         }
         self.listed = views.iter().map(|v| v.endpoint.clone()).collect();
@@ -2619,6 +2630,22 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// refused or not known, the default stays what the roster held
     /// until a list says otherwise (`a_refused_make_default_changes_nothing`).
     /// Either way its end is a list moment.
+    ///
+    /// A set endpoint the roster neither holds nor finds in the newest
+    /// list is not taken: an added identity a list un-held while its
+    /// change ran (its key file kept, ADR-0061 A 2026-12-24) would be a
+    /// default the roster does not hold -- no held row the default, and a
+    /// Remove of the listed default let past the default's guard -- so
+    /// the read back the end owes decides. The end is told `Done` all the
+    /// same, as the device answered it
+    /// (`a_make_default_of_an_identity_unheld_while_it_ran_leaves_the_default_to_the_read_back`,
+    /// `a_remove_of_the_listed_default_is_refused_after_such_a_change`).
+    /// A route the newest list names, an Undo's target that is no
+    /// identity (Q-B3), is held by nothing and still taken
+    /// (`a_route_the_list_names_is_taken_as_the_default_when_set`). The
+    /// same end polled in the same turn as the read that un-holds the
+    /// identity finds it still held: that read's answer decides
+    /// ([`Self::listed`]).
     fn poll_default(&mut self, now: u64)
     where
         A: AssertingBinding,
@@ -2636,7 +2663,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.list_moment();
         let ending = match end {
             DefaultEnd::Set => {
-                self.default = Some(to.clone());
+                if self.holds(&to) || self.listed.contains(&to) {
+                    self.default = Some(to.clone());
+                }
                 DefaultEnding::Done
             }
             DefaultEnd::Refused => DefaultEnding::Refused,

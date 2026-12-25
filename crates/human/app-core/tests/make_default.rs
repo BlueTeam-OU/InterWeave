@@ -354,16 +354,12 @@ fn the_change_holds_no_identitys_turn() {
         .expect("the turns ran while the change was waited for");
 }
 
-// ---------------------------------------------------------------------
-// Review risk tracing (j353, risk A): an added identity un-held by a
-// list read (ADR-0061 A 2026-12-24) while a Make default naming it runs.
-// These record what the roster DOES today, not what it should do; each
-// names the mutation it was checked against.
-// ---------------------------------------------------------------------
+// An added identity un-held by a list read (ADR-0061 A 2026-12-24, its
+// key file kept) while a Make default naming it runs.
 
 /// A device with a and b added, a the listed default, and a cleaning
 /// roster over it, started, everything told so far taken.
-async fn traced() -> (Device, EndpointId, EndpointId, Held) {
+async fn unheld_while_changed() -> (Device, EndpointId, EndpointId, Held) {
     let device = Device::new(2);
     let (a, b) = (device.added(0), device.added(1));
     device.script(|s| s.listed = vec![view(&human()), as_default(&a), view(&b)]);
@@ -375,23 +371,21 @@ async fn traced() -> (Device, EndpointId, EndpointId, Held) {
     (device, a, b, roster)
 }
 
-/// TRACE (risk A, separate turns, `Set`). Make default of b is asked and
-/// its answer held; a list read started after it and answered before its
-/// end lacks b, whose key file is kept: b is un-held and told `Left`,
-/// the list's default (a) taken, the change still running. The answer
-/// then comes `Ok`: the change ends `Done` and the roster's default is
-/// b, which it no longer holds, so the held list names no default while
-/// the facts last told name a -- until the read back the end owes
-/// answers, which names a again. b listed again later is held again,
-/// under the list's default. Records current behaviour for review risk
-/// tracing. Mutation checked: `poll_default` not setting `self.default`
-/// on `Set` -- the held list still names a the default after the end.
+/// Make default of b is asked and its answer held; a list read started
+/// after it and answered before its end lacks b, whose key file is kept:
+/// b is un-held and told `Left`, the list's default (a) taken. The
+/// answer then comes `Ok`: the change ends `Done`, as the device said,
+/// but the roster does not take b, which it no longer holds and the
+/// newest list does not name, as its default -- the held list still
+/// names a, and the read back the end owes says a too. b listed again
+/// later is held again, under the list's default. Mutation: the guard in
+/// `poll_default` dropped -- after the end no held row is the default.
 #[tokio::test]
-async fn trace_make_default_of_an_identity_unheld_while_it_runs_ends_done() {
+async fn a_make_default_of_an_identity_unheld_while_it_ran_leaves_the_default_to_the_read_back() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let (device, a, b, mut roster) = traced().await;
+    let (device, a, b, mut roster) = unheld_while_changed().await;
     let names = [(&human(), "human"), (&a, "a"), (&b, "b")];
     let change = Arc::new(AtomicBool::new(false));
     device.script(|s| {
@@ -405,7 +399,7 @@ async fn trace_make_default_of_an_identity_unheld_while_it_runs_ends_done() {
     assert_eq!(
         tags(&roster.take_change_told(), &names),
         ["Profile(default=a;human,a)", "Left(b)"],
-        "the list un-holds b while its Make default runs"
+        "the premise: the list un-holds b while its Make default runs"
     );
     assert!(roster.held().all(|e| e != &b), "b is not held");
     assert_eq!(told_default(&mut roster).as_deref(), Some(a.as_str()));
@@ -423,12 +417,14 @@ async fn trace_make_default_of_an_identity_unheld_while_it_runs_ends_done() {
     roster.turn(20).await;
     assert_eq!(
         tags(&roster.take_change_told(), &names),
-        ["DefaultEnded(b,Done)"]
+        ["DefaultEnded(b,Done)"],
+        "the end is told as the device answered it"
     );
-    let held = roster.held_if_changed().expect("told again");
     assert!(
-        held.iter().all(|h| !h.is_default),
-        "the roster's default is b, which it does not hold: {held:?}"
+        roster.held_if_changed().is_none_or(|held| held
+            .iter()
+            .any(|h| h.is_default && h.key.as_str() == a.as_str())),
+        "a stays the default of the held list"
     );
 
     back.store(true, Ordering::SeqCst);
@@ -438,9 +434,8 @@ async fn trace_make_default_of_an_identity_unheld_while_it_runs_ends_done() {
     assert_eq!(
         tags(&roster.take_change_told(), &names),
         ["Profile(default=a;human,a)"],
-        "the read back names a the default again, nothing else told"
+        "the read back names a"
     );
-    assert_eq!(told_default(&mut roster).as_deref(), Some(a.as_str()));
 
     device.script(|s| s.listed = vec![view(&human()), as_default(&a), view(&b)]);
     roster.add(AddAct::ListOpened, 30);
@@ -458,20 +453,17 @@ async fn trace_make_default_of_an_identity_unheld_while_it_runs_ends_done() {
     );
 }
 
-/// TRACE (risk A, the window's consequence). In the window of the trace
-/// above -- the change of b ended `Done`, b un-held, the read back not
-/// answered -- a Remove of a, the default by every list read, passes the
-/// roster's own default guard (`self.default == identity` in `remove`):
-/// the remove is asked of the device. Records current behaviour for
-/// review risk tracing. Mutation checked: `poll_default` not setting
-/// `self.default` on `Set` -- the Remove of a is refused and nothing is
-/// asked.
+/// In the window the test above looks at -- the change of b ended
+/// `Done`, b un-held, the read back not answered -- a Remove of a, the
+/// default by every list read, is refused as the default's, with nothing
+/// asked of the device and a's key at its path. Mutation: the guard in
+/// `poll_default` dropped -- the remove of a is asked.
 #[tokio::test]
-async fn trace_in_the_window_a_remove_of_the_listed_default_is_asked() {
+async fn a_remove_of_the_listed_default_is_refused_after_such_a_change() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let (device, a, b, mut roster) = traced().await;
+    let (device, a, b, mut roster) = unheld_while_changed().await;
     let change = Arc::new(AtomicBool::new(false));
     let back = Arc::new(AtomicBool::new(false));
     device.script(|s| {
@@ -501,32 +493,39 @@ async fn trace_in_the_window_a_remove_of_the_listed_default_is_asked() {
     );
 
     roster.change(IdentityAct::Remove(a.clone()), 21, 21).await;
-    let told = roster.take_change_told();
-    assert_eq!(
-        device
-            .log
-            .count(|s| matches!(s, Step::Removed { endpoint, .. } if endpoint == &a)),
-        1,
-        "the roster asks the device to remove the listed default: {told:?}"
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&IdentityTold::RemoveEnded {
+                identity: a.clone(),
+                ending: RemoveEnding::Refused
+            }),
+        "refused as the default's"
     );
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Removed { .. })),
+        0,
+        "nothing asked"
+    );
+    assert!(device.key_file(&a), "its key is at its path");
 }
 
-/// TRACE (risk A, one turn). The list read and the change's answer are
-/// both ready before one turn, the read started before the change ended
-/// (so its default is stale and not taken): the change is polled first,
-/// so `DefaultEnded(b,Done)` is told BEFORE the read's facts and its
-/// `Left(b)`, in one `take_change_told` batch -- and those facts name b
-/// the default while their endpoints lack b. The read back the end owes
-/// starts at the next turn and names a. Records current behaviour for
-/// review risk tracing. Mutation checked: `poll_list` moved before
-/// `poll_default` in `Roster::turn` -- the order becomes `Profile`,
-/// `Left`, `DefaultEnded`, and the facts name a.
+/// The list read and the change's answer both ready before one turn,
+/// the read started before the change ended, so its default is stale:
+/// the change is polled first, `DefaultEnded(b,Done)` told before the
+/// read's facts and its `Left(b)` in one batch. b is still held when the
+/// end is polled, so the roster takes it; the read's endpoints then lack
+/// b, so that default is not kept against them: the facts name the
+/// read's default a, never one absent from their own endpoints, and the
+/// read back says a too. Mutation: the stale read's default kept
+/// whatever its endpoints (`own_absent` dropped from `listed`) -- the
+/// facts name b.
 #[tokio::test]
-async fn trace_a_make_default_end_and_its_identitys_left_in_one_turn() {
+async fn a_make_default_end_and_its_identitys_unhold_in_one_turn_tell_the_listed_default() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let (device, a, b, mut roster) = traced().await;
+    let (device, a, b, mut roster) = unheld_while_changed().await;
     let names = [(&human(), "human"), (&a, "a"), (&b, "b")];
     let gate = Arc::new(AtomicBool::new(false));
     device.script(|s| {
@@ -549,13 +548,12 @@ async fn trace_a_make_default_end_and_its_identitys_left_in_one_turn() {
         tags(&roster.take_change_told(), &names),
         [
             "DefaultEnded(b,Done)",
-            "Profile(default=b;human,a)",
+            "Profile(default=a;human,a)",
             "Left(b)"
         ],
-        "one batch: the end first, then the stale read's facts and Left"
+        "one batch: the end, then the read's facts naming a, and Left"
     );
-    let held = roster.held_if_changed().expect("told again");
-    assert!(held.iter().all(|h| !h.is_default), "{held:?}");
+    assert_eq!(told_default(&mut roster).as_deref(), Some(a.as_str()));
 
     for now in 9..12 {
         roster.turn(now).await;
@@ -563,22 +561,21 @@ async fn trace_a_make_default_end_and_its_identitys_left_in_one_turn() {
     assert_eq!(
         tags(&roster.take_change_told(), &names),
         ["Profile(default=a;human,a)"],
-        "the read back corrects the facts"
+        "the read back agrees"
     );
-    assert_eq!(told_default(&mut roster).as_deref(), Some(a.as_str()));
 }
 
-/// TRACE (risk A, refused). As the first trace, the change's answer a
-/// refusal: it ends `Refused` after `Left(b)`, its read back names a,
-/// and the default stays a throughout. Records current behaviour for
-/// review risk tracing. Mutation checked: `poll_default` not calling
-/// `list_moment` -- no read back, its facts missing from the end's batch.
+/// As the first of these, the change's answer a refusal: it ends
+/// `Refused` after `Left(b)`, its read back naming a in the same turn,
+/// and the default stays a throughout. Mutation: `poll_default` not
+/// calling `list_moment` -- no read back, its facts missing from the
+/// end's batch.
 #[tokio::test]
-async fn trace_make_default_of_an_identity_unheld_while_it_runs_ends_refused() {
+async fn a_refused_make_default_of_an_identity_unheld_while_it_ran_keeps_the_default() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let (device, a, b, mut roster) = traced().await;
+    let (device, a, b, mut roster) = unheld_while_changed().await;
     let names = [(&human(), "human"), (&a, "a"), (&b, "b")];
     let change = Arc::new(AtomicBool::new(false));
     device.script(|s| {
@@ -607,5 +604,54 @@ async fn trace_make_default_of_an_identity_unheld_while_it_runs_ends_refused() {
     assert!(
         roster.held_if_changed().is_none(),
         "the held list, a the default, is not told again: unchanged"
+    );
+}
+
+/// A route the newest list names that is no identity -- an Undo's target
+/// (Q-B3) -- is held by nothing and still taken as the default when its
+/// change is set, before any read back: the first identity, the default
+/// no more, may then be turned off. Mutation: `poll_default` taking a
+/// set endpoint only when held -- the Turn off is refused as the
+/// default's and nothing is asked.
+#[tokio::test]
+async fn a_route_the_list_names_is_taken_as_the_default_when_set() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    let device = Device::new(1);
+    let a = device.added(0);
+    let route = endpoint_id("agent");
+    let views = vec![as_default(&human()), view(&a), view(&route)];
+    device.script(|s| s.listed.clone_from(&views));
+    let mut roster = device.roster(Some(human())).cleaning();
+    started(&mut roster).await;
+    let _ = roster.take_change_told();
+    // Every read back held: only the change's end decides.
+    let back = Arc::new(AtomicBool::new(false));
+    device.script(|s| {
+        for _ in 0..4 {
+            s.lists
+                .push_back(Reply::Gated(Arc::clone(&back), Ok(views.clone())));
+        }
+    });
+    make_default(&mut roster, &route, 10).await;
+    assert_eq!(
+        default_ends(roster.take_change_told()),
+        [ended(&route, DefaultEnding::Done)]
+    );
+    roster
+        .change(
+            IdentityAct::SetEnabled {
+                identity: human(),
+                on: false,
+            },
+            11,
+            11,
+        )
+        .await;
+    assert_eq!(
+        device.log.count(|s| *s == Step::Enabled(human(), false)),
+        1,
+        "the first, no longer the default, is turned off"
     );
 }

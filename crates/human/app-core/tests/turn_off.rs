@@ -493,19 +493,18 @@ async fn an_identity_turned_on_again_joins_its_rows_and_the_configurations() {
     assert!(device.joins_of(&a).is_empty(), "the added identity: none");
 }
 
-/// TRACE (j353 review risk A, Turn on). An added identity b listed off,
-/// its Turn on asked and its answer held; a list read lacking b, whose
-/// key file is kept, un-holds it (`Left(b)`) while the change runs. The
-/// answer then comes `Ok`: the change ends `Done` with the facts last
-/// told told again unchanged (they do not name b), b is not re-opened or
+/// An added identity b listed off, its Turn on asked and its answer
+/// held; a list read lacking b, whose key file is kept, un-holds it
+/// (`Left(b)`, ADR-0061 A 2026-12-24) while the change runs. The answer
+/// then comes `Ok`: the change ends `Done` with the facts last told told
+/// again unchanged (they do not name b), b is neither re-opened nor
 /// leased (not held), and the read back the end owes follows in the same
-/// turn. b listed again, on, is held again and leased. Turn off is not
-/// reachable here: `set_enabled` allows it on the first identity alone,
-/// which is never un-held. Records current behaviour for review risk
-/// tracing. Mutation checked: `enabled_made` not telling the facts again
-/// -- the batch at the end lacks its first `Profile`.
+/// turn. b listed again, on, is held again and leased. Turn off cannot
+/// meet this: `set_enabled` allows it on the first identity alone, which
+/// is never un-held. Mutation: `enabled_made` not telling the facts
+/// again -- the batch at the end lacks its first `Profile`.
 #[tokio::test(flavor = "multi_thread")]
-async fn trace_a_turn_on_of_an_identity_unheld_while_it_runs() {
+async fn a_turn_on_of_an_identity_unheld_while_it_ran_ends_and_holds_nothing() {
     let device = Device::new(2);
     let (a, b) = (device.added(0), device.added(1));
     let names = [(&human(), "human"), (&a, "a"), (&b, "b")];
