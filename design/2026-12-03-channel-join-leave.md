@@ -283,7 +283,8 @@ the client holds no post of the channel, no post gives the channel a
 time. A joined channel then stands at its `joined_at` again, and a
 configured channel with no stored join again stands after every row
 that has a time, ordered by ChannelId. STATE.md leaves it to this
-design where a configured channel stands before a post, and this
+design where a configured channel with no stored join stands before
+a post, and this
 design gives such a channel the place it has before a post, once the
 client holds none of its posts. The client has no record of the time
 of a post it no longer holds (RETENTION.md: a post read and not kept
@@ -937,7 +938,9 @@ observable on the running build, on the desktop and on Android.
    `a<U+200D>` at position 3.
 2b. The list's order (§5.3). Under A, holding a configured channel
    `cfg.b` and a configured channel `cfg.a`, neither with a post, and
-   a direct conversation with a message: Join `j.one`, then `j.two`.
+   a direct conversation whose one message is received and stays
+   unread through the whole item (so the store keeps it across each
+   restart, RETENTION.md): Join `j.one`, then `j.two`.
    Chats lists `j.two`, `j.one`, the direct conversation (when its
    message is older than both Joins), then `cfg.a`, then `cfg.b`.
    After a restart the order is the same. A post arriving in `j.one`
