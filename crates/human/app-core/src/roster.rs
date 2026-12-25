@@ -854,6 +854,15 @@ struct NewCard {
     photo: Option<Vec<u8>>,
 }
 
+/// Where an identity after the first stands in the held order
+/// (identities §6.1): by its own card's creation time, an identity with
+/// no card after those with one, the id alone ordering the rest. One
+/// key for [`Roster::new`] and [`Roster::hold_added`], so an identity
+/// held later takes the place a start would give it.
+fn held_order(created: Option<u64>, endpoint: &EndpointId) -> (bool, Option<u64>, &str) {
+    (created.is_none(), created, endpoint.as_str())
+}
+
 /// The identities a settle found.
 fn identities(settled: Vec<Settled>) -> impl Iterator<Item = (EndpointId, Option<String>)> {
     settled.into_iter().filter_map(|s| match s {
@@ -962,11 +971,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             let created = own.own_card_created_at(&endpoint)?;
             keyed.push((created, endpoint));
         }
-        // An identity with no card yet goes after those with one; with
-        // none at all, after a discard, the id alone orders them.
-        keyed.sort_by(|(a, x), (b, y)| {
-            (a.is_none(), a, x.as_str()).cmp(&(b.is_none(), b, y.as_str()))
-        });
+        keyed.sort_by(|(a, x), (b, y)| held_order(*a, x).cmp(&held_order(*b, y)));
         let mut held = Vec::with_capacity(keyed.len() + 1);
         // The first identity's, whichever identity a client speaks as
         // (ADR-0067 decision 6): an added identity is given its own set
@@ -1433,8 +1438,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// unadvertised assertion runs before its lease; its key is opened
     /// under the factory's custody, and one that cannot be is leased as
     /// any other with no key, until a Remove of it deletes its rows
-    /// ([`Self::change`]). It is held last, and the root takes it with
-    /// [`Self::take_held_more`]. The identity in front does not change.
+    /// ([`Self::change`]). It takes its place in the held order
+    /// (identities §6.1; [`held_order`]): after the first identity,
+    /// among the others by its own card's creation time, so one held
+    /// again after a list un-held it is listed where it was, not last.
+    /// The root takes it with [`Self::take_held_more`]. The identity in
+    /// front does not change.
     ///
     /// # Errors
     /// [`HoldRefused`]: no factory, held already, named by a pending-add
@@ -1461,6 +1470,22 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         }
         if self.held.len() + 1 > IDENTITY_CAP {
             return Err(HoldRefused::OverBound);
+        }
+        // Read before anything is built or held: a read that fails
+        // refuses the hold with nothing changed.
+        let own = self.store.handle_speaking_as(self.first().clone());
+        let created = own
+            .own_card_created_at(&endpoint)
+            .map_err(HoldRefused::Store)?;
+        let mut place = self.held.len();
+        for (at, held) in self.held.iter().enumerate().skip(1) {
+            let theirs = own
+                .own_card_created_at(&held.endpoint)
+                .map_err(HoldRefused::Store)?;
+            if held_order(theirs, &held.endpoint) > held_order(created, &endpoint) {
+                place = at;
+                break;
+            }
         }
         let Some(factory) = self.factory.as_mut() else {
             return Err(HoldRefused::NoFactory);
@@ -1507,10 +1532,13 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         if let Some(alias) = alias {
             self.aliases.insert(endpoint.clone(), alias);
         }
-        self.held.push(Held {
-            endpoint: endpoint.clone(),
-            side,
-        });
+        self.held.insert(
+            place,
+            Held {
+                endpoint: endpoint.clone(),
+                side,
+            },
+        );
         self.held_while_read.insert(endpoint.clone());
         self.held_more.push(endpoint);
         self.stale = true;
