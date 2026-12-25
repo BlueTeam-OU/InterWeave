@@ -59,6 +59,7 @@ mod retention;
 mod ring;
 mod storage;
 mod superseded;
+mod switch_snackbar;
 mod taken_out;
 mod trust;
 mod turning_off;

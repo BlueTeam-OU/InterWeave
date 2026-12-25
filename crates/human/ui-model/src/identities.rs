@@ -454,8 +454,19 @@ pub enum IdentityIntent {
     /// Switch back on the switch's snackbar, by the snackbar's id.
     SwitchBack(u64),
     /// The switch's snackbar closed without its action: its time, a
-    /// swipe, or another snackbar taking its place.
+    /// swipe, or another snackbar taking its place. A going
+    /// ([`Identities::switch_went`]).
     SnackbarClosed(u64),
+    /// The switch's snackbar closed with its screen: Chats stopped being
+    /// shown under it -- a conversation, a page or Contacts covering it
+    /// on a narrow layout, or a wide window made narrow with its second
+    /// pane holding something (cards §5.7.3, "Where the switch's snackbar
+    /// shows, and when it closes") -- or a switch to another identity's
+    /// model closed it in the old one. Returning to Chats shows it no
+    /// more, and it is not a going ([`Identities::switch_went`]): the way
+    /// of leaving, or the switch, puts focus
+    /// (`chats_left_closes_the_switch_snackbar_and_is_not_a_going`).
+    SnackbarLeft(u64),
     /// Your identities at the switcher's bottom, or in the app options:
     /// the switcher closes and, with two or more held, the list opens,
     /// switching nothing.
@@ -580,11 +591,6 @@ pub enum IdentityFocus {
     },
     /// Chats' title: a Remove left one identity (F11, F22).
     ChatsTitle,
-    /// An identity left the list by the rule (F22): focus goes to the row
-    /// [`Identities::focus_row`] names when it was on the row of the
-    /// identity that left ([`Identities::focus_from`]), in Your identities
-    /// or the switcher, and otherwise stays where it was.
-    RowIfOnLeft,
     /// The Replace or Finish dialog's Cancel: it opened (identity-key §8).
     ReplaceCancel,
     /// The key block's replacement action, on the page of
@@ -972,6 +978,10 @@ pub struct Identities {
     switcher_open: bool,
     /// The switch's snackbar, while up.
     snackbar: Option<ShownSwitchSnackbar>,
+    /// The mark of the newest time the switch's snackbar went by anything
+    /// but Switch back, a switch or its screen left:
+    /// [`Identities::switch_went`].
+    switch_went: Option<u64>,
     /// The last snackbar's id, a mark of the process-wide sequence
     /// ([`crate::mark::next_mark`]); `UndoOffer` keeps the one it was
     /// offered under.
@@ -1024,8 +1034,11 @@ struct ChangeState {
     /// What the held lists dropped, until a Remove's end or a leaving by
     /// the rule asks: at most [`IDENTITY_CAP`], the oldest dropped first.
     departed: Vec<Departed>,
-    /// The identity a [`IdentityFocus::RowIfOnLeft`] request is about.
+    /// The identity the newest [`Identities::row_left`] is about.
     focus_from: Option<IdentityKey>,
+    /// The mark of the newest leaving by the rule with Your identities or
+    /// the switcher shown: [`Identities::row_left`].
+    row_left: Option<u64>,
     /// The newest endpoint list that answered; `None` before one has.
     profile: Option<ProfileFacts>,
     /// A change of the default, from its choice until its end.
@@ -1282,8 +1295,15 @@ impl Identities {
         {
             self.pending = None;
         }
-        if !self.shows_identity() || self.previous.is_none() {
-            self.snackbar = None;
+        // The identity Switch back returns to gone with the front kept is
+        // a going; the front gone is not, for Remove's end or the leaving
+        // asks focus of its own (cards §5.2;
+        // `the_switch_snackbar_going_by_anything_but_switch_back_says_it_went`).
+        if (!self.shows_identity() || self.previous.is_none())
+            && self.snackbar.take().is_some()
+            && change.came_in_front.is_none()
+        {
+            self.switch_gone();
         }
         // A dialog not yet pressed on an identity no longer held has
         // nothing to remove; a running one waits for its end, which
@@ -1519,6 +1539,7 @@ impl Identities {
             IdentityIntent::SnackbarClosed(id) => {
                 if self.snackbar.as_ref().map(|s| s.id) == Some(id) {
                     self.snackbar = None;
+                    self.switch_gone();
                 }
                 if self.confirm.as_ref().map(|(seq, _)| *seq) == Some(id) {
                     self.confirm = None;
@@ -1528,6 +1549,12 @@ impl Identities {
                     if self.change.undo.take().is_some() {
                         self.undo_gone();
                     }
+                }
+                FrontOutcome::Unchanged
+            }
+            IdentityIntent::SnackbarLeft(id) => {
+                if self.snackbar.as_ref().map(|s| s.id) == Some(id) {
+                    self.snackbar = None;
                 }
                 FrontOutcome::Unchanged
             }
@@ -1750,7 +1777,9 @@ impl Identities {
     /// closes it.
     pub fn confirm_added(&mut self, said: Said) {
         self.snackbar_seq = crate::mark::next_mark();
-        self.snackbar = None;
+        if self.snackbar.take().is_some() {
+            self.switch_gone();
+        }
         self.change.snackbar = None;
         self.confirm = Some((self.snackbar_seq, said));
     }
@@ -2317,8 +2346,14 @@ impl Identities {
             self.ask_focus(IdentityFocus::Row);
         } else if gone.list_shown || gone.switcher_shown {
             self.focus_row = next;
+            // A mark of its own, not the one focus request: it moves
+            // focus only from the leaving row, where no other request
+            // acts, and a change's end told in the same update asks
+            // `ChangeEnded`, which acts only on a card page; one slot
+            // would lose either to the other
+            // (`a_leaving_and_a_change_end_in_one_update_both_ask_in_either_order`).
             self.change.focus_from = Some(gone.key);
-            self.ask_focus(IdentityFocus::RowIfOnLeft);
+            self.change.row_left = Some(crate::mark::next_mark());
         }
         // The landing's snackbar is shown where it lands, not on the page
         // it was shown from before the person was moved
@@ -2994,7 +3029,9 @@ impl Identities {
             self.undo_gone();
         }
         self.snackbar_seq = crate::mark::next_mark();
-        self.snackbar = None;
+        if self.snackbar.take().is_some() {
+            self.switch_gone();
+        }
         self.confirm = None;
         self.change.undo = None;
         self.change.snackbar = Some((self.snackbar_seq, said));
@@ -3012,11 +3049,24 @@ impl Identities {
         self.change.snackbar.as_ref().map(|(id, said)| (*id, said))
     }
 
-    /// The identity that left, which an [`IdentityFocus::RowIfOnLeft`]
-    /// request is about.
+    /// The identity that left, which [`Self::row_left`] is about.
     #[must_use]
     pub const fn focus_from(&self) -> Option<&IdentityKey> {
         self.change.focus_from.as_ref()
+    }
+
+    /// The mark of the newest time an identity left the list by the rule
+    /// (F22) while Your identities or the switcher was shown: focus goes
+    /// to the row [`Self::focus_row`] names when it was on the row of the
+    /// identity that left ([`Self::focus_from`]), in Your identities or
+    /// the switcher, and otherwise stays where it was. Apart from
+    /// [`Self::focus_request`], so a request asked in the same update --
+    /// a change's end asks [`IdentityFocus::ChangeEnded`] -- neither
+    /// replaces it nor is replaced by it
+    /// (`a_leaving_and_a_change_end_in_one_update_both_ask_in_either_order`).
+    #[must_use]
+    pub const fn row_left(&self) -> Option<u64> {
+        self.change.row_left
     }
 
     /// A Create ended Done with `key` (identities §6.2 step 4): Your
@@ -3173,10 +3223,10 @@ impl Identities {
     /// button of the page shown, else to the page's title (cards §5.2,
     /// "When a snackbar goes while its Undo has focus"); focus anywhere
     /// else stays. Apart from [`Self::focus_request`] because the act
-    /// that withdraws it may ask focus of its own from elsewhere -- an
-    /// identity leaving asks [`IdentityFocus::RowIfOnLeft`] from its row
-    /// -- and the view acts on this only where that request put focus
-    /// nowhere; a change's end asks [`IdentityFocus::ChangeEnded`],
+    /// that withdraws it may move focus of its own from elsewhere -- an
+    /// identity leaving marks [`Self::row_left`] for its row -- and the
+    /// view acts on this only where that put focus nowhere; a change's
+    /// end asks [`IdentityFocus::ChangeEnded`],
     /// which moves focus from the Undo itself
     /// (`an_undo_withdrawn_or_replaced_says_it_went`).
     #[must_use]
@@ -3188,7 +3238,30 @@ impl Identities {
         self.change.undo_went = Some(crate::mark::next_mark());
     }
 
-    /// The row an [`IdentityFocus::Row`] request names.
+    /// The mark of the newest time the switch's snackbar went by anything
+    /// but a press of Switch back, a switch of identity or Chats left
+    /// ([`IdentityIntent::SnackbarLeft`]): its 2 minutes or a swipe
+    /// ([`IdentityIntent::SnackbarClosed`]), another snackbar taking its
+    /// place -- a change's end, Done's, or the model's own, which the
+    /// view closes it for -- or the identity Switch back returns to gone
+    /// from the held list with the front kept. Focus on Switch back then
+    /// goes to the switch, which is on every screen the snackbar shows on
+    /// (cards §5.2, "When a snackbar goes while its Undo has focus");
+    /// focus anywhere else stays, and a request of the act's own
+    /// ([`Self::focus_request`]) decides first. A switch, Switch back and
+    /// a leaving ask their own focus or none, so they mark nothing
+    /// (`the_switch_snackbar_going_by_anything_but_switch_back_says_it_went`).
+    #[must_use]
+    pub const fn switch_went(&self) -> Option<u64> {
+        self.switch_went
+    }
+
+    fn switch_gone(&mut self) {
+        self.switch_went = Some(crate::mark::next_mark());
+    }
+
+    /// The row an [`IdentityFocus::Row`] request names, and the one
+    /// [`Self::row_left`] moves focus to.
     #[must_use]
     pub const fn focus_row(&self) -> Option<&IdentityKey> {
         self.focus_row.as_ref()
@@ -5769,5 +5842,87 @@ mod tests {
         m.confirm_added(Said::of(UiText::ConfirmIdentityAdded));
         switched(m.switch(&key("a"), false));
         assert_eq!(m.added_snackbar(), None, "the switch's replaces it");
+    }
+
+    /// Cards §5.7.3, "Where the switch's snackbar shows, and when it
+    /// closes": Chats left closes the switch's snackbar by its own id, for
+    /// good, and it is not a going -- the way of leaving puts focus.
+    /// Nothing else changes: the identity in front and the previous one
+    /// stay. Mutations: the close taken whatever its id; the going
+    /// marked; the snackbar kept.
+    #[test]
+    fn chats_left_closes_the_switch_snackbar_and_is_not_a_going() {
+        let mut m = model(&["a", "b"]);
+        switched(m.switch(&key("b"), false));
+        let id = m.switch_snackbar().map(|s| s.id).expect("up");
+        m.act(IdentityIntent::SnackbarLeft(id.wrapping_add(1)), false);
+        assert!(m.switch_snackbar().is_some(), "another id closes nothing");
+        assert_eq!(m.switch_went(), None, "control: no going yet");
+        m.act(IdentityIntent::SnackbarLeft(id), false);
+        assert_eq!(m.switch_snackbar(), None, "closed");
+        assert_eq!(m.switch_went(), None, "not a going");
+        assert_eq!(m.front(), Some(&key("b")));
+        assert_eq!(m.previous(), Some(&key("a")));
+        // Its Switch back answers nothing once it closed.
+        assert_eq!(
+            m.act(IdentityIntent::SwitchBack(id), false),
+            FrontOutcome::Unchanged
+        );
+        assert_eq!(m.front(), Some(&key("b")));
+    }
+
+    /// Cards §5.2, "When a snackbar goes while its Undo has focus", for
+    /// Switch back: its time or a swipe, Done's snackbar and the identity
+    /// Switch back returns to gone each mark the switch's snackbar gone,
+    /// newer each time; Switch back, a switch and the front gone mark
+    /// nothing.
+    /// Mutations: each `switch_gone` call dropped in turn; one added to
+    /// `switch_now`, to the `SwitchBack` arm, and to the front-gone branch.
+    #[test]
+    fn the_switch_snackbar_going_by_anything_but_switch_back_says_it_went() {
+        let newer = |m: &Identities, was: Option<u64>| {
+            m.switch_went()
+                .is_some_and(|w| was.is_none_or(|was| w > was))
+        };
+        let mut m = model(&["a", "b", "c"]);
+        switched(m.switch(&key("b"), false));
+        // Switch back, and a switch over the snackbar, mark nothing.
+        let id = m.switch_snackbar().map(|s| s.id).expect("up");
+        switched(m.act(IdentityIntent::SwitchBack(id), false));
+        switched(m.switch(&key("b"), false));
+        assert_eq!(m.switch_went(), None, "a switch is no going");
+
+        // Its time (or a swipe).
+        let id = m.switch_snackbar().map(|s| s.id).expect("up");
+        m.act(IdentityIntent::SnackbarClosed(id), false);
+        assert!(newer(&m, None), "its time");
+        let was = m.switch_went();
+
+        // Done's snackbar in its place.
+        switched(m.switch(&key("a"), false));
+        assert_eq!(m.switch_went(), was, "the switch marks nothing");
+        m.confirm_added(Said::of(UiText::ConfirmIdentityAdded));
+        assert!(newer(&m, was), "Done's in its place");
+        let was = m.switch_went();
+
+        // A change's end in its place is
+        // `a_changes_end_in_the_switch_snackbars_place_says_it_went`
+        // (identity_default.rs).
+
+        // The identity Switch back returns to gone, the front kept.
+        let mut m = model(&["a", "b", "c"]);
+        switched(m.switch(&key("b"), false));
+        m.held_changed(holding(&["b", "c"])).ok();
+        assert_eq!(m.front(), Some(&key("b")), "control: front kept");
+        assert_eq!(m.switch_snackbar(), None);
+        assert!(newer(&m, was), "its target gone");
+
+        // The front gone: Remove's end or the leaving asks focus.
+        let mut m = model(&["a", "b", "c"]);
+        switched(m.switch(&key("c"), false));
+        let change = m.held_changed(holding(&["a", "b"]));
+        assert_eq!(change.map(|c| c.came_in_front), Ok(Some(key("a"))));
+        assert_eq!(m.switch_snackbar(), None);
+        assert_eq!(m.switch_went(), None, "the front gone is no going");
     }
 }

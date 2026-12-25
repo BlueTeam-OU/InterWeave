@@ -1838,10 +1838,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 command,
             });
         }
+        // Closed by the switch, which asks focus of its own: not a going
+        // of the snackbar (`Identities::switch_went`).
         if let Some(id) = self.model.identities().switch_snackbar().map(|s| s.id) {
             self.model
                 .identities_mut()
-                .act(IdentityIntent::SnackbarClosed(id), false);
+                .act(IdentityIntent::SnackbarLeft(id), false);
         }
         // The pages the surface closes for the switch close in the old
         // front's model too, as any other way off them closes them, and
