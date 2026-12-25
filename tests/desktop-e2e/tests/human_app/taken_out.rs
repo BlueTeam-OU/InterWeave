@@ -204,6 +204,13 @@ async fn an_identity_taken_out_from_outside_keeps_its_rows_unheld_and_returns_wh
     );
 
     // The next list that answers: B is no longer held, its rows are.
+    // Which list that is the client does not promise: the one Your
+    // identities' opening reads, or one owed earlier (the opening above,
+    // a session's start) that answers only after the take-out. Before
+    // the menu is pressed, that earlier one leaves one identity held, so
+    // the menu names Your card and no identity at all (identities §4);
+    // either reading shows B unheld, and a B kept held keeps the menu on
+    // Your identities with B's row on it.
     until_lease_of(&home.binding(), &b, false, &client).await;
     press(
         &window,
@@ -212,25 +219,32 @@ async fn an_identity_taken_out_from_outside_keeps_its_rows_unheld_and_returns_wh
         &log,
     )
     .await;
-    press(
-        &window,
-        "Your identities",
-        |e: &Element| e.name == text(UiText::IdentitiesTitle) && !e.actions.is_empty(),
-        &log,
-    )
-    .await;
-    window
+    let identities = |e: &Element| e.name == text(UiText::IdentitiesTitle) && !e.actions.is_empty();
+    let card = |e: &Element| e.name == text(UiText::OwnCardTitle) && !e.actions.is_empty();
+    let entry = window
         .until(
-            "the first identity's row",
-            |e: &Element| e.role == "button" && e.name.contains("human"),
+            "Your identities or Your card in App options",
+            |e: &Element| identities(e) || card(e),
             &log,
         )
         .await;
-    until_row(&window, CARD, false, &log).await;
+    // Pressed either way, so that the menu closes as a person's choice
+    // closes it; Your card's editor is left by its back arrow below.
+    window.activate(&entry, "click").await;
+    if identities(&entry) {
+        window
+            .until(
+                "the first identity's row",
+                |e: &Element| e.role == "button" && e.name.contains("human"),
+                &log,
+            )
+            .await;
+        until_row(&window, CARD, false, &log).await;
+    }
     assert_unnamed(
         &window.read().await,
         &[CARD, &alias],
-        "Your identities",
+        "Your identities, or Your card",
         &log,
     );
     assert_eq!(
