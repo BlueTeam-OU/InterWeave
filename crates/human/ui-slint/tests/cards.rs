@@ -897,13 +897,7 @@ fn two_same_name_contacts_are_drawn_told_apart_by_their_short_peer_ids() {
     let _ = intents(&mut view, &mut model);
     let mut titles = Vec::new();
     for (p, other) in [(P, Q), (Q, P)] {
-        let title = fill(
-            text(UiText::ContactTitle),
-            &[
-                ("name", &isolated("Ada")),
-                ("peer", &interweave_human_ui_model::short_peer(p)),
-            ],
-        );
+        let title = conversation_twin_title("Ada", p);
         assert!(
             !title.contains(&interweave_human_ui_model::short_peer(other)),
             "the other's short PeerId differs from this one's"
@@ -950,6 +944,19 @@ fn twin_title(name: &str, p: &str) -> String {
         &[
             ("name", &isolated(name)),
             ("peer", &interweave_human_ui_model::short_peer(p)),
+        ],
+    )
+}
+
+/// [`twin_title`] as a conversation's title is drawn: its short `PeerId`,
+/// a machine string, in a left-to-right isolate too.
+fn conversation_twin_title(name: &str, p: &str) -> String {
+    let short = interweave_human_ui_model::short_peer(p);
+    fill(
+        text(UiText::ContactTitle),
+        &[
+            ("name", &isolated(name)),
+            ("peer", &format!("\u{2066}{short}\u{2069}")),
         ],
     )
 }

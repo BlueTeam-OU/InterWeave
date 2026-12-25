@@ -380,7 +380,19 @@ export struct ConversationRow {
     hide-label: string,
     // The row is leaving the list: its space closes.
     leaving: bool,
+    // The title as said: the row's label. Never drawn (`title-drawn`;
+    // tests/rtl_body.rs a_hebrew_names_title_and_its_mark_stand_at_the_right,
+    // a_cut_hebrew_titles_ellipsis_stands_at_its_left).
     title: string,
+    // The title as drawn: led by a direction mark of its contact's name's
+    // direction, so its parts run as the name does (Rust's `row_title`;
+    // the look's section 7, a Chats row's title). Never said
+    // (tests/rtl_body.rs a_rows_label_and_an_author_line_say_no_direction_mark).
+    title-drawn: string,
+    // The side the title stands at: `ltr` for a machine string, which
+    // stands at the left; a contact's name's own first strong character,
+    // `none` for a name with none, which stands at the start edge.
+    title-strong: FirstStrong,
     // Says direct or channel as text, never colour alone (U2a), then the
     // unread count when there is one, the preview and the time (section
     // 7): one of two whole templates.
@@ -4883,6 +4895,31 @@ component PhotoCircle inherits Rectangle {
     }
 }
 
+// One's own card row's photo or initials, ringed in the bubble's ink: the
+// identity's hue can be the bubble's own fill, and the initials then float
+// with no edge (seen rendered at 390 px).
+component CardRowPhoto inherits Rectangle {
+    in property <bool> has-photo;
+    in property <image> photo;
+    in property <string> letters;
+    in property <int> hue;
+    in property <brush> ink;
+    width: 42px;
+    height: 42px;
+    border-radius: 21px;
+    border-width: 1px;
+    border-color: root.ink;
+    PhotoCircle {
+        x: 1px;
+        y: 1px;
+        has-photo: root.has-photo;
+        photo: root.photo;
+        letters: root.letters;
+        hue: root.hue;
+        backdrop: Palette.primary-container;
+    }
+}
+
 // A proposal's avatar: the same for every card, a person drawn on
 // `surface-variant`, never initials or a colour derived from the claim
 // (design section 5.4). Drawn here, from two shapes.
@@ -8098,12 +8135,14 @@ export component AppWindow inherits Window {
                                     alignment: center;
                                     // The row's label and description already
                                     // say these.
+                                    // At what it shows's side, not the
+                                    // window's (`title-strong`).
                                     row-title := OneLine {
-                                        text: row.title;
+                                        text: row.title-drawn;
                                         font-size: Type.body-large;
                                         font-weight: row.unread != "" ? 700 : 400;
                                         ink: Palette.on-surface;
-                                        horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                        horizontal-alignment: Bidi.side(row.title-strong, root.rtl);
                                     }
                                     // The preview, cut to its line, and a
                                     // channel's tag after it, whole, in words
@@ -11717,13 +11756,15 @@ export component AppWindow inherits Window {
                                         spacing: FocusMode.ring-reach;
                                         // In a channel only: received bubbles come
                                         // from several peers (section 6). The full
-                                        // PeerId is its description (U5a).
+                                        // PeerId is its description (U5a). A short
+                                        // PeerId, a machine string: at the left in
+                                        // both directions (section 7).
                                         if row.show-author: Text {
                                             text: row.author;
                                             font-size: Type.title-small;
                                             font-weight: 500;
                                             color: Palette.primary;
-                                            horizontal-alignment: item.text-alignment;
+                                            horizontal-alignment: left;
                                             accessible-role: text;
                                             accessible-label: Drawn.spoken(self.text);
                                             accessible-description: Drawn.spoken(row.author-id);
@@ -11756,28 +11797,18 @@ export component AppWindow inherits Window {
                                         // One's own card row: the card as it went, the
                                         // identity's photo or initials, its name, and
                                         // under it `CardSentLabel` (contact-cards 5.5).
+                                        // The photo at the start edge, at the
+                                        // name's right right to left (the look's
+                                        // section 7; tests/rtl_body.rs).
                                         if row.card: HorizontalLayout {
                                             spacing: 12px;
                                             alignment: start;
-                                            // Ringed in the bubble's ink: the
-                                            // identity's hue can be the bubble's
-                                            // own fill, and the initials then float
-                                            // with no edge (seen rendered at 390 px).
-                                            Rectangle {
-                                                width: 42px;
-                                                height: 42px;
-                                                border-radius: 21px;
-                                                border-width: 1px;
-                                                border-color: item.ink;
-                                                PhotoCircle {
-                                                    x: 1px;
-                                                    y: 1px;
-                                                    has-photo: row.card-has-photo;
-                                                    photo: row.card-photo;
-                                                    letters: row.card-letters;
-                                                    hue: root.own-hue;
-                                                    backdrop: Palette.primary-container;
-                                                }
+                                            if !root.rtl: CardRowPhoto {
+                                                has-photo: row.card-has-photo;
+                                                photo: row.card-photo;
+                                                letters: row.card-letters;
+                                                hue: root.own-hue;
+                                                ink: item.ink;
                                             }
                                             VerticalLayout {
                                                 alignment: center;
@@ -11807,6 +11838,13 @@ export component AppWindow inherits Window {
                                                     horizontal-alignment: item.text-alignment;
                                                     accessible-role: none;
                                                 }
+                                            }
+                                            if root.rtl: CardRowPhoto {
+                                                has-photo: row.card-has-photo;
+                                                photo: row.card-photo;
+                                                letters: row.card-letters;
+                                                hue: root.own-hue;
+                                                ink: item.ink;
                                             }
                                         }
                                         if !item.show-source && !row.card: VerticalLayout {

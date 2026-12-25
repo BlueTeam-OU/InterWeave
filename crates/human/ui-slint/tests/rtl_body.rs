@@ -2,7 +2,8 @@
 // Copyright 2026 Andrea Benetton
 //! Design 2026-10-16-android-look.md section 7's right-to-left item and
 //! section 11 item 27's parts "Panes", "A card page's body", "Machine
-//! strings" and "Typed and received text", at a phone's 412 x 915 and a two-pane 1100 x 750, each case
+//! strings", "Typed and received text", "Row titles and author lines" and
+//! "A reply line and an own card row", at a phone's 412 x 915 and a two-pane 1100 x 750, each case
 //! right to left and, as the control, left to right. Drawn by the desktop's
 //! software renderer, since where a Text's words stand inside its box is
 //! read from its ink: a Text's box is its column's whole width whichever
@@ -44,7 +45,24 @@
 //!   received Latin preview stands at the left, a channel's words in its
 //!   preview's place at the start edge. One's own card row's name stands
 //!   at the left when Latin, and digits alone or punctuation alone at
-//!   the start edge. The cases that draw Hebrew are
+//!   the start edge. A just-opened empty name field's (the add form's)
+//!   and composer's caret stand at the start edge, the address field's at
+//!   the left, and a `PeerId` pasted into the empty address field at the
+//!   left.
+//! - Row titles and author lines: a Chats row titled with a short
+//!   `PeerId`, with a short `PeerId` and a route, a channel's row and a
+//!   row titled with a Latin contact name have their title at the left in
+//!   both directions; a Latin name with its mark too, the mark at the
+//!   name's right, and a Hebrew name, alone or with its mark, at the
+//!   right, the mark at the name's left; the side the same before and
+//!   after the mark appears. A cut title's ellipsis stands at the end of
+//!   its direction. A channel bubble's author line stands at the left of
+//!   the bubble's text area, under a wider body. The direction mark a row
+//!   draws is said nowhere.
+//! - A reply line and an own card row: the reply line at the start edge
+//!   of the bubble's text area over a Latin and a Hebrew body; one's own
+//!   card row's photo at the start edge, at the name's right right to
+//!   left. The cases that draw Hebrew are
 //!   `#[ignore]`d (item 27's Check): run them with `--ignored` on a host
 //!   whose fonts draw Hebrew; on one without, they fail.
 //!
@@ -65,14 +83,37 @@
 //! at "Ada" right to left; the conversation pane without its hidden
 //! minimum guard -- fails
 //! `a_phones_list_under_the_keyboard_is_not_stretched_by_the_hidden_pane`,
-//! the list ending at 338 for a room to 300.
+//! the list ending at 338 for a room to 300. Row titles and the rest: the
+//! row title aligned `root.rtl ? right : left` -- fails
+//! `machine_and_latin_titles_stand_at_the_left_in_both_directions` right
+//! to left at "Ada", the short `PeerId` and "#x", and
+//! `a_latin_names_title_and_its_mark_stand_at_the_left`; the title's side
+//! taken from `first_strong(&summary.drawn_title)` -- fails
+//! `a_hebrew_names_title_and_its_mark_stand_at_the_right` at "with its
+//! mark"; the row drawn without its direction mark -- fails that test at
+//! the name's columns and `a_cut_hebrew_titles_ellipsis_stands_at_its_left`
+//! (the ellipsis then at the right); the author line given
+//! `item.text-alignment` -- fails
+//! `a_channel_bubbles_author_line_stands_at_the_left` right to left; the
+//! row labelled by `row.title-drawn` -- fails
+//! `a_rows_label_and_an_author_line_say_no_direction_mark` at the Chats
+//! list; the reply line given `Bidi.side(row.body-strong, root.rtl)` --
+//! fails both reply tests; the card row's photo drawn first in both
+//! directions -- fails both own card row photo tests right to left; the
+//! address field aligned by the window's start edge -- fails
+//! `a_just_opened_fields_caret_stands_at_its_edge` and
+//! `a_peer_id_pasted_into_an_empty_address_field_stands_at_the_left`
+//! right to left.
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
 //! fonts; a Peers page address, which no element names for a test (its
 //! rows' lines are `accessible-role: none`); emoji alone, which a host's
 //! fonts may not draw (item 27 leaves it to the phone run); the order of
 //! characters in a paragraph with no strong character, which the phone
-//! run checks.
+//! run checks; the order of a pasted `PeerId`'s characters, which hold no
+//! right-to-left letter; where a short `PeerId` and a route stand within
+//! a row's title, which a route's length always cuts at these widths (its
+//! ellipsis is read at its right instead).
 
 #![cfg(feature = "desktop")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
@@ -85,7 +126,7 @@
 
 mod common;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -130,6 +171,8 @@ const FINGERPRINT: &str =
 struct Frames {
     window: Rc<MinimalSoftwareWindow>,
     now: Rc<Cell<Duration>>,
+    /// What a paste takes: a test puts it there.
+    clipboard: Rc<RefCell<Option<String>>>,
 }
 
 impl Platform for Frames {
@@ -139,6 +182,18 @@ impl Platform for Frames {
 
     fn duration_since_start(&self) -> Duration {
         self.now.get()
+    }
+
+    fn set_clipboard_text(&self, text: &str, clipboard: slint::platform::Clipboard) {
+        if clipboard == slint::platform::Clipboard::DefaultClipboard {
+            self.clipboard.replace(Some(text.to_owned()));
+        }
+    }
+
+    fn clipboard_text(&self, clipboard: slint::platform::Clipboard) -> Option<String> {
+        (clipboard == slint::platform::Clipboard::DefaultClipboard)
+            .then(|| self.clipboard.borrow().clone())
+            .flatten()
     }
 }
 
@@ -244,6 +299,7 @@ fn identity_model() -> UiModel {
 struct Screen {
     window: Rc<MinimalSoftwareWindow>,
     now: Rc<Cell<Duration>>,
+    clipboard: Rc<RefCell<Option<String>>>,
     view: View,
     model: UiModel,
     width: u32,
@@ -254,9 +310,11 @@ impl Screen {
     fn new((width, height): (u32, u32), rtl: bool) -> Self {
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         let now = Rc::new(Cell::new(Duration::ZERO));
+        let clipboard = Rc::new(RefCell::new(None));
         slint::platform::set_platform(Box::new(Frames {
             window: Rc::clone(&window),
             now: Rc::clone(&now),
+            clipboard: Rc::clone(&clipboard),
         }))
         .expect("the platform");
         window.set_size(PhysicalSize::new(width, height));
@@ -266,6 +324,7 @@ impl Screen {
         let mut screen = Self {
             window,
             now,
+            clipboard,
             view,
             model: identity_model(),
             width,
@@ -1548,4 +1607,817 @@ fn a_wide_short_windows_panes_end_at_its_end() {
     for rtl in [false, true] {
         on_own_thread(move || wide_short_panes(rtl));
     }
+}
+
+// Item 27's "Row titles and author lines" and "A reply line and an own
+// card row" (the look's section 7, a Chats row's title): a Chats row's
+// title and a channel bubble's author line follow what they show, read
+// from their ink as the cases above are. Every title here is narrower
+// than its area, but the cut ones, so a title at the left, at the right
+// and at the start edge are told apart.
+
+/// Peers no contact holds: their rows are titled with a short `PeerId`.
+const R: &str = "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e";
+const S: &str = "12D3KooW9xCm2jWjNVrwh51SWCQBMYdMyeU3NpT85QhLVkF6PcNM";
+const T: &str = "12D3KooWAkJJFJbqnb5JovQcRRUpVTqX2o8v2P3tg9wHSpnZmYjp";
+/// Short enough, with its mark, for a two-pane row's title.
+const HEBREW_NAME: &str = "שרה";
+/// Too long for a row's title at either width.
+const LONG_LATIN_NAME: &str =
+    "Ada Augusta King Byron Lovelace Countess of Lovelace and Analyst of Engines";
+const LONG_HEBREW_NAME: &str =
+    "שרה כהן לוי מירושלים הבירה שעל ההר הגבוה ליד הים התיכון והמדבר הגדול";
+
+fn route(p: &str, at: &str) -> ConversationKey {
+    ConversationKey::Direct {
+        peer: peer(p),
+        endpoint: Some(endpoint_id(at)),
+    }
+}
+
+/// A message received from `p` on its route `at`, now: a row shows
+/// today's time, short, which leaves its title the most room (a date
+/// takes a wrapped column, and a marked title would not fit a two-pane
+/// row beside it).
+fn received_on(p: &str, at: &str, n: i64, body: &str) -> Received {
+    let mut r = received_text(n, body);
+    r.origin = Origin::Direct {
+        peer: peer(p),
+        endpoint: endpoint_id(at),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970");
+    r.received_at = u64::try_from(now.as_millis()).expect("a time") + n.unsigned_abs();
+    r
+}
+
+/// A contact `name` holding `p`'s route "human".
+fn named(id: &str, name: &str, p: &str) -> ContactView {
+    ContactView {
+        contact_id: id.to_owned(),
+        name: name.to_owned(),
+        routes: vec![RouteView {
+            peer: peer(p),
+            endpoint: endpoint_id("human"),
+            fingerprint: None,
+        }],
+        ..contact()
+    }
+}
+
+/// A Chats row's title as drawn: its box, and the frame.
+struct Title {
+    b: Edges,
+    ink: Ink,
+}
+
+impl Title {
+    /// Every column of the box from its top: the pixels a column draws.
+    fn column(&self, x: usize) -> Vec<(u8, u8, u8, u8)> {
+        let (y0, y1) = (self.b.top.ceil() as usize, self.b.bottom.floor() as usize);
+        (y0..y1).map(|y| self.ink.at(x, y)).collect()
+    }
+
+    /// The one line of ink: its first and last column.
+    fn line(&self, what: &str) -> (usize, usize) {
+        let lines = self.ink.lines(self.b);
+        assert_eq!(lines.len(), 1, "{what}: one line of title ({lines:?})");
+        (lines[0].first as usize, lines[0].last as usize)
+    }
+
+    fn side(&self, what: &str) -> Side {
+        side_of(&self.ink, self.b, what)
+    }
+
+    /// A cut title's ink spans its box, but for an elided end's room.
+    fn assert_cut(&self, what: &str) {
+        let (first, last) = self.line(what);
+        let (first, last) = (first as f32 - self.b.left, self.b.right - last as f32);
+        assert!(
+            first + last < (self.b.right - self.b.left) * 0.1,
+            "{what}: cut, its ink across its box ({first} from the left, {last} from the right)"
+        );
+    }
+}
+
+impl Screen {
+    /// The Chats row of `key` drawn now: its title's box and ink.
+    fn title_of(&self, key: &ConversationKey, what: &str) -> Title {
+        use slint::Model as _;
+        let rows = self.view.window().get_conversations();
+        let drawn = self.model.drawn_title(key);
+        let index = (0..rows.row_count())
+            .position(|i| rows.row_data(i).is_some_and(|r| r.title == drawn))
+            .unwrap_or_else(|| panic!("{what}: a row titled {drawn:?}"));
+        let mut titles: Vec<Edges> =
+            ElementHandle::find_by_element_id(self.view.window(), "AppWindow::row-title")
+                .map(|e| Edges::of(&e))
+                .collect();
+        assert_eq!(titles.len(), rows.row_count(), "{what}: one title a row");
+        titles.sort_by(|a, b| a.top.total_cmp(&b.top));
+        Title {
+            b: titles[index],
+            ink: self.drawn(),
+        }
+    }
+
+    /// The model's contacts `contacts`, and a message received on each of
+    /// `on`, the list drawn.
+    fn titled(&mut self, contacts: Vec<ContactView>, on: &[(&str, &str)]) {
+        self.model.contacts_listed(contacts);
+        for (n, (p, at)) in (0..).zip(on) {
+            self.model.received(received_on(p, at, n, "hello"));
+        }
+        self.settle();
+    }
+}
+
+/// Each machine title -- a short `PeerId`, a short `PeerId` and a
+/// route, a channel's "#" and its id -- and a Latin contact name: the
+/// side its ink stands at.
+fn machine_titles_case(size: (u32, u32), rtl: bool) -> Vec<(String, Side)> {
+    let mut screen = Screen::new(size, rtl);
+    let id = ChannelId::parse("x").expect("a channel id");
+    screen
+        .model
+        .channels_listed(vec![(id.clone(), 1)], Vec::new());
+    screen.titled(
+        vec![named("c1", "Ada", P)],
+        &[(P, "human"), (R, "human"), (T, "human"), (T, "other")],
+    );
+    let keys = [
+        direct(P),
+        direct(R),
+        route(T, "human"),
+        route(T, "other"),
+        ConversationKey::Channel(id),
+    ];
+    // The premise: each title is the kind it is read as.
+    let titles: Vec<String> = keys.iter().map(|k| screen.model.title(k)).collect();
+    assert_eq!(titles[0], "Ada");
+    assert_eq!(titles[1], interweave_human_ui_model::short_peer(R));
+    let short = interweave_human_ui_model::short_peer(T);
+    assert!(
+        titles[2].starts_with(&format!("{short} / "))
+            && titles[3].starts_with(&format!("{short} / ")),
+        "{titles:?}"
+    );
+    assert_eq!(titles[4], "#x");
+    keys.iter()
+        .zip(titles)
+        .enumerate()
+        .map(|(i, (key, title))| {
+            let what = format!("{title:?} {}x{} rtl={rtl}", size.0, size.1);
+            let drawn = screen.title_of(key, &what);
+            // A route is an endpoint's derived name (ADR-0067), as long as
+            // a `PeerId`: a short `PeerId` and a route never fit a row's
+            // title at these widths, so that title is cut, and it runs left
+            // to right from the left when its ellipsis stands at its right
+            // (its own short `PeerId`'s "…" is at its left).
+            let stands = if (2..4).contains(&i) {
+                drawn.assert_cut(&what);
+                let (_, at_right) = ellipsis_ends(&drawn, &what);
+                assert!(at_right, "{what}: cut at its right");
+                Side::Left
+            } else {
+                drawn.side(&what)
+            };
+            (title, stands)
+        })
+        .collect()
+}
+
+/// Item 27: a row titled with a short `PeerId`, with a short `PeerId` and a
+/// route, a channel's row and a row titled with a Latin contact name have
+/// their title at the left, in both directions. Mutation: the row title
+/// aligned by the window's start edge (`root.rtl ? right : left`) fails it
+/// right to left at "Ada" and at the short `PeerId`.
+#[test]
+fn machine_and_latin_titles_stand_at_the_left_in_both_directions() {
+    // Every title read before the verdict, so a failure names each.
+    let mut wrong = Vec::new();
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            for (title, side) in on_own_thread(move || machine_titles_case(size, rtl)) {
+                if side != Side::Left {
+                    wrong.push(format!(
+                        "{title:?} {}x{} rtl={rtl}: {side:?}",
+                        size.0, size.1
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "not at the left: {wrong:#?}");
+}
+
+/// `name` titling `P`'s row alone, then with its mark once `S`'s
+/// contact takes the same name: both titles as drawn.
+fn mark_case(size: (u32, u32), rtl: bool, name: &'static str) -> (Title, Title) {
+    let alone = on_own_thread(move || {
+        let mut alone = Screen::new(size, rtl);
+        alone.titled(vec![named("c1", name, P)], &[(P, "human"), (S, "human")]);
+        assert_eq!(alone.model.title(&direct(P)), name, "alone");
+        alone.title_of(&direct(P), "alone")
+    });
+    let marked = on_own_thread(move || marked_title(size, rtl, name));
+    (alone, marked)
+}
+
+/// `name` titling `P`'s row with its mark, `S`'s contact of the same name.
+fn marked_title(size: (u32, u32), rtl: bool, name: &'static str) -> Title {
+    let mut marked = Screen::new(size, rtl);
+    marked.titled(
+        vec![named("c1", name, P), named("c2", name, S)],
+        &[(P, "human"), (S, "human")],
+    );
+    let title = marked.model.title(&direct(P));
+    assert!(
+        title.starts_with(name) && title.len() > name.len(),
+        "the mark appeared: {title:?}"
+    );
+    marked.title_of(&direct(P), "marked")
+}
+
+/// Item 27: `name`'s row has its title at `want` alone and with its mark
+/// beside it, and the name drawn where it was alone, the mark on its far
+/// side: the columns of the name alone are drawn the same in the marked
+/// title, and the marked title's other ink lies past them away from
+/// `want`.
+fn mark_cases(name: &'static str, want: Side) {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            let what = format!("{name:?} {}x{} rtl={rtl}", size.0, size.1);
+            let (alone, marked) = mark_case(size, rtl, name);
+            assert_eq!(marked.side(&what), want, "{what}: with its mark");
+            assert_eq!(alone.side(&what), want, "{what}: alone");
+            // Narrower than its area: neither end cut.
+            for (t, which) in [(&alone, "alone"), (&marked, "marked")] {
+                assert_eq!(
+                    ellipsis_ends(t, &what),
+                    (false, false),
+                    "{what}: {which}, not cut"
+                );
+            }
+            let (a0, a1) = alone.line(&what);
+            let (m0, m1) = marked.line(&what);
+            // The name's columns, read from each box's own left.
+            let shift = |x: usize, t: &Title| x - t.b.left.ceil() as usize;
+            for x in a0..a1 {
+                let at = marked.b.left.ceil() as usize + shift(x, &alone);
+                assert_eq!(
+                    alone.column(x),
+                    marked.column(at),
+                    "{what}: the name is drawn where it stood alone (column {})",
+                    shift(x, &alone)
+                );
+            }
+            match want {
+                Side::Left => assert!(
+                    shift(m1, &marked) > shift(a1, &alone) + 8
+                        && shift(m0, &marked) == shift(a0, &alone),
+                    "{what}: the mark at the name's right ({a0}..{a1} alone, {m0}..{m1} marked)"
+                ),
+                Side::Right => assert!(
+                    shift(m0, &marked) + 8 < shift(a0, &alone)
+                        && shift(m1, &marked) == shift(a1, &alone),
+                    "{what}: the mark at the name's left ({a0}..{a1} alone, {m0}..{m1} marked)"
+                ),
+            }
+        }
+    }
+}
+
+/// Item 27: a Latin name, alone and with its mark ("{name} ({peer})"),
+/// at the left in both directions, the mark at the name's right, and the
+/// same side before and after the mark appears. Mutation: the row title
+/// aligned by the window's start edge fails it right to left.
+#[test]
+fn a_latin_names_title_and_its_mark_stand_at_the_left() {
+    mark_cases("Ada", Side::Left);
+}
+
+/// Item 27: a Hebrew name, alone and with its mark, at the right in both
+/// directions, the mark at the name's left. Mutations: the title's side
+/// decided by the drawn title's first strong character (`first_strong(
+/// &summary.drawn_title)`, whose name is isolated) fails it at the marked
+/// title; the row drawn with no direction mark fails it at the mark's
+/// side.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn a_hebrew_names_title_and_its_mark_stand_at_the_right() {
+    mark_cases(HEBREW_NAME, Side::Right);
+}
+
+/// Which ends of a title's line are an ellipsis: from that end inward,
+/// before the first column with ink in the line's upper half, at least
+/// two separate dots -- runs of ink low in the line. Two, not three: the
+/// renderer can draw the ellipsis's inner dot against the glyph before it
+/// (seen at 1100 x 750, its columns then joined to a letter's). A name or
+/// a route ends in no such pair; a short `PeerId` begins with its own
+/// "…". At its left, at its right.
+fn ellipsis_ends(title: &Title, what: &str) -> (bool, bool) {
+    let (first, last) = title.line(what);
+    let (y0, y1) = (title.b.top.ceil() as usize, title.b.bottom.floor() as usize);
+    let fill = title.ink.at(title.b.left.ceil() as usize, y0);
+    let rows = |x: usize| -> Option<(usize, usize)> {
+        let inked: Vec<usize> = (y0..y1).filter(|&y| title.ink.at(x, y) != fill).collect();
+        Some((*inked.first()?, *inked.last()?))
+    };
+    let spans: Vec<Option<(usize, usize)>> = (first..last).map(rows).collect();
+    let top = spans.iter().flatten().map(|s| s.0).min().expect("ink");
+    let bottom = spans.iter().flatten().map(|s| s.1).max().expect("ink");
+    let low = top + (bottom - top) / 2;
+    let dots = |columns: &mut dyn Iterator<Item = &Option<(usize, usize)>>| {
+        let (mut runs, mut inside) = (0, false);
+        for column in columns {
+            match column {
+                Some((t, _)) if *t <= low => break,
+                Some(_) => {
+                    runs += usize::from(!inside);
+                    inside = true;
+                }
+                None => inside = false,
+            }
+        }
+        runs >= 2
+    };
+    (dots(&mut spans.iter()), dots(&mut spans.iter().rev()))
+}
+
+/// `name`, too long for its row, with its mark: where its ellipsis
+/// stands, and that the title was cut (its ink from edge to edge).
+fn cut_case(size: (u32, u32), rtl: bool, name: &'static str) -> Option<Side> {
+    let what = format!("cut {name:?} {}x{} rtl={rtl}", size.0, size.1);
+    let mut screen = Screen::new(size, rtl);
+    screen.titled(
+        vec![named("c1", name, P), named("c2", name, S)],
+        &[(P, "human"), (S, "human")],
+    );
+    let title = screen.title_of(&direct(P), &what);
+    title.assert_cut(&what);
+    match ellipsis_ends(&title, &what) {
+        (true, false) => Some(Side::Left),
+        (false, true) => Some(Side::Right),
+        _ => None,
+    }
+}
+
+fn cut_cases(name: &'static str, want: Side) {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            assert_eq!(
+                on_own_thread(move || cut_case(size, rtl, name)),
+                Some(want),
+                "the ellipsis of {name:?} {}x{} rtl={rtl}",
+                size.0,
+                size.1
+            );
+        }
+    }
+}
+
+/// The look's section 8 with section 7: a cut Latin title's ellipsis at
+/// its right, in both directions. The control of the Hebrew case.
+#[test]
+fn a_cut_latin_titles_ellipsis_stands_at_its_right() {
+    cut_cases(LONG_LATIN_NAME, Side::Right);
+}
+
+/// A cut Hebrew title's ellipsis at its left, in both directions: its
+/// paragraph runs right to left, as its name does. Mutation: the row
+/// drawn with no direction mark fails it, the ellipsis then at the right.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn a_cut_hebrew_titles_ellipsis_stands_at_its_left() {
+    cut_cases(LONG_HEBREW_NAME, Side::Left);
+}
+
+/// A channel's received bubble, its body `body`: the author line's side
+/// in its box, its ink's width and the body's.
+fn author_case(size: (u32, u32), rtl: bool, body: &'static str) -> (Side, f32, f32) {
+    let what = format!("author {}x{} rtl={rtl}", size.0, size.1);
+    let mut screen = Screen::new(size, rtl);
+    let id = ChannelId::parse("x").expect("a channel id");
+    let mut post = received_text(1, body);
+    post.origin = Origin::Channel {
+        channel: id.clone(),
+        publisher: peer(R),
+    };
+    screen.model.received(post);
+    screen.view.select(ConversationKey::Channel(id));
+    screen.settle();
+    let short = interweave_human_ui_model::short_peer(R);
+    let authors: Vec<ElementHandle> = screen
+        .labelled(&short)
+        .into_iter()
+        .filter(|e| e.accessible_description().as_deref() == Some(R))
+        .collect();
+    assert_eq!(authors.len(), 1, "{what}: one author line");
+    let ink = screen.drawn();
+    let author = Edges::of(&authors[0]);
+    let stands = side_of(&ink, author, &what);
+    let width = |b: Edges| {
+        let lines = ink.lines(b);
+        lines.iter().map(|l| l.last - l.first).fold(0.0, f32::max)
+    };
+    let body = Edges::of(&screen.one(body, &what));
+    (stands, width(author), width(body))
+}
+
+/// Item 27: a channel's received bubble's author line, a short `PeerId`,
+/// stands at the left of the bubble's text area in both directions, the
+/// body wider than it. Mutation: the author line aligned by the window's
+/// start edge (`item.text-alignment`) fails it right to left.
+#[test]
+fn a_channel_bubbles_author_line_stands_at_the_left() {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            let (side, author, body) = on_own_thread(move || author_case(size, rtl, LATIN));
+            let what = format!("{}x{} rtl={rtl}", size.0, size.1);
+            assert!(
+                body > author,
+                "{what}: the body {body} wider than the author {author}"
+            );
+            assert_eq!(side, Side::Left, "{what}");
+        }
+    }
+}
+
+/// Every accessible label, description and value in the window holds no
+/// direction mark.
+fn no_mark_said(screen: &Screen, what: &str) -> usize {
+    let mut read = 0;
+    for e in ElementQuery::from_root(screen.view.window()).find_all() {
+        for said in [
+            e.accessible_label(),
+            e.accessible_description(),
+            e.accessible_value(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            read += 1;
+            assert!(
+                !said.contains(['\u{200e}', '\u{200f}']),
+                "{what}: a direction mark said in {said:?} ({:?})",
+                e.id()
+            );
+        }
+    }
+    read
+}
+
+fn spoken_case(size: (u32, u32), rtl: bool) {
+    use slint::Model as _;
+    let what = format!("{}x{} rtl={rtl}", size.0, size.1);
+    let mut screen = Screen::new(size, rtl);
+    let id = ChannelId::parse("x").expect("a channel id");
+    let mut post = received_text(9, LATIN);
+    post.origin = Origin::Channel {
+        channel: id.clone(),
+        publisher: peer(R),
+    };
+    screen.model.received(post);
+    screen.titled(
+        vec![
+            named("c1", "Ada", P),
+            named("c2", "Ada", S),
+            named("c3", HEBREW_NAME, T),
+        ],
+        &[(P, "human"), (S, "human"), (T, "human")],
+    );
+    // The premise: the rows draw their marks.
+    let rows = screen.view.window().get_conversations();
+    let drawn: Vec<String> = (0..rows.row_count())
+        .filter_map(|i| rows.row_data(i))
+        .map(|r| r.title_drawn.to_string())
+        .collect();
+    assert_eq!(
+        drawn.iter().filter(|t| t.starts_with('\u{200e}')).count(),
+        2,
+        "{what}: the Latin names' rows lead with LRM: {drawn:?}"
+    );
+    assert_eq!(
+        drawn.iter().filter(|t| t.starts_with('\u{200f}')).count(),
+        1,
+        "{what}: the Hebrew name's row leads with RLM: {drawn:?}"
+    );
+    for row in (0..rows.row_count()).filter_map(|i| rows.row_data(i)) {
+        assert!(
+            !row.title.contains(['\u{200e}', '\u{200f}']),
+            "{what}: the row's said title {:?}",
+            row.title
+        );
+    }
+    assert!(no_mark_said(&screen, &format!("{what} Chats")) > 0);
+    for key in [direct(P), direct(T)] {
+        let title = screen.model.drawn_title(&key);
+        let label =
+            interweave_human_ui_model::cluster::spoken(&title, text(UiText::ReplacedCharacter))
+                .into_owned();
+        screen.one(
+            &label,
+            &format!("{what}: the row of {title:?} by its label"),
+        );
+    }
+    // A title is drawn text a person cannot select: no field to copy from.
+    for row_title in ElementHandle::find_by_element_id(screen.view.window(), "AppWindow::row-title")
+    {
+        assert!(
+            row_title
+                .query_descendants()
+                .find_all()
+                .iter()
+                .all(|e| e.type_name().as_deref() != Some("TextInput")),
+            "{what}: a row's title holds no field"
+        );
+    }
+    // The app bar of a marked title's conversation, and the author line.
+    screen.view.select(direct(P));
+    screen.settle();
+    no_mark_said(&screen, &format!("{what} Ada's conversation"));
+    screen.view.select(direct(T));
+    screen.settle();
+    no_mark_said(&screen, &format!("{what} the Hebrew name's conversation"));
+    screen.view.select(ConversationKey::Channel(id));
+    screen.settle();
+    no_mark_said(&screen, &format!("{what} the channel"));
+}
+
+/// The look's section 7: the direction mark a row draws is never said --
+/// not in the row's label or description, an author line's, the
+/// conversation's app bar, or anything else a screen reader is given --
+/// and a row's title holds no field to copy it from. Mutation: the row
+/// labelled by `row.title-drawn` fails it at the Chats list.
+#[test]
+fn a_rows_label_and_an_author_line_say_no_direction_mark() {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            on_own_thread(move || spoken_case(size, rtl));
+        }
+    }
+}
+
+impl Screen {
+    /// `which` just opened, nothing typed in it yet.
+    fn just_opened(&mut self, which: Field) -> ElementHandle {
+        match which {
+            Field::Name => {
+                self.open_add_form();
+                let found: Vec<ElementHandle> = self
+                    .labelled(text(UiText::CardName))
+                    .into_iter()
+                    .filter(|e| e.type_name().as_deref() == Some("TextInput"))
+                    .collect();
+                assert_eq!(found.len(), 1, "the add form's name field");
+                found.into_iter().next().unwrap()
+            }
+            Field::Composer | Field::Address => field(self, which),
+        }
+    }
+
+    /// Frames over more than one blink of a focused field's caret, each
+    /// to be read against the first.
+    fn blinking(&mut self) -> (Ink, Vec<Ink>) {
+        let first = self.drawn();
+        let mut frames = Vec::new();
+        for _ in 0..4 {
+            self.now.set(self.now.get() + Duration::from_millis(300));
+            slint::platform::update_timers_and_animations();
+            frames.push(self.drawn());
+        }
+        (first, frames)
+    }
+}
+
+/// `which` just opened empty, then pressed into: its caret's side.
+fn opened_case(size: (u32, u32), rtl: bool, which: Field) -> Side {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("{which:?} just opened {}x{} rtl={rtl}", size.0, size.1);
+    let input = screen.just_opened(which);
+    assert_eq!(
+        input.accessible_value().as_deref().unwrap_or(""),
+        "",
+        "{what}: opened empty"
+    );
+    screen.click(&input);
+    let (first, frames) = screen.blinking();
+    let caret = caret_in(&first, &frames, Edges::of(&input), &what);
+    eprintln!("{what}: caret {caret:?}");
+    caret_side(caret, &what)
+}
+
+/// Item 27: a just-opened empty name field's (the add form's) and
+/// composer's caret stand at the right right to left, the address field's
+/// at the left; left to right, all at the left. Mutation: the address
+/// field aligned by the window's start edge fails it right to left.
+#[test]
+fn a_just_opened_fields_caret_stands_at_its_edge() {
+    for which in [Field::Name, Field::Composer, Field::Address] {
+        for size in [PHONE, WIDE] {
+            for rtl in [false, true] {
+                let want = if matches!(which, Field::Address) {
+                    Side::Left
+                } else {
+                    start(rtl)
+                };
+                assert_eq!(
+                    on_own_thread(move || opened_case(size, rtl, which)),
+                    want,
+                    "{which:?} {}x{} rtl={rtl}",
+                    size.0,
+                    size.1
+                );
+            }
+        }
+    }
+}
+
+/// A `PeerId` pasted (Control+V, the clipboard holding it) into the
+/// empty address field: what the field holds, and its text's side.
+fn pasted_case(size: (u32, u32), rtl: bool) -> (String, Side) {
+    use slint::platform::{Key, WindowEvent};
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("pasted {}x{} rtl={rtl}", size.0, size.1);
+    let input = field(&mut screen, Field::Address);
+    screen.click(&input);
+    screen.clipboard.replace(Some(P.to_owned()));
+    let window = screen.view.window().window();
+    let control: slint::SharedString = Key::Control.into();
+    window.dispatch_event(WindowEvent::KeyPressed {
+        text: control.clone(),
+    });
+    window.dispatch_event(WindowEvent::KeyPressed { text: "v".into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: "v".into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: control });
+    screen.settle();
+    let held = input.accessible_value().unwrap_or_default().to_string();
+    let ink = screen.drawn();
+    // From 2 px above the field's text, as `emptied_case` reads it.
+    let b = Edges::of(&input);
+    let read = Edges {
+        top: b.top - 2.0,
+        ..b
+    };
+    (held, last_line_side(&ink, read, &what))
+}
+
+/// The side of a wrapped field's last line: its first line fills the
+/// box, and its lines' ink touches, so the side is read from the rows of
+/// the last line's letters -- from 10 to 3 px above the lowest ink.
+fn last_line_side(ink: &Ink, b: Edges, what: &str) -> Side {
+    let (x0, y0) = (b.left.ceil() as usize, b.top.ceil() as usize);
+    let (x1, y1) = (b.right.floor() as usize, b.bottom.floor() as usize);
+    let fill = ink.at(x0, y0);
+    let span = |y: usize| -> Option<(usize, usize)> {
+        let inked: Vec<usize> = (x0..x1).filter(|&x| ink.at(x, y) != fill).collect();
+        Some((*inked.first()?, *inked.last()?))
+    };
+    let lowest = (y0..y1)
+        .rev()
+        .find(|&y| span(y).is_some())
+        .unwrap_or_else(|| panic!("{what}: drew nothing in {b:?}"));
+    let spans: Vec<(usize, usize)> = (lowest - 10..=lowest - 3).filter_map(span).collect();
+    let first = spans.iter().map(|s| s.0).min().expect("letters") as f32;
+    let last = spans.iter().map(|s| s.1).max().expect("letters") as f32 + 1.0;
+    match (first - b.left <= BEARING, b.right - last <= BEARING) {
+        (true, false) => Side::Left,
+        (false, true) => Side::Right,
+        _ => panic!("{what}: its last line {first}..{last} in {b:?}"),
+    }
+}
+
+/// Item 27: a `PeerId` pasted into an empty address field stands at the
+/// left, in both directions. Its characters' order is not read: a
+/// `PeerId` has no right-to-left character to reorder. Mutation: the
+/// address field aligned by the window's start edge fails it right to
+/// left.
+#[test]
+fn a_peer_id_pasted_into_an_empty_address_field_stands_at_the_left() {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            let (held, side) = on_own_thread(move || pasted_case(size, rtl));
+            let what = format!("{}x{} rtl={rtl}", size.0, size.1);
+            assert_eq!(held, P, "{what}: the paste reached the field");
+            assert_eq!(side, Side::Left, "{what}");
+        }
+    }
+}
+
+/// A received message replying to one not held, its body `body`: the
+/// reply line's side in its box.
+fn reply_case(size: (u32, u32), rtl: bool, body: &'static str) -> Side {
+    let what = format!("reply over {body:?} {}x{} rtl={rtl}", size.0, size.1);
+    let mut screen = Screen::new(size, rtl);
+    let mut r = received_text(1, body);
+    r.envelope.reply_to = Some("f".repeat(32));
+    screen.model.received(r);
+    screen.view.select(direct(P));
+    screen.settle();
+    let reply = Edges::of(&screen.one(text(UiText::ReplyUnavailable), &what));
+    let ink = screen.drawn();
+    side_of(&ink, reply, &what)
+}
+
+fn reply_cases(body: &'static str) {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            assert_eq!(
+                on_own_thread(move || reply_case(size, rtl, body)),
+                start(rtl),
+                "{}x{} rtl={rtl}",
+                size.0,
+                size.1
+            );
+        }
+    }
+}
+
+/// Item 27: a reply line, the app's own words, stands at the start edge
+/// of its bubble's text area over a Latin body: at the right right to
+/// left. Mutation: the reply line aligned by the body's side
+/// (`Bidi.side(row.body-strong, root.rtl)`) fails it right to left.
+#[test]
+fn a_reply_line_over_a_latin_body_stands_at_the_start_edge() {
+    reply_cases(LATIN);
+}
+
+/// Item 27: the same over a Hebrew body: at the right right to left, and
+/// at the left left to right, whatever the body's script.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn a_reply_line_over_a_hebrew_body_stands_at_the_start_edge() {
+    reply_cases(HEBREW);
+}
+
+/// One's own card row, the card carrying `name`: the photo's box and the
+/// name's text box.
+fn card_photo_case(size: (u32, u32), rtl: bool, name: &'static str) -> (Edges, Edges, Side) {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("card photo {name:?} {}x{} rtl={rtl}", size.0, size.1);
+    screen.model.card_queued(
+        RowId::from_stored(200),
+        direct(P),
+        format!("{:032x}", 3_000),
+        interweave_human_ui_model::SentCard {
+            name: name.to_owned(),
+            photo: None,
+        },
+        50,
+    );
+    screen.view.select(direct(P));
+    screen.settle();
+    let photos: Vec<ElementHandle> = ElementQuery::from_root(screen.view.window())
+        .find_all()
+        .into_iter()
+        .filter(|e| e.type_name().as_deref() == Some("CardRowPhoto"))
+        .collect();
+    assert_eq!(photos.len(), 1, "{what}: one card row photo");
+    let name_box = Edges::of(&screen.by_id("AppWindow::card-name"));
+    let ink = screen.drawn();
+    (
+        Edges::of(&photos[0]),
+        name_box,
+        side_of(&ink, name_box, &what),
+    )
+}
+
+/// Item 27: an own card row, sent in a conversation, has its photo at the
+/// start edge, at the right of the card's name right to left, and the
+/// name at the side of its first strong character. Mutation: the photo
+/// drawn first whatever the direction fails it right to left.
+fn card_photo_cases(name: &'static str, want: Side) {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            let what = format!("{name:?} {}x{} rtl={rtl}", size.0, size.1);
+            let (photo, name_box, side) = on_own_thread(move || card_photo_case(size, rtl, name));
+            if rtl {
+                assert!(
+                    photo.left >= name_box.right,
+                    "{what}: the photo {photo:?} at the right of the name {name_box:?}"
+                );
+            } else {
+                assert!(
+                    photo.right <= name_box.left,
+                    "{what}: the photo {photo:?} at the left of the name {name_box:?}"
+                );
+            }
+            assert_eq!(side, want, "{what}: the name's side");
+        }
+    }
+}
+
+/// See `card_photo_cases`: a Latin name.
+#[test]
+fn an_own_card_rows_photo_stands_at_the_start_edge_beside_a_latin_name() {
+    card_photo_cases("Ada", Side::Left);
+}
+
+/// See `card_photo_cases`: a Hebrew name, at the right.
+#[test]
+#[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
+fn an_own_card_rows_photo_stands_at_the_start_edge_beside_a_hebrew_name() {
+    card_photo_cases(HEBREW_NAME, Side::Right);
 }
