@@ -20,7 +20,7 @@
 
 use std::time::Duration;
 
-use interweave_human_ui_model::UiText;
+use interweave_human_ui_model::{UiText, fill};
 use interweave_local_client_api::{
     AdminCapability, AdminPort as _, EndpointAddChange, EndpointRemoveChange,
 };
@@ -318,14 +318,18 @@ async fn an_identity_taken_out_from_outside_keeps_its_rows_unheld_and_returns_wh
             &log,
         )
         .await;
-    // Its conversation with the seeded stranger (a peer made fresh by the
-    // seed, so its title is not known here), the one conversation this
-    // run seeds.
+    // The seed makes two direct conversations, each with a peer made
+    // fresh (a pending send to one, an unread and a kept message from the
+    // other), so their titles are not known here: the row read is the one
+    // that carries the received messages, by its one unread.
+    let unread = fill(text(UiText::UnreadCount), &[("count", "1")]);
     window
         .until(
-            "B's direct conversation on Chats",
+            "B's conversation with its unread message on Chats",
             |e: &Element| {
-                e.role == "list item" && e.description.contains(text(UiText::DirectConversation))
+                e.role == "list item"
+                    && e.description.contains(text(UiText::DirectConversation))
+                    && e.description.contains(&unread)
             },
             &log,
         )
