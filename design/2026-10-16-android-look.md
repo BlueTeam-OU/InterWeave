@@ -1524,10 +1524,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       without a route and the author-line case fail right to left. A
       mutation that decides a marked title's side by the drawn title's
       first strong character makes the case of the
-      Hebrew name with its mark fail, and the case of the name with no
-      strong character and its mark fail right to left: the name is
-      isolated in the drawn title, so the drawn title's first strong
-      character is the mark's Latin. The cases of a name with no
+      Hebrew name with its mark fail. It does not make the case of the
+      name with no strong character fail: the name and the mark's parts
+      are each isolated in the drawn title, so the drawn title has no
+      strong character outside an isolate and its side is the start
+      edge either way. Two other mutations make that case fail: one that
+      holds the title of a name with no strong character at the left
+      makes it fail right to left, and one that leads such a title with
+      a right-to-left mark (RLM) makes the mark's side fail. The cases of a name with no
       strong character, alone and with its mark, need only a font that
       draws Latin, and they run by default.
     - **A reply line and an own card row.** A received bubble with a
