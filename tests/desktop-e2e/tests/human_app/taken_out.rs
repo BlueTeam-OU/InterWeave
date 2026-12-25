@@ -107,9 +107,10 @@ fn assert_unnamed(tree: &[Element], names: &[&str], what: &str, log: &dyn Fn() -
 /// Each round that finds Your identities opens it, which asks for a
 /// list, and goes back to Chats; the round that finds Your card presses
 /// it, closing the menu as a person's choice does, and leaves its editor
-/// by the back arrow.
-/// The entry is pressed as read, and which page that opened is read
-/// after it: the list that ends the hold can answer between the two.
+/// by the back arrow. Which entry it was is decided from the read
+/// before the press: a list that ends the hold between the read and the
+/// press opens Your card on a round counted as Your identities, which
+/// goes back to Chats, and the next round reads Your card.
 async fn until_one_held(window: &Window<'_>, log: &dyn Fn() -> String) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     let entry = |e: &Element| {
@@ -149,9 +150,10 @@ async fn until_one_held(window: &Window<'_>, log: &dyn Fn() -> String) {
 /// The take-out run: B, added and holding every kind of row, has its
 /// endpoint removed outside the app with its key file left in place;
 /// the window stops naming identities (App options names Your card),
-/// the switcher and the switch name no B, and the store keeps its rows; the endpoint added again, B is
-/// listed again with its rows and no announcement, its contacts are
-/// shown, and its Trust page shows no one trusted.
+/// the switcher and the switch name no B, and the store keeps its rows;
+/// the endpoint added again, B is listed again with its rows and no
+/// announcement, its contacts are shown, and its Trust page shows no
+/// one trusted.
 ///
 /// Mutation: `Roster::listed` keeping such an identity held makes the
 /// wait for App options to name Your card run out.
