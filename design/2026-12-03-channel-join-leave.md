@@ -258,21 +258,42 @@ time of the Join until a post arrives.
 **Where a channel's row stands in the list** (rust-ui-dev-02's U2;
 STATE.md, A 2026-12-05: the stored join carries `joined_at`, the time
 of the person's own Join). Chats orders its rows by a time, the most
-recent first. A channel's time is the later of its last post's time
-and its stored join's `joined_at`. So a channel just joined stands at
-the top, and stays there after a restart, until other rows have
-something newer. A channel joined again with older unread posts still
-held stands at the time of the new Join, not at the time of its old
-posts: the Join is what the person just did. A channel of the
-first identity's `channels.desired` that a stored join also names takes
-that join's time. A channel of the configuration with no stored join
+recent first. A channel's time is the later of two times: the time of
+the newest of its posts that the client holds, and its stored join's
+`joined_at`. So a channel just joined stands at the top, and stays
+there after a restart, until other rows have something newer. A
+channel joined again with older unread posts still held stands at the
+time of the new Join, not at the time of its old posts: the Join is
+what the person just did. A channel of the
+first identity's `channels.desired` that a stored join also names has
+that join's `joined_at` as its join time, as any joined channel does.
+A channel of the configuration with no stored join
 has no join time. Before its first post it stands after every row that
 has a time, and such channels are ordered by ChannelId, byte by byte,
 so that each start lists them in the same order. The client's start
 gives them no time: a time taken at each start would move them to the
-top at every start, for no act of the person's. A refused stored join
-(§8) still has its `joined_at`, and its channel is ordered by that
-time, as any joined channel is.
+top at every start, for no act of the person's. From its first post,
+such a channel has the time of the newest of its posts that the client
+holds, as any channel does, and stands among the timed rows: a post
+that has just arrived puts it at the top. A post that is read and not
+kept still gives the channel its time while the client holds the
+post: until the client is restarted,
+or until the session's bound drops the post (start-window §7.1). Once
+the client holds no post of the channel, no post gives the channel a
+time. A joined channel then stands at its `joined_at` again, and a
+configured channel with no stored join again stands after every row
+that has a time, ordered by ChannelId. STATE.md leaves it to this
+design where a configured channel stands before a post, and this
+design gives such a channel the place it has before a post, once the
+client holds none of its posts. The client has no record of the time
+of a post it no longer holds (RETENTION.md: a post read and not kept
+leaves the store), so a restart cannot give a channel back the place
+that such a post gave it. To give a channel the time of such a post
+after a restart, the client would need a stored time that STATE.md
+does not have. Whether to add one is
+architect-cto's decision, not this design's. A refused
+stored join (§8) still has its `joined_at`, and its channel is ordered
+by that time, as any joined channel is.
 
 **A channel with no posts is still a row.** This holds for every
 channel the identity in front has joined, `channels.desired` included
@@ -708,9 +729,11 @@ last bullet's.
   §6; rust-ui-dev-02's U6): at its timeout (6 s, or the platform's
   accessibility timeout where longer, waiting while the person is on
   their way to Try again, never more than 2 minutes: the swipe note
-  §6), on a swipe away, when another snackbar replaces it (the
-  refusal of a Cancel because too many Cancels are waiting does not
-  replace it: that refusal is only announced, the swipe note §8), when
+  §6), on a swipe away, when another snackbar replaces it (two
+  outcomes do not replace it, because each is only announced: the
+  refusal of a Cancel because too many Cancels are waiting, as the
+  swipe note §8 says; and the success of a Cancel issued before the
+  Leave failed, as the swipe note §6 says), when
   the conversation is no longer shown (it is closed, or another page
   opens over it: the swipe note's "leaving the conversation"), and when
   the app goes to the background or is killed. Once it closes, Try again
@@ -921,11 +944,17 @@ observable on the running build, on the desktop and on Android.
    moves it to the top. The empty rows of `j.two`, `cfg.a` and `cfg.b`
    offer no Hide conversation in their overflow, and no swipe hides
    them. After `j.one`'s post is read and not kept, its overflow
-   offers no Hide conversation, and no swipe hides it. After a post
-   arrives in `cfg.a` and is read and not kept, `cfg.a`'s overflow
-   offers no Hide conversation either, and no swipe hides it. Then: B
-   leaves `k.one`, which holds an unread post older than every other
-   row, and joins it again: `k.one` stands at the top. A joins
+   offers no Hide conversation, and no swipe hides it. A post then
+   arrives in `cfg.a`, and `cfg.a` moves to the top, above `j.one`;
+   `cfg.b` stays last. After that post is read and not kept, `cfg.a`'s
+   overflow offers no Hide conversation either, and no swipe hides it.
+   `cfg.a` still stands above `j.one`. After a restart, Chats lists
+   `j.two`, `j.one`, the direct conversation, `cfg.a`, then `cfg.b`,
+   as before the two posts: `cfg.a` again stands after every row that
+   has a time. This item does not check the case where the session's
+   bound drops a held post before a restart.
+   Then: B leaves `k.one`, which holds an unread post older than every
+   other row, and joins it again: `k.one` stands at the top. A joins
    `cfg.c`, then the configuration is made to name `cfg.c` and the
    client is restarted: `cfg.c`, with no post, stands at the time of
    A's Join, among the timed rows, not after them. In 11's state, the
