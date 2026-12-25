@@ -560,16 +560,18 @@ pub enum IdentityFocus {
     /// default runs on ([`Identities::changed_page`]): its Undo was
     /// chosen.
     OverflowButton,
-    /// A change of the default ended on [`Identities::changed_page`].
-    /// Focus moves in two cases only (cards §5.2, "While a change runs";
-    /// `identity_default::tests::a_change_ending_under_a_held_undo_asks_focus_from_it`): still on
-    /// that page's overflow button, to the page's title when the end left
-    /// the button with no item, so no button is drawn (`button_left`
-    /// false; identities F31); on a held Undo whose snackbar the end's
-    /// replaced, on whichever identity's page is in front, to the new
-    /// snackbar's Undo when it has one (`undo`), else to the overflow
-    /// button of the page shown while it is drawn, else to the page's
-    /// title. Focus anywhere else stays.
+    /// A change of an identity ended (done, refused or unknown) on
+    /// [`Identities::changed_page`]; asked at every end, the view
+    /// deciding from where focus is (cards §5.2, "While a change runs";
+    /// `identity_default::tests::a_change_ending_under_a_held_undo_asks_focus_from_it`).
+    /// On the changed page's overflow button, or in its open menu, the
+    /// menu closes even when the button stays, and focus goes to the
+    /// button while it is drawn (`button_left`), else to the page's title
+    /// (identities F31). On a held Undo whose snackbar the end's
+    /// replaced, on whichever identity's page is in front, focus goes to
+    /// the new snackbar's Undo when it has one (`undo`), else to the
+    /// overflow button of the page shown while it is drawn, else to the
+    /// page's title. Focus anywhere else stays.
     ChangeEnded {
         /// Whether the page's overflow button is still drawn.
         button_left: bool,
@@ -2030,11 +2032,11 @@ impl Identities {
     /// How the running change that makes `to` the default ended. Done is
     /// told after the held list that shows the new default. Its snackbar
     /// replaces whatever is up, naming the identity while two or more are
-    /// held; a Make default done from a default offers Undo. When the end
-    /// leaves the page's overflow with no item, or replaces a held Undo,
-    /// focus is asked from there ([`IdentityFocus::ChangeEnded`]: F31's
-    /// title; the new Undo, the button or the title), else it stays. An end of no change of the
-    /// default running for `to` does nothing.
+    /// held; a Make default done from a default offers Undo. Every end
+    /// asks [`IdentityFocus::ChangeEnded`], from which the view moves
+    /// focus (F31's title; the new Undo, the button or the title; the
+    /// open menu closed). An end of no change of the default running for
+    /// `to` does nothing.
     pub fn default_ended(&mut self, to: &IdentityKey, ending: DefaultEnding) {
         let Some(change) = self.change.running.take_if(|r| r.to() == Some(to)) else {
             return;
@@ -2047,9 +2049,9 @@ impl Identities {
     /// endpoint list that shows it made ([`Self::profile_told`]). Its
     /// snackbar replaces whatever is up, naming the identity; a Turn off
     /// done offers Undo, which turns it on again, and a Turn on, or an
-    /// Undo, done offers none (cards §5.2). Focus on the overflow button
-    /// stays while it is drawn, and focus on a held Undo is asked from it
-    /// ([`IdentityFocus::ChangeEnded`];
+    /// Undo, done offers none (cards §5.2). Every end asks
+    /// [`IdentityFocus::ChangeEnded`], which the view moves focus from
+    /// (the button or its open menu, a held Undo;
     /// `an_identity_that_is_off_is_listed_as_off_and_cannot_send`).
     /// An end of no such change running for `key` does nothing.
     pub fn enabled_ended(&mut self, key: &IdentityKey, on: bool, ending: DefaultEnding) {
@@ -2064,14 +2066,9 @@ impl Identities {
     }
 
     /// What every change's end shows: its snackbar and its Undo, and
-    /// [`IdentityFocus::ChangeEnded`] asked when its overflow is left
-    /// empty or a held Undo was shown.
+    /// [`IdentityFocus::ChangeEnded`] asked at every end.
     fn change_ended(&mut self, change: &RunningChange, ending: DefaultEnding) {
         let one_held = self.held.len() == 1;
-        // An Undo shown now is held by this change (cards §5.2): an Undo
-        // of one closes its own snackbar as it is pressed, so this is an
-        // earlier change's.
-        let held_undo = self.change_undo().is_some();
         if let Some(said) = change.end_said(ending, one_held) {
             self.show_change(said);
             // A Turn off's Undo is a Turn on, which an unfinished first
@@ -2111,12 +2108,13 @@ impl Identities {
         } else {
             !self.overflow(&change.page).is_empty()
         };
-        if !button_left || held_undo {
-            self.ask_focus(IdentityFocus::ChangeEnded {
-                button_left,
-                undo: self.change_undo().is_some(),
-            });
-        }
+        // Asked at every end, whatever the focus: the view decides from
+        // where focus is, and an open overflow menu closes at every end
+        // (cards §5.2) though its button stays, which the model cannot see.
+        self.ask_focus(IdentityFocus::ChangeEnded {
+            button_left,
+            undo: self.change_undo().is_some(),
+        });
     }
 
     /// The Undo of the change's snackbar, while it offers one: disabled

@@ -3101,3 +3101,73 @@ async fn a_replacement_identity_holds_no_join_row_and_joins_nothing_of_the_confi
     }
     assert!(device.joins_of(&new).is_empty(), "its session joins none");
 }
+
+/// Neither identity a replaces record names is un-held while the record
+/// names it, though the list lacks it and its key file is kept
+/// (ADR-0061 decision 7, A 2026-12-24): the list lacking both keeps the
+/// old and the new identity held, the record settled and kept; the list
+/// holding the new one and lacking the old keeps the old one held. Once
+/// the record ends, the next list that answers without the old id
+/// un-holds it, its rows kept. Mutations: the old id not spared -- it
+/// leaves at the first list; the new id not spared -- it leaves at the
+/// first list.
+#[tokio::test]
+async fn neither_identity_a_replaces_record_names_is_unheld_while_it_names_them() {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device
+        .open(StoreOptions::default())
+        .write_replaces(&a, &b)
+        .expect("a record");
+    device.script(|s| {
+        s.listed = vec![view(&human())];
+        // The settle's add not known: the record stays.
+        for _ in 0..8 {
+            s.adds.push_back(Reply::Now(Err(TransportError::Internal)));
+        }
+    });
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    let left = |told: &[IdentityTold]| {
+        told.iter()
+            .filter(|t| matches!(t, IdentityTold::Left(_)))
+            .count()
+    };
+    assert!(device.log.count(|s| *s == Step::Listed) > 0, "a list read");
+    assert!(roster.held().any(|e| e == &a), "the old one held");
+    assert!(roster.held().any(|e| e == &b), "the new one held");
+    assert_eq!(records(&device).len(), 1, "the record kept");
+    assert_eq!(left(&roster.take_change_told()), 0);
+
+    // The list holds the new identity and lacks the old one.
+    device.script(|s| s.listed = vec![view(&human()), view(&b)]);
+    roster
+        .change(IdentityAct::RemoveAsked(b.clone()), 10, 10)
+        .await;
+    for now in 11..15 {
+        roster.turn(now).await;
+    }
+    assert!(roster.held().any(|e| e == &a), "the old one still held");
+    assert_eq!(left(&roster.take_change_told()), 0);
+
+    // The record ends, past the roster: the next list un-holds the old.
+    device
+        .sql()
+        .execute("DELETE FROM replaces", [])
+        .expect("the record gone");
+    roster
+        .change(IdentityAct::RemoveAsked(b.clone()), 20, 20)
+        .await;
+    for now in 21..25 {
+        roster.turn(now).await;
+    }
+    assert!(
+        !roster.held().any(|e| e == &a),
+        "un-held once no record names it"
+    );
+    assert!(device.rows_of(&a), "its rows kept");
+    assert!(roster.take_change_told().contains(&IdentityTold::Left(a)));
+}

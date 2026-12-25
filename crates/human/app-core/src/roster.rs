@@ -417,6 +417,18 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// judged against (`no_identity_is_turned_off_where_none_would_stay_on`).
     /// Empty before a list answered, when every identity is taken as on.
     listed_off: BTreeSet<EndpointId>,
+    /// The added identities a list that answered un-held while their key
+    /// file is kept, with the alias each was held under: a later list
+    /// that answers holding the id holds it again ([`Self::listed`];
+    /// ADR-0061 decision 7, A 2026-12-24). At most [`IDENTITY_CAP`]
+    /// ([`Unlisted::keep`]).
+    unlisted: Unlisted,
+    /// The identities held since the running list read started: its
+    /// answer may predate their add, so its lack of them un-holds none
+    /// (`an_identity_held_while_the_list_was_read_is_not_unheld_by_it`).
+    /// Entered by [`Self::hold_added`] and left by [`Self::unhold`], so it
+    /// names held identities alone.
+    held_while_read: BTreeSet<EndpointId>,
     /// The facts last told ([`IdentityTold::Profile`]), which a Turn off
     /// or Turn on done tells again with its endpoint changed.
     facts: Option<ProfileFacts>,
@@ -778,6 +790,40 @@ impl<A> Adding<A> {
     }
 }
 
+/// The identities un-held while their key file is kept, each with its
+/// alias ([`Roster::listed`]).
+#[derive(Default)]
+struct Unlisted(BTreeMap<EndpointId, Option<String>>);
+
+impl Unlisted {
+    /// Keep `endpoint` for its return. Whether it is kept: one that finds
+    /// [`IDENTITY_CAP`] kept already is not, and comes back only as the
+    /// next start holds the profile's identities
+    /// (`the_unlisted_stop_at_the_cap`).
+    fn keep(&mut self, endpoint: EndpointId, alias: Option<String>) -> bool {
+        if self.0.len() >= IDENTITY_CAP && !self.0.contains_key(&endpoint) {
+            return false;
+        }
+        self.0.insert(endpoint, alias);
+        true
+    }
+
+    /// The kept identities `listed` holds, taken out.
+    fn listed(
+        &mut self,
+        listed: &dyn Fn(&EndpointId) -> bool,
+    ) -> Vec<(EndpointId, Option<String>)> {
+        let back: Vec<EndpointId> = self.0.keys().filter(|e| listed(e)).cloned().collect();
+        back.into_iter()
+            .filter_map(|e| self.0.remove_entry(&e))
+            .collect()
+    }
+
+    fn forget(&mut self, endpoint: &EndpointId) {
+        self.0.remove(endpoint);
+    }
+}
+
 /// What [`Roster::hold_again`] came to.
 #[derive(Debug, PartialEq, Eq)]
 enum HoldOutcome {
@@ -1000,6 +1046,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             list_owed: false,
             listed: Vec::new(),
             listed_off: BTreeSet::new(),
+            unlisted: Unlisted::default(),
+            held_while_read: BTreeSet::new(),
             facts: None,
             enabled_change: None,
             enabled_ends: 0,
@@ -1080,10 +1128,25 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// tests) -- a held one of them un-held and told
     /// [`IdentityTold::Left`]
     /// (`rows_of_an_id_the_list_lacks_with_an_empty_key_path_are_deleted_and_it_is_unheld`,
-    /// `an_identity_whose_key_file_is_there_keeps_its_rows`,
     /// `the_rule_takes_no_pending_add_record_and_never_the_first_identity`).
+    /// A held added identity it lacks whose key file is kept keeps its
+    /// rows and is un-held all the same, told [`IdentityTold::Left`]: its
+    /// session goes, so nothing of it is shown, counted, notified or sent,
+    /// and a later list that answers holding its id holds it again with
+    /// those rows, telling nothing but the held list (ADR-0061 decision
+    /// 7, A 2026-12-24;
+    /// `an_identity_whose_key_file_is_there_keeps_its_rows_and_is_not_held`,
+    /// `a_list_that_holds_the_id_again_holds_it_again_and_tells_nothing`).
+    /// Never the first identity, either id a replaces record names while
+    /// it names them, nor one held since the read started; an id a
+    /// pending-add record names is never held
+    /// (`the_first_identity_is_never_unheld`,
+    /// `an_id_a_pending_add_record_names_is_not_held_and_opens_no_session`,
+    /// `neither_identity_a_replaces_record_names_is_unheld_while_it_names_them`,
+    /// `an_identity_held_while_the_list_was_read_is_not_unheld_by_it`).
     /// A list that failed does nothing
-    /// (`nothing_is_deleted_on_a_list_that_failed`).
+    /// (`nothing_is_deleted_on_a_list_that_failed`,
+    /// `a_list_that_failed_unholds_nothing`).
     #[must_use]
     pub const fn cleaning(mut self) -> Self {
         self.cleaning = true;
@@ -1130,6 +1193,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         };
         if self.list.is_none() && self.list_owed {
             self.list_owed = false;
+            self.held_while_read.clear();
             self.list = Some((
                 EndpointsRead::new(&factory.admin, now),
                 self.default_ends,
@@ -1218,6 +1282,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.facts = Some(facts.clone());
         self.change_told.push(IdentityTold::Profile(facts));
         self.list_holds(&|id: &EndpointId| views.iter().any(|v| &v.endpoint == id));
+        // An identity this run un-held whose id the list holds again is
+        // held again with the rows it kept, as one a settle found is, and
+        // nothing is told of its return but the held list
+        // (A 2026-12-24; `a_list_that_holds_the_id_again_holds_it_again_and_tells_nothing`).
+        for (endpoint, alias) in self
+            .unlisted
+            .listed(&|id: &EndpointId| views.iter().any(|v| &v.endpoint == id))
+        {
+            self.hold_again(endpoint, alias);
+        }
         let Some(factory) = self.factory.as_ref() else {
             return;
         };
@@ -1273,6 +1347,34 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 true
             })
             .collect();
+        // Kept rows are not a held identity (ADR-0061 decision 1 and 7, A
+        // 2026-12-24): an added identity the list lacks whose key file is
+        // kept is un-held with its rows left. Never the first identity
+        // (`the_first_identity_is_never_unheld`); an id a pending-add
+        // record names is never held to begin with
+        // (`an_id_a_pending_add_record_names_is_not_held_and_opens_no_session`);
+        // never either identity a replaces record names while it names
+        // it, the old one shown from its rows until the record ends
+        // (`neither_identity_a_replaces_record_names_is_unheld_while_it_names_them`);
+        // never one held since this read started, whose add the answer
+        // may predate (`an_identity_held_while_the_list_was_read_is_not_unheld_by_it`).
+        // An identity a replacement running names is left to that act, as
+        // the deletion above leaves it; that condition has no test of its
+        // own, a running act's identities being named by its record too.
+        let unheld: Vec<EndpointId> = self
+            .held
+            .iter()
+            .map(|h| &h.endpoint)
+            .filter(|id| {
+                *id != &first
+                    && !listed(id)
+                    && key_file(id)
+                    && !records.iter().any(|r| &r.new == *id || &r.old == *id)
+                    && !self.replacing.names(id)
+                    && !self.held_while_read.contains(*id)
+            })
+            .cloned()
+            .collect();
         // The first identity is listed and never the rule's, so `waits`
         // never meets it: a record naming it whose new identity the list
         // lacks is owed its settle here, marked or not (A 2026-12-04;
@@ -1295,9 +1397,20 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         for old in owed {
             self.replacing.owe(old);
         }
+        for id in unheld {
+            let alias = self.aliases.get(&id).cloned();
+            self.unlisted.keep(id.clone(), alias);
+            self.unhold(&id);
+            self.change_told.push(IdentityTold::Left(id));
+        }
         for id in gone {
             // A delete that fails takes nothing: the next list tries again.
-            if self.store.remove_identity_rows(&id).is_err() || !self.holds(&id) {
+            if self.store.remove_identity_rows(&id).is_err() {
+                continue;
+            }
+            // Its rows are gone: nothing is left to come back with.
+            self.unlisted.forget(&id);
+            if !self.holds(&id) {
                 continue;
             }
             // A Remove running for it is over: the view's own handles the
@@ -1398,6 +1511,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             endpoint: endpoint.clone(),
             side,
         });
+        self.held_while_read.insert(endpoint.clone());
         self.held_more.push(endpoint);
         self.stale = true;
         Ok(())
@@ -2844,6 +2958,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.tried_again.remove(identity);
         self.closed.remove(identity);
         self.held_more.retain(|e| e != identity);
+        self.held_while_read.remove(identity);
         self.adding.unheld.retain(|(e, _)| e != identity);
         self.replacing.forget(identity);
         if &self.front == identity {
@@ -3089,6 +3204,28 @@ mod tests {
         let over = u8::try_from(IDENTITY_CAP).expect("a small cap");
         assert!(!adding.queue_unheld(id(over), None), "no room");
         assert_eq!(adding.unheld.len(), IDENTITY_CAP, "nothing past the cap");
+    }
+
+    /// The identities kept for their return stop at [`IDENTITY_CAP`]: one
+    /// past it is not kept, one kept already is kept again with no entry
+    /// more, and a list holding an id takes it out. Mutations: `>=` to
+    /// `>` -- one past the cap is kept; the repeat refused -- its assert
+    /// fails; `listed` leaving the entry -- the length assert fails.
+    #[test]
+    fn the_unlisted_stop_at_the_cap() {
+        let mut unlisted = Unlisted::default();
+        for n in 0..IDENTITY_CAP {
+            let n = u8::try_from(n).expect("a small cap");
+            assert!(unlisted.keep(id(n), None), "room for {n}");
+        }
+        assert!(unlisted.keep(id(0), Some("again".to_owned())), "a repeat");
+        assert_eq!(unlisted.0.len(), IDENTITY_CAP);
+        let over = u8::try_from(IDENTITY_CAP).expect("a small cap");
+        assert!(!unlisted.keep(id(over), None), "no room");
+        assert_eq!(unlisted.0.len(), IDENTITY_CAP, "nothing past the cap");
+        let back = unlisted.listed(&|e: &EndpointId| e == &id(0));
+        assert_eq!(back, [(id(0), Some("again".to_owned()))]);
+        assert_eq!(unlisted.0.len(), IDENTITY_CAP - 1, "taken out");
     }
 
     /// Each session state is told as identities §5.2 names it: Ready

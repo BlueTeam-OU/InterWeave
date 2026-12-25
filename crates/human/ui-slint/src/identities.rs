@@ -583,8 +583,8 @@ impl IdentityViews {
             {
                 Some((OVERFLOW_FOCUS.to_owned(), true))
             }
-            // Moves focus from where the button was, on the page the change
-            // ran on, and from a held Undo the end's snackbar replaced, on
+            // Moves focus from the button or its open menu, on the page the
+            // change ran on (the menu closing), and from a held Undo the end's snackbar replaced, on
             // whichever identity's page is in front; focus anywhere else
             // stays (cards §5.2, "While a change runs";
             // `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end`,
@@ -603,9 +603,25 @@ impl IdentityViews {
                 } else {
                     window.get_own_overflow_shown()
                 };
+                let menu_open = window.get_own_menu_open();
+                // Focus on the button, or on an item of its open menu
+                // (`own-` and the item's key): the menu may be opened
+                // while the change runs.
+                let on_button_or_menu =
+                    on == OVERFLOW_FOCUS || (menu_open && on.starts_with("own-"));
                 match on.as_str() {
-                    OVERFLOW_FOCUS if on_changed && !button_left => {
-                        Some((LIST_TITLE_FOCUS.to_owned(), false))
+                    // The end changes what the menu offers, so an open one
+                    // closes though its button stays: a press on an item
+                    // not read would act on what is no longer offered.
+                    // `app.slint`'s F28 handler closes it too when the
+                    // button goes, and puts focus on the same title.
+                    _ if on_changed && on_button_or_menu && (menu_open || !button_left) => {
+                        window.set_own_menu_open(false);
+                        if button_left {
+                            Some((OVERFLOW_FOCUS.to_owned(), true))
+                        } else {
+                            Some((LIST_TITLE_FOCUS.to_owned(), false))
+                        }
                     }
                     CHANGE_UNDO_FOCUS if undo => Some((CHANGE_UNDO_FOCUS.to_owned(), true)),
                     CHANGE_UNDO_FOCUS if button => Some((OVERFLOW_FOCUS.to_owned(), true)),

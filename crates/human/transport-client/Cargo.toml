@@ -40,7 +40,9 @@ serde_json = { workspace = true }
 [features]
 # TEST/DEBUG BUILDS ONLY: a send committed with no wait, attempts held
 # while a file exists and the payload limit lowered (`TransportClient::send_now`,
-# `hold_attempts_while`, `limit_payload_for_test`),
+# `hold_attempts_while`, `limit_payload_for_test`), and a default's or an
+# endpoint's on/off change refused while a file exists
+# (`INTERWEAVE_TEST_REFUSE_IDENTITY_CHANGES_FILE`, src/change_refusal.rs),
 # for app-core's Leave race and share sheet hooks. Turned on through app-core's `test-hooks`,
 # which test crates, the debug desktop build and the debug APK turn on;
 # tools/checks/check_shipped_test_hooks.sh fails a shipped graph that
@@ -48,6 +50,8 @@ serde_json = { workspace = true }
 test-hooks = []
 
 [dev-dependencies]
+# TEST-ONLY: this crate with its own `test-hooks` on, for tests/change_refusal_env.rs.
+interweave-human-transport-client = { path = ".", features = ["test-hooks"] }
 # TEST-ONLY: the derived EndpointId a test store opens as (ADR-0067).
 interweave-test-support = { path = "../../../tests/support" }
 # Signs the cards tests/facade.rs sends.
