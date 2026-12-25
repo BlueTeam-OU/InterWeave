@@ -318,6 +318,18 @@ async fn an_identity_taken_out_from_outside_keeps_its_rows_unheld_and_returns_wh
             &log,
         )
         .await;
+    // Its conversation with the seeded stranger (a peer made fresh by the
+    // seed, so its title is not known here), the one conversation this
+    // run seeds.
+    window
+        .until(
+            "B's direct conversation on Chats",
+            |e: &Element| {
+                e.role == "list item" && e.description.contains(text(UiText::DirectConversation))
+            },
+            &log,
+        )
+        .await;
     contacts_show(&window, "Kit", "Ada", &log).await;
     press(
         &window,

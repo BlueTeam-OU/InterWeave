@@ -4265,9 +4265,11 @@ fn turn_on_running_with_the_menu_open() -> (View, UiModel, Clock) {
 /// Cards §5.2, "While a change runs", the focus table's "a change
 /// refused" and "Turn on ... while it runs" rows: a Turn on that ends
 /// (done or refused) with its menu open and focus in it closes the menu
-/// though the button stays, and focus goes to the button. Mutations: the
-/// view's close of the menu dropped; the model's ask kept to ends that
-/// leave the button gone or an Undo held.
+/// though the button stays, and focus goes to the button. Mutation: the
+/// view's close of the menu dropped. The Turn off's Undo is held here, so
+/// the model's ask kept to ends that leave the button gone or an Undo
+/// held still asks; that mutation is
+/// `a_refused_make_default_closes_an_open_menu_and_other_focus_stays`'s.
 #[test]
 fn a_change_ending_with_its_menu_open_closes_it_and_focuses_the_button() {
     for ending in [
@@ -4296,9 +4298,11 @@ fn a_change_ending_with_its_menu_open_closes_it_and_focuses_the_button() {
 
 /// Cards §5.2 and identities F31, a Make default ending done with the
 /// menu open: the page is left with no item, so no button is drawn, the
-/// menu closes and focus goes to the page's title. Mutation: the view's
-/// button-gone arm requiring the button to be the focus (menu item
-/// focus left to the stale item).
+/// menu closes and focus goes to the page's title. It pins the outcome,
+/// not one arm: app.slint's `changed own-overflow-shown` handler (F28)
+/// closes the menu and moves focus to the title on its own when the
+/// button goes, so a mutation of `page_focus`'s button-gone arm alone
+/// leaves it passing.
 #[test]
 fn make_default_ending_with_its_menu_open_closes_it_and_focuses_the_title() {
     let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
