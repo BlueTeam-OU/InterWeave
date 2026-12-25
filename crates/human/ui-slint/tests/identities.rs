@@ -4625,6 +4625,71 @@ fn a_wide_window_made_narrow_over_a_held_pane_closes_the_switch_snackbar() {
     assert!(view.window().get_id_snack_shown(), "wide again");
 }
 
+/// On a wide window with a conversation in the second pane, the list
+/// stepping aside while the keyboard is up closes the switch's snackbar,
+/// focus staying in the composer, and the list coming back with the
+/// keyboard's close brings no snackbar back; the keyboard up with room
+/// enough for the list to stay leaves the snackbar up. The keyboard is
+/// stood in for by the height it covers. Mutation: `chats-shown` without
+/// its `list-aside` term (the snackbar hidden with the list, and drawn
+/// again when the keyboard closes).
+#[test]
+fn the_list_stepping_aside_while_typing_closes_the_switch_snackbar() {
+    // The control: 100 px covered leaves room for the list beside it.
+    let (mut view, mut model, conversation, id) = switched_on(1000.0);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    view.window().set_keyboard_overlap(100.0);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_list_aside(), "control: the list stays");
+    assert_eq!(model.identities().switch_snackbar().map(|s| s.id), Some(id));
+    assert!(view.window().get_id_snack_shown(), "up beside the list");
+    view.window().set_keyboard_overlap(0.0);
+    turn(&mut view, &mut model);
+
+    // 600 px covered: 200 px above the keyboard, the list steps aside.
+    let (mut view, mut model, conversation, id) = switched_on(1000.0);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    // Focus into the composer, as the tap that raises the keyboard puts it.
+    for _ in 0..40 {
+        if focus_id(&view) == "composer" {
+            break;
+        }
+        press(&view, Key::Tab);
+    }
+    assert_eq!(focus_id(&view), "composer", "control: in the composer");
+    view.window().set_keyboard_overlap(600.0);
+    // No render: the keyboard queues no input, so a root renders nothing
+    // for it, and the window's own handler is what closes it.
+    slint::platform::update_timers_and_animations();
+    assert!(view.window().get_list_aside(), "control: the list aside");
+    let taken = view.take_identity_intents();
+    assert_eq!(
+        taken,
+        [IdentityIntent::SnackbarLeft(id)],
+        "as it steps aside"
+    );
+    assert!(
+        !view.window().get_id_snack_shown(),
+        "off the window at once"
+    );
+    for intent in taken {
+        model.identities_mut().act(intent, false);
+    }
+    turn(&mut view, &mut model);
+    assert_eq!(model.identities().switch_snackbar(), None);
+    assert_eq!(model.identities().switch_went(), None, "no going");
+    assert_eq!(focus_id(&view), "composer", "focus stays in the composer");
+    view.window().set_keyboard_overlap(0.0);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert!(view.window().get_chats_shown(), "control: the list is back");
+    assert!(!switch_snack_anywhere(&view, &model), "not back");
+    assert_eq!(model.identities().front(), Some(&key("b")));
+}
+
 /// Cards §5.2 for Switch back, its first keyboard run, on a wide window
 /// and a narrow one: Tab to Switch back and wait: at the snackbar's 2
 /// minutes focus is on the switch. Mutation: the went arm dropped

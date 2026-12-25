@@ -6632,9 +6632,14 @@ export component AppWindow inherits Window {
     // shown only on Chats, closes then (cards section 5.7.3, "Where the
     // switch's snackbar shows, and when it closes"). A sheet or dialog
     // over Chats, and on a wide window a page in the pane, leave it true.
-    // The list set aside while typing (`list-aside`) is not counted: the
-    // window is wide and the conversation was opened beside Chats.
-    out property <bool> chats-shown: !root.narrow || root.list-shown;
+    // The list set aside while typing (`list-aside`) hides Chats too,
+    // though the window is still wide and nothing was opened over it, and
+    // the list coming back with the keyboard's close is a return to Chats
+    // that brings no snackbar back (cards section 5.7.3; tests/identities.rs
+    // `the_list_stepping_aside_while_typing_closes_the_switch_snackbar`).
+    // The keyboard up with the list still beside the conversation leaves
+    // it true.
+    out property <bool> chats-shown: (!root.narrow || root.list-shown) && !root.list-aside;
     changed chats-shown => {
         if (!root.chats-shown) {
             root.id-chats-left();
