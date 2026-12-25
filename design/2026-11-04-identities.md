@@ -382,7 +382,9 @@ the same text as its reason:
   its place, disabled, with its progress indicator, until an attempt
   is answered.
 - **Could not start** (`IdentityNotHidden`): the advertise assertion
-  failed, so the client took no lease. "{identity} is not connected.
+  failed, so the client took no lease (an assertion answered
+  `EndpointUnknown` is not this state, §7, "Its endpoint gone, before
+  a list says so"). "{identity} is not connected.
   This device could not make sure that {identity} stays unlisted." With **Try again**
   (`TryAgain`) on the identity's row and, in a conversation, at the end
   of that line, which stands in place of `ComposerAs`; the composer's
@@ -1762,7 +1764,36 @@ where focus lands — with its dialog changed for ADR-0067:
     messages are not tried, since it has no lease. When a list that
     answered holds its id again, it is held again with its rows, in the
     way that an identity found by a settle appears (§6.2), and nothing
-    is announced. A list that failed changes nothing. Once it is held
+    is announced. Its row takes the place that the held list's order
+    gives it (§6.1, "The order": by its card's creation), not the end
+    of the list, so that it stands where the next start would put it,
+    and the identity in front does not change; a test is owed in
+    app-core, rust-ui-dev's, that holds three identities, takes out
+    the one whose card is older than the other added one's, holds it
+    again and finds it before that one. The client remembers for their
+    return at most as many identities taken out in this way as a
+    profile holds endpoints (`MAX_ENDPOINTS`); past that, an identity
+    taken out comes back only at a start after its endpoint is
+    configured again, with its rows, and until then nothing shows it.
+    **Its endpoint gone, before a list says so**: while the daemon
+    answers an identity's advertise assertion or its lease
+    `EndpointUnknown`, that identity's row, switcher row and composer
+    line read `IdentityUnavailable`, with no Try again, until a list
+    that answered decides: it lets the identity leave, or holds it
+    again, or, for an identity that stays held (the cases outside this
+    rule, below), leaves it `IdentityUnavailable`. It never reads
+    `IdentityNotHidden` for that answer. The reason: `IdentityNotHidden`
+    says that the device could not make sure that the identity stays
+    unlisted, when no endpoint is left to list, and its Try again could
+    not succeed; `IdentityUnavailable` ("cannot send or receive right
+    now") is true, and it is what the old identity of a replaces record
+    reads once its endpoint is gone (below). This case is rust-ui-dev-02's
+    observation on #972 (QUESTION 01a2aa79, D): in 2 of about 10 runs the
+    row read `IdentityNotHidden` for a moment before it left. A test is
+    owed in app-core, rust-ui-dev's, that answers an identity's
+    assertion `EndpointUnknown` and finds it `IdentityUnavailable` with
+    no Try again.
+    A list that failed changes nothing. Once it is held
     again, its Trust page shows no one trusted and it is not
     advertised: the remove dropped the endpoint's entry, its `inbound`
     and `outbound` sets and its `advertise`, and the add that
@@ -3052,7 +3083,13 @@ are on `main` (§1), so no case waits on one.
     the build still holds such an identity, and
     `crates/human/app-core/tests/cleaning.rs`
     `an_identity_whose_key_file_is_there_keeps_its_rows` asserts that
-    it stays held, rust-ui-dev's to change). With its endpoint
+    it stays held, rust-ui-dev's to change). From the take-out until
+    that list, its row does not read `IdentityNotHidden` (§7): the run
+    fails if any read of the row it makes in that time gives that text.
+    A state shown between two of the run's reads is not seen, so a pass
+    shows only that none of its reads met the state; the evidence for
+    the rule is §7's owed test of an assertion answered
+    `EndpointUnknown`, and this read is a second check. With its endpoint
     configured again and the next list that answers holding its id,
     it is listed again with its conversations, contacts and card, and
     no snackbar shows; its Trust page shows no one trusted (§7). How
@@ -3139,7 +3176,13 @@ are on `main` (§1), so no case waits on one.
     in that file sends its add of a third identity: the kept key
     file's name (`<EndpointId>.key`), the alias read before the
     take-out, and the client kind `human-client`; the answer expected
-    is `added` with the identity's id. No test on main was found that
+    is `added` with the identity's id. With the identity taken out, one
+    identity is held, and nothing in the app asks for a list then; the
+    run makes the device answer `admin.endpoints.list` after the add
+    by a reconnection, a restart of the daemon. The run finds the
+    identity's row in the switcher by the name the row shows, which is
+    its card's name once the identity has a card, not the alias read
+    before the take-out. No test on main was found that
     sends this add for an identity that no record names. For a
     settle's add, that file's module doc and `open_a` record that the
     shipped daemon answers `added` to an add after a bare
@@ -3214,8 +3257,10 @@ are on `main` (§1), so no case waits on one.
     focus is on the page's title. *(§6.2, F31.)*
 15. Advertise: no screen offers a control for it; with `advertise: true`
     authored and the assertion made to fail, the identity shows
-    `IdentityNotHidden` with Try again and no lease is granted; made to
-    block, it shows `IdentityStarting` and no lease is granted until it
+    `IdentityNotHidden` with Try again and no lease is granted (made to
+    fail with `EndpointUnknown`, it shows `IdentityUnavailable` with no
+    Try again instead, §7, "Its endpoint gone, before a list says so",
+    checked by that paragraph's owed test); made to block, it shows `IdentityStarting` and no lease is granted until it
     returns; made to block past the client's time-out on each of two
     attempts and to succeed on the third, the row and the composer line
     read `IdentityStarting` without a break from before the first
