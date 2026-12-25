@@ -12,10 +12,15 @@
 //! `admin.endpoints.add`, the identity is held again with those rows,
 //! without a snackbar, and trusts no one.
 //!
+//! The list that stops holding it is whichever answers first after the
+//! take-out: one Your identities' opening asks for, or one asked earlier
+//! (that opening, a session's start) still running; the client promises
+//! no order among them, so the case waits for its result, App options
+//! naming Your card. The return's list is a reconnection's: the daemon
+//! is restarted.
+//!
 //! What this does NOT prove: the step-2 run and its variants (the old
-//! identity of a replaces record), a list made to answer by a
-//! reconnection (the list that answers here is the one the client reads
-//! as the daemon's endpoint set changes), Android, a screen reader's own
+//! identity of a replaces record), Android, a screen reader's own
 //! reading.
 
 use std::time::Duration;
@@ -31,46 +36,10 @@ use crate::common::{Home, PATIENCE, human};
 use crate::display;
 use crate::harness::AdminOpen as _;
 use crate::harness::{self as app, until_lease_of, until_seeded};
-use crate::identities_two::{contact_row, contacts_show, identities_show, seed_every_kind};
+use crate::identities_two::{contacts_show, identities_show, seed_every_kind};
 use crate::removing::{added, button, press, rows_under, text, total, window_up};
 use crate::replacing_first::records;
 use crate::turning_off::until_views;
-
-/// Wait until the tree holds a Your identities row named `name` (`listed`)
-/// or none does.
-async fn until_row(
-    window: &Window<'_>,
-    name: &'static str,
-    listed: bool,
-    log: &dyn Fn() -> String,
-) {
-    let deadline = tokio::time::Instant::now() + PATIENCE;
-    loop {
-        let tree = window.read().await;
-        if tree.iter().any(contact_row(name)) == listed {
-            // A row drawn again a moment after it was read gone is not
-            // gone: the page is read three more times over a second.
-            let mut steady = true;
-            if !listed {
-                for _ in 0..3 {
-                    tokio::time::sleep(Duration::from_millis(400)).await;
-                    steady &= !window.read().await.iter().any(contact_row(name));
-                }
-            }
-            if steady {
-                return;
-            }
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the row {name} never {} Your identities\n{}\n{}",
-            if listed { "appeared on" } else { "left" },
-            crate::a11y::describe(&tree),
-            log()
-        );
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-}
 
 /// The window on the Chats list, App options drawn: a page left open is
 /// closed by its back arrow, and one the client already closed (a list
@@ -132,15 +101,62 @@ fn assert_unnamed(tree: &[Element], names: &[&str], what: &str, log: &dyn Fn() -
     );
 }
 
+/// App options until its one entry names Your card, which it does with
+/// one identity held and Your identities with two (cards §4; ui-slint's
+/// `the_menu_reads_your_identities_with_two_and_your_card_with_one`).
+/// Each round that finds Your identities opens it, which asks for a
+/// list, and goes back to Chats; the round that finds Your card presses
+/// it, closing the menu as a person's choice does, and leaves its editor
+/// by the back arrow. Which entry it was is decided from the read
+/// before the press: a list that ends the hold between the read and the
+/// press opens Your card on a round counted as Your identities, which
+/// goes back to Chats, and the next round reads Your card.
+async fn until_one_held(window: &Window<'_>, log: &dyn Fn() -> String) {
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let entry = |e: &Element| {
+        !e.actions.is_empty()
+            && (e.name == text(UiText::IdentitiesTitle) || e.name == text(UiText::OwnCardTitle))
+    };
+    loop {
+        press(window, "App options", button(text(UiText::AppOptions)), log).await;
+        let found = window
+            .until("Your identities or Your card in App options", entry, log)
+            .await;
+        window.activate(&found, "click").await;
+        // The press closes the menu; what it opened, if it is still
+        // open, is left by to_chats.
+        while window.read().await.iter().any(entry) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "App options' menu never closed\n{}",
+                log()
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let card = found.name == text(UiText::OwnCardTitle);
+        to_chats(window, log).await;
+        if card {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "App options never named Your card: B is still held\n{}",
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 /// The take-out run: B, added and holding every kind of row, has its
 /// endpoint removed outside the app with its key file left in place;
-/// the window stops listing it in Your identities, the switcher and the
-/// switch, and the store keeps its rows; the endpoint added again, B is
-/// listed again with its rows and no announcement, its contacts are
-/// shown, and its Trust page shows no one trusted.
+/// the window stops naming identities (App options names Your card),
+/// the switcher and the switch name no B, and the store keeps its rows;
+/// the endpoint added again, B is listed again with its rows and no
+/// announcement, its contacts are shown, and its Trust page shows no
+/// one trusted.
 ///
 /// Mutation: `Roster::listed` keeping such an identity held makes the
-/// first wait for B's row to leave Your identities run out.
+/// wait for App options to name Your card run out.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_identity_taken_out_from_outside_keeps_its_rows_unheld_and_returns_when_configured_again()
  {
@@ -205,34 +221,8 @@ async fn an_identity_taken_out_from_outside_keeps_its_rows_unheld_and_returns_wh
 
     // The next list that answers: B is no longer held, its rows are.
     until_lease_of(&home.binding(), &b, false, &client).await;
-    press(
-        &window,
-        "App options",
-        button(text(UiText::AppOptions)),
-        &log,
-    )
-    .await;
-    press(
-        &window,
-        "Your identities",
-        |e: &Element| e.name == text(UiText::IdentitiesTitle) && !e.actions.is_empty(),
-        &log,
-    )
-    .await;
-    window
-        .until(
-            "the first identity's row",
-            |e: &Element| e.role == "button" && e.name.contains("human"),
-            &log,
-        )
-        .await;
-    until_row(&window, CARD, false, &log).await;
-    assert_unnamed(
-        &window.read().await,
-        &[CARD, &alias],
-        "Your identities",
-        &log,
-    );
+    until_one_held(&window, &log).await;
+    assert_unnamed(&window.read().await, &[CARD, &alias], "Chats", &log);
     assert_eq!(
         rows_under(&home, &b),
         before,
