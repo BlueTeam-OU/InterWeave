@@ -352,7 +352,9 @@ pub struct ConversationSummary {
 /// What a conversation's title shows (design/2026-10-16-android-look.md
 /// section 7, a Chats row's title): the kind decides the side a row
 /// draws it at, never the drawn title's own first strong character,
-/// which is never the name's -- the name is isolated in it.
+/// which is never the name's -- the name is isolated in it
+/// (`a_titles_kind_is_its_names_with_or_without_its_mark`; drawn,
+/// `tests/rtl_body.rs` `a_hebrew_names_title_and_its_mark_stand_at_the_right`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleShows {
     /// A short `PeerId`, a short `PeerId` and a route, or a channel's

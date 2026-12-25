@@ -380,11 +380,14 @@ export struct ConversationRow {
     hide-label: string,
     // The row is leaving the list: its space closes.
     leaving: bool,
-    // The title as said: the row's label. Never drawn (`title-drawn`).
+    // The title as said: the row's label. Never drawn (`title-drawn`;
+    // tests/rtl_body.rs a_hebrew_names_title_and_its_mark_stand_at_the_right,
+    // a_cut_hebrew_titles_ellipsis_stands_at_its_left).
     title: string,
     // The title as drawn: led by a direction mark of its contact's name's
     // direction, so its parts run as the name does (Rust's `row_title`;
-    // the look's section 7, a Chats row's title). Never said.
+    // the look's section 7, a Chats row's title). Never said
+    // (tests/rtl_body.rs a_rows_label_and_an_author_line_say_no_direction_mark).
     title-drawn: string,
     // The side the title stands at: `ltr` for a machine string, which
     // stands at the left; a contact's name's own first strong character,

@@ -3677,7 +3677,8 @@ mod tests {
     /// the row a mark and not another side; a name with no strong
     /// character has none. The summaries the list draws carry the same.
     /// Mutations: `title_shows` taking `first_strong` of the drawn title
-    /// (its name isolated, so `Ltr` from the mark or `None` alone) fails
+    /// (its name and its mark's parts isolated, so `None` alone and with
+    /// its mark) fails
     /// it at "Ada" alone, `Name(None)`; `Machine` for every title fails it
     /// at "Ada" alone too.
     #[test]

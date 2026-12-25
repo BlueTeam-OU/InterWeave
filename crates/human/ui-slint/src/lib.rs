@@ -5937,7 +5937,9 @@ fn preview_strong(summary: &ConversationSummary, preview: &str) -> generated::Fi
 /// The side a Chats row's title stands at (the look's section 7, a Chats
 /// row's title): a machine string's at the left, as a left-to-right one;
 /// a contact's name's at its own first strong character's, with or
-/// without its mark, never the drawn title's, whose name is isolated.
+/// without its mark, never the drawn title's, whose name is isolated
+/// (`tests/rtl_body.rs` `a_hebrew_names_title_and_its_mark_stand_at_the_right`,
+/// `machine_and_latin_titles_stand_at_the_left_in_both_directions`).
 const fn title_strong(shows: TitleShows) -> generated::FirstStrong {
     match shows {
         TitleShows::Machine => generated::FirstStrong::Ltr,
