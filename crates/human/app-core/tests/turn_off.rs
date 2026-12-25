@@ -21,7 +21,7 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use changes::{Device, Reply, Step, human, started, view};
+use changes::{Device, Reply, Step, as_default, human, started, tags, view};
 use interweave_human_app_core::{AddAct, Command, IdentityAct, IdentityTold, Roster};
 use interweave_human_store::StoreOptions;
 use interweave_human_ui_model::{
@@ -491,4 +491,75 @@ async fn an_identity_turned_on_again_joins_its_rows_and_the_configurations() {
     assert!(device.leased(&human()).await, "leased again");
     assert_eq!(joined(&device), (2, 2), "both again at the new open");
     assert!(device.joins_of(&a).is_empty(), "the added identity: none");
+}
+
+/// TRACE (j353 review risk A, Turn on). An added identity b listed off,
+/// its Turn on asked and its answer held; a list read lacking b, whose
+/// key file is kept, un-holds it (`Left(b)`) while the change runs. The
+/// answer then comes `Ok`: the change ends `Done` with the facts last
+/// told told again unchanged (they do not name b), b is not re-opened or
+/// leased (not held), and the read back the end owes follows in the same
+/// turn. b listed again, on, is held again and leased. Turn off is not
+/// reachable here: `set_enabled` allows it on the first identity alone,
+/// which is never un-held. Records current behaviour for review risk
+/// tracing. Mutation checked: `enabled_made` not telling the facts again
+/// -- the batch at the end lacks its first `Profile`.
+#[tokio::test(flavor = "multi_thread")]
+async fn trace_a_turn_on_of_an_identity_unheld_while_it_runs() {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    let names = [(&human(), "human"), (&a, "a"), (&b, "b")];
+    let mut b_off = view(&b);
+    b_off.enabled = false;
+    device.script(|s| s.listed = vec![view(&human()), as_default(&a), b_off.clone()]);
+    let mut roster = device.roster(Some(a.clone())).cleaning();
+    started(&mut roster).await;
+    let _ = roster.take_change_told();
+    let _ = roster.held_if_changed();
+    assert!(device.key_file(&b), "the premise: b's key file is kept");
+
+    let change = Arc::new(AtomicBool::new(false));
+    device.script(|s| {
+        s.enables
+            .push_back(Reply::Gated(Arc::clone(&change), Ok(None)));
+        s.listed = vec![view(&human()), as_default(&a)];
+    });
+    set(&mut roster, &b, true, 10).await;
+    roster.add(AddAct::ListOpened, 11);
+    roster.turn(12).await;
+    assert_eq!(
+        tags(&roster.take_change_told(), &names),
+        ["Profile(default=a;human,a)", "Left(b)"],
+        "the list un-holds b while its Turn on runs"
+    );
+    assert!(roster.held().all(|e| e != &b), "b is not held");
+
+    change.store(true, Ordering::SeqCst);
+    roster.turn(20).await;
+    assert_eq!(
+        tags(&roster.take_change_told(), &names),
+        [
+            "Profile(default=a;human,a)",
+            "EnabledEnded(b,on,Done)",
+            "Profile(default=a;human,a)"
+        ],
+        "the facts again, the end, the read back"
+    );
+    for now in 21..30 {
+        roster.turn(now).await;
+    }
+    assert!(!device.leased(&b).await, "not held: nothing leases b");
+
+    device.script(|s| s.listed = vec![view(&human()), as_default(&a), view(&b)]);
+    roster.add(AddAct::ListOpened, 30);
+    let mut now = 31;
+    for _ in 0..60 {
+        roster.turn(now).await;
+        now += 1_000;
+        if device.leased(&b).await {
+            break;
+        }
+    }
+    assert!(roster.held().any(|e| e == &b), "b is held again");
+    assert!(device.leased(&b).await, "and leased");
 }
