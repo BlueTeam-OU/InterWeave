@@ -1773,10 +1773,13 @@ where focus lands — with its dialog changed for ADR-0067:
     identity's card, holds it again, and finds it before that other
     identity. The client remembers at most `MAX_ENDPOINTS` identities
     taken out in this way (that number is the most endpoints that a
-    profile can hold), so that the client can hold them again. Past
-    that number, an identity that is taken out comes back only at a
-    start after its endpoint is configured again, and it then comes
-    back with its rows; until then, nothing shows it.
+    profile can hold), so that the client can hold them again. While
+    that many are remembered, an identity that is taken out is not
+    remembered, and no identity that is already remembered is dropped
+    for it: each of those can still be held again. The identity that
+    is not remembered comes back only at a start after its endpoint is
+    configured again, and it then comes back with its rows; until
+    then, nothing shows it.
     **Its endpoint gone, before a list says so**: while the daemon
     answers `EndpointUnknown` to an identity's advertise assertion or
     to the identity's lease, that identity's row, switcher row and
