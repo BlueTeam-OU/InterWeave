@@ -820,9 +820,11 @@ mod tests {
         // The switcher open, a row after it: the next, if focus was on it.
         let mut m = model(&abc);
         act(&mut m, IdentityIntent::OpenSwitcher);
+        let (asked, marked) = (m.focus_request(), m.row_left());
         m.held_changed(without(&abc, "b")).unwrap();
         m.left(&key("b"));
-        assert_eq!(focus(&m), Some(IdentityFocus::RowIfOnLeft));
+        assert!(m.row_left() > marked, "the leaving's mark");
+        assert_eq!(m.focus_request(), asked, "no request of the slot");
         assert_eq!(m.focus_row(), Some(&key("c")));
         assert_eq!(m.focus_from(), Some(&key("b")));
         assert!(m.switcher_open(), "the switcher stays");
@@ -831,9 +833,10 @@ mod tests {
         // Its row the switcher's last: the previous.
         let mut m = model(&abc);
         act(&mut m, IdentityIntent::OpenSwitcher);
+        let marked = m.row_left();
         m.held_changed(without(&abc, "c")).unwrap();
         m.left(&key("c"));
-        assert_eq!(focus(&m), Some(IdentityFocus::RowIfOnLeft));
+        assert!(m.row_left() > marked, "the leaving's mark");
         assert_eq!(m.focus_row(), Some(&key("b")));
 
         // Two held, one left, the switcher open: Chats, its title.
@@ -849,7 +852,7 @@ mod tests {
         let mut m = model(&abc);
         act(&mut m, IdentityIntent::OpenSwitcher);
         act(&mut m, IdentityIntent::Choose(key("c")));
-        let asked = m.focus_request();
+        let (asked, marked) = (m.focus_request(), m.row_left());
         m.held_changed(without(&abc, "c")).unwrap();
         m.left(&key("c"));
         assert_eq!(
@@ -861,6 +864,7 @@ mod tests {
             ))
         );
         assert_eq!(m.focus_request(), asked, "nothing shown of it: focus stays");
+        assert_eq!(m.row_left(), marked, "nor its rows");
     }
 
     #[test]

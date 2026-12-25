@@ -3612,16 +3612,123 @@ mod tests {
             "two contacts of one name are told apart in the title"
         );
         assert!(p_title.contains("Ada") && q_title.contains("Ada"));
+        assert_eq!(p_title, drawn_marked("Ada", P));
+    }
+
+    /// The look's section 7: a mark's short `PeerId` and route, machine
+    /// strings, are each in a left-to-right isolate where the title is
+    /// drawn, so a right-to-left name does not reorder them; plain for a
+    /// terminal. Mutation: the mark's parts left bare in the drawn title
+    /// fails it.
+    #[test]
+    fn a_marks_machine_strings_are_isolated_where_drawn() {
+        let hebrew = "\u{5e9}\u{5e8}\u{5d4}";
+        let tail = &P[P.len() - 8..];
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![contact("c1", hebrew, P), contact("c2", hebrew, Q)]);
         assert_eq!(
-            p_title,
-            crate::labels::fill(
-                placeholder_en::text(UiText::ContactTitle),
-                &[
-                    ("name", &crate::labels::isolated("Ada")),
-                    ("peer", &crate::labels::short_peer(P))
-                ]
-            )
+            model.drawn_title(&direct(P, "human")),
+            format!("\u{2068}{hebrew}\u{2069} (\u{2066}\u{2026}{tail}\u{2069})")
         );
+        assert_eq!(
+            model.title(&direct(P, "human")),
+            format!("{hebrew} (\u{2026}{tail})")
+        );
+    }
+
+    /// [`marked`] as a view draws it: the name and the short `PeerId` each
+    /// isolated.
+    fn drawn_marked(name: &str, p: &str) -> String {
+        crate::labels::fill(
+            placeholder_en::text(UiText::ContactTitle),
+            &[
+                ("name", &crate::labels::isolated(name)),
+                (
+                    "peer",
+                    &format!("\u{2066}{}\u{2069}", crate::labels::short_peer(p)),
+                ),
+            ],
+        )
+    }
+
+    /// [`marked_both`] as a view draws it: the name, the short `PeerId`
+    /// and the route each isolated.
+    fn drawn_marked_both(name: &str, p: &str, route: &str) -> String {
+        crate::labels::fill(
+            placeholder_en::text(UiText::ContactTitleTwinBoth),
+            &[
+                ("name", &crate::labels::isolated(name)),
+                (
+                    "peer",
+                    &format!("\u{2066}{}\u{2069}", crate::labels::short_peer(p)),
+                ),
+                (
+                    "route",
+                    &format!("\u{2066}{}\u{2069}", endpoint(route).as_str()),
+                ),
+            ],
+        )
+    }
+
+    /// The look's section 7, a Chats row's title: what a title shows is a
+    /// machine string -- a short `PeerId`, a `DirectTitle` or a channel's
+    /// -- or a contact's name, with the NAME's first strong character,
+    /// alone or with its mark, so a second contact of the same name gives
+    /// the row a mark and not another side; a name with no strong
+    /// character has none. The summaries the list draws carry the same.
+    /// Mutations: `title_shows` taking `first_strong` of the drawn title
+    /// (its name and its mark's parts isolated, so `None` alone and with
+    /// its mark) fails
+    /// it at "Ada" alone, `Name(None)`; `Machine` for every title fails it
+    /// at "Ada" alone too.
+    #[test]
+    fn a_titles_kind_is_its_names_with_or_without_its_mark() {
+        use crate::TitleShows;
+        use crate::direction::Strong;
+        let hebrew = "\u{5e9}\u{5e8}\u{5d4}";
+        let mut model = UiModel::new();
+        received_on(&mut model, 1, P);
+        received_on(&mut model, 2, Q);
+        let channel = ConversationKey::Channel(
+            interweave_transport_api::ChannelId::parse("room").expect("a channel id"),
+        );
+        assert_eq!(model.title_shows(&direct(P, "human")), TitleShows::Machine);
+        assert_eq!(model.title_shows(&direct(P, "other")), TitleShows::Machine);
+        assert_eq!(model.title_shows(&channel), TitleShows::Machine);
+        for (name, strong) in [
+            ("Ada", Some(Strong::Ltr)),
+            (hebrew, Some(Strong::Rtl)),
+            ("2026", None),
+        ] {
+            model.contacts_listed(vec![contact("c1", name, P)]);
+            let alone = model.drawn_title(&direct(P, "human"));
+            assert_eq!(alone, crate::labels::isolated(name), "{name:?} alone");
+            assert_eq!(
+                model.title_shows(&direct(P, "human")),
+                TitleShows::Name(strong),
+                "{name:?} alone"
+            );
+            model.contacts_listed(vec![contact("c1", name, P), contact("c2", name, Q)]);
+            assert_ne!(
+                model.drawn_title(&direct(P, "human")),
+                alone,
+                "{name:?}: the mark appeared"
+            );
+            for p in [P, Q] {
+                assert_eq!(
+                    model.title_shows(&direct(p, "human")),
+                    TitleShows::Name(strong),
+                    "{name:?} with its mark"
+                );
+            }
+            assert!(
+                model
+                    .conversations()
+                    .iter()
+                    .all(|s| s.title_shows == TitleShows::Name(strong)),
+                "{name:?}: the list's rows say the same"
+            );
+        }
     }
 
     /// Twin titles (`human-client-ui.md` §13 bullet 9, design 6.1) ask the
@@ -3716,7 +3823,7 @@ mod tests {
             assert_eq!(model.title(&direct(p, "human")), marked("Ada", p));
             assert_eq!(
                 model.drawn_title(&direct(p, "human")),
-                marked(&crate::labels::isolated("Ada"), p)
+                drawn_marked("Ada", p)
             );
         }
         assert_ne!(
@@ -3731,7 +3838,7 @@ mod tests {
         summaries.sort();
         let mut expected: Vec<(String, String)> = [P, Q]
             .iter()
-            .map(|p| (marked("Ada", p), marked(&crate::labels::isolated("Ada"), p)))
+            .map(|p| (marked("Ada", p), drawn_marked("Ada", p)))
             .collect();
         expected.sort();
         assert_eq!(summaries, expected, "the list's rows say the same");
@@ -3924,7 +4031,7 @@ mod tests {
             );
             assert_eq!(
                 model.drawn_title(&direct(P, "human")),
-                marked_both(&crate::labels::isolated("Ada"), P, "human"),
+                drawn_marked_both("Ada", P, "human"),
                 "{run}"
             );
             assert_eq!(
