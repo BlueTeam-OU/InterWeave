@@ -1491,16 +1491,16 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       every case but one the text is narrower than its area, so that a
       text at the area's left, at its right and at the start edge can be
       told apart. The exception is a row titled with a short PeerId and
-      a route: a route is its endpoint's derived name (ADR-0067), as
-      long as a PeerId, so that title is wider than a row's title area
-      at every width and is always cut. A cut title fills its area, so
-      its side cannot be seen; its case checks instead that the title
-      is cut with its ellipsis at the title's right, the end of a
-      left-to-right title (§7). On the Chats list,
-      a row titled with a short PeerId and a channel's row ("#" and its
-      ChannelId) each have
-      their title at the left of the title's area; a row titled with a
-      Latin contact name has its title at the left; so does a row
+      a route. A route is its endpoint's derived name (ADR-0067) and is
+      as long as a PeerId, so the title of such a row is wider than a
+      row's title area at every width, and that title is always cut. A
+      cut title fills its area, so its side cannot be seen; the case of
+      this row checks instead that the title is cut with its ellipsis
+      at the title's right, the end of a left-to-right title (§7). On
+      the Chats list, a row titled with a short PeerId without a route
+      and a channel's row ("#" and its ChannelId) each have their title
+      at the left of the title's area; a row titled with a Latin
+      contact name has its title at the left; so does a row
       titled with a Latin name and its mark ("{name} ({peer})"), with
       the mark at the right of the name. In a channel, a received
       bubble's author line stands at the left of the bubble's text area,
@@ -1510,22 +1510,23 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
       right of the title's area, with the layout set left to right and
       right to left alike, and the mark stands at the left of the name.
       A row titled with a contact name that has no strong character
-      (digits alone, such as "2026"), alone or with its mark, has its
-      title at the start edge: at the left with the layout set left to
-      right, at the right with it set right to left, and the mark
-      stands at the right of the name in both directions. The row's
+      (such as "2026", a name of digits only), whether alone or with
+      its mark, has its title at the start edge: at the left with the layout set left to
+      right, at the right with the layout set right to left, and the
+      mark stands at the right of the name in both directions. The row's
       title has the same side before and after its mark
       appears, when a second contact takes the same name. A mutation
       that aligns the title or the author line by the window's start
-      edge makes the Latin-name, short-PeerId and author-line cases fail
-      right to left. A mutation that decides a marked title's side by
-      the drawn title's first strong character makes the case of the
+      edge makes the Latin-name cases, the case of a short PeerId
+      without a route and the author-line case fail right to left. A
+      mutation that decides a marked title's side by the drawn title's
+      first strong character makes the case of the
       Hebrew name with its mark fail, and the case of the name with no
       strong character and its mark fail right to left: the name is
       isolated in the drawn title, so the drawn title's first strong
-      character is the mark's Latin. The case of a name with no strong
-      character needs only a font that draws Latin, and runs by
-      default.
+      character is the mark's Latin. The cases of a name with no
+      strong character, alone and with its mark, need only a font that
+      draws Latin, and they run by default.
     - **A reply line and an own card row.** A received bubble with a
       reply line, once with a Latin body and once with a Hebrew body,
       has the reply line at the right of the bubble's text area in both
