@@ -99,6 +99,10 @@ pub(crate) const PRESS_CAP: usize = crate::INPUT_CAP;
 /// send focus to (identities §11, F2 and F3).
 pub(crate) const SWITCH_FOCUS: &str = "identity-switch";
 
+/// The focus key of the switch's snackbar's action, Switch back
+/// (app.slint's `action-key`).
+const SWITCH_BACK_FOCUS: &str = "identity-switch-back";
+
 /// The send control's focus key and the composer field's (app.slint).
 const SEND_FOCUS: &str = "send";
 const COMPOSER_FOCUS: &str = "composer";
@@ -166,6 +170,12 @@ pub(crate) struct IdentityViews {
     /// The identity snackbar drawn is a change's, whose action is Undo:
     /// what a press of the action asks.
     snack_is_change: Rc<Cell<bool>>,
+    /// The switch's snackbar drawn, by id: what Chats left closes
+    /// ([`IdentityIntent::SnackbarLeft`]).
+    switch_drawn: Rc<Cell<Option<u64>>>,
+    /// The newest going of the switch's snackbar acted on
+    /// (`Identities::switch_went`).
+    switch_went_seen: Option<u64>,
     /// The identity whose transition was last announced, while it shows.
     transition_announced: Option<IdentityKey>,
 }
@@ -306,6 +316,26 @@ impl IdentityViews {
                 press(&p, &s, IdentityIntent::SnackbarClosed(id));
             }
         });
+        // Chats stopped being shown: the switch's snackbar drawn closes,
+        // and leaves the window now, so that Chats shown again before the
+        // root takes the close does not show it (cards §5.7.3;
+        // `chats_covered_on_a_narrow_window_closes_the_switch_snackbar`).
+        // Done's and a change's are not the switch's, and stay.
+        let switch_drawn: Rc<Cell<Option<u64>>> = Rc::new(Cell::new(None));
+        let (p, s, drawn, weak) = (
+            Rc::clone(&presses),
+            Rc::clone(shared),
+            Rc::clone(&switch_drawn),
+            slint::ComponentHandle::as_weak(window),
+        );
+        window.on_id_chats_left(move || {
+            if let Some(id) = drawn.take() {
+                if let Some(window) = weak.upgrade() {
+                    window.set_id_snack_shown(false);
+                }
+                press(&p, &s, IdentityIntent::SnackbarLeft(id));
+            }
+        });
         // Your identities: a row and its Try again by their place as last
         // drawn, Add on its own.
         let list_keys: Rc<RefCell<Vec<IdentityKey>>> = Rc::new(RefCell::new(Vec::new()));
@@ -379,6 +409,8 @@ impl IdentityViews {
             list_set: false,
             overflow_key,
             snack_is_change,
+            switch_drawn,
+            switch_went_seen: None,
             transition_announced: None,
         }
     }
@@ -817,7 +849,6 @@ impl IdentityViews {
         monotonic: &Rc<dyn Fn() -> Instant>,
     ) -> Rendered {
         let ids = model.identities();
-        let mut focus = None;
         let mut page_focus = None;
         let before = Drawn {
             list: self.list_keys.borrow().clone(),
@@ -969,30 +1000,7 @@ impl IdentityViews {
                 try_progress,
             }
         }));
-        // The name does not depend on the state; a disabled control adds
-        // the state's text as its description (identities §5.2).
-        let (send_name, send_description, held) = match line.as_ref().map(|l| &l.send) {
-            Some(SendControl::Enabled { name }) => (name.as_ref().map(Said::english), None, false),
-            Some(SendControl::Disabled { name, reason }) => (
-                name.as_ref().map(Said::english),
-                reason.as_ref().map(Said::english),
-                true,
-            ),
-            None => (None, None, false),
-        };
-        window.set_send_description(send_description.unwrap_or_default().into());
-        window.set_send_label(
-            send_name
-                .unwrap_or_else(|| placeholder_en::text(UiText::Send).to_owned())
-                .into(),
-        );
-        window.set_id_send_held(held);
-        // Send held back while it has focus: focus to the composer's field,
-        // which stays (identities §5.2, F21).
-        if held && !self.send_held && window.get_focus_id() == SEND_FOCUS {
-            focus = Some(COMPOSER_FOCUS);
-        }
-        self.send_held = held;
+        let mut focus = self.render_send(window, line.as_ref());
 
         let mut said = self.render_snack(window, model, shared, monotonic);
 
@@ -1042,12 +1050,70 @@ impl IdentityViews {
             }
         }
         (page_focus, appears) = self.went_to(window, model, (page_focus, appears), focus.is_some());
+        let taken = focus.is_some() || page_focus.is_some() || switch.is_none();
+        focus = self.switch_back_went(window, model, taken).or(focus);
         Rendered {
             said,
             focus,
             page_focus,
             appears,
         }
+    }
+
+    /// Draw Send by the composer's `line`: the name does not depend on
+    /// the state; a disabled control adds the state's text as its
+    /// description (identities §5.2). Returns the composer's field as the
+    /// focus when Send is held back while it has focus, which stays
+    /// there (F21).
+    fn render_send(
+        &mut self,
+        window: &AppWindow,
+        line: Option<&interweave_human_ui_model::ComposerLine>,
+    ) -> Option<&'static str> {
+        let (send_name, send_description, held) = match line.map(|l| &l.send) {
+            Some(SendControl::Enabled { name }) => (name.as_ref().map(Said::english), None, false),
+            Some(SendControl::Disabled { name, reason }) => (
+                name.as_ref().map(Said::english),
+                reason.as_ref().map(Said::english),
+                true,
+            ),
+            None => (None, None, false),
+        };
+        window.set_send_description(send_description.unwrap_or_default().into());
+        window.set_send_label(
+            send_name
+                .unwrap_or_else(|| placeholder_en::text(UiText::Send).to_owned())
+                .into(),
+        );
+        window.set_id_send_held(held);
+        let focus = (held && !self.send_held && window.get_focus_id() == SEND_FOCUS)
+            .then_some(COMPOSER_FOCUS);
+        self.send_held = held;
+        focus
+    }
+
+    /// The switch, when the switch's snackbar went, by anything but Switch
+    /// back, a switch or Chats left, since the last render, with focus on
+    /// Switch back: the switch is on every screen that snackbar shows on
+    /// (cards §5.2, "When a snackbar goes while its Undo has focus";
+    /// `switch_back_gone_at_its_time_gives_focus_to_the_switch`). Nothing
+    /// when focus was `taken` by the act's own request, or the switch is
+    /// not drawn. Read before the draw drops Switch back, so its key is
+    /// still the focus id. Each going is taken once, whether or not focus
+    /// moves, or it would move focus later from a newer snackbar's Switch
+    /// back.
+    fn switch_back_went(
+        &mut self,
+        window: &AppWindow,
+        model: &UiModel,
+        taken: bool,
+    ) -> Option<&'static str> {
+        let went = model.identities().switch_went();
+        if went.is_none_or(|w| self.switch_went_seen.is_some_and(|seen| w <= seen)) {
+            return None;
+        }
+        self.switch_went_seen = went;
+        (!taken && window.get_focus_id() == SWITCH_BACK_FOCUS).then_some(SWITCH_FOCUS)
     }
 
     /// Draw the identity snackbar -- a switch's, Done's, or a change's --
@@ -1079,8 +1145,24 @@ impl IdentityViews {
             )
         });
         let is_change = change.is_some();
-        let mut snack = ids
-            .switch_snackbar()
+        // The switch's shows only on Chats (cards §5.7.3, "Where the
+        // switch's snackbar shows, and when it closes"): one up while Chats
+        // is not shown is closed, as `chats-shown` going false closes it,
+        // and one whose close waits for the root is not drawn again
+        // (`a_switch_snackbar_up_while_chats_is_covered_is_closed_not_drawn`).
+        let switch = ids.switch_snackbar().filter(|s| {
+            let left = IdentityIntent::SnackbarLeft(s.id);
+            if self.presses.borrow().queue.contains(&left) {
+                return false;
+            }
+            if !window.get_chats_shown() {
+                press(&self.presses, shared, left);
+                return false;
+            }
+            true
+        });
+        self.switch_drawn.set(switch.map(|s| s.id));
+        let mut snack = switch
             .map(|s| {
                 (
                     s.id,
@@ -1094,8 +1176,7 @@ impl IdentityViews {
                     .map(|(id, said)| (id, said.english(), "", true))
             })
             .or(change);
-        let is_change =
-            is_change && ids.switch_snackbar().is_none() && ids.added_snackbar().is_none();
+        let is_change = is_change && switch.is_none() && ids.added_snackbar().is_none();
         self.snack_is_change.set(is_change);
         // A change's snackbar shows on the card page in front, where its
         // page was; on Chats it is Chats' pane's.

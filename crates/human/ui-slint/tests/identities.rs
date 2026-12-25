@@ -4362,3 +4362,370 @@ fn a_refused_make_default_closes_an_open_menu_and_other_focus_stays() {
         assert_eq!(focus_id(&view), want, "elsewhere {elsewhere}");
     }
 }
+
+// --- Where the switch's snackbar shows, and when it closes ---------------
+//
+// Cards §5.7.3's paragraph of that name, and §5.2's "When a snackbar goes
+// while its Undo has focus" for Switch back (§9's rows "a conversation,
+// Contacts, Trust, Your identities or a page opened over Chats on a
+// narrow layout while the switch's snackbar shows" and "a switch's
+// snackbar goes while focus is on Switch back"). NOT proved here: the
+// rendered window (the desktop end-to-end cases), and the real root's
+// models per identity, which app-core's model side holds.
+
+/// Two held, `a` in front, then a switch to `b` from the switcher in a
+/// window `width` wide on Chats: its snackbar shows, by its id.
+fn switched_on(width: f32) -> (View, UiModel, ConversationKey, u64) {
+    let (mut model, conversation) = model_with(&["a", "b"]);
+    let mut view = view(width);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    one(&view, "Name b").invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    assert!(view.window().get_id_snack_shown(), "control: it shows");
+    assert_eq!(model.identities().front(), Some(&key("b")));
+    let id = u64::try_from(view.window().get_id_snack_id()).expect("an id");
+    (view, model, conversation, id)
+}
+
+/// An item of the app options' menu, chosen.
+fn from_options(view: &View, item: &str) {
+    one(view, &view.window().get_app_options_label()).invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    one(view, item).invoke_accessible_default_action();
+}
+
+/// Whether the switch's snackbar is anywhere: in the model, drawn, or a
+/// Switch back in the window.
+fn switch_snack_anywhere(view: &View, model: &UiModel) -> bool {
+    model.identities().switch_snackbar().is_some()
+        || view.window().get_id_snack_shown()
+        || !labelled(view, "Switch back").is_empty()
+}
+
+/// Each way of covering Chats on a narrow window closes the switch's
+/// snackbar in the model, by its own close, which is no going; Back to
+/// Chats shows none, and Tab reaches no Switch back. Mutations: the
+/// `chats-shown` handler dropped (the snackbar kept in the model and drawn
+/// again on Back); `SnackbarLeft` marking a going.
+#[test]
+fn chats_covered_on_a_narrow_window_closes_the_switch_snackbar() {
+    type Cover = fn(&mut View, &ConversationKey);
+    let ways: [(&str, Cover); 5] = [
+        ("a conversation", |view, conversation| {
+            view.select(conversation.clone());
+        }),
+        ("Contacts", |view, _| {
+            from_options(view, en(UiText::ContactsTitle));
+        }),
+        ("Trust", |view, _| {
+            let trust = view.window().get_trust_heading().to_string();
+            from_options(view, &trust);
+        }),
+        ("Peers", |view, _| {
+            let peers = view.window().get_peers_title().to_string();
+            from_options(view, &peers);
+        }),
+        ("Your identities", |view, _| {
+            from_options(view, en(UiText::IdentitiesTitle));
+        }),
+    ];
+    for (way, cover) in ways {
+        let (mut view, mut model, conversation, id) = switched_on(390.0);
+        cover(&mut view, &conversation);
+        let mut taken = turn(&mut view, &mut model);
+        taken.extend(turn(&mut view, &mut model));
+        assert!(
+            !view.window().get_chats_shown(),
+            "control, {way}: Chats is covered"
+        );
+        assert!(
+            taken.contains(&IdentityIntent::SnackbarLeft(id)),
+            "{way}: closed by Chats left: {taken:?}"
+        );
+        assert!(
+            !taken.contains(&IdentityIntent::SnackbarClosed(id)),
+            "{way}: no going: {taken:?}"
+        );
+        assert_eq!(model.identities().switch_snackbar(), None, "{way}");
+        assert_eq!(model.identities().switch_went(), None, "{way}");
+        assert!(view.window().invoke_handle_back(), "{way}: Back is taken");
+        turn(&mut view, &mut model);
+        turn(&mut view, &mut model);
+        assert!(view.window().get_chats_shown(), "control, {way}: Chats");
+        assert!(
+            !switch_snack_anywhere(&view, &model),
+            "{way}: none on Chats again"
+        );
+        let passed = (0..30)
+            .map(|_| {
+                press(&view, Key::Tab);
+                focus_id(&view)
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            !passed.iter().any(|k| k == "identity-switch-back"),
+            "{way}: Tab reaches no Switch back: {passed:?}"
+        );
+        assert_eq!(model.identities().front(), Some(&key("b")), "{way}");
+    }
+}
+
+/// The view's own half alone: Chats covered and shown again before the
+/// root takes the close draws no Switch back while the close waits.
+/// Mutation: the window not hidden at the handler (the snackbar drawn
+/// again on Back, its close still queued).
+#[test]
+fn chats_shown_again_before_the_root_takes_the_close_draws_no_switch_back() {
+    let (mut view, mut model, conversation, id) = switched_on(390.0);
+    view.select(conversation);
+    slint::platform::update_timers_and_animations();
+    assert!(view.window().invoke_handle_back(), "Back is taken");
+    slint::platform::update_timers_and_animations();
+    assert!(view.window().get_chats_shown(), "control: Chats again");
+    assert!(!view.window().get_id_snack_shown(), "not drawn");
+    let mut taken = turn(&mut view, &mut model);
+    taken.extend(turn(&mut view, &mut model));
+    assert!(
+        taken.contains(&IdentityIntent::SnackbarLeft(id)),
+        "{taken:?}"
+    );
+    assert!(!switch_snack_anywhere(&view, &model));
+}
+
+/// A switch's snackbar that comes up while Chats is covered -- here a
+/// switch the model makes under an open conversation on a narrow window,
+/// which the root's own switch never leaves open -- is closed by the
+/// render, not drawn and not announced. Mutation: the render's
+/// `chats-shown` check dropped (it waits hidden, and Back shows it).
+#[test]
+fn a_switch_snackbar_up_while_chats_is_covered_is_closed_not_drawn() {
+    let (mut model, conversation) = model_with(&["a", "b"]);
+    let mut view = view(390.0);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_chats_shown(), "control: covered");
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenSwitcher, false);
+    let outcome = model
+        .identities_mut()
+        .act(IdentityIntent::Choose(key("b")), false);
+    assert!(matches!(outcome, FrontOutcome::Switched(_)), "{outcome:?}");
+    let id = model.identities().switch_snackbar().map(|s| s.id);
+    let mut taken = turn(&mut view, &mut model);
+    taken.extend(turn(&mut view, &mut model));
+    assert_eq!(
+        taken,
+        id.map(IdentityIntent::SnackbarLeft)
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+    let said = format!("You are now using {}", name("b"));
+    let announced = [
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    ];
+    assert!(!announced.contains(&said), "not announced: {announced:?}");
+    assert!(view.window().invoke_handle_back(), "Back is taken");
+    turn(&mut view, &mut model);
+    assert!(!switch_snack_anywhere(&view, &model), "none on Chats");
+}
+
+/// A sheet or a menu over Chats leaves the switch's snackbar up, on a
+/// narrow window and a wide one; on a wide window a conversation and
+/// Contacts in the second pane leave it up too, since Chats is still
+/// shown beside them. Mutation: `chats-shown` read as `list-shown` alone.
+#[test]
+fn a_sheet_a_menu_or_the_wide_second_pane_leave_the_switch_snackbar_up() {
+    for width in [390.0, 1000.0] {
+        let (mut view, mut model, _, id) = switched_on(width);
+        // The switcher, a sheet over Chats, opened and closed.
+        model
+            .identities_mut()
+            .act(IdentityIntent::OpenSwitcher, false);
+        turn(&mut view, &mut model);
+        assert!(view.window().get_id_switcher().open, "control: the sheet");
+        model
+            .identities_mut()
+            .act(IdentityIntent::CloseSwitcher, false);
+        turn(&mut view, &mut model);
+        // The app options' menu, opened and closed.
+        one(&view, &view.window().get_app_options_label()).invoke_accessible_default_action();
+        slint::platform::update_timers_and_animations();
+        press(&view, Key::Escape);
+        turn(&mut view, &mut model);
+        turn(&mut view, &mut model);
+        assert_eq!(
+            model.identities().switch_snackbar().map(|s| s.id),
+            Some(id),
+            "{width}: up"
+        );
+        assert!(view.window().get_id_snack_shown(), "{width}: drawn");
+    }
+    let (mut view, mut model, conversation, id) = switched_on(1000.0);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert!(view.window().get_pane_shown(), "control: the conversation");
+    from_options(&view, en(UiText::ContactsTitle));
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert_eq!(view.window().get_cards_page(), CardsPage::Contacts);
+    assert_eq!(
+        model.identities().switch_snackbar().map(|s| s.id),
+        Some(id),
+        "up beside the pane"
+    );
+    assert!(view.window().get_id_snack_shown(), "drawn beside the pane");
+}
+
+/// A wide window made narrow while its second pane holds a conversation
+/// closes the switch's snackbar, and made wide again does not bring it
+/// back; made narrow with nothing in the pane, it stays, and wide again
+/// it stays. Mutation: the `chats-shown` handler dropped (no input is
+/// queued by a resize, so nothing else closes it).
+#[test]
+fn a_wide_window_made_narrow_over_a_held_pane_closes_the_switch_snackbar() {
+    let (mut view, mut model, conversation, id) = switched_on(1000.0);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    assert!(view.window().get_id_snack_shown(), "control: beside it");
+    resize(&view, 390.0);
+    // No render: a resize queues no input, so a root renders nothing for
+    // it, and the window's own handler is what closes it.
+    slint::platform::update_timers_and_animations();
+    let taken = view.take_identity_intents();
+    assert_eq!(taken, [IdentityIntent::SnackbarLeft(id)], "at the resize");
+    assert!(
+        !view.window().get_id_snack_shown(),
+        "off the window at once"
+    );
+    for intent in taken {
+        model.identities_mut().act(intent, false);
+    }
+    turn(&mut view, &mut model);
+    assert_eq!(model.identities().switch_snackbar(), None);
+    resize(&view, 1000.0);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert!(view.window().get_chats_shown(), "control: Chats again");
+    assert!(!switch_snack_anywhere(&view, &model), "not back");
+
+    // The control: nothing in the pane, so narrow shows Chats.
+    let (mut view, mut model, _, id) = switched_on(1000.0);
+    resize(&view, 390.0);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert_eq!(model.identities().switch_snackbar().map(|s| s.id), Some(id));
+    assert!(view.window().get_id_snack_shown(), "narrow on Chats");
+    resize(&view, 1000.0);
+    turn(&mut view, &mut model);
+    assert!(view.window().get_id_snack_shown(), "wide again");
+}
+
+/// Cards §5.2 for Switch back, its first keyboard run, on a wide window
+/// and a narrow one: Tab to Switch back and wait: at the snackbar's 2
+/// minutes focus is on the switch. Mutation: the went arm dropped
+/// (focus left on the key of a control gone).
+#[test]
+fn switch_back_gone_at_its_time_gives_focus_to_the_switch() {
+    for width in [1000.0, 390.0] {
+        // The view's clock in place before the snackbar's time starts.
+        let (mut model, _) = model_with(&["a", "b"]);
+        let mut view = view(width);
+        let clock = clocked(&mut view);
+        turn(&mut view, &mut model);
+        one(&view, &switch_label("a")).invoke_accessible_default_action();
+        turn(&mut view, &mut model);
+        one(&view, "Name b").invoke_accessible_default_action();
+        turn(&mut view, &mut model);
+        let id = u64::try_from(view.window().get_id_snack_id()).expect("an id");
+        settle_focus();
+        assert_eq!(focus_id(&view), "identity-switch", "control: F3");
+        tab_to(&view, "identity-switch-back", 30);
+        let taken = wait(&mut view, &mut model, &clock, 125);
+        assert_eq!(taken, [IdentityIntent::SnackbarClosed(id)], "{width}");
+        turn(&mut view, &mut model);
+        settle_focus();
+        assert!(!view.window().get_id_snack_shown(), "{width}");
+        assert_eq!(focus_id(&view), "identity-switch", "{width}: the switch");
+    }
+}
+
+/// The same row's replaced run, with the end of a Make default chosen on
+/// `c`'s page before the person went back to Chats and switched: its
+/// snackbar takes the switch's place, and focus on Switch back goes to
+/// the switch, not to the new snackbar's action (drawn in the same place
+/// on Chats); with focus elsewhere it stays. Mutations: the went arm
+/// dropped; its focus check dropped (focus taken from the title).
+#[test]
+fn switch_back_replaced_by_a_changes_end_gives_focus_to_the_switch() {
+    for on_it in [true, false] {
+        let (mut model, _) = model_with(&["a", "b", "c"]);
+        model.identities_mut().set_changes(true);
+        let mut view = view(1000.0);
+        turn(&mut view, &mut model);
+        for intent in [
+            IdentityIntent::OpenIdentities,
+            IdentityIntent::OpenRow(key("c")),
+            IdentityIntent::MakeDefault(key("c")),
+            IdentityIntent::ClosePage,
+            IdentityIntent::CloseIdentities,
+        ] {
+            model.identities_mut().act(intent, false);
+            turn(&mut view, &mut model);
+        }
+        assert_eq!(view.window().get_cards_page(), CardsPage::None);
+        model
+            .identities_mut()
+            .act(IdentityIntent::OpenSwitcher, false);
+        model
+            .identities_mut()
+            .act(IdentityIntent::Choose(key("b")), false);
+        turn(&mut view, &mut model);
+        settle_focus();
+        if on_it {
+            tab_to(&view, "identity-switch-back", 30);
+        } else {
+            view.window().set_focus_id("heading".into());
+        }
+        assert!(
+            model.identities().switch_snackbar().is_some(),
+            "control: up"
+        );
+        let mut identities = held(&["a", "b", "c"]);
+        identities[0].is_default = false;
+        identities[2].is_default = true;
+        hold(&mut model, identities);
+        model
+            .identities_mut()
+            .default_ended(&key("c"), interweave_human_ui_model::DefaultEnding::Done);
+        assert!(
+            model.identities().change_snackbar().is_some(),
+            "control: the end's in its place"
+        );
+        turn(&mut view, &mut model);
+        settle_focus();
+        let want = if on_it { "identity-switch" } else { "heading" };
+        assert_eq!(focus_id(&view), want, "on Switch back {on_it}");
+    }
+}
+
+/// Leaving Chats with focus on Switch back closes the snackbar without
+/// a going: focus is where the way of leaving puts it, not the switch.
+/// Mutation: `SnackbarLeft` marking a going.
+#[test]
+fn leaving_chats_from_switch_back_does_not_send_focus_to_the_switch() {
+    let (mut view, mut model, conversation, _) = switched_on(390.0);
+    settle_focus();
+    tab_to(&view, "identity-switch-back", 30);
+    view.select(conversation);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(model.identities().switch_snackbar(), None);
+    assert_eq!(model.identities().switch_went(), None);
+    assert_ne!(focus_id(&view), "identity-switch");
+}

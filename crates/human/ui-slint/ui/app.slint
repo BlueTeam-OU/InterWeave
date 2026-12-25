@@ -5878,6 +5878,9 @@ export component AppWindow inherits Window {
     callback id-your-identities();
     callback id-snack-pressed(int);
     callback id-snack-closed(int);
+    // Chats stopped being shown (`chats-shown`): the switch's snackbar
+    // closes with it (cards section 5.7.3).
+    callback id-chats-left();
     // CardDiscardChanges asked for the model's held switch, answered:
     // true for Close without saving.
     callback id-discard-answered(bool);
@@ -6620,6 +6623,23 @@ export component AppWindow inherits Window {
     // cannot leave a conversation counted as seen behind the list.
     out property <bool> pane-shown: !root.narrow || !root.list-shown;
     changed pane-shown => { root.pane-changed(); }
+    // Whether Chats is on screen: beside the pane on a wide window, alone
+    // on a narrow one while the list is shown. Whatever covers it on a
+    // narrow window -- a conversation, Contacts, Trust, a page -- sets
+    // `list-shown` false, and a wide window made narrow with its second
+    // pane holding something covers it the same way, so its going false
+    // is every way Chats stops being shown, and the switch's snackbar,
+    // shown only on Chats, closes then (cards section 5.7.3, "Where the
+    // switch's snackbar shows, and when it closes"). A sheet or dialog
+    // over Chats, and on a wide window a page in the pane, leave it true.
+    // The list set aside while typing (`list-aside`) is not counted: the
+    // window is wide and the conversation was opened beside Chats.
+    out property <bool> chats-shown: !root.narrow || root.list-shown;
+    changed chats-shown => {
+        if (!root.chats-shown) {
+            root.id-chats-left();
+        }
+    }
     // Whether the cards app bar draws an overflow at its end: the
     // contact's always, an identity's while its overflow is shown.
     property <bool> cards-bar-end: root.cards-page == CardsPage.contact
