@@ -1765,19 +1765,21 @@ fn machine_titles_case(size: (u32, u32), rtl: bool) -> Vec<(String, Side)> {
 /// right to left at "Ada" and at the short `PeerId`.
 #[test]
 fn machine_and_latin_titles_stand_at_the_left_in_both_directions() {
+    // Every title read before the verdict, so a failure names each.
+    let mut wrong = Vec::new();
     for size in [PHONE, WIDE] {
         for rtl in [false, true] {
             for (title, side) in on_own_thread(move || machine_titles_case(size, rtl)) {
-                assert_eq!(
-                    side,
-                    Side::Left,
-                    "{title:?} {}x{} rtl={rtl}",
-                    size.0,
-                    size.1
-                );
+                if side != Side::Left {
+                    wrong.push(format!(
+                        "{title:?} {}x{} rtl={rtl}: {side:?}",
+                        size.0, size.1
+                    ));
+                }
             }
         }
     }
+    assert!(wrong.is_empty(), "not at the left: {wrong:#?}");
 }
 
 /// `name` titling `P`'s row alone, then with its mark once `S`'s
@@ -1818,8 +1820,8 @@ fn mark_cases(name: &'static str, want: Side) {
         for rtl in [false, true] {
             let what = format!("{name:?} {}x{} rtl={rtl}", size.0, size.1);
             let (alone, marked) = mark_case(size, rtl, name);
-            assert_eq!(alone.side(&what), want, "{what}: alone");
             assert_eq!(marked.side(&what), want, "{what}: with its mark");
+            assert_eq!(alone.side(&what), want, "{what}: alone");
             let (a0, a1) = alone.line(&what);
             let (m0, m1) = marked.line(&what);
             // The name's columns, read from each box's own left.
@@ -2071,6 +2073,7 @@ fn spoken_case(size: (u32, u32), rtl: bool) {
             row.title
         );
     }
+    assert!(no_mark_said(&screen, &format!("{what} Chats")) > 0);
     for key in [direct(P), direct(T)] {
         let title = screen.model.drawn_title(&key);
         let label =
@@ -2093,7 +2096,6 @@ fn spoken_case(size: (u32, u32), rtl: bool) {
             "{what}: a row's title holds no field"
         );
     }
-    assert!(no_mark_said(&screen, &format!("{what} Chats")) > 0);
     // The app bar of a marked title's conversation, and the author line.
     screen.view.select(direct(P));
     screen.settle();
