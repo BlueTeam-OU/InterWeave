@@ -25,11 +25,11 @@
 //!   add-identity form, each with and without a photo, every button
 //!   drawn in the body (a contact's Save and Open conversation; an
 //!   identity's Add or Change a photo and Save; the form's Add or Change a
-//!   photo and Create; Remove photo on the identity page and the form),
-//!   the photo circles, stand with their edge at the body's content edge
-//!   at the start (the right, right to left); a contact's Remove photo
-//!   stands in the photo's row, beside the circle on its end side, 16 px
-//!   from it; a contact route's menu button stands at the row's END (the
+//!   photo and Create; Remove photo on each of the three pages), the
+//!   photo circles, stand with their edge at the body's content edge at
+//!   the start (the right, right to left); a contact's photo line and
+//!   Remove photo stand under its circle, in that order (cards section
+//!   6.3); a contact route's menu button stands at the row's END (the
 //!   left content edge right to left); each name field's box fills the
 //!   column; and the ink of every label and caption drawn in the body
 //!   begins at the start edge.
@@ -284,7 +284,7 @@ fn contact_with(photo: bool) -> ContactView {
         name: "Ada".to_owned(),
         name_from_card: true,
         name_at: Some(1_792_843_200_000),
-        photo_from_card: None,
+        photo_from_card: photo.then_some(true),
         photo_at: photo.then_some(1_792_843_200_000),
         photo: photo.then(a_photo),
         routes: vec![RouteView {
@@ -857,10 +857,7 @@ fn body_case(size: (u32, u32), rtl: bool, page: &'static str, photo: bool) {
     // Remove photo is drawn only for a photo, so the case with one is its
     // own run.
     let mut controls = open_body(&mut screen, page, photo);
-    // The contact page's Remove photo is not at the body's start edge: its
-    // lines stand beside the photo's circle (checked below), unlike the
-    // identity page's and the form's, whose buttons are under the circle.
-    if photo && page != "contact" {
+    if photo {
         controls.push(text(UiText::RemovePhoto).to_owned());
     }
     let (pane_left, pane_right) = screen.pane();
@@ -900,22 +897,18 @@ fn body_case(size: (u32, u32), rtl: bool, page: &'static str, photo: bool) {
         assert_eq!(circles.len(), 1, "{what}: the contact's photo");
         at_start(Edges::of(&circles[0]), &format!("{what}: the photo"));
         if photo {
-            // app.slint: "The photo at the start edge and its lines beside
-            // it": the lines column, Remove photo included, stands on the
-            // photo's end side, 16 px from the circle (section 7's mirror).
-            let remove = Edges::of(&screen.one(text(UiText::RemovePhoto), &what));
+            // Cards section 6.3: "the 96 dp avatar; under it, the photo's
+            // provenance line ..., and Remove photo", in both directions
+            // (its start edge is held above with the other controls).
             let circle = Edges::of(&circles[0]);
-            if rtl {
-                assert!(
-                    near(remove.right, circle.left - 16.0),
-                    "{what}: Remove photo's right edge 16 px left of the photo {circle:?}: {remove:?}"
-                );
-            } else {
-                assert!(
-                    near(remove.left, circle.right + 16.0),
-                    "{what}: Remove photo's left edge 16 px right of the photo {circle:?}: {remove:?}"
-                );
-            }
+            let source = screen.view.window().get_contact_photo_source().to_string();
+            assert!(!source.is_empty(), "{what}: the photo's line is drawn");
+            let line = Edges::of(&screen.one(&source, &what));
+            let remove = Edges::of(&screen.one(text(UiText::RemovePhoto), &what));
+            assert!(
+                line.top >= circle.bottom && remove.top >= line.bottom,
+                "{what}: under the photo {circle:?}, its line {line:?}, then Remove photo {remove:?}"
+            );
         }
     }
 
@@ -941,11 +934,7 @@ fn body_case(size: (u32, u32), rtl: bool, page: &'static str, photo: bool) {
             .collect()
     };
     let (actions, creates) = (of_type("ActionButton"), of_type("CreateButton"));
-    let beside_photo = text(UiText::RemovePhoto);
     for (i, b) in actions.iter().chain(&creates).enumerate() {
-        if page == "contact" && b.accessible_label().is_some_and(|l| l == beside_photo) {
-            continue;
-        }
         at_start(Edges::of(b), &format!("{what}: button {i}"));
     }
     // At the least: a contact's Save and Open conversation; an identity's
