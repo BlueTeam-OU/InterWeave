@@ -616,12 +616,14 @@ Cards §5.1 stands, with these changes:
   An added identity that has no card yet (Create done with its card
   not saved, F9) comes after every added identity that has one, and
   two with no card are in the order of their EndpointIds. Once its
-  card is saved, the next start puts it by its card's creation; this
-  note leaves open whether its row moves while the client runs, and
-  where a row does move, focus is F34's. The first identity stays
-  first, with a card or without one (`crates/human/app-core/tests/roster.rs`
+  card is saved, the next start places it in the order of when its
+  card was created. This note leaves open whether its row moves while
+  the client runs (§15); where a row does move, F34 says where focus
+  goes. The first identity stays first, with a card or without one
+  (`crates/human/app-core/tests/roster.rs`
   `the_held_order_is_the_first_then_card_creation_then_id` checks the
-  first identity first, the tie and the identity with no card last).
+  first identity first, two cards created at the same moment in the
+  order of their EndpointIds, and the identity with no card last).
   After a discard and recreate (cards §7) that order is lost with the
   cards, so the first identity stays first and the others follow in the
   order of their EndpointIds. Cards §5.1's sentence says the same in the
@@ -1796,35 +1798,37 @@ where focus lands — with its dialog changed for ADR-0067:
     identity that is not remembered comes back only at a start after
     its endpoint is configured again, and it then comes back with its
     rows; until then, nothing shows it.
-    **Its endpoint gone, before a list says so**: while the daemon
-    answers `EndpointUnknown` to an identity's advertise assertion or
+    **Its endpoint gone, before a list says so**: once the daemon has
+    answered `EndpointUnknown` to an identity's advertise assertion or
     to the identity's lease, that identity's row, switcher row and
     composer line read `IdentityUnavailable`, with no Try again, until
-    a list that answered decides what follows. What that list says of
-    the identity's id decides it (architect-cto's ruling, REPLY
-    01a2b052-d4b2, on ADR-0061 decision 5, A 2026-12-25):
+    a list that answered decides what follows. What follows depends on
+    what that list says of the identity's id (architect-cto's ruling,
+    REPLY 01a2b052-d4b2, on ADR-0061 decision 5, A 2026-12-25):
     - **The list lacks the id**: the identity leaves, as "Kept rows are
-      not a held identity" says, unless it is one of the three cases,
-      below, that are outside that rule; such an identity stays held
-      and goes on reading `IdentityUnavailable`.
+      not a held identity" says, unless it is one of the three cases
+      that are outside that rule (named below, "Three cases are outside
+      the rule"); such an identity stays held and goes on reading
+      `IdentityUnavailable`.
     - **The list names the id, enabled**: the wait ends, and the
       client takes the identity up again as it takes up any identity:
       it asserts, then leases. The identity is not taken out first:
       its row stays at its place, nothing is announced, the identity
       in front does not change, and focus does not move. While the
       assertion and the lease run, the row reads what a starting
-      identity reads (§5.2); once the lease is granted, it reads as
-      any identity that is ready. This happens once for each list that
-      answers: if the assertion or the lease is answered
+      identity reads (§5.2); once the lease is granted, the row reads
+      as the row of any identity that is ready. This happens once for
+      each list that answers: if the assertion or the lease is answered
       `EndpointUnknown` again, the identity reads `IdentityUnavailable`
-      again and waits for the next list that answers. Nothing runs on a
-      timer, and an `EndpointUnknown` answer does not ask for a list.
+      again and waits for the next list that answers. Nothing is
+      started by a timer, and the client does not ask for a list
+      because of an `EndpointUnknown` answer.
       The case that this covers: the identity's endpoint is removed
       and then configured again (`admin.endpoints.remove`, then
       `admin.endpoints.add`) while the client runs, with no list
       answered between the two calls. Before this ruling, the identity
-      read `IdentityUnavailable` with no way out until the client
-      started again (a scratch test of app-core at #975's head
+      read `IdentityUnavailable`, and nothing changed that until the
+      client started again (a scratch test of app-core at #975's head
       94ee99074, the observation to architect-cto, QUESTION
       01a2b051-6c55).
     - **The list names the id, disabled**: the identity reads Off, as
@@ -1834,18 +1838,19 @@ where focus lands — with its dialog changed for ADR-0067:
       the old identity of a replaces record and the id that a
       pending-add record names are as their records say (below).
 
-    **Which lists a person reaches without a restart.** ADR-0061
+    **When a person can cause a list without a restart.** ADR-0061
     decision 7 names the start, every reconnection and "whenever the
     list answers". In the client at #975's merge (`roster.rs`, each
     call of `list_moment`), a list is asked for at these moments, and
-    a person can bring about each one without starting the client
-    again:
+    a person can bring about each of these moments without starting
+    the client again:
     - Your identities opens (on the desktop and on Android; the client
       asks for the list once for each opening,
       `opening_the_list_sends_one_settle_moment_per_opening` in
       `crates/human/app-core/src/model_side.rs`). An identity that
-      waits in this way is still held, so two or more identities are
-      held, and Your identities can be opened.
+      waits for a list after an `EndpointUnknown` answer is still
+      held, so two or more identities are held, and Your identities
+      can be opened.
     - The client connects to the device again (a session that becomes
       ready again, for example after the device restarts).
     - An identity's Remove dialog opens; Remove, Make default, Turn on
@@ -1853,11 +1858,11 @@ where focus lands — with its dialog changed for ADR-0067:
 
     So a person who has configured the endpoint again brings the
     identity back by opening Your identities. Only the first of these
-    moments has a test of its own, and that test checks that the
-    opening asks for one list, not that the list is read; a test that
-    an opening of Your identities leads to a list read, and that the
-    waiting identity is then taken up again, is owed with the build
-    (acceptance 13's held-again run).
+    moments has a test of its own. That test checks that the opening
+    asks for one list, not that the list is read. A test that an
+    opening of Your identities leads to a list read, and that the
+    waiting identity is then taken up again, is owed with the build.
+    Acceptance 13's held-again run checks the same steps in the app.
 
     The identity never reads
     `IdentityNotHidden` for an `EndpointUnknown` answer. The reason:
@@ -1885,14 +1890,15 @@ where focus lands — with its dialog changed for ADR-0067:
     `crates/human/ui-model` checks the second half on the composer
     line, with two identities held: the composer line reads
     `IdentityUnavailable` and has no Try again. Two identities held is
-    the case in which the line names the state. The rule is about any
-    identity whose assertion or lease is answered `EndpointUnknown`. In
-    the test, the identity that is unavailable is the first identity,
-    held beside an added one, and the test still checks the rule: what
-    the composer line reads, and whether it offers Try again, depend
-    on the state that the identity is shown in (its own, or Off while
-    the newest list names it off) and on how many identities are held,
-    not on whether the identity is the first (`composer` in
+    the case in which the line names the state. The `EndpointUnknown`
+    rule is about any identity whose assertion or lease is answered
+    `EndpointUnknown`. In the test, the identity that is unavailable is
+    the first identity, held beside an added one. That does not keep
+    the test from checking the rule: what the composer line reads, and
+    whether it offers Try again, depend on the state that the identity
+    is shown in (its own state, or Off while the newest list names it
+    disabled) and on how many identities are held, not on whether the
+    identity is the first (`composer` in
     `crates/human/ui-model/src/identities.rs` does not read
     `is_first`). `with_one_held_nothing_names_an_identity` checks only
     that the composer line has no Try again when an unavailable
@@ -1900,9 +1906,9 @@ where focus lands — with its dialog changed for ADR-0067:
     shows no text for an unavailable identity (§4, "With one identity
     held, nothing of this note's identity naming is shown"), so that
     test cannot check that the line reads `IdentityUnavailable`.
-    A list that failed changes nothing. A change of an identity that
-    runs when the identity leaves ends with no snackbar, as cards
-    §5.2's "When its identity leaves while it runs" says. Once an identity that was
+    A list that failed changes nothing. When a change of an identity
+    ends and the identity is no longer held, the end shows no snackbar,
+    as cards §5.2's "When its identity leaves while it runs" says. Once an identity that was
     taken out is held again, its Trust page shows no one trusted and it is not
     advertised: the remove dropped the endpoint's entry, its `inbound`
     and `outbound` sets and its `advertise`, and the add that
@@ -2478,7 +2484,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a; its refused-Undo run blocked, not passed, as cards acceptance 25's refused call is |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
 | F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation"); or a Move or a Remove from this contact that the store refuses (§10, "A Move or a Remove from this contact that the store refuses") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; Move pressed in the confirmation, and Remove from this contact chosen in the route's menu, each with the store degraded before it is pressed or chosen: focus on the route's menu button; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens: `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop built with `--features test-hooks`, once per process, so each run starts a new client process with one value. rust-ui-dev-02 built the hook with Move's picker and confirmation (`apps/human-desktop/src/move_race.rs`, the values in app-core's `test_hooks.rs`), with the name and the six values given as final (QUESTION 01a25464-c649, 2026-12-08). The three values F33's runs use: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Acceptance 18 uses the hook's other three values. Each value acts through the store, as the command line's `contacts` would. When the state a value needs is missing, the hook writes nothing to the store and says so on the client's standard error; that run then checks nothing, and is set up again, never counted as passed. On the desktop the three runs are run with the hooked client. On the Pixel they are blocked, not failed, until an Android form of the hook exists, which rust-ui-dev-02 has said comes later |
-| F34 | the held list's order changes while a row of Your identities or of the switcher has focus: an identity held again lands above the focused row (§7, "Kept rows are not a held identity"), or any other change moves rows (rust-ui-dev-02's OBSERVATION reply, REPLY 01a2b110) | stays on the identity whose row had it, at that row's new place; it never goes to the identity that now stands where the focused row stood. When the same change takes out the focused identity, F22 applies, not this row; when a press or another row of this table places focus at that moment, that row applies. A screen reader may read the focused row again when the toolkit reports focus on it; it never reads another identity's row because the rows moved | keyboard, with acceptance 13's held-again focus run, in two runs, one in Your identities and one in the switcher; desktop screen reader in the same two runs: the row read after the list answers, if one is read, is the focused identity's. Desktop only, as the take-out run is. `crates/human/ui-slint` `a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity` (on rust-ui-dev-02's draft #976, commit 5274f2397, not on main at this note's head) checks the view in both places |
+| F34 | the held list's order changes while a row of Your identities or of the switcher has focus: an identity held again lands above the focused row (§7, "Kept rows are not a held identity"), or any other change moves rows (rust-ui-dev-02's OBSERVATION reply, REPLY 01a2b110) | stays on the identity whose row had it, at that row's new place; it never goes to the identity that now stands where the focused row stood. When the same change takes out the focused identity, F22 applies, not this row; when a press or another row of this table places focus at that moment, that row applies. A screen reader may read the focused row again when the toolkit reports focus on it; moving the rows never makes it read another identity's row | keyboard, with acceptance 13's held-again focus run, in two runs, one in Your identities and one in the switcher; desktop screen reader in the same two runs: the row read after the list answers, if one is read, is the focused identity's. Desktop only, as the take-out run is. `crates/human/ui-slint` `a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity` (on rust-ui-dev-02's draft #976, commit 5274f2397, not on main at this note's head) checks the view in both places |
 
 ## 12. Accessibility beyond focus
 
@@ -3338,15 +3344,16 @@ are on `main` (§1), so no case waits on one.
     run's last step does, and restart the daemon: after the
     reconnection, the order is Ann, Bea, Cy, and focus is on Cy's row,
     not on Bea's. The order of these steps is what makes the run able
-    to fail: opening Your identities asks for a list (§7, "Which lists
-    a person reaches without a restart"), so an add sent before the
-    opening holds Bea again before focus reaches Cy, and the restart
-    then moves no row. Run it again with the switcher open, and focus
-    on Cy's row in it, in place of Your identities. Where the switcher
-    closes across the daemon's restart, that second run is blocked,
-    not passed, and the view test below is its only check. In both
-    runs, a desktop screen reader reads no row but Cy's after the list
-    answers. The run fails if focus is on any row but Cy's.
+    to fail: opening Your identities asks for a list (§7, "When a
+    person can cause a list without a restart"), so an add sent before
+    the opening would hold Bea again before focus reaches Cy, and the
+    restart would then move no row. Run it again with the switcher
+    open, and focus on Cy's row in it, in place of Your identities.
+    Where the switcher closes while the daemon restarts, that second
+    run is blocked, not passed, and the view test that F34 names (§11)
+    is its only check. In both runs, a desktop screen reader reads no
+    row but Cy's after the list answers. Either run fails if focus is
+    on any row but Cy's.
     The held-again run (§7, "Its endpoint gone, before a list says
     so", the list naming the id, enabled) starts with two identities
     held, the first and an added one, the added one not the default
@@ -3361,14 +3368,14 @@ are on `main` (§1), so no case waits on one.
     list is asked for; the row still reads `IdentityUnavailable` after
     the add. Then open Your identities, without
     starting the client or the daemon again: the added identity's row
-    may read `IdentityStarting` for a moment, then reads no state, and its conversations'
-    composer line reads `ComposerAs` with its send control enabled
-    (go back to Chats and open one of its conversations to read it).
-    The run fails if the row still reads `IdentityUnavailable` 10
-    seconds after Your identities opened; the 10 seconds is this run's
-    bound, not the design's (§5.2 gives starting no time-out of its
-    own), chosen as far above what an assertion and a lease take on a
-    local daemon that answers.
+    may read `IdentityStarting` for a moment, then reads no state, and
+    the composer line of its conversations reads `ComposerAs` with its
+    send control enabled (go back to Chats and open one of its
+    conversations to read it). The run fails if the row still reads
+    `IdentityUnavailable` 10 seconds after Your identities opened. The
+    10 seconds are this run's bound, not the design's (§5.2 gives
+    starting no time-out of its own), chosen to be far above what an
+    assertion and a lease take on a local daemon that answers.
     Where the row leaves before the add is sent (the client read a
     list between the two calls), or the row does not read
     `IdentityUnavailable` after the remove, the run is blocked,
@@ -3760,12 +3767,14 @@ are on `main` (§1), so no case waits on one.
   language-culture's, and the build's string is rust-ui-dev's.
 - **Whether a row moves when its card is saved while the client
   runs** (§6.1, "The order"). An added identity with no card stands
-  after those with one; once its card is saved, the next start puts
-  it by its card's creation. Moving its row at the save would put it
-  where the next start will, but it moves a row under the person's
-  eyes as they finish its card; neither is chosen here. Where a row
-  does move, focus is F34's. `human-client-ui.md` §13's order rule
-  does not name an identity with no card either.
+  after those with one; once its card is saved, the next start places
+  it in the order of when its card was created. Moving its row at the
+  save would put it where the next start will put it, but it would
+  move a row while the person is looking at it, as they finish its
+  card. This note does not choose between moving the row and leaving
+  it where it is. Where a row does move, F34 says where focus goes.
+  `human-client-ui.md` §13's order rule does not name an identity with
+  no card either.
 
 ## 16. Questions
 
@@ -3906,14 +3915,16 @@ Asked of architect-cto with this note's j200 revision (QUESTION
 Asked of architect-cto after the review of #975 (j435, QUESTION
 01a2b051-6c55, 2026-12-26), and ruled the same day:
 
-- **Q13** what a list that answered and names a still-held identity
-  whose assertion or lease was answered `EndpointUnknown` does.
-  Ruled (REPLY 01a2b052-d4b2): named enabled, the client takes the
-  identity up again, assertion then lease, once for each list that
-  answers, with no timer and no list asked for by the
-  `EndpointUnknown` answer; named disabled, it reads Off; everything
-  else as before (§7, "Its endpoint gone, before a list says so").
+- **Q13** what the client does when a list that answered names a
+  still-held identity whose assertion or lease was answered
+  `EndpointUnknown`. Ruled (REPLY 01a2b052-d4b2): when the list names
+  it enabled, the client takes the identity up again, assertion then
+  lease, once for each list that answers, with no timer, and the
+  `EndpointUnknown` answer does not make the client ask for a list;
+  when the list names it disabled, it reads Off; everything else is as
+  before (§7, "Its endpoint gone, before a list says so").
   ADR-0061 decision 5's amendment is architect-cto's, supplied to the
-  rust-ui-dev login that builds it. The moments at which a person
-  reaches a list without a restart are §7's list; none of them is
-  missing, so no further ruling was asked.
+  rust-ui-dev login that builds it. The moments at which a person can
+  cause a list without a restart are named in §7 ("When a person can
+  cause a list without a restart"); no moment is missing there, so no
+  further ruling was asked.

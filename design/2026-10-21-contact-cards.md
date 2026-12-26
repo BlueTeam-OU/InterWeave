@@ -756,8 +756,8 @@ one is chosen until it ends:
   snackbar has an Undo is disabled until it ends. So when the change
   ends first, each of its four ends below shows a snackbar of its own,
   which replaces the held Undo's snackbar (§6.2, one at a time),
-  unless the change's identity left while it ran, when the end shows
-  none ("When its identity leaves while it runs", below). The
+  unless the change's identity left while it ran, in which case the
+  end shows none ("When its identity leaves while it runs", below). The
   snackbar can also close first, and the change then ends with no
   snackbar of the held Undo left to replace. The snackbar closes at
   its 2 minutes (message-swipe §6: whatever focus does, it closes
@@ -847,24 +847,27 @@ Undo of a Make default, the identity it makes the default again. Turn
 off is offered only on the first identity, which is always held, so
 this never applies to a Turn off or to an Undo of one.
 
-Whether the identity is held is read once, when the change ends, after
-any list read back for a lost answer has answered. When it is held
-then, the change ends as above, whatever lists came between. When it
-is not held then, the change ends with no snackbar and nothing
-announced, whichever of the four ends it reaches; a lost answer whose
-list read back lacks the identity's id is such an end, since that list
-shows the change neither made nor not made. The reasons:
+The client reads whether the identity is held once, when the change
+ends, after any list read back for a lost answer has answered. When it
+is held then, the change ends as above, whatever lists answered while
+the change ran. When it is not held then, the change ends with no
+snackbar and nothing announced, whichever of the four ends it reaches.
+A lost answer whose list read back lacks the identity's id is such an
+end, since that list cannot show whether the change was made. The
+reasons:
 
-- The person has already met the leaving. The identity has gone from
-  Your identities, the switcher and the switch, with F22's landing and
-  focus (identities §11), and with the leaving's own snackbar when the
-  identity was in front.
+- The person has already seen the identity leave. The identity has
+  gone from Your identities, the switcher and the switch, with F22's
+  landing and focus (identities §11), and, when the identity was in
+  front, with the snackbar that its leaving shows.
 - An end's snackbar would claim a state of an identity the person can
-  no longer reach. A done Make default's Undo would ask for the
-  default the device already has, and change nothing.
+  no longer reach. The Undo of a Make default that is done would ask
+  for the default that the device already has, and would change
+  nothing.
 - One snackbar shows at a time (§6.2), so an end's snackbar would
-  replace the leaving's own snackbar, which says what the person can
-  act on (Nielsen's heuristic 1, visibility of system status).
+  replace the snackbar that the leaving shows, which says what the
+  person can act on (Nielsen's heuristic 1, visibility of system
+  status).
 
 What the change did is not lost: when the identity is held again, its
 page shows what the list then says, with nothing announced (identities
@@ -878,11 +881,11 @@ the change ran is not shown again: the change's start closes no
 snackbar but the one whose Undo was pressed (§5.7.3), and no rule here
 brings a closed snackbar back.
 
-That the leaving's landing tells the person enough, with no words
-after an action of their own when the identity was not in front, is a
-hypothesis, not tested with people. It is shown false if a person in
-this case looks for whether the change happened, or chooses it again
-on another identity.
+That F22's landing when the identity leaves tells the person enough,
+with no words after an action of their own when the identity was not
+in front, is a hypothesis, not tested with people. It is shown false
+if a person in this case looks for whether the change happened, or
+chooses it again on another identity.
 
 **When a snackbar goes while its Undo has focus.** On an identity's
 page, when a snackbar closes while focus is on its Undo, held or not,
