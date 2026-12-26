@@ -769,3 +769,176 @@ async fn a_list_reacquires_no_old_identity_a_replaces_record_names() {
     assert_eq!(asserted(&device, &a), asked, "the old one not asserted");
     assert!(roster.held().any(|e| e == &a), "the old one held");
 }
+
+struct NoOpener;
+
+impl interweave_human_app_core::Opener for NoOpener {
+    fn open(&mut self, _destination: &str) {}
+    fn ask_network_access(&mut self) {}
+    fn authenticate(&mut self) {}
+}
+
+/// A surface that hands over the person's identity acts, one batch a
+/// take, and draws nothing.
+#[derive(Default)]
+struct Asks {
+    intents: std::collections::VecDeque<Vec<interweave_human_ui_model::IdentityIntent>>,
+}
+
+impl interweave_human_app_core::Surface for Asks {
+    fn render(&mut self, _model: &interweave_human_ui_model::UiModel) {}
+    fn take_events(
+        &mut self,
+        _model: &interweave_human_ui_model::UiModel,
+    ) -> Vec<interweave_human_ui_model::ViewEvent> {
+        Vec::new()
+    }
+    fn take_identity_intents(&mut self) -> Vec<interweave_human_ui_model::IdentityIntent> {
+        self.intents.pop_front().unwrap_or_default()
+    }
+}
+
+type Side = interweave_human_app_core::ModelSide<Asks, NoOpener>;
+
+/// The held list, where it changed, then what was told, to `side`, as
+/// the root tells them.
+fn tell_side(side: &mut Side, roster: &mut Held) {
+    if let Some(held) = roster.held_if_changed() {
+        side.held_changed(&held).expect("the held list");
+    }
+    for t in roster.take_change_told() {
+        side.change_told(t);
+    }
+}
+
+/// A model side that can add, holding what `roster` holds, told what it
+/// has told so far, as the desktop's root makes it.
+fn side_of(roster: &mut Held) -> Side {
+    let mut side = Side::new(Asks::default(), NoOpener);
+    let held = roster.held_if_changed().expect("the held list");
+    let endpoints: Vec<EndpointId> = held
+        .iter()
+        .map(|h| EndpointId::parse_derived(h.key.as_str()).expect("an endpoint"))
+        .collect();
+    assert!(side.hold(&endpoints, &human()));
+    side.can_add(true);
+    side.can_change(true);
+    side.held_changed(&held).expect("the held list");
+    for t in roster.take_change_told() {
+        side.change_told(t);
+    }
+    side
+}
+
+/// The person opens Your identities on `side` at `now`, and what the
+/// opening asks `roster` is carried to it, as the root carries a model
+/// side's add acts to the facade side; then four turns, each told back.
+async fn open_your_identities(side: &mut Side, roster: &mut Held, mut now: u64) -> u64 {
+    use interweave_human_ui_model::IdentityIntent;
+    side.surface_mut()
+        .intents
+        .push_back(vec![IdentityIntent::OpenIdentities]);
+    side.take_identity_acts(now, |_| {});
+    let acts = side.take_add_acts();
+    assert_eq!(acts, [AddAct::ListOpened], "the opening's settle moment");
+    for act in acts {
+        roster.add(act, now);
+    }
+    for _ in 0..4 {
+        now += 1;
+        roster.turn(now).await;
+        tell_side(side, roster);
+    }
+    now
+}
+
+/// The shown state of `endpoint`'s row on `side`.
+fn row_state(side: &Side, endpoint: &EndpointId) -> interweave_human_ui_model::IdentityState {
+    side.model()
+        .identities()
+        .held()
+        .iter()
+        .find(|h| h.key.as_str() == endpoint.as_str())
+        .expect("a row")
+        .state
+}
+
+/// Identities §7, "Its endpoint gone, before a list says so", and
+/// acceptance 13's held-again run, from the person's act: an identity
+/// waiting on an `EndpointUnknown` answer reads `IdentityUnavailable`;
+/// the person, its endpoint configured again, opens Your identities; the
+/// opening reads one list, which names the id enabled, and the identity
+/// is asserted, then leased, and its row reads ready (ADR-0061 decision
+/// 5, A 2026-12-26). The list is the one the opening asked for, not one
+/// the test hands in: the model side's opening goes to the roster as the
+/// root carries it. Mutations: the roster's `ListOpened` reading no list
+/// -- nothing is listed, asserted or leased; the model side not sending
+/// `ListOpened` for an opening -- the opening's act is missing.
+#[tokio::test]
+async fn opening_your_identities_reads_a_list_and_takes_the_waiting_identity_up_again() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let (mut roster, now) = left_unknown(&device, &a).await;
+    let mut side = side_of(&mut roster);
+    assert_eq!(
+        row_state(&side, &a),
+        interweave_human_ui_model::IdentityState::Unavailable,
+        "waiting reads unavailable"
+    );
+    let (lists, asked) = (
+        device.log.count(|s| *s == Step::Listed),
+        asserted(&device, &a),
+    );
+    let opens = device.log.count(|s| *s == Step::Open(a.clone()));
+    device.script(|s| s.unknown.clear());
+    open_your_identities(&mut side, &mut roster, now + 1).await;
+    // The opening's list, then the one the session ready again asks for
+    // (a list moment of its own, which this rule does not add).
+    assert_eq!(
+        device.log.count(|s| *s == Step::Listed),
+        lists + 2,
+        "the opening's list, then the ready session's"
+    );
+    assert_eq!(asserted(&device, &a), asked + 1, "asserted again");
+    assert_eq!(
+        device.log.count(|s| *s == Step::Open(a.clone())),
+        opens + 1,
+        "then leased"
+    );
+    assert_eq!(
+        row_state(&side, &a),
+        interweave_human_ui_model::IdentityState::Ready,
+        "its row reads ready"
+    );
+}
+
+/// Identities §7, the same wait, where the list the opening of Your
+/// identities reads names the id disabled: the identity reads Off as an
+/// identity turned off does -- Turn on offered on it, which a list naming
+/// it on does not offer -- and nothing asserts it (ADR-0061 decision 5, A
+/// 2026-12-26; cards §5.7.6). Mutations: the list's facts not told -- no
+/// Turn on; `enabled` not read by the re-acquisition -- it is asserted.
+#[tokio::test]
+async fn a_list_the_opening_reads_naming_it_disabled_makes_the_waiting_identity_read_off() {
+    use interweave_human_ui_model::IdentityKey;
+    let device = Device::new(1);
+    let a = device.added(0);
+    let (mut roster, now) = left_unknown(&device, &a).await;
+    let mut side = side_of(&mut roster);
+    let key = IdentityKey::new(a.as_str());
+    assert!(
+        !side.model().identities().can_turn_on(&key),
+        "named on: no Turn on"
+    );
+    let asked = asserted(&device, &a);
+    let mut off = view(&a);
+    off.enabled = false;
+    device.script(|s| {
+        s.unknown.clear();
+        s.listed = vec![view(&human()), off];
+    });
+    open_your_identities(&mut side, &mut roster, now + 1).await;
+    assert!(side.model().identities().can_turn_on(&key), "it reads Off");
+    assert_eq!(asserted(&device, &a), asked, "nothing asserted");
+    assert!(refused_unknown(&roster, &a), "still waiting");
+}
