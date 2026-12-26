@@ -2519,6 +2519,48 @@ fn a_leaving_and_a_change_end_in_one_render_each_move_their_focus() {
     assert_eq!(focus_id(&view), "own-options", "on the button");
 }
 
+/// Cards §5.2, "When its identity leaves while it runs", rendered: b's
+/// Make default runs, its page closed, focus on b's row of Your
+/// identities; b leaves by the rule and focus goes to the next row
+/// (F22); then the change ends done. No snackbar is drawn, nothing is
+/// announced and focus stays on that row. Mutation: the check in the
+/// model's `change_ended` removed -- `ConfirmDefaultSet` is drawn.
+#[test]
+fn a_change_ending_after_its_identity_left_draws_and_moves_nothing() {
+    use interweave_human_ui_model::DefaultEnding;
+
+    let (mut view, mut model) = listed(&["a", "b", "c"], 1000.0);
+    model.identities_mut().set_changes(true);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    assert_eq!(
+        model
+            .identities_mut()
+            .act(IdentityIntent::MakeDefault(key("b")), false),
+        FrontOutcome::SettingDefault(key("b"))
+    );
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    turn(&mut view, &mut model);
+    settle_focus();
+    tab_to(&view, "identities-row:1", 12);
+    hold(&mut model, held(&["a", "c"]));
+    model.identities_mut().left(&key("b"));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(focus_id(&view), "identities-row:1", "F22: c's row");
+    let said = announcements(&view);
+
+    model
+        .identities_mut()
+        .default_ended(&key("b"), DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(!view.window().get_id_snack_shown(), "no snackbar");
+    assert_eq!(announcements(&view), said, "nothing announced");
+    assert_eq!(focus_id(&view), "identities-row:1", "focus not moved");
+}
+
 /// Cards §5.2: the default's page says so with its help; an added
 /// default says why it offers no Remove; with no identity the default,
 /// Your identities says `IdentityNoDefault` above the rows. Mutation:
