@@ -2494,6 +2494,89 @@ fn a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity() {
     assert_eq!(focus_id(&view), "identity-row:2", "c's row, now the third");
 }
 
+/// Identities §7, for a row's Try again: drawn in place by index like the
+/// rows, so b held again above c -- b offering Try again too -- would
+/// leave focus on b's Try again. Focus on c's Try again stays on c's, in
+/// Your identities and inside the switcher; where c no longer offers one
+/// after the move, on c's row. Mutations, each leaving focus on index 1,
+/// b's: the follow of a moved Try again removed from the view; its
+/// switcher arm alone removed; the switcher's Try again taking no request
+/// pending as it is made (its `init`), the pass making it; and, with c's
+/// Try again gone, the follow asking a Try again regardless, in Your
+/// identities and, apart, in the switcher's arm.
+#[test]
+fn a_try_again_held_again_below_another_keeps_focus_on_its_identity() {
+    let with_try_again = |tags: &[&str], offering: &[&str]| {
+        let mut identities = held(tags);
+        for (tag, identity) in tags.iter().zip(identities.iter_mut()) {
+            if offering.contains(tag) {
+                identity.state = IdentityState::NotHidden;
+            }
+        }
+        identities
+    };
+
+    // Your identities: c's Try again, under the second row, focused.
+    let (mut view, mut model) = listed(&["a", "c"], 1000.0);
+    model.identities_mut().set_changes(true);
+    hold(&mut model, with_try_again(&["a", "c"], &["c"]));
+    turn(&mut view, &mut model);
+    tab_to(&view, "identities-try-again:1", 12);
+    hold(&mut model, with_try_again(&["a", "b", "c"], &["b", "c"]));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(
+        focus_id(&view),
+        "identities-try-again:2",
+        "c's Try again, under the third row"
+    );
+
+    // c's Try again gone in the same update: c's row.
+    let (mut view, mut model) = listed(&["a", "c"], 1000.0);
+    model.identities_mut().set_changes(true);
+    hold(&mut model, with_try_again(&["a", "c"], &["c"]));
+    turn(&mut view, &mut model);
+    tab_to(&view, "identities-try-again:1", 12);
+    hold(&mut model, with_try_again(&["a", "b", "c"], &["b"]));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(focus_id(&view), "identities-row:2", "c's row, the third");
+
+    // The switcher: the same, inside the switcher.
+    let (mut model, _) = model_with(&["a", "c"]);
+    model.identities_mut().set_changes(true);
+    hold(&mut model, with_try_again(&["a", "c"], &["c"]));
+    let mut view = self::view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    tab_to(&view, "identity-try-again:1", 12);
+    hold(&mut model, with_try_again(&["a", "b", "c"], &["b", "c"]));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(view.window().get_id_switcher().open, "the switcher stays");
+    assert_eq!(
+        focus_id(&view),
+        "identity-try-again:2",
+        "c's Try again, under the third row"
+    );
+
+    // The switcher, c's Try again gone in the same update: c's row there.
+    let (mut model, _) = model_with(&["a", "c"]);
+    model.identities_mut().set_changes(true);
+    hold(&mut model, with_try_again(&["a", "c"], &["c"]));
+    let mut view = self::view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    tab_to(&view, "identity-try-again:1", 12);
+    hold(&mut model, with_try_again(&["a", "b", "c"], &["b"]));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(view.window().get_id_switcher().open, "the switcher stays");
+    assert_eq!(focus_id(&view), "identity-row:2", "c's row, the third");
+}
+
 /// Identities F22 and cards §5.2 in ONE render: an identity leaves by the
 /// rule and another identity's change ends in the same update, each
 /// moving focus from its own place. On Your identities, focus on the

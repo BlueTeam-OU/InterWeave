@@ -747,19 +747,25 @@ impl IdentityViews {
         None
     }
 
-    /// Where focus on a row goes when its identity's row moved since the
-    /// last render (one held again above it, the held order changed):
-    /// to the row its identity is drawn on now, in Your identities, or in
-    /// the switcher, which takes it from within (so `None` is returned for
-    /// it). Focus on a row whose identity stays where it was, or left, or
-    /// anywhere else, is not this rule's.
+    /// Where focus on a row, or on its Try again, goes when its identity's
+    /// row moved since the last render (one held again above it, the held
+    /// order changed): to the same control of the row its identity is
+    /// drawn on now -- its row, or its Try again while it still offers one,
+    /// else its row -- in Your identities, or in the switcher, which takes
+    /// it from within (so `None` is returned for it). Both are drawn in
+    /// place by index, so either left alone would sit on another
+    /// identity's control. Focus on a row whose identity stays where it
+    /// was, or left, or anywhere else, is not this rule's
+    /// (`a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity`,
+    /// `a_try_again_held_again_below_another_keeps_focus_on_its_identity`).
     fn row_moved_focus(
         &self,
         window: &AppWindow,
         model: &UiModel,
         drawn: &Drawn,
     ) -> Option<String> {
-        if model.identities().add_form().is_some() {
+        let ids = model.identities();
+        if ids.add_form().is_some() {
             return None;
         }
         let on = window.get_focus_id();
@@ -769,19 +775,39 @@ impl IdentityViews {
             let to = now.iter().position(|k| k == key)?;
             (to != at).then_some(to)
         };
-        if let Some(to) = moved(
-            on.strip_prefix("identities-row:"),
-            &drawn.list,
-            &self.list_keys.borrow(),
-        ) {
+        let list = self.list_keys.borrow();
+        if let Some(to) = moved(on.strip_prefix("identities-row:"), &drawn.list, &list) {
             return Some(format!("identities-row:{to}"));
         }
-        if let Some(to) = moved(
-            on.strip_prefix("identity-row:"),
-            &drawn.switcher,
-            &self.rows.borrow(),
-        ) {
-            window.set_id_switcher_focus(format!("row:{to}").into());
+        if let Some(to) = moved(on.strip_prefix("identities-try-again:"), &drawn.list, &list) {
+            let offers = ids
+                .your_identities()
+                .and_then(|p| p.rows.into_iter().nth(to))
+                .is_some_and(|r| r.try_again.is_some());
+            let control = if offers { "try-again" } else { "row" };
+            return Some(format!("identities-{control}:{to}"));
+        }
+        let rows = self.rows.borrow();
+        let switcher_to = moved(on.strip_prefix("identity-row:"), &drawn.switcher, &rows)
+            .map(|to| format!("row:{to}"))
+            .or_else(|| {
+                let to = moved(
+                    on.strip_prefix("identity-try-again:"),
+                    &drawn.switcher,
+                    &rows,
+                )?;
+                let offers = ids
+                    .switcher()
+                    .and_then(|s| s.rows.into_iter().nth(to))
+                    .is_some_and(|r| r.try_again.is_some());
+                Some(if offers {
+                    format!("try-again:{to}")
+                } else {
+                    format!("row:{to}")
+                })
+            });
+        if let Some(to) = switcher_to {
+            window.set_id_switcher_focus(to.into());
             window.set_id_switcher_focus_seq(window.get_id_switcher_focus_seq().wrapping_add(1));
         }
         None
@@ -1125,10 +1151,10 @@ impl IdentityViews {
         }
         // Rows are drawn in place by index, so a row held again above the
         // focused one -- or any reorder -- would leave focus on the index,
-        // another identity's row, with nothing asked. Every render, with
-        // nothing else placing focus, it follows its identity; the
-        // leaving row above has already moved it, and finds its identity
-        // gone here (`a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity`).
+        // another identity's row or Try again, with nothing asked. Every
+        // render, with nothing else placing focus, it follows its
+        // identity; the leaving row above has already moved it, and finds
+        // its identity gone here (`a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity`).
         if page_focus.is_none()
             && let Some(target) = self.row_moved_focus(window, model, &before)
         {

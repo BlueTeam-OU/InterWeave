@@ -770,6 +770,87 @@ async fn a_list_reacquires_no_old_identity_a_replaces_record_names() {
     assert!(roster.held().any(|e| e == &a), "the old one held");
 }
 
+/// A list read while the client cannot read a pending-add record or a
+/// replaces record acquires nothing: either record may name the id, so no
+/// identity is asserted or leased again (ADR-0061 decision 7, A
+/// 2026-12-26; human-client-ui §13). Each record is made unreadable in the
+/// store's file, past the store, by a row whose id is no derived
+/// `EndpointId` (read as `StoreError::Corrupt`); the CONTROL, the same row
+/// removed and the list opened again, asserts and leases the identity
+/// (`a_list_naming_the_id_enabled_acquires_an_identity_endpoint_unknown_left_again`).
+/// Mutations: the `let Ok(pending)` early return of `Roster::listed`
+/// replaced by `unwrap_or_default()` -- the first case asserts; likewise
+/// the `let Ok(records)` one -- the second case asserts.
+#[tokio::test]
+async fn a_list_read_while_a_record_cannot_be_read_acquires_nothing_until_one_with_both_read() {
+    let cases = [
+        (
+            "pending_adds",
+            "INSERT INTO pending_adds (endpoint_id) VALUES ('not-derived')",
+            "DELETE FROM pending_adds",
+        ),
+        (
+            "replaces",
+            "INSERT INTO replaces (old_endpoint_id, new_endpoint_id) VALUES ('not-derived', 'nor-this')",
+            "DELETE FROM replaces",
+        ),
+    ];
+    for (table, plant, remove) in cases {
+        let device = Device::new(1);
+        let a = device.added(0);
+        let (mut roster, mut now) = left_unknown(&device, &a).await;
+        let asked = asserted(&device, &a);
+        let opens = device.log.count(|s| *s == Step::Open(a.clone()));
+        device.script(|s| s.unknown.clear());
+        device.sql().execute(plant, []).expect("planted");
+        let lists = device.log.count(|s| *s == Step::Listed);
+        now += 1;
+        roster.add(AddAct::ListOpened, now);
+        for _ in 0..4 {
+            now += 1;
+            roster.turn(now).await;
+        }
+        assert!(
+            device.log.count(|s| *s == Step::Listed) > lists,
+            "{table}: a list was read"
+        );
+        assert_eq!(asserted(&device, &a), asked, "{table}: nothing asserted");
+        assert_eq!(
+            device.log.count(|s| *s == Step::Open(a.clone())),
+            opens,
+            "{table}: nothing leased"
+        );
+        assert!(refused_unknown(&roster, &a), "{table}: still refused");
+
+        // CONTROL: the record readable, the same list acquires.
+        device.sql().execute(remove, []).expect("removed");
+        now += 1;
+        roster.add(AddAct::ListOpened, now);
+        for _ in 0..4 {
+            now += 1;
+            roster.turn(now).await;
+        }
+        assert_eq!(
+            asserted(&device, &a),
+            asked + 1,
+            "{table}: control asserted once"
+        );
+        assert_eq!(
+            device.log.count(|s| *s == Step::Open(a.clone())),
+            opens + 1,
+            "{table}: control leased"
+        );
+        assert!(
+            matches!(
+                session(&roster, &a),
+                interweave_human_client_api::SessionState::Ready { .. }
+            ),
+            "{table}: {:?}",
+            session(&roster, &a)
+        );
+    }
+}
+
 struct NoOpener;
 
 impl interweave_human_app_core::Opener for NoOpener {
