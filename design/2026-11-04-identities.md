@@ -1762,7 +1762,9 @@ where focus lands — with its dialog changed for ADR-0067:
     messages are not tried, since it has no lease. When a list that
     answered holds its id again, it is held again with its rows, in the
     way that an identity found by a settle appears (§6.2), and nothing
-    is announced. A list that failed changes nothing. Once it is held
+    is announced. A list that failed changes nothing. A change of it that
+    runs when it leaves ends with no snackbar, as
+    cards §5.2's "When its identity leaves while it runs" says. Once it is held
     again, its Trust page shows no one trusted and it is not
     advertised: the remove dropped the endpoint's entry, its `inbound`
     and `outbound` sets and its `advertise`, and the add that
