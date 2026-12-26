@@ -320,8 +320,9 @@ async fn the_assertion_answers_on_its_own_connection_before_the_lease() {
     );
 }
 
-/// A daemon that answered with anything but success refuses the lease as
-/// `NotHidden`, and no timer asks again; Try again asserts again and,
+/// A daemon that answered with anything but success or
+/// `EndpointUnknown` (the next test) refuses the lease as `NotHidden`,
+/// and no timer asks again; Try again asserts again and,
 /// on `Ok`, leases. A port the daemon refused to open -- it answered the
 /// hello -- is the same refusal. Mutations: an answered error classified
 /// as a retry; the open taken whatever the answer; `reopen` leaving the
@@ -333,7 +334,6 @@ async fn an_answered_error_refuses_the_lease_and_try_again_asserts_again() {
         (None, Some(TransportError::CapabilityDenied)),
         (None, Some(TransportError::ProtocolUnsupported)),
         (None, Some(TransportError::InvalidArgument)),
-        (None, Some(TransportError::EndpointUnknown)),
         (Some(TransportError::CapabilityDenied), None),
         (Some(TransportError::ProtocolUnsupported), None),
     ] {
@@ -373,6 +373,36 @@ async fn an_answered_error_refuses_the_lease_and_try_again_asserts_again() {
             client.session_state()
         );
     }
+}
+
+/// The one answered error that is not `NotHidden`: `EndpointUnknown`, the
+/// daemon holding no such endpoint, refuses the lease as not available to
+/// this client, as an open so answered does -- no endpoint is left to keep
+/// unlisted, so `NotHidden`'s words would be false -- and no timer asks
+/// again, no lease is taken. Mutation: `classify_assertion` mapping it
+/// back to `NotHidden`.
+#[tokio::test]
+async fn an_assertion_answered_endpoint_unknown_is_not_available_not_not_hidden() {
+    let node = node();
+    let log = Log::default();
+    log.with(|s| {
+        s.answers
+            .push_back(Answer::Fails(TransportError::EndpointUnknown));
+    });
+    let mut client = graphical(&node, &log);
+    client.tick(0).await;
+    assert_eq!(
+        client.session_state(),
+        &SessionState::Refused {
+            problem: SessionProblem::NotAvailableToThisClient
+        }
+    );
+    assert_eq!(log.leased(), 0, "no lease");
+    log.take();
+    for now in (1..=3_600).step_by(60) {
+        client.tick(now * 1_000).await;
+    }
+    assert!(log.steps().is_empty(), "nothing asked again");
 }
 
 /// No daemon to answer -- the admin connection cannot be made, or ends
