@@ -755,7 +755,9 @@ one is chosen until it ends:
   appear while a change runs, since every action on these pages whose
   snackbar has an Undo is disabled until it ends. So when the change
   ends first, each of its four ends below shows a snackbar of its own,
-  which replaces the held Undo's snackbar (§6.2, one at a time). The
+  which replaces the held Undo's snackbar (§6.2, one at a time),
+  unless the change's identity left while it ran, in which case the
+  end shows none ("When its identity leaves while it runs", below). The
   snackbar can also close first, and the change then ends with no
   snackbar of the held Undo left to replace. The snackbar closes at
   its 2 minutes (message-swipe §6: whatever focus does, it closes
@@ -834,6 +836,56 @@ It ends in one of four ways:
   rust-ui-dev-02 proposed. Rejected: its "Nothing was changed" may
   then be false, and this section keeps those words for when they are
   true (Nielsen's heuristic 1, visibility of system status).
+
+**When its identity leaves while it runs** (rust-ui-dev-02's QUESTION
+01a2ace6). An added identity stops being held when a list that answers
+lacks its id, even while its key file is kept (identities §7, "Kept
+rows are not a held identity"), and that list can come while a change
+of it runs. A change's identity is the one it acts on: for Make
+default and Turn on, the identity whose page it was chosen on; for an
+Undo of a Make default, the identity it makes the default again. Turn
+off is offered only on the first identity, which is always held, so
+this never applies to a Turn off or to an Undo of one.
+
+The client reads whether the identity is held once, when the change
+ends, after any list read back for a lost answer has answered. When it
+is held then, the change ends as above, whatever lists answered while
+the change ran. When it is not held then, the change ends with no
+snackbar and nothing announced, whichever of the four ends it reaches.
+A lost answer whose list read back lacks the identity's id is such an
+end, since that list cannot show whether the change was made. The
+reasons:
+
+- The person has already seen the identity leave. The identity has
+  gone from Your identities, the switcher and the switch, with F22's
+  landing and focus (identities §11), and, when the identity was in
+  front, with the snackbar that its leaving shows.
+- An end's snackbar would claim a state of an identity the person can
+  no longer reach. The Undo of a Make default that is done would ask
+  for the default that the device already has, and would change
+  nothing.
+- One snackbar shows at a time (§6.2), so an end's snackbar would
+  replace the snackbar that the leaving shows, which says what the
+  person can act on (Nielsen's heuristic 1, visibility of system
+  status).
+
+What the change did is not lost: when the identity is held again, its
+page shows what the list then says, with nothing announced (identities
+§7). The end still releases what "While a change runs" held. Make
+default, Turn off, Turn on and Remove are offered again on every page
+by the rules above, read from the list that the client now holds, and
+an Undo that was held is named `Undo` again, with nothing announced.
+Focus does not move at this end, since F22 already moved it when the
+identity left (§9 item 1's focus table). A snackbar that closed while
+the change ran is not shown again: the change's start closes no
+snackbar but the one whose Undo was pressed (§5.7.3), and no rule here
+brings a closed snackbar back.
+
+That F22's landing when the identity leaves tells the person enough,
+with no words after an action of their own when the identity was not
+in front, is a hypothesis, not tested with people. It is shown false
+if a person in this case looks for whether the change happened, or
+chooses it again on another identity.
 
 **When a snackbar goes while its Undo has focus.** On an identity's
 page, when a snackbar closes while focus is on its Undo, held or not,
@@ -2355,13 +2407,16 @@ moment, except the new identity's conversations: the old identity's
 rows leave the Chats list, the switch shows its name, and on a wide
 layout, where the switch stays on screen beside the second pane (§4),
 whatever that pane holds of one identity closes — a conversation,
-Contacts, a contact page, an identity's page — and the pane shows the
-new identity's empty-pane placeholder. The new identity's
+Contacts, a contact page, an identity's page, Trust, Peers — and the
+pane shows the new identity's empty-pane placeholder. The new identity's
 conversations show in the list as `design/2026-11-04-identities.md`
-§5.4 says. Two pages in that pane belong to no
-identity and stay: Trust (the device's) and Your identities, whose check
-mark moves. On a narrow layout those pages cover Chats, so the switcher
-is reached only from Chats; a sheet or a dialog covers the switch on
+§5.4 says. One page in that pane belongs to no identity and stays: Your
+identities, whose check mark moves. Trust and Peers belong to an
+identity, and close with that identity's other pages (identities §5.3).
+(Until 2026-12-25 this paragraph had Trust stay open across a switch,
+as a page of the device; identities §5.3 had already replaced that
+rule.) On a narrow layout the pages of that pane cover Chats, so the
+switcher is reached only from Chats; a sheet or a dialog covers the switch on
 either layout. **An unsaved card edit** (an identity's page with changes,
 §5.2) is asked about before any switch: `CardDiscardChanges` opens
 first; Close without saving lets the switch go on, and Continue editing cancels it,
@@ -2402,12 +2457,23 @@ stops being shown, as any snackbar closes when its screen is left
 (§5.2): on a narrow layout, when a conversation, Contacts, Trust, Your
 identities or a page covers Chats; and when a wide window is made narrow
 while its second pane holds something, since what that pane holds then
-covers Chats. Returning to Chats does not show the snackbar again, and
-nothing about the switch is shown on the screen that covered Chats. A
-sheet or a dialog over Chats does not close it, and on a wide layout
+covers Chats; and when, on a wide layout, the list steps aside while the
+on-screen keyboard is up (android-review F9, step 1, which applies when
+the room above the keyboard is too little for the messages, as on a
+phone in landscape), since the conversation then takes the whole width
+and Chats is not shown, though the layout is still wide and nothing was
+opened over Chats. The list coming back when the keyboard closes is a
+return to Chats like any other: it brings back everything that stepped
+aside and changes nothing else (android-review F9, step 4), so the
+snackbar, which closed when the list stepped aside, is not brought back.
+Returning to Chats does not show the snackbar again, and nothing about
+the switch is shown on the screen that covered Chats. A sheet or a
+dialog over Chats does not close the snackbar, and on a wide layout
 opening something in the second pane does not close it either, since
-Chats is still shown beside it. So Switch back is offered only beside
-the switch, and from the switch the person can return to the previous
+Chats is still shown beside it. The on-screen keyboard opening while the
+list stays beside the conversation does not close the snackbar either.
+So Switch back is offered only beside the switch, and from the switch
+the person can return to the previous
 identity with one choice (§5.2). The reason: the result of switching was
 named and announced on the screen where the person switched, and the
 switch goes on naming the identity in front. A snackbar kept hidden
@@ -2448,18 +2514,21 @@ switches.
 
 **Since ADR-0067 (A 2026-10-28):** where this note and `design/2026-11-04-identities.md` differ on notifications, identities §9 governs: the grouping, the lock screen, the desktop form, the title, which no longer leads with the identity's name, and the group's summary, which names no identity.
 
-A notification names the identity it arrived on, in its visible text
-and not only by an icon: on Android the identity's name is the
-notification's sub-text (shown in its header), on the desktop it leads
-the notification's title ("{identity} · {title}") (`human-client-ui.md`
-§10). Notifications of different identities are never folded into one
-summary that hides which is which: on Android each identity is its own
-notification group, its summary naming the identity. On the lock screen,
-when the person has chosen to hide notification content, the redacted
-form shows no identity name either, since an identity's name can be what
-the person wants hidden; the switch happens on opening, after the
-unlock (ADR-0061 d. 9). The service's persistent
-notification names no identity: there is one runtime (ADR-0061 d. 9).
+What a notification shows is identities §9's, which governs every
+detail; in brief: on Android, with two or more identities held, each
+identity with news has its own notification, which names that identity
+in its visible text and not only by an icon, and all of them are in one
+group whose summary names no identity; the lock screen shows one entry
+that names no identity, whatever the number of identities with news;
+and the desktop has no system notification, and one added later is
+always the redacted form (`human-client-ui.md` §10; ADR-0061 d. 9).
+The switch happens on opening, after the unlock. The service's
+persistent notification names no identity: there is one runtime
+(ADR-0061 d. 9).
+(Until 2026-12-25 this paragraph gave the desktop a title that led with
+the identity's name, and on Android one group for each identity, with a
+summary that named that identity; identities §9 had already replaced
+both.)
 
 A notification names an identity and a count, never a conversation
 (identities §9), so opening one shows an identity's Chats and opens no
@@ -3076,7 +3145,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Your identities / Your card / Contacts opened from the menu, or Your identities from the switcher | the page title (focusable heading) | keyboard |
    | Trust opened from the menu | its title (look spec §5) | keyboard |
    | a conversation opened by Close without saving in the card editor's unsaved-changes dialog, after a row was picked in the list (§5.2); or Chats shown when Close without saving lets the opening of a notification of the identity in front go on (a notification opens no conversation, §5.7.5) | the conversation's header title, never the composer (the reason message-swipe §7 gives); for the notification, where the row "a notification of the identity in front opened" below puts it, as if the editor had held no change (§5.2); a conversation opened any other way is outside this spec (§11) | keyboard: on a wide window, with a name changed in the card editor, pick a conversation row, then Close without saving: focus on the header title, the on-screen keyboard closed; with the card editor opened from Your card in the menu and a name changed, open a notification of the identity in front by keyboard, then Close without saving: Chats shows, focus on its title; then each run of that row which opens a page from the share sheet, again with a name changed in the editor and Close without saving chosen: focus as that run says. These notification runs are on Android, as that row's are |
-   | a card saved | the identity's row in the list, else the control that opened the page (the sheet's Edit your card or Add your name); back on the share sheet with that control no longer shown, where focus would go if the sheet opened in the state it now shows (§5.2, §5.3) | keyboard: from a sheet whose card has no name, Add your name, type a name, Save: focus on Cancel, Share shown; the same with the route label left as the name: focus on Cancel, Share shown |
+   | a card saved | the identity's row in the list, else the control that opened the page (on the share sheet, for example Edit your card, Add your name, or identity-key §4.3's Open your card); back on the share sheet with that control no longer shown, where focus would go if the sheet opened in the state it now shows (§5.2, §5.3) | keyboard: from a sheet whose card has no name, Add your name, type a name, Save: focus on Cancel, Share shown; the same with the route label left as the name: focus on Cancel, Share shown; on the desktop, with the identity's key file at mode 0000 (identity-key acceptance 2's `KeyDamaged`), from the share sheet, Open your card, change the name, Save: the sheet still shows identity-key §4.3's state, focus on Open your card |
    | a card's Save with an invalid field | the first invalid field | keyboard |
    | a card's valid Save while it runs (§5.2, "While Save runs") | stays on Save, its accessible name `CardSaving`; the fields, the photo's buttons and the overflow button are not reached | keyboard, with item 28's held preparation; desktop screen reader: Save read as `CardSaving` |
    | a card's Save that wrote nothing (§5.2) | the line above Save: `CardNotSaved` (the store's refusal, or the write not started within 5 s) or `CardNotSavedPhotoSlow` (the photo not ready within 30 s); when the cause was a photo that cannot be used, the photo's button (Add a photo, or Change photo), with `CardNotSavedPhoto` announced once and `PhotoUnusable` not announced | keyboard, with item 28's runs; desktop screen reader: `CardNotSaved` and `CardNotSavedPhotoSlow` read when focus moves to them, and in 28 (d) `CardNotSavedPhoto` heard once, then "Change photo", and `PhotoUnusable` not heard; TalkBack blocked (§8) |
@@ -3089,9 +3158,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | an identity added | its new row in the list | keyboard |
    | Add an identity at the bound | `IdentityLimit` | keyboard |
    | Make default, and its Undo | stays on the overflow button while Make default runs (the row below); when Make default ends done with focus still there: the page's title when the page's overflow menu is left with no item (identities F31), else the overflow button; its Undo: the snackbar closes as it is pressed and focus goes to the overflow button, which is drawn again with Make default in its menu (F31), and stays there when the Undo ends done; an Undo the device refuses: the page's title, with no button drawn, when Make default had left the page's overflow menu with no item (F31), else the overflow button | keyboard, with identities acceptance 14a; its refused-Undo run blocked, not passed, as item 25's refused call is |
-   | Make default, Turn off, Turn on or an Undo while it runs (§5.2, "While a change runs") | stays on the overflow button, its accessible name `IdentityChanging`; when the change ends: if focus is still there, or in the button's menu opened while the change runs, an open menu closes, and focus is on the button when the button is still there, else on the page's title (identities F31), as the row for its end says; if focus is on the Undo of a snackbar that the end's snackbar replaces, held or not, as the row "a snackbar goes while its Undo has focus" says; if focus is on the Switch back of a switch's snackbar that the end's snackbar replaces, as the row "a switch's snackbar goes while focus is on Switch back" says; else focus stays where the person moved it | keyboard and desktop screen reader, both blocked, not passed, until a hook can hold Make default's answer, and for the Turn on run until a hook can hold Turn on's answer (item 25; no build has either, rust-ui-dev's to add); then, keyboard: item 25's held run; item 25's run of Turn on with its answer held, with the menu opened from the overflow button before the answer is released: the menu closes and focus is on the overflow button, which is still drawn because the identity turned on is not the default and is offered Make default; with two identities held, both on and the first the default, item 25's held Make default run on the other one's page, with the menu opened before the answer is released: the menu closes, no button is drawn and focus is on the page's title (the view's closing of the menu when its button goes is the build's F28 rule in `app.slint`, `changed own-overflow-shown`, on the card editor; no test yet covers an identity's page, nor a menu closing while its button stays); desktop screen reader: the button read as `IdentityChanging` while it runs |
-   | a snackbar's Undo reached while Make default, Turn off, Turn on or an Undo of one runs (§5.2, "While a change runs") | stays on the Undo, which is shown disabled and named `IdentityUndoWaiting`, nothing announced when the hold starts; a press sends nothing; its Tab stop kept; when the change ends, the snackbar that the end shows replaces the Undo's snackbar; the snackbar can also close first, for example at its 2 minutes or when a settle that starts while the change runs withdraws it (§5.2); however it closes, focus moves as the row "a snackbar goes while its Undo has focus" says | keyboard and desktop screen reader, both blocked, not passed, until a hook can hold Turn on's answer, and for the run at the snackbar's 2 minutes the endpoint list read back too (item 25); then, keyboard: the two Turn on runs of item 25; desktop screen reader: the Undo's name `IdentityUndoWaiting` and its unavailable state, not yet read over AT-SPI by any window check, rust-ui-dev's (on Linux the toolkit reported a disabled button as usable until Slint 1.19.1, as rust-ui-dev-01's OBSERVATION 01a29e05 found; from that release on the toolkit does not, as the plan's §18 records); TalkBack blocked (§8); the view's part has tests in `crates/human/ui-slint/tests/identities.rs`: `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end` (the name while held, and focus when Turn on's end replaces the snackbar), `a_held_undos_snackbar_closing_at_two_minutes_moves_focus_to_the_button` (the close at 2 minutes), `a_held_undo_on_another_page_gives_focus_to_the_new_undo` (the end's snackbar with an Undo of its own; the test holds the Undo of one identity's snackbar while another identity's page is shown, a setting that the build allows today and §5.2 does not, since leaving a page closes its snackbar: changing that setting is rust-ui-dev's, and the focus target the test checks is still right); and the model test `a_change_ending_under_a_held_undo_asks_focus_from_it`, in `crates/human/ui-model/src/identity_default.rs`, checks the focus that a done or refused end asks for; none replaces the keyboard and screen-reader runs above |
+   | Make default, Turn off, Turn on or an Undo while it runs (§5.2, "While a change runs") | stays on the overflow button, its accessible name `IdentityChanging`; when the change ends: if focus is still there, or in the button's menu opened while the change runs, an open menu closes, and focus is on the button when the button is still there, else on the page's title (identities F31), as the row for its end says, unless the change's identity left while it ran (the row "a change that ends after its identity left while it ran"); if focus is on the Undo of a snackbar that the end's snackbar replaces, held or not, as the row "a snackbar goes while its Undo has focus" says; if focus is on the Switch back of a switch's snackbar that the end's snackbar replaces, as the row "a switch's snackbar goes while focus is on Switch back" says; else focus stays where the person moved it | keyboard and desktop screen reader, both blocked, not passed, until a hook can hold Make default's answer, and for the Turn on run until a hook can hold Turn on's answer (item 25; no build has either, rust-ui-dev's to add); then, keyboard: item 25's held run; item 25's run of Turn on with its answer held, with the menu opened from the overflow button before the answer is released: the menu closes and focus is on the overflow button, which is still drawn because the identity turned on is not the default and is offered Make default; with two identities held, both on and the first the default, item 25's held Make default run on the other one's page, with the menu opened before the answer is released: the menu closes, no button is drawn and focus is on the page's title (the view's closing of the menu when its button goes is the build's F28 rule in `app.slint`, `changed own-overflow-shown`, on the card editor; no test yet covers an identity's page, nor a menu closing while its button stays); desktop screen reader: the button read as `IdentityChanging` while it runs |
+   | a snackbar's Undo reached while Make default, Turn off, Turn on or an Undo of one runs (§5.2, "While a change runs") | stays on the Undo, which is shown disabled and named `IdentityUndoWaiting`, nothing announced when the hold starts; a press sends nothing; its Tab stop kept; when the change ends, the snackbar that the end shows replaces the Undo's snackbar, except at an end that shows none because the change's identity left while it ran (§5.2), when the Undo is named `Undo` again and focus stays; the snackbar can also close first, for example at its 2 minutes or when a settle that starts while the change runs withdraws it (§5.2); however it closes, focus moves as the row "a snackbar goes while its Undo has focus" says | keyboard and desktop screen reader, both blocked, not passed, until a hook can hold Turn on's answer, and for the run at the snackbar's 2 minutes the endpoint list read back too (item 25); then, keyboard: the two Turn on runs of item 25; desktop screen reader: the Undo's name `IdentityUndoWaiting` and its unavailable state, not yet read over AT-SPI by any window check, rust-ui-dev's (on Linux the toolkit reported a disabled button as usable until Slint 1.19.1, as rust-ui-dev-01's OBSERVATION 01a29e05 found; from that release on the toolkit does not, as the plan's §18 records); TalkBack blocked (§8); the view's part has tests in `crates/human/ui-slint/tests/identities.rs`: `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end` (the name while held, and focus when Turn on's end replaces the snackbar), `a_held_undos_snackbar_closing_at_two_minutes_moves_focus_to_the_button` (the close at 2 minutes), `a_held_undo_on_another_page_gives_focus_to_the_new_undo` (the end's snackbar with an Undo of its own; the test holds the Undo of one identity's snackbar while another identity's page is shown, a setting that the build allows today and §5.2 does not, since leaving a page closes its snackbar: changing that setting is rust-ui-dev's, and the focus target the test checks is still right); and the model test `a_change_ending_under_a_held_undo_asks_focus_from_it`, in `crates/human/ui-model/src/identity_default.rs`, checks the focus that a done or refused end asks for; none replaces the keyboard and screen-reader runs above |
    | a change that ends unknown (§5.2) | as after a refusal: the same three cases that the row "a change refused" gives for Make default, Turn off, Turn on and an Undo of one | keyboard, blocked, not passed, until a hook can hold Turn on's answer and the endpoint list read back, or make the answer to Make default `Internal` and hold the list read back (item 25; no build has either, rust-ui-dev's to add); then item 25's two runs whose list is held: the Turn on run at the snackbar's 2 minutes, and the run with Make default's answer made `Internal` and the list read back held as well; both reach only the case where focus stays on the overflow button; the case where focus goes to the page's title is blocked, not passed, until a hook can make an Undo's answer `Internal` and hold the list read back, with focus on the overflow button of a page that a Make default left with no item (no build has one, rust-ui-dev's to add); the replaced Undo's case is item 25's first held-Undo Turn on run, with Turn on chosen within 30 seconds of `ConfirmIdentityOff` appearing, so that the change ends within the snackbar's 2 minutes, and with Turn on's answer not released and the endpoint list read back held as well: `IdentityChangeUnknown`, which has no Undo (§10), replaces the held Undo's snackbar and focus is on the overflow button; this case is blocked, not passed, in the same way as the Turn on run at the snackbar's 2 minutes; the replaced Switch back's case is the change's-end run of the row "a switch's snackbar goes while focus is on Switch back" with Turn on's answer not released and the endpoint list read back held as well, so that the change ends unknown: focus on the switch when `IdentityChangeUnknown` replaces the switch's snackbar; the case of focus anywhere else is the same run with focus moved, before the change ends, to a control that is neither a snackbar's Undo nor Switch back: focus stays there; these last two runs are blocked, not passed, in the same way as the Turn on run at the snackbar's 2 minutes |
+   | a change that ends after its identity left while it ran (§5.2, "When its identity leaves while it runs") | does not move: focus stays where F22 put it when the identity left (identities §11), or where the person moved it since; no snackbar and nothing announced | keyboard, desktop only (identities acceptance 13's take-out, since identity-key item 47 records no way to remove an identity outside the app on Android), blocked, not passed, until a hook can hold Turn on's answer (item 25; rust-ui-dev's to add); then, with three identities held, the first one in front and the default, and the third an added identity that is off: Turn on chosen on the third's page with its answer held, the third's endpoint taken out outside the app with its key file kept (the third is not the default, so the remove is not refused), a reconnection made so that the list answers, and focus then where F22 puts it, then the answer released as done: no snackbar, focus where it was before the release, the third not listed; the control run, the same until the list has answered without the third, then the third's endpoint configured again and a second reconnection made, so that a list that answered holds the third's id again (identities §7), before the answer is released as done: `ConfirmIdentityOn` naming the third. Both runs release the answer within 30 seconds of choosing Turn on (the add's wait, identities §6.2), as item 25's held Turn on run does, because an answer released after that wait is lost (§5.2, "Its answer is lost"). A reconnection here is a daemon restart (identities acceptance 13's take-out run), and a restart drops a call that the device has not answered. Each run is therefore blocked, not passed, until item 25's hook holds Turn on's answer after the device has given it: a restart cannot drop an answer that the device has already given. A run is blocked as well if its change ends before the answer is released: in either run with `IdentityChangeUnknown`, or in the control run with no snackbar. In that case, what the client showed is reported to rust-ui-dev. Make default's case cannot be set up with its answer held: once the device has made the third its default, `admin.endpoints.remove` refuses the take-out with `default` (`LOCAL-IPC.md`, the endpoint set's methods; identities acceptance 13). Make default's two runs, one with the call released and one with the call answered `Internal` and the list read back lacking the third's id, each ending with no snackbar, are blocked, not passed, until a hook can hold Make default's call before the device takes it (no build has one, rust-ui-dev's to add); in both runs, the take-out is then sent while the call is held |
    | a snackbar goes while its Undo has focus, held or not, by anything but a press of that Undo: on an identity's page, for example replaced by a new snackbar, at its 2 minutes, or withdrawn by a settle (identity-key §5.4) or, for a Make default's Undo, by a list that answers; on another screen, replaced by the snackbar of a change's end (§5.2, "When a snackbar goes while its Undo has focus") | on an identity's page: the new snackbar's Undo when a new snackbar replaces it and has an Undo; else the page's overflow button when the page still has it; else the page's title (identities F31); on another screen: that screen's own rule (message-swipe §11 item 21's row "the snackbar is swiped away or replaced, focus on its Undo" in a conversation and on Chats; the title of the page shown, as identities F16 gives, on a contact page or the Contacts list), else the title of the page shown | keyboard: item 25's two Turn on runs (blocked as their row above says); with two identities held, the other one turned on and the default, turn the first off on its page, Shift+Tab to the snackbar's Undo, and wait: at the snackbar's 2 minutes focus is on the overflow button; a settle's withdrawal with focus on the Undo, as identity-key's acceptance 47 (e) with Shift+Tab to the Undo before the reconnection: focus on the overflow button; the same with Turn on chosen, its answer held, before the reconnection (the held Undo withdrawn by the settle), blocked as item 25's Turn on runs are; on another screen, a change chosen on an identity's page with its answer held, the person then in a conversation, a message's swipe action taken there and Shift+Tab to its Undo before the answer is released: focus as message-swipe §11 item 21's row gives, and this last run is blocked, not passed, until a hook can hold the change's answer, as above; the same run on Chats (a hide's Undo), on a contact page or on the Contacts list (a Remove's or Move's Undo) is blocked in the same way; for the page's title as the target: with two identities held, Make default chosen on the one that is not the default (its overflow button is then removed, identities F31), Tab to the snackbar's Undo, and wait: at the snackbar's 2 minutes focus is on the page's title; a Make default's Undo withdrawn by a list that answers, on desktop only, since identity-key item 47 records no way to remove an identity outside the app on Android: with three identities held and on, the first one in front (so that the identity removed is not in front, and no `ConfirmIdentityRemovedSwitched` can replace the Undo's snackbar) and the second one the default, Make default chosen on the third, Tab to the snackbar's Undo, then the second identity's endpoint removed outside the app and a reconnection made, as identity-key's acceptance 47 (e) does: the snackbar and its Undo close and focus is on the page's title. The view's and model's part of the identity page's targets has tests, none of which replaces the runs above: in `crates/human/ui-slint/tests/identities.rs`, `an_undo_not_held_closing_at_two_minutes_moves_focus_to_the_button`, `a_make_default_undo_closing_at_two_minutes_moves_focus_to_the_title`, `a_make_default_undo_withdrawn_by_a_list_moves_focus_from_the_undo` and, for a conversation, `a_changes_end_replacing_the_swipe_snackbar_under_its_undo_focuses_the_kept_row`; in `crates/human/ui-model`, `an_undos_snackbar_closing_at_its_time_says_it_went_held_or_not` and `an_undo_withdrawn_or_replaced_says_it_went` (`src/identity_default.rs`) and, for a settle's withdrawal, in the model only, `a_marked_settle_keeps_turn_on_disabled_and_withdraws_the_undo` (`src/identity_replace.rs`) |
    | Remove this identity: the dialog opens / is cancelled | Cancel / the overflow button | keyboard |
    | an identity removed, two or more left (in front or not) | the next row, else the previous | keyboard |
@@ -3102,8 +3172,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | the switcher closed with nothing changed | the switch | keyboard |
    | a switch, from the switcher or Switch back | the switch, naming the new identity | keyboard |
    | a notification of another identity opened | the transition's text, then the title of that identity's Chats (identities F18; §5.7.5) | keyboard; TalkBack blocked (§8) |
-   | a notification of the identity in front opened (§5.7.5) | the control that had focus, where it is still shown; on a narrow layout where Chats takes a conversation's place, also where a page or a sheet over that conversation closes with it, that conversation's row, else the title of Chats (look spec §5, "Back to Chats"); where a share sheet stays up over its conversation (a wide layout) and a page opened from it closes, the sheet's control that opened the page, as after Back from that page; anywhere else, the title of Chats | keyboard, on Android, the notification raised by a post that arrives while the shade is down, then opened: on a narrow window, from a conversation with focus on its header title: Chats shows, focus on that conversation's row; on a narrow window, from Contacts opened from the menu: Chats shows, focus on its title; on a wide window, with a conversation in the second pane and focus on its composer: the conversation stays shown, and focus stays on the composer; on a narrow window, with the share sheet over a direct conversation and the editor opened by its Edit your card, nothing changed: Chats shows, focus on that conversation's row; on a wide window, the same: the sheet still shows over its conversation, focus on Edit your card; on a wide window, from a sheet whose card has no name, the editor opened by Add your name, nothing changed: focus on Add your name. The post that raises the notification arrives in another conversation of the identity in front. The desktop has no system notification (identities §9), so this row has no desktop run; TalkBack blocked (§8) |
-   | a conversation, Contacts, Trust, Your identities or a page opened over Chats on a narrow layout while the switch's snackbar shows (§5.7.3, "Where the switch's snackbar shows, and when it closes") | where that way of opening puts it; the snackbar closes, and going Back to Chats does not show it again | keyboard: on a narrow window with two identities held, switch from the switcher, then, within its 2 minutes, open a conversation from Chats and go Back within 3 s of opening it, before the snackbar's own time could have run out while focus was off Chats (message-swipe §6), so that a snackbar only hidden under the conversation would still show: no snackbar on Chats, and Tab and Shift+Tab reach no Switch back; on the desktop, a second run: on a wide window, with a conversation open in the second pane while the snackbar shows, make the window narrow within 2 s of opening the conversation and wide again within 2 s of narrowing it, for the same reason (the snackbar's time has run since focus left Chats for the conversation): the snackbar closes when the window is made narrow, and making the window wide again does not show it again |
+   | a notification of the identity in front opened (§5.7.5) | the control that had focus, where it is still shown; on a narrow layout where Chats takes a conversation's place, also where a page or a sheet over that conversation closes with it, that conversation's row, else the title of Chats (look spec §5, "Back to Chats"); where a share sheet stays up over its conversation (a wide layout) and a page opened from it closes, the sheet's control that opened the page, as after Back from that page; anywhere else, the title of Chats | keyboard, on Android, the notification raised by a post that arrives while the shade is down, then opened: on a narrow window, from a conversation with focus on its header title: Chats shows, focus on that conversation's row; on a narrow window, from Contacts opened from the menu: Chats shows, focus on its title; on a wide window, with a conversation in the second pane and focus on its composer: the conversation stays shown, and focus stays on the composer; on a narrow window, with the share sheet over a direct conversation and the editor opened by its Edit your card, nothing changed: Chats shows, focus on that conversation's row; on a wide window, the same: the sheet still shows over its conversation, focus on Edit your card; on a wide window, from a sheet whose card has no name, the editor opened by Add your name, nothing changed: focus on Add your name; on a wide window, from a sheet in identity-key §4.3's state, the page opened by Open your card, nothing changed: the sheet still shows over its conversation, focus on Open your card, blocked, not passed, until a recorded method puts an identity's key in one of identity-key §3's states on Android (identity-key's acceptance names the states, not a way to set one on a phone; rust-ui-dev's to name). The post that raises the notification arrives in a conversation of the identity in front, and never in a conversation that the run shows. The desktop has no system notification (identities §9), so this row has no desktop run; TalkBack blocked (§8) |
+   | while the switch's snackbar shows (§5.7.3, "Where the switch's snackbar shows, and when it closes"): a conversation, Contacts, Trust, Your identities or a page opened over Chats on a narrow layout, or, on a wide layout, the list stepping aside while the on-screen keyboard is up | where that way of opening puts it; when the list steps aside, focus stays in the composer (android-review F9); the snackbar closes, and going Back to Chats, or the list coming back, does not show it again | keyboard: on a narrow window with two identities held, switch from the switcher, then, within its 2 minutes, open a conversation from Chats and go Back within 3 s of opening it, before the snackbar's own time could have run out while focus was off Chats (message-swipe §6), so that a snackbar only hidden under the conversation would still show: no snackbar on Chats, and Tab and Shift+Tab reach no Switch back; on the desktop, a second run: on a wide window, with a conversation open in the second pane while the snackbar shows, make the window narrow within 2 s of opening the conversation and wide again within 2 s of narrowing it, for the same reason (the snackbar's time has run from the moment focus left Chats for the conversation, because Tab reaches the second pane after the list pane and its snackbar, so focus there is outside the snackbar's span, message-swipe §6; before narrowing, pressing Tab repeatedly from Switch back reaches the second pane's controls before it comes back to the list pane's title, and that order is the check that the second pane is outside the span): the snackbar closes when the window is made narrow, and making the window wide again does not show it again; on Android, a third run: with the phone in landscape on a wide layout and a conversation open in the second pane while the snackbar shows, tap the composer within 2 s of opening the conversation, so that the on-screen keyboard opens and the list steps aside, and close the keyboard with Back within 2 s of its opening, for the same reason as the second run: while the keyboard is up, focus is in the composer, and when the keyboard closes, the list is back with no snackbar at its foot and no Switch back anywhere; if the list does not step aside on the phone at its current font size (the room above the keyboard is enough for the messages), the run is blocked, not passed; the desktop has no on-screen keyboard that steps the list aside, so only Android has this run |
    | a switch's snackbar goes while focus is on Switch back, by anything but its press: for example replaced by the snackbar of a change's end, or at its 2 minutes (§5.2, "When a snackbar goes while its Undo has focus") | the switch, which is on every screen that shows the snackbar (§5.7.3, "Where the switch's snackbar shows, and when it closes"); when a switch of identity, or leaving the screen, closes the snackbar, focus goes where that switch or that way of leaving puts it | keyboard: with two identities held, switch from the switcher, move focus to Switch back with Tab or Shift+Tab, and wait: at the snackbar's 2 minutes focus is on the switch; replaced by a change's end: with two identities held, the first one in front, and the first turned off on its page, Turn on chosen there with its answer held, then a switch from the switcher, focus moved to Switch back, and the answer released: focus on the switch, blocked, not passed, as item 25's Turn on runs are; both runs again with the first identity in front and a notification of the second opened on Android in place of the switch: focus on the switch, the change's-end run blocked as above |
    | the share sheet opens | Cancel when the primary would send the card (Share, Share without the photo) or no primary is offered; Add your name when the card has no name (§5.3, "Focus when the sheet opens") | keyboard: open the sheet from the overflow with Enter, press Enter again: the sheet closes and nothing is sent (no own card row appears); open it again, Tab: focus on Edit your card, Tab: focus on Share; open the sheet in the same way for an identity whose card has no name: focus on Add your name |
    | the sheet closes after Share | the control that opened it; the header title when that was the empty conversation's offer | keyboard |
@@ -3380,9 +3450,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     editor's change kept and the identity in front unchanged. On a
     narrow layout the switch's snackbar closes when a conversation is
     opened from Chats, and going Back to Chats does not show it again;
-    on a wide window opening a conversation leaves the snackbar showing
-    (§5.7.3, "Where the switch's snackbar shows, and when it closes";
-    item 1's row for it has the runs).
+    on a wide window opening a conversation leaves the snackbar showing,
+    and the list stepping aside while the on-screen keyboard is up
+    closes the snackbar (§5.7.3, "Where the switch's snackbar shows, and
+    when it closes"; item 1's row for it has the runs).
 21. **A conversation never changes identity.** Messages and a card sent
     from a `work` conversation all carry `source_endpoint` `work`,
     measured at the counterparty, before and after any switch; nothing
@@ -3471,6 +3542,15 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     Turn on runs are blocked, not passed, until a hook can hold Turn on's
     answer, and, for the run at the snackbar's 2 minutes, the endpoint
     list read back too; no build has either (rust-ui-dev's to add). The
+    hook holds Turn on's answer in the client, after the answer
+    arrives from the device and before the call keeps the answer in
+    the call's answer cell. The hook holds the answer before the answer
+    is in that cell because `admin_call.rs` keeps an answer in the cell
+    the moment the answer arrives, and at the add's wait an answer that
+    was kept is the call's answer. So two things are true, as these
+    runs and item 1's rows on a held Turn on need: a daemon restart
+    cannot drop the held answer, and an answer still held at the add's
+    wait is lost. The
     runs with Make default's answer made `Internal` (three runs: the
     list read back shows the new default, does not show it, or is held
     as well) are
