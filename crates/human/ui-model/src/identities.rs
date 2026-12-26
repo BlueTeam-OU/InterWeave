@@ -572,8 +572,9 @@ pub enum IdentityFocus {
     /// chosen.
     OverflowButton,
     /// A change of an identity ended (done, refused or unknown) on
-    /// [`Identities::changed_page`]; asked at every end, the view
-    /// deciding from where focus is (cards §5.2, "While a change runs";
+    /// [`Identities::changed_page`]; asked at every end whose identity is
+    /// still held (cards §5.2, "When its identity leaves while it runs"),
+    /// the view deciding from where focus is (cards §5.2, "While a change runs";
     /// `identity_default::tests::a_change_ending_under_a_held_undo_asks_focus_from_it`).
     /// On the changed page's overflow button, or in its open menu, the
     /// menu closes even when the button stays, and focus goes to the
@@ -2064,8 +2065,10 @@ impl Identities {
     /// held; a Make default done from a default offers Undo. Every end
     /// asks [`IdentityFocus::ChangeEnded`], from which the view moves
     /// focus (F31's title; the new Undo, the button or the title; the
-    /// open menu closed). An end of no change of the default running for
-    /// `to` does nothing.
+    /// open menu closed), except an end whose identity is no longer held,
+    /// which shows and asks nothing (cards §5.2, "When its identity
+    /// leaves while it runs"). An end of no change of the default
+    /// running for `to` does nothing.
     pub fn default_ended(&mut self, to: &IdentityKey, ending: DefaultEnding) {
         let Some(change) = self.change.running.take_if(|r| r.to() == Some(to)) else {
             return;
@@ -2081,7 +2084,9 @@ impl Identities {
     /// Undo, done offers none (cards §5.2). Every end asks
     /// [`IdentityFocus::ChangeEnded`], which the view moves focus from
     /// (the button or its open menu, a held Undo;
-    /// `an_identity_that_is_off_is_listed_as_off_and_cannot_send`).
+    /// `an_identity_that_is_off_is_listed_as_off_and_cannot_send`), except
+    /// an end whose identity is no longer held, which shows and asks
+    /// nothing (cards §5.2, "When its identity leaves while it runs").
     /// An end of no such change running for `key` does nothing.
     pub fn enabled_ended(&mut self, key: &IdentityKey, on: bool, ending: DefaultEnding) {
         let Some(change) = self
@@ -2095,8 +2100,18 @@ impl Identities {
     }
 
     /// What every change's end shows: its snackbar and its Undo, and
-    /// [`IdentityFocus::ChangeEnded`] asked at every end.
+    /// [`IdentityFocus::ChangeEnded`] asked at every end -- unless the
+    /// change's identity is not held when it ends (cards §5.2, "When its
+    /// identity leaves while it runs"): read here, once, after whatever
+    /// list came while it ran, that end shows no snackbar, offers no Undo
+    /// and asks no focus, which stays where F22's leaving put it. Taking
+    /// the change out of `running` already released its holds: an Undo
+    /// held is enabled again
+    /// (`a_change_whose_identity_left_while_it_ran_ends_with_nothing_shown`).
     fn change_ended(&mut self, change: &RunningChange, ending: DefaultEnding) {
+        if change.identity().is_some_and(|k| self.get(k).is_none()) {
+            return;
+        }
         let one_held = self.held.len() == 1;
         if let Some(said) = change.end_said(ending, one_held) {
             self.show_change(said);
