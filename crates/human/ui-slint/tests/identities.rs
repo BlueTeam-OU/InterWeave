@@ -2456,6 +2456,44 @@ fn a_row_that_leaves_under_focus_hands_focus_to_its_neighbour() {
     assert_eq!(focus_id(&view), "identity-row:1");
 }
 
+/// Identities §7: an identity held again takes its place in the held
+/// order, so its row can be drawn above the focused one. Focus stays on
+/// the identity whose row had it -- in Your identities and inside the
+/// switcher -- never on the index, which is now another identity's row.
+/// Mutations, each leaving focus on row 1, b's: the view's follow of a
+/// moved row removed; its switcher arm alone removed; the switcher row's
+/// take of a pending request in `init` removed (the row is made by the
+/// pass that asks it, so it sees no change of `focus-seq`).
+#[test]
+fn a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity() {
+    // Your identities: c's row, the second, focused; b held again above it.
+    let (mut view, mut model) = listed(&["a", "c"], 1000.0);
+    model.identities_mut().set_changes(true);
+    tab_to(&view, "identities-row:1", 12);
+    hold(&mut model, held(&["a", "b", "c"]));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(
+        focus_id(&view),
+        "identities-row:2",
+        "c's row, now the third"
+    );
+
+    // The switcher: the same, inside the switcher.
+    let (mut model, _) = model_with(&["a", "c"]);
+    model.identities_mut().set_changes(true);
+    let mut view = self::view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    tab_to(&view, "identity-row:1", 12);
+    hold(&mut model, held(&["a", "b", "c"]));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(view.window().get_id_switcher().open, "the switcher stays");
+    assert_eq!(focus_id(&view), "identity-row:2", "c's row, now the third");
+}
+
 /// Identities F22 and cards §5.2 in ONE render: an identity leaves by the
 /// rule and another identity's change ends in the same update, each
 /// moving focus from its own place. On Your identities, focus on the

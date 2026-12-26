@@ -13655,6 +13655,7 @@ export component AppWindow inherits Window {
             anchor-y: root.safe-area-insets.top + chats-bar.controls-bottom;
             asked: root.id-switcher-focus;
             asked-seq: root.id-switcher-focus-seq;
+            focus-moves: root.focus-moves;
             closed => { root.id-switcher-closed(); }
             chosen(i) => { root.id-row-chosen(i); }
             try-again(i) => { root.id-try-again(i); }
