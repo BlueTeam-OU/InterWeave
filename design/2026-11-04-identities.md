@@ -1893,9 +1893,9 @@ where focus lands — with its dialog changed for ADR-0067:
     the case in which the line names the state. The `EndpointUnknown`
     rule is about any identity whose assertion or lease is answered
     `EndpointUnknown`. In the test, the identity that is unavailable is
-    the first identity, held beside an added one. That does not keep
-    the test from checking the rule: what the composer line reads, and
-    whether it offers Try again, depend on the state that the identity
+    the first identity, held beside an added one. The test checks the
+    rule in this case too: what the composer line reads, and whether
+    it offers Try again, depend on the state that the identity
     is shown in (its own state, or Off while the newest list names it
     disabled) and on how many identities are held, not on whether the
     identity is the first (`composer` in
