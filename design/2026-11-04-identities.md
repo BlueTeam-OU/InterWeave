@@ -1804,7 +1804,10 @@ where focus lands — with its dialog changed for ADR-0067:
     composer line read `IdentityUnavailable`, with no Try again, until
     a list that answered decides what follows. What follows depends on
     what that list says of the identity's id (architect-cto's ruling,
-    REPLY 01a2b052-d4b2, on ADR-0061 decision 5, A 2026-12-25):
+    REPLY 01a2b052-d4b2, on ADR-0061 decision 5, A 2026-12-26, which
+    is architect-cto's commit 50bcbd776, folded into rust-ui-dev-02's
+    #976 and not yet on main; A 2026-12-25 on main says only that a
+    list that answered decides whether the identity is still held):
     - **The list lacks the id**: the identity leaves, as "Kept rows are
       not a held identity" says, unless it is one of the three cases
       that are outside that rule (named below, "Three cases are outside
@@ -1855,6 +1858,9 @@ where focus lands — with its dialog changed for ADR-0067:
       ready again, for example after the device restarts).
     - An identity's Remove dialog opens; Remove, Make default, Turn on
       or Turn off ends.
+    - A replacement's step that moves the default ends, after Replace
+      or Finish replacing is pressed (identity-key §5.3;
+      `crates/human/app-core/src/roster/replace.rs`).
 
     So a person who has configured the endpoint again brings the
     identity back by opening Your identities. Only the first of these
@@ -1906,8 +1912,9 @@ where focus lands — with its dialog changed for ADR-0067:
     shows no text for an unavailable identity (§4, "With one identity
     held, nothing of this note's identity naming is shown"), so that
     test cannot check that the line reads `IdentityUnavailable`.
-    A list that failed changes nothing. When a change of an identity
-    ends and the identity is no longer held, the end shows no snackbar,
+    A list that failed changes nothing. When a Make default, a Turn on
+    or an Undo of a Make default ends and its identity is no longer
+    held, the end shows no snackbar,
     as cards §5.2's "When its identity leaves while it runs" says. Once an identity that was
     taken out is held again, its Trust page shows no one trusted and it is not
     advertised: the remove dropped the endpoint's entry, its `inbound`
@@ -3357,16 +3364,22 @@ are on `main` (§1), so no case waits on one.
     The held-again run (§7, "Its endpoint gone, before a list says
     so", the list naming the id, enabled) starts with two identities
     held, the first and an added one, the added one not the default
-    and in front throughout.
+    and in front throughout, with the switcher open before the first
+    call; the added identity's row is read in the switcher, since
+    opening Your identities asks for a list (§7, "When a person can
+    cause a list without a restart") and the switcher's opening does
+    not.
     Take the added identity's endpoint out with
     `admin.endpoints.remove`, as the take-out run sends it, and wait
-    until the added identity's row reads `IdentityUnavailable`, with
+    until the added identity's row in the switcher reads
+    `IdentityUnavailable`, with
     no Try again (its lease answered `EndpointUnknown`). Then configure
     the endpoint again with `admin.endpoints.add`, as the take-out
     run's last step sends it. Between the two calls nothing in the app
     is opened or changed and the daemon is not restarted, so that no
-    list is asked for; the row still reads `IdentityUnavailable` after
-    the add. Then open Your identities, without
+    list is asked for; the row in the switcher still reads
+    `IdentityUnavailable` after the add. Then close the switcher with
+    Escape and open Your identities, without
     starting the client or the daemon again: the added identity's row
     may read `IdentityStarting` for a moment, then reads no state, and
     the composer line of its conversations reads `ComposerAs` with its
