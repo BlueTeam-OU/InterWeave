@@ -1767,11 +1767,14 @@ where focus lands — with its dialog changed for ADR-0067:
     is announced. Its row takes the place that the held list's order
     gives it (§6.1, "The order": by when its card was created), not
     the end of the list, so that it stands where the next start would
-    put it. The identity in front does not change. A test is owed in
-    app-core, rust-ui-dev's: it holds three identities, takes out the
-    added identity whose card was created before the other added
-    identity's card, holds it again, and finds it before that other
-    identity. The client remembers at most `MAX_ENDPOINTS` identities
+    put it. The identity in front does not change.
+    `crates/human/app-core/tests/cleaning.rs`
+    `an_identity_held_again_takes_its_place_in_the_held_order` checks
+    this: with three identities, the added identity whose card was
+    created before the other added identity's card is not held after
+    a list that lacks it and is held again by a list that names it; it
+    is then listed before that other identity, and the identity in
+    front has not changed. The client remembers at most `MAX_ENDPOINTS` identities
     taken out in this way (that number is the most endpoints that a
     profile can hold), so that the client can hold them again. While
     that many are remembered, an identity that is taken out is not
@@ -1800,9 +1803,15 @@ where focus lands — with its dialog changed for ADR-0067:
     of an `EndpointUnknown` answer comes from rust-ui-dev-02's
     observation on #972 (QUESTION 01a2aa79, D): in 2 of about 10 runs,
     the row read `IdentityNotHidden` for a moment before the identity
-    left. A test is owed in app-core, rust-ui-dev's: it answers `EndpointUnknown` to an identity's
-    assertion and finds that the identity reads `IdentityUnavailable`,
-    with no Try again.
+    left. `crates/human/app-core/tests/roster.rs`
+    `an_assertion_answered_endpoint_unknown_reads_unavailable_not_not_hidden`
+    checks this: it answers `EndpointUnknown` to an identity's
+    assertion and finds that the identity reads `IdentityUnavailable`
+    and not `IdentityNotHidden`; an assertion refused in another way
+    (`CapabilityDenied`) still reads `IdentityNotHidden`. That an
+    identity reading `IdentityUnavailable` is given no Try again is
+    checked on its composer line in `crates/human/ui-model`
+    (`with_one_held_nothing_names_an_identity`).
     A list that failed changes nothing. Once an identity that was
     taken out is held again, its Trust page shows no one trusted and it is not
     advertised: the remove dropped the endpoint's entry, its `inbound`
@@ -3100,9 +3109,11 @@ are on `main` (§1), so no case waits on one.
     (§7): the run fails if any read of the row that the run makes in
     that time gives that text. A state shown between two of the run's
     reads is not seen, so a pass shows only that none of the run's
-    reads found that state. The evidence for that rule is §7's owed
-    test of an assertion answered `EndpointUnknown`, and the run's
-    reads are a second check. With its endpoint
+    reads found that state. The evidence for that rule is §7's test
+    of an assertion answered `EndpointUnknown`
+    (`crates/human/app-core/tests/roster.rs`
+    `an_assertion_answered_endpoint_unknown_reads_unavailable_not_not_hidden`),
+    and the run's reads are a second check. With its endpoint
     configured again and the next list that answers holding its id,
     it is listed again with its conversations, contacts and card, and
     no snackbar shows; its Trust page shows no one trusted (§7). How
@@ -3276,8 +3287,10 @@ are on `main` (§1), so no case waits on one.
     `IdentityNotHidden` with Try again and no lease is granted (when
     the assertion is made to fail with `EndpointUnknown`, the identity
     instead shows `IdentityUnavailable` with no Try again, §7, "Its
-    endpoint gone, before a list says so", and that paragraph's owed
-    test checks this case); made to block, it shows `IdentityStarting`
+    endpoint gone, before a list says so", and
+    `crates/human/app-core/tests/roster.rs`
+    `an_assertion_answered_endpoint_unknown_reads_unavailable_not_not_hidden`
+    checks this case); made to block, it shows `IdentityStarting`
     and no lease is granted until it returns; made to block past the client's time-out on each of two
     attempts and to succeed on the third, the row and the composer line
     read `IdentityStarting` without a break from before the first
