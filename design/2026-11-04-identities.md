@@ -1805,10 +1805,8 @@ where focus lands — with its dialog changed for ADR-0067:
     a list that answered decides what follows. The rule for what
     follows is architect-cto's ruling on ADR-0061 decision 5 (REPLY
     01a2b052-d4b2) and ADR-0061's amendment A 2026-12-26, in
-    architect-cto's commit 50bcbd776. That commit is folded into
-    rust-ui-dev-02's #976 and is not yet on main; on main, A 2026-12-25
-    says only that a list that answered decides whether the identity
-    is still held. What follows depends on what the list that answered
+    architect-cto's commit 50bcbd776, which reached main with
+    rust-ui-dev-02's #976. What follows depends on what the list that answered
     says of the identity's id:
     - **The list lacks the id**: the identity leaves, as "Kept rows are
       not a held identity" says, unless it is one of the three cases
@@ -1861,16 +1859,20 @@ where focus lands — with its dialog changed for ADR-0067:
     - An identity's Remove dialog opens; Remove, Make default, Turn on
       or Turn off ends.
     - In a replacement, after Replace or Finish replacing is pressed,
-      the step that makes the new identity the default ends
-      (identity-key §5.3;
-      `crates/human/app-core/src/roster/replace.rs`).
+      the step that makes the new identity the default ends; and, when
+      the first identity is replaced, step 5's turning off of the first
+      identity ends, since it ends as Turn off does (identity-key §5.3
+      step 5; `crates/human/app-core/src/roster/replace.rs`, its
+      `turned_off`).
 
     So a person who has configured the endpoint again brings the
     identity back by opening Your identities. Only the first of these
-    moments has a test of its own. That test checks that the opening
-    asks for one list, not that the list is read. A test that an
-    opening of Your identities leads to a list read, and that the
-    waiting identity is then taken up again, is owed with the build.
+    moments has tests of its own. One checks that the opening asks for
+    one list (above). The other checks that the opening leads to a list
+    read, and that the waiting identity is then asserted, leased and
+    read as ready
+    (`opening_your_identities_reads_a_list_and_takes_the_waiting_identity_up_again`
+    in `crates/human/app-core/tests/cleaning.rs`, #976).
     Acceptance 13's held-again run checks the same steps in the app.
 
     The identity never reads
@@ -3401,7 +3403,10 @@ are on `main` (§1), so no case waits on one.
     take-out run is. The disabled case (the list names the id with
     `enabled: false`) and the once-per-list bound (the assertion is
     answered `EndpointUnknown` again, and nothing more is tried until
-    the next list) are checked by app-core tests owed with the build.
+    the next list) are checked by app-core tests in
+    `crates/human/app-core/tests/cleaning.rs` (#976):
+    `a_list_the_opening_reads_naming_it_disabled_makes_the_waiting_identity_read_off`
+    and `a_second_endpoint_unknown_asserts_nothing_more_until_another_list`.
     Needs D1.
     *(`human-client-ui.md` §13 bullets 17, 36; exit gate.)*
 13a. Remove while it runs (§7, "While Remove runs"): with the
