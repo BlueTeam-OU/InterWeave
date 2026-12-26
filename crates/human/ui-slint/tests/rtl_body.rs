@@ -128,7 +128,13 @@
 //! address field aligned by the window's start edge -- fails
 //! `a_just_opened_fields_caret_stands_at_its_edge` and
 //! `a_peer_id_pasted_into_an_empty_address_field_stands_at_the_left`
-//! right to left.
+//! right to left. The side reading itself: no `UNHUNG_SPACE` for a line
+//! before the last -- fails
+//! `a_line_short_by_an_unhung_space_before_the_last_stands_at_its_side`,
+//! and under `DejaVu Sans` alone
+//! `a_received_hebrew_then_latin_paragraph_stands_at_the_right`; the last
+//! line given it too -- fails
+//! `a_last_line_short_by_an_unhung_space_is_at_no_side`.
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
 //! fonts; a Peers page address, which no element names for a test (its
@@ -1196,19 +1202,89 @@ const fn start(rtl: bool) -> Side {
     if rtl { Side::Right } else { Side::Left }
 }
 
+/// How much further a wrapped line before a text's last may stop short of
+/// its aligned edge: one space of the body's 16 px, in the widest font a
+/// run draws it in (`DejaVu Sans`, CI's: 0.318 em, 5.1 px; `Noto Sans` 4.2).
+/// Parley 0.12 does not apply UAX #9 L1 (its `line_break.rs`, "We don't
+/// currently apply UAX #9 L1"), so a line's trailing space whose run is
+/// not at the paragraph's level -- Latin words in a right-to-left one --
+/// does not hang past the line's end but is drawn at the aligned edge.
+/// Without it `a_received_hebrew_then_latin_paragraph_stands_at_the_right`
+/// fails under `DejaVu Sans` alone (its middle line ends 5.4 px short).
+const UNHUNG_SPACE: f32 = 6.0;
+
 /// Which side of `b` every line of ink in it stands at: each line's first
 /// ink at the box's left, and not every line's last at its right, or the
-/// other way round. Ink at both or neither is no answer.
+/// other way round. Ink at both or neither is no answer. A line before the
+/// last may stand an [`UNHUNG_SPACE`] further in; the last line, with no
+/// break after it, may not.
 fn side_of(ink: &Ink, b: Edges, what: &str) -> Side {
     let lines = ink.lines(b);
     assert!(!lines.is_empty(), "{what}: drew nothing in {b:?}");
-    let left = lines.iter().all(|l| l.first - b.left <= BEARING);
-    let right = lines.iter().all(|l| b.right - l.last <= BEARING);
+    let near = |at: usize| {
+        BEARING
+            + if at + 1 < lines.len() {
+                UNHUNG_SPACE
+            } else {
+                0.0
+            }
+    };
+    let left = lines
+        .iter()
+        .enumerate()
+        .all(|(at, l)| l.first - b.left <= near(at));
+    let right = lines
+        .iter()
+        .enumerate()
+        .all(|(at, l)| b.right - l.last <= near(at));
     match (left, right) {
         (true, false) => Side::Left,
         (false, true) => Side::Right,
         _ => panic!("{what}: no one side (box {b:?}, lines {lines:?})"),
     }
+}
+
+/// A 100 x 30 frame with a line of ink across columns `first..last` in
+/// each of its three 10 px bands, for reading [`side_of`] on known lines.
+fn three_lines(lines: [(usize, usize); 3]) -> (Ink, Edges) {
+    let width = 100;
+    let mut buffer = vec![PremultipliedRgbaColor::default(); width * 30];
+    for (band, (first, last)) in lines.into_iter().enumerate() {
+        for y in band * 10 + 3..band * 10 + 7 {
+            for x in first..last {
+                buffer[y * width + x] = PremultipliedRgbaColor {
+                    red: 255,
+                    green: 255,
+                    blue: 255,
+                    alpha: 255,
+                };
+            }
+        }
+    }
+    let b = Edges {
+        left: 0.0,
+        top: 0.0,
+        right: 100.0,
+        bottom: 30.0,
+    };
+    (Ink { buffer, width }, b)
+}
+
+/// A wrapped line before the last stopping one unhung space short of the
+/// right edge still stands at the right ([`UNHUNG_SPACE`]).
+#[test]
+fn a_line_short_by_an_unhung_space_before_the_last_stands_at_its_side() {
+    let (ink, b) = three_lines([(1, 100), (40, 94), (60, 100)]);
+    assert_eq!(side_of(&ink, b, "middle line 6 short"), Side::Right);
+}
+
+/// The last line has no break after it, so no space to leave unhung: one
+/// stopping as far short of the right edge is at neither side.
+#[test]
+#[should_panic(expected = "no one side")]
+fn a_last_line_short_by_an_unhung_space_is_at_no_side() {
+    let (ink, b) = three_lines([(1, 100), (40, 100), (60, 94)]);
+    side_of(&ink, b, "last line 6 short");
 }
 
 /// Where the caret stands in `b`: the columns some frame of `later`
