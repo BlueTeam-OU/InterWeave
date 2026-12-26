@@ -1818,15 +1818,16 @@ where focus lands — with its dialog changed for ADR-0067:
     identity that reads `IdentityUnavailable` is given no Try again.
     `the_composer_names_the_identity_or_its_state` in
     `crates/human/ui-model` checks the second half on the composer
-    line, with two identities held. This is the case of the rule,
-    because the identity that the rule is about is an added one, held
-    beside the first: the composer line reads `IdentityUnavailable`
-    and has no Try again. `with_one_held_nothing_names_an_identity`
-    checks only that the composer line has no Try again when an
-    unavailable identity is held alone. With one identity held, the
-    line shows no text for an unavailable identity (§4, "With one
-    identity held, nothing of this note's identity naming is shown"),
-    so that test does not show `IdentityUnavailable`.
+    line, with two identities held: the composer line reads
+    `IdentityUnavailable` and has no Try again. Two identities held is
+    the case that the rule covers: the rule applies to an added
+    identity, and an added identity is always held beside the first
+    identity. `with_one_held_nothing_names_an_identity` checks only
+    that the composer line has no Try again when an unavailable
+    identity is held alone. With one identity held, the composer line
+    shows no text for an unavailable identity (§4, "With one identity
+    held, nothing of this note's identity naming is shown"), so that
+    test cannot check that the line reads `IdentityUnavailable`.
     A list that failed changes nothing. A change of an identity that
     runs when the identity leaves ends with no snackbar, as cards
     §5.2's "When its identity leaves while it runs" says. Once an identity that was
