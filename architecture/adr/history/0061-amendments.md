@@ -1039,3 +1039,46 @@ digest entry's bullet; `human-client-ui.md` §13, the advertise bullet;
 plan §30's note of 2026-11-26, a pointer. The client's change is
 rust-ui-dev's, in `transport-client`'s `classify_assertion` and its
 app-core test, and lands in the pull request that carries this record.
+
+### Amendment 2026-12-26 — A list that answered and names the id enabled acquires an identity left without a lease by `EndpointUnknown` again, once for that list
+
+Decision 5 (A 2026-12-25) said that an identity whose assertion was
+answered `EndpointUnknown` takes no lease and reads as one that cannot
+send or receive right now "until an `admin.endpoints.list` that
+answered decides whether the client still holds the identity". It did
+not say what follows when that list says the client does hold it.
+ux-designer-01 asked (QUESTION 01a2b051) after measuring the client as
+built on #975: an identity whose endpoint was removed and added again
+with the same key file, by another client or by `transportctl`, with
+no list read between the two, stayed without a lease through a list
+that named it enabled, and the person had no control and no way out
+short of a restart. An identity that a list first lacked and then held
+was already held again; only the one that no list had seen gone was
+not.
+
+The body now says it: a list that answered and names the id enabled
+acquires the identity again, the assertion first and then the lease.
+It happens once for each such list and never on a timer, so an
+endpoint that answers `EndpointUnknown` to the new acquisition leaves
+the identity as it was until the next list, and the `EndpointUnknown`
+answer itself starts no list read: the list is read at the moments
+decision 7 already gives. A list that names the id disabled reads the
+identity as turned off. Nothing changes for a list that lacks the id,
+a list that failed, the old identity of a replaces record or an id a
+pending-add record names.
+
+A reader who followed the 2026-12-25 text waited for the list and was
+not told what to do with one of its answers: a refinement the
+decision already implied, since "decides whether the client still
+holds the identity" has no meaning if holding it changes nothing.
+Not decided here, and not measured: which act of the person reaches a
+list read without a restart, and whether a list can name enabled an
+id whose assertion answers `EndpointUnknown` for longer than the
+window between an overlay write and the runtime taking it; the
+once-per-list rule bounds what the client sends in either case.
+
+Propagation: decision 5, one clause; this note; the log row; the
+digest entry's bullet; `human-client-ui.md` §13, the advertise bullet.
+The design's §7 already names "the identity is held again" as an
+outcome. The client's change is rust-ui-dev's, in the roster's reading
+of a list, and lands in the pull request that carries this record.
