@@ -1850,6 +1850,7 @@ where focus lands — with its dialog changed for ADR-0067:
       ready again, for example after the device restarts).
     - An identity's Remove dialog opens; Remove, Make default, Turn on
       or Turn off ends.
+
     So a person who has configured the endpoint again brings the
     identity back by opening Your identities. Only the first of these
     moments has a test of its own, and that test checks that the
@@ -1889,7 +1890,8 @@ where focus lands — with its dialog changed for ADR-0067:
     the test, the identity that is unavailable is the first identity,
     held beside an added one, and the test still checks the rule: what
     the composer line reads, and whether it offers Try again, depend
-    only on the identity's state and on how many identities are held,
+    on the state that the identity is shown in (its own, or Off while
+    the newest list names it off) and on how many identities are held,
     not on whether the identity is the first (`composer` in
     `crates/human/ui-model/src/identities.rs` does not read
     `is_first`). `with_one_held_nothing_names_an_identity` checks only
@@ -3331,16 +3333,24 @@ are on `main` (§1), so no case waits on one.
     before Cy's, so that the order is Ann, Bea, Cy. Bea is not the
     default. Take Bea's endpoint out as the take-out run does, and make
     the device answer a list by a reconnection: Bea leaves, and the
-    order is Ann, Cy. Configure Bea's endpoint again as the take-out
-    run's last step does. Open Your identities, move focus to Cy's row
-    with Tab, and restart the daemon: after the reconnection, the
-    order is Ann, Bea, Cy, and focus is on Cy's row, not on Bea's. Run
-    it again with the switcher open in place of Your identities. In
-    both runs, a desktop screen reader reads no row but Cy's after the
-    list answers. The run fails if focus is on any row but Cy's.
+    order is Ann, Cy. Open Your identities and move focus to Cy's row
+    with Tab. Only then configure Bea's endpoint again, as the take-out
+    run's last step does, and restart the daemon: after the
+    reconnection, the order is Ann, Bea, Cy, and focus is on Cy's row,
+    not on Bea's. The order of these steps is what makes the run able
+    to fail: opening Your identities asks for a list (§7, "Which lists
+    a person reaches without a restart"), so an add sent before the
+    opening holds Bea again before focus reaches Cy, and the restart
+    then moves no row. Run it again with the switcher open, and focus
+    on Cy's row in it, in place of Your identities. Where the switcher
+    closes across the daemon's restart, that second run is blocked,
+    not passed, and the view test below is its only check. In both
+    runs, a desktop screen reader reads no row but Cy's after the list
+    answers. The run fails if focus is on any row but Cy's.
     The held-again run (§7, "Its endpoint gone, before a list says
     so", the list naming the id, enabled) starts with two identities
-    held, the first and an added one, the added one not the default.
+    held, the first and an added one, the added one not the default
+    and in front throughout.
     Take the added identity's endpoint out with
     `admin.endpoints.remove`, as the take-out run sends it, and wait
     until the added identity's row reads `IdentityUnavailable`, with
@@ -3352,9 +3362,13 @@ are on `main` (§1), so no case waits on one.
     the add. Then open Your identities, without
     starting the client or the daemon again: the added identity's row
     may read `IdentityStarting` for a moment, then reads no state, and its conversations'
-    composer line reads `ComposerAs` with its send control enabled.
-    The run fails if the row still reads
-    `IdentityUnavailable` 10 seconds after Your identities opened.
+    composer line reads `ComposerAs` with its send control enabled
+    (go back to Chats and open one of its conversations to read it).
+    The run fails if the row still reads `IdentityUnavailable` 10
+    seconds after Your identities opened; the 10 seconds is this run's
+    bound, not the design's (§5.2 gives starting no time-out of its
+    own), chosen as far above what an assertion and a lease take on a
+    local daemon that answers.
     Where the row leaves before the add is sent (the client read a
     list between the two calls), or the row does not read
     `IdentityUnavailable` after the remove, the run is blocked,
@@ -3744,6 +3758,14 @@ are on `main` (§1), so no case waits on one.
   d. 5 in that note and in the build alike; that note revised it on
   2026-11-22 with the identity-key note's part 1 (job j159), the words
   language-culture's, and the build's string is rust-ui-dev's.
+- **Whether a row moves when its card is saved while the client
+  runs** (§6.1, "The order"). An added identity with no card stands
+  after those with one; once its card is saved, the next start puts
+  it by its card's creation. Moving its row at the save would put it
+  where the next start will, but it moves a row under the person's
+  eyes as they finish its card; neither is chosen here. Where a row
+  does move, focus is F34's. `human-client-ui.md` §13's order rule
+  does not name an identity with no card either.
 
 ## 16. Questions
 
