@@ -2502,7 +2502,8 @@ fn a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity() {
 /// b's: the follow of a moved Try again removed from the view; its
 /// switcher arm alone removed; the switcher's Try again taking no request
 /// pending as it is made (its `init`), the pass making it; and, with c's
-/// Try again gone, the follow asking a Try again regardless.
+/// Try again gone, the follow asking a Try again regardless, in Your
+/// identities and, apart, in the switcher's arm.
 #[test]
 fn a_try_again_held_again_below_another_keeps_focus_on_its_identity() {
     let with_try_again = |tags: &[&str], offering: &[&str]| {
@@ -2559,6 +2560,21 @@ fn a_try_again_held_again_below_another_keeps_focus_on_its_identity() {
         "identity-try-again:2",
         "c's Try again, under the third row"
     );
+
+    // The switcher, c's Try again gone in the same update: c's row there.
+    let (mut model, _) = model_with(&["a", "c"]);
+    model.identities_mut().set_changes(true);
+    hold(&mut model, with_try_again(&["a", "c"], &["c"]));
+    let mut view = self::view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    tab_to(&view, "identity-try-again:1", 12);
+    hold(&mut model, with_try_again(&["a", "b", "c"], &["b"]));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(view.window().get_id_switcher().open, "the switcher stays");
+    assert_eq!(focus_id(&view), "identity-row:2", "c's row, the third");
 }
 
 /// Identities F22 and cards §5.2 in ONE render: an identity leaves by the
