@@ -1093,3 +1093,58 @@ digest entry's bullet; `human-client-ui.md` §13, the advertise bullet.
 The design's §7 already names "the identity is held again" as an
 outcome. The client's change is rust-ui-dev's, in the roster's reading
 of a list, and lands in the pull request that carries this record.
+
+### Amendment 2026-12-26 — A list read while the client's pending-add or replaces records cannot be read deletes no rows, un-holds none and acquires none
+
+Decision 5 (the amendment above) said that a list that answered and
+names the id enabled acquires again an identity left without a lease
+by `EndpointUnknown`, "once for each list that answered and names it
+so", and named what it leaves alone: neither identity of a Replace
+then running, the old identity of a replaces record, an id a
+pending-add record names. Decision 7 (A 2026-12-24) named the same
+records for the un-hold, and its clean-up rule for the rows. Each of
+those exceptions is read from the store's pending-add records and
+replaces records, and none of the three texts said what the client
+does on a list that answered when it cannot read them.
+
+The second review round of the pull request that carried the
+amendment above (#976) raised it as a risk, and rust-ui-dev-02 put it
+to this role (REPLY 01a2b25b): the client as built reads both records
+after it has taken the list's endpoints, default and enabled states,
+and where either read fails it stops there for that list
+(`roster.rs`, `listed`), so it deleted no rows, un-held no identity
+and acquired none. For the rows and the un-hold the client was built
+so from the first (the clean-up rule's change, before 2026-12-24); the
+acquisition was placed after the same two reads.
+
+The body now says it, in decision 7 where the records' exceptions
+stand, and decision 5's list of what "decision 7 has" names the case:
+a list that answered while the client cannot read its pending-add
+records or its replaces records is taken for what it says of the
+endpoints, of the default and of which are enabled, and for nothing a
+record could forbid. A record that cannot be read may name the id: an
+old identity a replaces record names holds no lease while the record
+names it, and an id a pending-add record names is no identity yet, so
+acquiring on such a list could take a lease the record forbids, and
+deleting or un-holding on it could take what the record keeps. The
+next list that answers with both records read does each, so nothing
+waits on more than the store being readable again.
+
+It is not "a list that failed": what such a list says of the
+endpoints, the default and the enabled states is taken, an identity
+it names on after naming it off is opened again, and one un-held this
+run whose id it holds is held again, none of these reading either
+record.
+
+A reader who followed the texts above and met an unreadable record had
+no sentence to follow; the one the exceptions already implied is the
+one written, a refinement and no change of the decision. No test of
+the client pins the acquisition's half on its own yet: rust-ui-dev
+carries it by name with the running Replace's exclusion, queued after
+#976. Not decided here: how long a store may stay unreadable, and what
+the client says of it, which are the store's own states (ADR-0060).
+
+Propagation: decision 7, one clause; decision 5, one clause; this
+note; the log row; the digest entry's 2026-12-24 bullet;
+`human-client-ui.md` §13, the advertise bullet. The comment in
+`roster.rs` that cites decision 5 follows in rust-ui-dev's change.
