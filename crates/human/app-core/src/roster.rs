@@ -1252,6 +1252,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// re-opened: its session was refused while it was off, and nothing
     /// else would lease it -- a Turn on whose end is not known, or one
     /// made by another client (`a_turn_on_whose_end_is_unknown_reopens_once_the_list_names_it_on`).
+    /// So is a held identity this one names on whose session an
+    /// `EndpointUnknown` answer refused, once for this list (ADR-0061
+    /// decision 5, A 2026-12-26; below).
     fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool, now: u64)
     where
         A: AssertingBinding,
@@ -1320,6 +1323,32 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         let Ok(records) = self.store.replaces() else {
             return;
         };
+        // An identity left without a lease by an `EndpointUnknown` answer,
+        // to its assertion or its lease, is acquired again by each list
+        // that answered and names its id enabled, the assertion first as
+        // at every acquisition: no entry held the id when the daemon
+        // answered, and this list says one does now (ADR-0061 decision 5,
+        // A 2026-12-26). Once for this list, and nothing on a timer: an
+        // acquisition answered `EndpointUnknown` again waits for the next
+        // list, the answer itself starting none
+        // (`a_list_naming_the_id_enabled_acquires_an_identity_endpoint_unknown_left_again`,
+        // `a_second_endpoint_unknown_asserts_nothing_more_until_another_list`).
+        // Named disabled it is read as turned off, from the facts above;
+        // a list that lacks the id is the un-hold's below. Never the old
+        // identity of a replaces record, shown from its rows until the
+        // record ends, nor one a replacement running names; a record that
+        // cannot be read re-acquires nothing, as it may name the id
+        // (`a_list_reacquires_no_old_identity_a_replaces_record_names`).
+        let on = |id: &EndpointId| views.iter().any(|v| &v.endpoint == id && v.enabled);
+        for held in &mut self.held {
+            if on(&held.endpoint)
+                && held.side.client().refused_endpoint_unknown()
+                && !records.iter().any(|r| r.old == held.endpoint)
+                && !self.replacing.names(&held.endpoint)
+            {
+                held.side.reopen(now);
+            }
+        }
         let mut ids: Vec<EndpointId> = self.store.identities_with_rows().unwrap_or_default();
         for held in &self.held {
             if !ids.contains(&held.endpoint) {

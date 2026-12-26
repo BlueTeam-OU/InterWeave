@@ -24,7 +24,7 @@ use interweave_human_app_core::{AddAct, IdentityAct, IdentityTold, Roster};
 use interweave_human_store::identity_key;
 use interweave_human_store::{OwnCard, StoreOptions};
 use interweave_human_ui_model::{IdentityKey, ProfileEndpoint, ProfileFacts};
-use interweave_local_client_api::{EndpointRemoveChange, EndpointRemoveRefusal};
+use interweave_local_client_api::{EndpointAdminView, EndpointRemoveChange, EndpointRemoveRefusal};
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{EndpointId, TransportError};
 
@@ -547,4 +547,225 @@ fn a_body_that_panics_fails_the_test_with_its_own_words() {
     common::on_own_runtime(Duration::from_secs(10), "the wait's words", || async {
         panic!("the body's own words")
     });
+}
+
+/// How many advertise assertions of `endpoint` the node was asked.
+fn asserted(device: &Device, endpoint: &EndpointId) -> usize {
+    device
+        .log
+        .with(|s| s.asserted.iter().filter(|e| *e == endpoint).count())
+}
+
+/// Whether `endpoint`'s session stands refused for an `EndpointUnknown`
+/// answer.
+fn refused_unknown(roster: &Held, endpoint: &EndpointId) -> bool {
+    roster
+        .side(endpoint)
+        .expect("held")
+        .client()
+        .refused_endpoint_unknown()
+}
+
+fn session(roster: &Held, endpoint: &EndpointId) -> interweave_human_client_api::SessionState {
+    roster
+        .side(endpoint)
+        .expect("held")
+        .client()
+        .session_state()
+        .clone()
+}
+
+/// The roster at start over a node that answers `a`'s assertion
+/// `EndpointUnknown`, every list naming `a` enabled, run until the start's
+/// list has answered and `a` stands refused for that answer -- with time
+/// passing, which no timer turns into another assertion or list read.
+async fn left_unknown(device: &Device, a: &EndpointId) -> (Held, u64) {
+    device.script(|s| {
+        s.unknown.insert(a.clone());
+        s.listed = vec![view(&human()), view(a)];
+    });
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    let mut now = 3;
+    roster.turn(now).await;
+    assert!(refused_unknown(&roster, a), "{:?}", session(&roster, a));
+    let (lists, asked) = (
+        device.log.count(|s| *s == Step::Listed),
+        asserted(device, a),
+    );
+    assert!(lists > 0 && asked > 0, "the start listed and asserted");
+    for _ in 0..10 {
+        now += 60_000;
+        roster.turn(now).await;
+    }
+    assert_eq!(asserted(device, a), asked, "nothing asserts on a timer");
+    assert_eq!(
+        device.log.count(|s| *s == Step::Listed),
+        lists,
+        "the EndpointUnknown answer starts no list read"
+    );
+    assert!(refused_unknown(&roster, a));
+    (roster, now)
+}
+
+/// An identity left without a lease by an assertion answered
+/// `EndpointUnknown` -- its endpoint removed and added again with the same
+/// key file by another client, no list read between -- is acquired again
+/// once a list that answered names its id enabled: asserted, then leased,
+/// and its row told ready (ADR-0061 decision 5, A 2026-12-26). The node
+/// is the scripted fake, its `unknown` set emptied as the endpoint comes
+/// back; the list is opening the list of identities, a list moment.
+/// Mutation: the re-acquisition removed from `Roster::listed` -- the
+/// identity stays refused and nothing asserts again.
+#[tokio::test]
+async fn a_list_naming_the_id_enabled_acquires_an_identity_endpoint_unknown_left_again() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let (mut roster, mut now) = left_unknown(&device, &a).await;
+    let asked = asserted(&device, &a);
+    let opens = device.log.count(|s| *s == Step::Open(a.clone()));
+    device.script(|s| s.unknown.clear());
+    now += 1;
+    roster.add(AddAct::ListOpened, now);
+    for _ in 0..4 {
+        now += 1;
+        roster.turn(now).await;
+    }
+    assert!(
+        matches!(
+            session(&roster, &a),
+            interweave_human_client_api::SessionState::Ready { .. }
+        ),
+        "{:?}",
+        session(&roster, &a)
+    );
+    assert_eq!(asserted(&device, &a), asked + 1, "asserted once again");
+    assert_eq!(
+        device.log.count(|s| *s == Step::Open(a.clone())),
+        opens + 1,
+        "then leased"
+    );
+    let held = roster.held_if_changed().expect("told");
+    let row = held
+        .iter()
+        .find(|h| h.key.as_str() == a.as_str())
+        .expect("a told");
+    assert_eq!(row.state, interweave_human_ui_model::IdentityState::Ready);
+}
+
+/// An acquisition answered `EndpointUnknown` again leaves the identity as
+/// it was until the next list: one assertion for each list that answered
+/// naming the id enabled, none between them however long they are apart,
+/// and that answer starts no list read (ADR-0061 decision 5, A
+/// 2026-12-26). Mutations: the re-acquisition run at every turn, or the
+/// refusal re-opened on a timer -- more assertions between the lists;
+/// the refusal made a list moment -- more lists read.
+#[tokio::test]
+async fn a_second_endpoint_unknown_asserts_nothing_more_until_another_list() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let (mut roster, mut now) = left_unknown(&device, &a).await;
+    let asked = asserted(&device, &a);
+    for n in 1..=2 {
+        let lists = device.log.count(|s| *s == Step::Listed);
+        now += 1;
+        roster.add(AddAct::ListOpened, now);
+        now += 1;
+        roster.turn(now).await;
+        for _ in 0..10 {
+            now += 60_000;
+            roster.turn(now).await;
+        }
+        assert_eq!(
+            device.log.count(|s| *s == Step::Listed),
+            lists + 1,
+            "list {n}: one read, the one the opening asked"
+        );
+        assert_eq!(asserted(&device, &a), asked + n, "list {n}: one assertion");
+        assert!(refused_unknown(&roster, &a), "list {n}: refused again");
+    }
+}
+
+/// What decision 5 (A 2026-12-26) leaves as it was: a list that names the
+/// id disabled acquires nothing and tells the identity off; a list that
+/// failed acquires nothing; a list that lacks the id acquires nothing,
+/// the identity whose key file is kept being un-held as before. The
+/// CONTROL, a list naming it enabled, asserts
+/// (`a_second_endpoint_unknown_asserts_nothing_more_until_another_list`).
+/// Mutation: the re-acquisition taken on any listed id, `enabled` not
+/// read -- the disabled list asserts. The lacking list's case is the
+/// un-hold's: the same list closes the identity's session, so no
+/// mutation of the re-acquisition alone shows there.
+#[tokio::test]
+async fn a_list_naming_it_disabled_failing_or_lacking_it_acquires_nothing() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let (mut roster, mut now) = left_unknown(&device, &a).await;
+    let asked = asserted(&device, &a);
+    let mut off = view(&a);
+    off.enabled = false;
+    let lists: [Reply<Result<Vec<EndpointAdminView>, TransportError>>; 3] = [
+        Reply::Now(Ok(vec![view(&human()), off])),
+        Reply::Now(Err(TransportError::Internal)),
+        Reply::Now(Ok(vec![view(&human())])),
+    ];
+    for (n, list) in lists.into_iter().enumerate() {
+        device.script(|s| s.lists.push_back(list));
+        roster.take_change_told();
+        now += 1;
+        roster.add(AddAct::ListOpened, now);
+        for _ in 0..4 {
+            now += 1;
+            roster.turn(now).await;
+        }
+        assert_eq!(asserted(&device, &a), asked, "list {n}: nothing asserted");
+        let told = roster.take_change_told();
+        if n == 0 {
+            let facts = facts(&told);
+            let told_a = facts
+                .last()
+                .and_then(|f| f.endpoints.iter().find(|e| e.key.as_str() == a.as_str()))
+                .expect("facts naming a");
+            assert!(!told_a.on, "told off");
+            assert!(refused_unknown(&roster, &a), "still refused");
+        } else if n == 2 {
+            assert_eq!(left(&told), std::slice::from_ref(&a), "un-held: {told:?}");
+        }
+    }
+    assert!(device.key_file(&a), "its key file kept");
+}
+
+/// The old identity of a replaces record is not acquired again by a list
+/// naming it enabled: it is shown from its rows until the record ends
+/// (ADR-0061 decision 5, A 2026-12-26, which leaves decision 7's record
+/// as it was). The record's new identity is unlisted and its settle's add
+/// is not known, so the record stays throughout. Mutation: the record's
+/// old identity not excluded -- it is asserted again.
+#[tokio::test]
+async fn a_list_reacquires_no_old_identity_a_replaces_record_names() {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device
+        .open(StoreOptions::default())
+        .write_replaces(&a, &b)
+        .expect("a record");
+    device.script(|s| {
+        for _ in 0..16 {
+            s.adds.push_back(Reply::Now(Err(TransportError::Internal)));
+        }
+    });
+    let (mut roster, mut now) = left_unknown(&device, &a).await;
+    let asked = asserted(&device, &a);
+    now += 1;
+    roster.add(AddAct::ListOpened, now);
+    for _ in 0..4 {
+        now += 1;
+        roster.turn(now).await;
+    }
+    assert!(
+        device.log.count(|s| *s == Step::Listed) > 1,
+        "a second list read"
+    );
+    assert_eq!(asserted(&device, &a), asked, "the old one not asserted");
+    assert!(roster.held().any(|e| e == &a), "the old one held");
 }

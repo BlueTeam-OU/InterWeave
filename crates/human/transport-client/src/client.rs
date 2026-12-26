@@ -595,7 +595,7 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     state: SessionState,
     /// Where a degrade came from, if it was `Refused`: a recovered store
     /// returns there rather than re-opening on a timer.
-    refused_before_degrade: Option<SessionProblem>,
+    refused_before_degrade: Option<(SessionProblem, Option<TransportError>)>,
     reopen_attempt: u32,
     /// A [`Self::reopen`] asked while an attempt was on its way, which
     /// had nothing to leave yet: that attempt's refusal re-opens once
@@ -605,11 +605,12 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// in, so it is owed to that attempt alone
     /// (`a_reopen_owed_to_an_open_re_opens_once`).
     reopen_owed: bool,
-    /// What the open or the assertion that put the session back on the
-    /// re-open timer was answered: kept while the session is
-    /// `Reconnecting` from it, cleared by the next change of state
-    /// ([`TransportClient::retrying_for_room`]).
-    retry_cause: Option<TransportError>,
+    /// What the open or the assertion whose failure put the session in
+    /// its state was answered: kept while the session is `Reconnecting`
+    /// on the re-open timer or `Refused` from it, cleared by the next
+    /// change of state ([`TransportClient::retrying_for_room`],
+    /// [`TransportClient::refused_endpoint_unknown`]).
+    cause: Option<TransportError>,
     recheck_attempt: u32,
     next_recheck_at: u64,
     connectivity: Connectivity,
@@ -766,7 +767,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             refused_before_degrade: None,
             reopen_attempt: 0,
             reopen_owed: false,
-            retry_cause: None,
+            cause: None,
             recheck_attempt: 0,
             next_recheck_at: now,
             connectivity: Connectivity::Unknown,
@@ -838,10 +839,24 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// cause (`retrying_for_room_names_an_overloaded_retry_alone`).
     #[must_use]
     pub fn retrying_for_room(&self) -> bool {
-        // The cause is set only beside a `Reconnecting` its failure made,
-        // and every change of state clears it (`set_state`), so it speaks
-        // for the state it was set with alone.
-        self.retry_cause == Some(TransportError::Overloaded)
+        // The cause is set only beside a state its failure made, which
+        // for `Overloaded` is `Reconnecting`, and every change of state
+        // clears it (`set_state`), so it speaks for the state it was set
+        // with alone.
+        self.cause == Some(TransportError::Overloaded)
+    }
+
+    /// Whether the session stands `Refused` because the daemon answered
+    /// its advertise assertion or its lease `EndpointUnknown`: no entry
+    /// of the daemon holds the identity's id, which a later endpoint list
+    /// naming the id enabled says is no longer so (ADR-0061 decision 5,
+    /// A 2026-12-26). False for every other refusal, the other answers
+    /// read `NotAvailableToThisClient` included, and in any other state
+    /// (`refused_endpoint_unknown_names_that_refusal_alone`).
+    #[must_use]
+    pub fn refused_endpoint_unknown(&self) -> bool {
+        matches!(self.state, SessionState::Refused { .. })
+            && self.cause == Some(TransportError::EndpointUnknown)
     }
 
     /// How many of this identity's pending rows may have reached their
@@ -2009,7 +2024,11 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 self.recheck_attempt = 0;
                 self.reopen_attempt = 0;
                 match self.refused_before_degrade.take() {
-                    Some(problem) => self.set_state(SessionState::Refused { problem }),
+                    Some((problem, cause)) => {
+                        self.set_state(SessionState::Refused { problem });
+                        // After the state: setting one clears the cause.
+                        self.cause = cause;
+                    }
                     None => self.set_state(SessionState::Reconnecting {
                         attempt: 0,
                         next_at: now,
@@ -2141,6 +2160,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             }
             OpenFailure::Refused(problem) => {
                 self.set_state(SessionState::Refused { problem });
+                // After the state: setting one clears the cause.
+                self.cause = Some(error);
             }
             OpenFailure::Retry => {
                 self.reopen_attempt = self.reopen_attempt.saturating_add(1);
@@ -2150,7 +2171,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                     next_at: now + REOPEN.delay(attempt, 1),
                 });
                 // After the state: setting one clears the cause.
-                self.retry_cause = Some(error);
+                self.cause = Some(error);
             }
         }
     }
@@ -2926,7 +2947,9 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     async fn enter_degraded(&mut self, now: u64) {
         match &self.state {
             SessionState::Closed | SessionState::StorageDegraded => return,
-            SessionState::Refused { problem } => self.refused_before_degrade = Some(*problem),
+            SessionState::Refused { problem } => {
+                self.refused_before_degrade = Some((*problem, self.cause));
+            }
             SessionState::Ready { .. } | SessionState::Reconnecting { .. } => {}
         }
         // What the close hands back is committed as any inbound: a store
@@ -2941,7 +2964,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     fn set_state(&mut self, state: SessionState) {
         self.reopen_owed = false;
         if self.state != state {
-            self.retry_cause = None;
+            self.cause = None;
             self.state = state.clone();
             self.queue.push(ClientEvent::Session(state));
         }
