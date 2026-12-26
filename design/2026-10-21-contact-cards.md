@@ -3542,12 +3542,15 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     Turn on runs are blocked, not passed, until a hook can hold Turn on's
     answer, and, for the run at the snackbar's 2 minutes, the endpoint
     list read back too; no build has either (rust-ui-dev's to add). The
-    hook holds Turn on's answer in the client, after the device's
-    answer arrives and before the call keeps it (`admin_call.rs` keeps
-    an answer the moment it arrives, and at the add's wait an answer
-    kept is the call's answer): a daemon restart then cannot drop the
-    answer, and an answer still held at the add's wait is lost, as
-    these runs and item 1's rows on a held Turn on need. The
+    hook holds Turn on's answer in the client, after the answer
+    arrives from the device and before the call keeps the answer in
+    the call's answer cell. The hook holds the answer before the answer
+    is in that cell because `admin_call.rs` keeps an answer in the cell
+    the moment the answer arrives, and at the add's wait an answer that was kept is
+    the call's answer. So two things are true, as these runs and
+    item 1's rows on a held Turn on need: a daemon restart cannot drop
+    the held answer, and an answer still held at the add's wait is
+    lost. The
     runs with Make default's answer made `Internal` (three runs: the
     list read back shows the new default, does not show it, or is held
     as well) are
