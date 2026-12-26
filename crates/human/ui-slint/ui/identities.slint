@@ -444,6 +444,18 @@ component IdTextButton inherits FocusScope {
     changed focus-seq => {
         if (root.focus-wanted) { root.focus(); }
     }
+    // A request pending as it is made (the switcher's `pending`, as on
+    // its rows): a button the pass makes sees no change of `focus-seq`,
+    // so it takes the request in `init`, and reports it here, since
+    // `changed has-focus` reads its first value as no change
+    // (`a_try_again_held_again_below_another_keeps_focus_on_its_identity`).
+    in property <bool> focus-pending;
+    init => {
+        if (root.focus-pending) {
+            root.focus();
+            if (root.has-focus) { root.focused(root.focus-key); }
+        }
+    }
     // The last stop of a dialog whose Tab goes round: Tab here is
     // `tab-out`, not the window's next stop.
     in property <bool> last-stop;
@@ -953,8 +965,9 @@ export component IdentitySwitcher inherits Rectangle {
         root.seq += 1;
     }
     // A stop the window asks for from outside -- "row:<n>", the row that
-    // takes the place of one that left (identities F22), or the row its
-    // identity is drawn on now when rows moved (identities section 7) --
+    // takes the place of one that left (identities F22), or the row, or
+    // "try-again:<n>" the Try again, its identity is drawn on now when
+    // rows moved (identities section 7) --
     // by a new `asked-seq`. A row made by the same pass takes it as it is
     // made (its `focus-pending`), while the window's `focus-moves` is as it
     // was when asked, as the window's own `pending(key)`.
@@ -1117,6 +1130,9 @@ export component IdentitySwitcher inherits Rectangle {
                                 focus-key: "identity-try-again:" + i;
                                 enabled-action: item.try-enabled;
                                 progress: item.try-progress;
+                                focus-seq: root.seq;
+                                focus-wanted: root.want == "try-again:" + i;
+                                focus-pending: root.pending("try-again:" + i);
                                 pressed => { root.try-again(i); }
                                 focused(k) => { sheet-flick.ring-room(self.absolute-position.y, self.height); root.focused(k); }
                                 keyboard-mode(on) => { root.keyboard-mode(on); }
