@@ -101,6 +101,22 @@ fn assert_unnamed(tree: &[Element], names: &[&str], what: &str, log: &dyn Fn() -
     );
 }
 
+/// Whether an element says an identity is not hidden, in either of the
+/// line's two wordings (`IdentityNotHidden` names the identity,
+/// `IdentityNotHiddenOne` does not), in its name or its description.
+fn says_not_hidden(e: &Element) -> bool {
+    [UiText::IdentityNotHidden, UiText::IdentityNotHiddenOne]
+        .into_iter()
+        .any(|key| {
+            let (before, after) = text(key)
+                .split_once("{identity}")
+                .unwrap_or((text(key), ""));
+            [&e.name, &e.description]
+                .into_iter()
+                .any(|s| s.contains(before) && s.ends_with(after))
+        })
+}
+
 /// App options until its one entry names Your card, which it does with
 /// one identity held and Your identities with two (cards §4; ui-slint's
 /// `the_menu_reads_your_identities_with_two_and_your_card_with_one`).
@@ -111,6 +127,11 @@ fn assert_unnamed(tree: &[Element], names: &[&str], what: &str, log: &dyn Fn() -
 /// before the press: a list that ends the hold between the read and the
 /// press opens Your card on a round counted as Your identities, which
 /// goes back to Chats, and the next round reads Your card.
+///
+/// Every tree a round reads is held to [`says_not_hidden`]: from the
+/// take-out until the list that ends the hold, no identity's row reads
+/// `IdentityNotHidden` (identities acceptance 13). A state shown between
+/// two reads is not seen, so a pass shows only that no read found it.
 async fn until_one_held(window: &Window<'_>, log: &dyn Fn() -> String) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     let entry = |e: &Element| {
@@ -125,7 +146,18 @@ async fn until_one_held(window: &Window<'_>, log: &dyn Fn() -> String) {
         window.activate(&found, "click").await;
         // The press closes the menu; what it opened, if it is still
         // open, is left by to_chats.
-        while window.read().await.iter().any(entry) {
+        loop {
+            let tree = window.read().await;
+            if let Some(said) = tree.iter().find(|e| says_not_hidden(e)) {
+                panic!(
+                    "a row read IdentityNotHidden before the list: {:?}\n{}",
+                    said.name,
+                    log()
+                );
+            }
+            if !tree.iter().any(entry) {
+                break;
+            }
             assert!(
                 tokio::time::Instant::now() < deadline,
                 "App options' menu never closed\n{}",

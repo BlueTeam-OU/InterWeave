@@ -3,8 +3,9 @@
 //! Design 2026-10-16-android-look.md section 7's right-to-left item and
 //! section 11 item 27's parts "Panes", "A card page's body", "Machine
 //! strings", "Typed and received text", "Row titles and author lines" and
-//! "A reply line and an own card row", at a phone's 412 x 915 and a two-pane 1100 x 750, each case
-//! right to left and, as the control, left to right. Drawn by the desktop's
+//! "A reply line and an own card row", at a phone's 412 x 915 and a
+//! two-pane 1100 x 750, each case right to left and, as the control, left
+//! to right. Drawn by the desktop's
 //! software renderer, since where a Text's words stand inside its box is
 //! read from its ink: a Text's box is its column's whole width whichever
 //! way it is aligned (`share_sheet_start_edge.rs` reads the share sheet so).
@@ -112,8 +113,10 @@
 //! `a_no_strong_names_title_and_its_mark_stand_at_the_start_edge`; the
 //! title of a name with no strong character held at the left -- fails
 //! that test right to left at the marked title; the name led by an RLM
-//! -- fails it where it checks the mark at the name's right; the row drawn without its direction mark -- fails that test at
-//! the name's columns and `a_cut_hebrew_titles_ellipsis_stands_at_its_left`
+//! -- fails it where it checks the mark at the name's right; the row
+//! drawn without its direction mark -- fails
+//! `a_hebrew_names_title_and_its_mark_stand_at_the_right` at the name's
+//! columns and `a_cut_hebrew_titles_ellipsis_stands_at_its_left`
 //! (the ellipsis then at the right); the author line given
 //! `item.text-alignment` -- fails
 //! `a_channel_bubbles_author_line_stands_at_the_left` right to left; the
@@ -2170,10 +2173,11 @@ fn a_latin_names_title_and_its_mark_stand_at_the_left() {
 /// with no strong character held at the left (`TitleShows::Name(None)`
 /// as `FirstStrong::Ltr` in `title_strong`) fails it right to left at the
 /// marked title; the name led by an RLM in `row_title` fails it where it
-/// checks that the mark stands at the name's right. The title's side decided by the drawn title's first
-/// strong character does not: the drawn title isolates the mark's short
-/// `PeerId` as well as the name, so it holds no strong character outside
-/// an isolate and the side is the start edge's either way.
+/// checks that the mark stands at the name's right. The title's side
+/// decided by the drawn title's first strong character does not: the
+/// drawn title isolates the mark's short `PeerId` as well as the name, so
+/// it holds no strong character outside an isolate and the side is the
+/// start edge's either way.
 #[test]
 fn a_no_strong_names_title_and_its_mark_stand_at_the_start_edge() {
     mark_cases("2026", start, Side::Right);
@@ -2183,8 +2187,8 @@ fn a_no_strong_names_title_and_its_mark_stand_at_the_start_edge() {
 /// directions, the mark at the name's left. Mutations: the title's side
 /// decided by the drawn title's first strong character (`first_strong(
 /// &summary.drawn_title)`, whose name is isolated) fails it with the
-/// layout set left to right at the marked title; the row drawn with no direction mark fails it at the mark's
-/// side.
+/// layout set left to right at the marked title; the row drawn with no
+/// direction mark fails it at the mark's side.
 #[test]
 #[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
 fn a_hebrew_names_title_and_its_mark_stand_at_the_right() {
