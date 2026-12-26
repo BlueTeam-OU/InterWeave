@@ -56,11 +56,14 @@
 //!   the left, and a `PeerId` pasted into the empty address field at the
 //!   left.
 //! - Row titles and author lines: a Chats row titled with a short
-//!   `PeerId`, with a short `PeerId` and a route, a channel's row and a
-//!   row titled with a Latin contact name have their title at the left in
-//!   both directions; a Latin name with its mark too, the mark at the
-//!   name's right, and a Hebrew name, alone or with its mark, at the
-//!   right, the mark at the name's left; the side the same before and
+//!   `PeerId`, a channel's row and a row titled with a Latin contact name
+//!   have their title at the left in both directions; a row titled with a
+//!   short `PeerId` and a route, always cut, has its ellipsis at its
+//!   right in both directions; a Latin name with its mark at the left
+//!   too, the mark at the name's right; a Hebrew name, alone or with its
+//!   mark, at the right, the mark at the name's left; a name with no
+//!   strong character, alone or with its mark, at the start edge, the
+//!   mark at the name's right; each name's side the same before and
 //!   after the mark appears. A cut title's ellipsis stands at the end of
 //!   its direction. A channel bubble's author line stands at the left of
 //!   the bubble's text area, under a wider body. The direction mark a row
@@ -104,8 +107,12 @@
 //! to left at "Ada", the short `PeerId` and "#x", and
 //! `a_latin_names_title_and_its_mark_stand_at_the_left`; the title's side
 //! taken from `first_strong(&summary.drawn_title)` -- fails
-//! `a_hebrew_names_title_and_its_mark_stand_at_the_right` at "with its
-//! mark"; the row drawn without its direction mark -- fails that test at
+//! `a_hebrew_names_title_and_its_mark_stand_at_the_right` left to right
+//! at "with its mark", and not
+//! `a_no_strong_names_title_and_its_mark_stand_at_the_start_edge`; the
+//! title of a name with no strong character held at the left -- fails
+//! that test right to left at the marked title; the name led by an RLM
+//! -- fails it where it checks the mark at the name's right; the row drawn without its direction mark -- fails that test at
 //! the name's columns and `a_cut_hebrew_titles_ellipsis_stands_at_its_left`
 //! (the ellipsis then at the right); the author line given
 //! `item.text-alignment` -- fails
@@ -1979,9 +1986,11 @@ fn machine_titles_case(size: (u32, u32), rtl: bool) -> Vec<(String, Side)> {
         .collect()
 }
 
-/// Item 27: a row titled with a short `PeerId`, with a short `PeerId` and a
-/// route, a channel's row and a row titled with a Latin contact name have
-/// their title at the left, in both directions. Mutation: the row title
+/// Item 27: a row titled with a short `PeerId`, a channel's row and a row
+/// titled with a Latin contact name have their title at the left, in both
+/// directions; a row titled with a short `PeerId` and a route, which is
+/// always cut, has its ellipsis at its right, the end of a left-to-right
+/// title. Mutation: the row title
 /// aligned by the window's start edge (`root.rtl ? right : left`) fails it
 /// right to left at "Ada" and at the short `PeerId`.
 #[test]
@@ -2160,8 +2169,8 @@ fn a_latin_names_title_and_its_mark_stand_at_the_left() {
 /// side before and after the mark appears. Mutations: the title of a name
 /// with no strong character held at the left (`TitleShows::Name(None)`
 /// as `FirstStrong::Ltr` in `title_strong`) fails it right to left at the
-/// marked title; the name led by an RLM in `row_title` fails it at the
-/// mark's side. The title's side decided by the drawn title's first
+/// marked title; the name led by an RLM in `row_title` fails it where it
+/// checks that the mark stands at the name's right. The title's side decided by the drawn title's first
 /// strong character does not: the drawn title isolates the mark's short
 /// `PeerId` as well as the name, so it holds no strong character outside
 /// an isolate and the side is the start edge's either way.
@@ -2173,8 +2182,8 @@ fn a_no_strong_names_title_and_its_mark_stand_at_the_start_edge() {
 /// Item 27: a Hebrew name, alone and with its mark, at the right in both
 /// directions, the mark at the name's left. Mutations: the title's side
 /// decided by the drawn title's first strong character (`first_strong(
-/// &summary.drawn_title)`, whose name is isolated) fails it at the marked
-/// title; the row drawn with no direction mark fails it at the mark's
+/// &summary.drawn_title)`, whose name is isolated) fails it with the
+/// layout set left to right at the marked title; the row drawn with no direction mark fails it at the mark's
 /// side.
 #[test]
 #[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
