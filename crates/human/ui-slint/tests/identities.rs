@@ -2557,7 +2557,7 @@ fn a_leaving_and_a_change_end_in_one_render_each_move_their_focus() {
     assert_eq!(focus_id(&view), "own-options", "on the button");
 }
 
-/// Cards §5.2, "When its identity leaves while it runs", rendered: b's
+/// Cards §5.2 as d6e3be5ce writes it, "When its identity leaves while it runs", rendered: b's
 /// Make default runs, its page closed, focus on b's row of Your
 /// identities; b leaves by the rule and focus goes to the next row
 /// (F22); then the change ends done. No snackbar is drawn, nothing is

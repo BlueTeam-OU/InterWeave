@@ -92,7 +92,7 @@ impl RunningChange {
         }
     }
 
-    /// The identity the change acts on (cards §5.2, "When its identity
+    /// The identity the change acts on (cards §5.2 as d6e3be5ce writes it, "When its identity
     /// leaves while it runs"): the page's, but for a default's Undo, the
     /// identity it makes the default again; `None` for an Undo back to a
     /// route that is no identity, which no list can stop holding.
@@ -1533,7 +1533,7 @@ mod tests {
         }
     }
 
-    /// Cards §5.2, "When its identity leaves while it runs": whether the
+    /// Cards §5.2 as d6e3be5ce writes it, "When its identity leaves while it runs": whether the
     /// change's identity is held is read once, at its end. Not held then,
     /// whichever end it reaches, Make default and Turn on alike, the end
     /// shows no snackbar, offers no Undo and asks no focus: F22's `Row`,

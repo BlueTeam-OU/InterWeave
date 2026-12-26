@@ -1334,11 +1334,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         // (`a_list_naming_the_id_enabled_acquires_an_identity_endpoint_unknown_left_again`,
         // `a_second_endpoint_unknown_asserts_nothing_more_until_another_list`).
         // Named disabled it is read as turned off, from the facts above;
-        // a list that lacks the id is the un-hold's below. Never the old
+        // a list that lacks the id is the un-hold's below. Not the old
         // identity of a replaces record, shown from its rows until the
-        // record ends, nor one a replacement running names; a record that
-        // cannot be read re-acquires nothing, as it may name the id
-        // (`a_list_reacquires_no_old_identity_a_replaces_record_names`).
+        // record ends (`a_list_reacquires_no_old_identity_a_replaces_record_names`).
+        // Nor one a replacement running names, nor any identity while the
+        // record cannot be read, as it may name the id: those two
+        // conditions have no test of their own, as the un-hold's below.
         let on = |id: &EndpointId| views.iter().any(|v| &v.endpoint == id && v.enabled);
         for held in &mut self.held {
             if on(&held.endpoint)

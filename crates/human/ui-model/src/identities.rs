@@ -573,7 +573,7 @@ pub enum IdentityFocus {
     OverflowButton,
     /// A change of an identity ended (done, refused or unknown) on
     /// [`Identities::changed_page`]; asked at every end whose identity is
-    /// still held (cards §5.2, "When its identity leaves while it runs"),
+    /// still held (cards §5.2 as d6e3be5ce writes it, "When its identity leaves while it runs"),
     /// the view deciding from where focus is (cards §5.2, "While a change runs";
     /// `identity_default::tests::a_change_ending_under_a_held_undo_asks_focus_from_it`).
     /// On the changed page's overflow button, or in its open menu, the
@@ -2066,7 +2066,7 @@ impl Identities {
     /// asks [`IdentityFocus::ChangeEnded`], from which the view moves
     /// focus (F31's title; the new Undo, the button or the title; the
     /// open menu closed), except an end whose identity is no longer held,
-    /// which shows and asks nothing (cards §5.2, "When its identity
+    /// which shows and asks nothing (cards §5.2 as d6e3be5ce writes it, "When its identity
     /// leaves while it runs"). An end of no change of the default
     /// running for `to` does nothing.
     pub fn default_ended(&mut self, to: &IdentityKey, ending: DefaultEnding) {
@@ -2086,7 +2086,7 @@ impl Identities {
     /// (the button or its open menu, a held Undo;
     /// `an_identity_that_is_off_is_listed_as_off_and_cannot_send`), except
     /// an end whose identity is no longer held, which shows and asks
-    /// nothing (cards §5.2, "When its identity leaves while it runs").
+    /// nothing (cards §5.2 as d6e3be5ce writes it, "When its identity leaves while it runs").
     /// An end of no such change running for `key` does nothing.
     pub fn enabled_ended(&mut self, key: &IdentityKey, on: bool, ending: DefaultEnding) {
         let Some(change) = self

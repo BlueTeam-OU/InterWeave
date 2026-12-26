@@ -1632,10 +1632,17 @@ fn a_write_refused_at_the_bound_settles_once_and_is_made_once_more() {
         at_the_bound();
         tx.send(()).ok();
     });
-    if rx.recv_timeout(Duration::from_secs(120)).is_err() {
-        assert!(worker.is_finished(), "each Create ends");
+    match rx.recv_timeout(Duration::from_secs(120)) {
+        Ok(()) => worker.join().expect("each Create ends without a panic"),
+        // The worker panicked, its sender dropped as it unwound: joined,
+        // its own panic fails the test in its own words.
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::panic::resume_unwind(
+            worker
+                .join()
+                .expect_err("a worker that sent nothing panicked"),
+        ),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!("each Create ends"),
     }
-    worker.join().expect("each Create ends without a panic");
 }
 
 fn at_the_bound() {
