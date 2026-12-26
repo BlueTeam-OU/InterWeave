@@ -1131,10 +1131,21 @@ next list that answers with both records read does each, so nothing
 waits on more than the store being readable again.
 
 It is not "a list that failed": what such a list says of the
-endpoints, the default and the enabled states is taken, an identity
-it names on after naming it off is opened again, and one un-held this
-run whose id it holds is held again, none of these reading either
-record.
+endpoints, the default and the enabled states is taken and an identity
+it names on after naming it off is opened again, neither of these
+reading either record. One un-held this run whose id the list holds is
+held again by a hold that reads the pending-add record and not the
+replaces record: an id the pending-add record names is not held, so
+while that record cannot be read the hold is refused and, where the
+client's bounded queue of such holds takes it, tried again at each
+later poll, and with nothing else refusing it the identity is held at
+the first poll after the record reads again. An unreadable replaces
+record does not delay it.
+
+The sentence on the hold was corrected before this amendment landed,
+on a review finding of the pull request that carries it (#978, F1): as
+first written it said the hold read neither record, and the client as
+built reads the pending-add record in it.
 
 A reader who followed the texts above and met an unreadable record had
 no sentence to follow; the one the exceptions already implied is the
