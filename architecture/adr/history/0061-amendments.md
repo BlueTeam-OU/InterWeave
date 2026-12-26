@@ -1138,10 +1138,15 @@ record.
 
 A reader who followed the texts above and met an unreadable record had
 no sentence to follow; the one the exceptions already implied is the
-one written, a refinement and no change of the decision. No test of
-the client pins the acquisition's half on its own yet: rust-ui-dev
-carries it by name with the running Replace's exclusion, queued after
-#976. Not decided here: how long a store may stay unreadable, and what
+one written, a refinement and no change of the decision. The
+acquisition's half is pinned by a test of the client that lands with
+this record
+(`a_list_read_while_a_record_cannot_be_read_acquires_nothing_until_one_with_both_read`,
+`cleaning.rs`): with an unreadable row in either record a list asserts
+and leases nothing, and the next list read with both does. The running
+Replace's exclusion of the amendment above still has no test of its
+own, for the act's new identity; rust-ui-dev carries it by name. Not
+decided here: how long a store may stay unreadable, and what
 the client says of it, which are the store's own states (ADR-0060).
 
 Propagation: decision 7, one clause; decision 5, one clause; this
