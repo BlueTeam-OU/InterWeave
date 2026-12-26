@@ -1438,6 +1438,46 @@ async fn a_degrade_returns_to_refused_and_never_leaves_closed() {
     assert_eq!(closed.session_state(), &SessionState::Closed);
 }
 
+/// A degrade from a refusal the daemon answered `EndpointUnknown` returns
+/// to it still reading as that refusal, so a later endpoint list naming
+/// the id enabled acquires the identity again (ADR-0061 decision 5, A
+/// 2026-12-26): the node configures no `stranger` endpoint. Mutation:
+/// the cause not kept across the degrade -- it reads false at the
+/// recovery.
+#[tokio::test]
+async fn a_degrade_from_endpoint_unknown_returns_to_that_refusal() {
+    let (_a, b) = FakeNetwork::pair(node_config(), node_config());
+    let dir = common::private_tempdir();
+    let stranger = interweave_test_support::endpoint_keys::endpoint_id("stranger");
+    let mut refused = client(&b, stranger, store_with_room_for_one(dir.path()));
+    refused.tick(0).await;
+    assert!(
+        refused.refused_endpoint_unknown(),
+        "{:?}",
+        refused.session_state()
+    );
+    let kept = refused
+        .send(Destination::Broadcast(room()), &body("one"), 1)
+        .await
+        .expect("the first fits");
+    refused.tick(1).await;
+    assert_eq!(
+        refused
+            .send(Destination::Broadcast(room()), &body("two"), 1)
+            .await,
+        Err(SendError::StorageUnavailable)
+    );
+    assert_eq!(refused.session_state(), &SessionState::StorageDegraded);
+    assert!(!refused.refused_endpoint_unknown(), "degraded");
+    refused.cancel(kept).expect("frees its pages");
+    refused.recheck(2);
+    assert!(
+        refused.refused_endpoint_unknown(),
+        "{:?}",
+        refused.session_state()
+    );
+}
+
 /// A re-open asked while the store is degraded from `Refused` -- an
 /// identity turned on while its store was full -- is not lost: the
 /// recovery re-opens and leases, where without the ask it returns to

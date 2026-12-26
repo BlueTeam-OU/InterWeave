@@ -9779,55 +9779,44 @@ export component AppWindow inherits Window {
                         // and where it came from, its conversations.
                         if root.cards-page == CardsPage.contact: VerticalLayout {
                             spacing: 12px;
-                            // The photo at the start edge and its lines beside
-                            // it. The photo is no stop and is read by nothing,
-                            // so it is declared on the side it stands, before
-                            // the lines left to right and after them right to
-                            // left (a Slint layout does not mirror); the lines
-                            // and their Remove photo are declared once.
-                            HorizontalLayout {
-                                spacing: 16px;
-                                if !root.rtl: PhotoCircle {
-                                    size: 96px;
-                                    has-photo: root.contact-photo-shown;
-                                    photo: root.contact-photo;
-                                    letters: root.contact-letters;
-                                    hue: root.contact-hue;
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    spacing: 8px;
-                                    horizontal-stretch: 1;
-                                    if root.contact-photo-source != "": Text {
-                                        horizontal-alignment: root.start-text;
-                                        text: root.contact-photo-source;
-                                        wrap: word-wrap;
-                                        min-height: self.preferred-height;
-                                        min-width: 0px;
-                                        font-size: Type.body-medium;
-                                        color: Palette.on-surface-variant;
-                                        accessible-role: text;
-                                        accessible-label: Drawn.spoken(self.text);
-                                    }
-                                    if root.contact-has-photo: HorizontalLayout {
-                                        alignment: root.start-row;
-                                        ActionButton {
-                                            text: root.remove-photo-label;
-                                            target: 48px;
-                                            focus-key: "contact-remove-photo";
-                                            focus-seq: root.focus-seq;
-                                            focus-wanted: root.focus-target == "contact-remove-photo";
-                                            pressed => { root.contact-remove-photo(); }
-                                            focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
-                                        }
+                            // The photo at the start edge, and under it where it
+                            // came from, then Remove photo (cards section 6.3),
+                            // in both directions. The photo is no stop and is
+                            // read by nothing.
+                            VerticalLayout {
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    alignment: root.start-row;
+                                    PhotoCircle {
+                                        size: 96px;
+                                        has-photo: root.contact-photo-shown;
+                                        photo: root.contact-photo;
+                                        letters: root.contact-letters;
+                                        hue: root.contact-hue;
                                     }
                                 }
-                                if root.rtl: PhotoCircle {
-                                    size: 96px;
-                                    has-photo: root.contact-photo-shown;
-                                    photo: root.contact-photo;
-                                    letters: root.contact-letters;
-                                    hue: root.contact-hue;
+                                if root.contact-photo-source != "": Text {
+                                    horizontal-alignment: root.start-text;
+                                    text: root.contact-photo-source;
+                                    wrap: word-wrap;
+                                    min-height: self.preferred-height;
+                                    min-width: 0px;
+                                    font-size: Type.body-medium;
+                                    color: Palette.on-surface-variant;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
+                                }
+                                if root.contact-has-photo: HorizontalLayout {
+                                    alignment: root.start-row;
+                                    ActionButton {
+                                        text: root.remove-photo-label;
+                                        target: 48px;
+                                        focus-key: "contact-remove-photo";
+                                        focus-seq: root.focus-seq;
+                                        focus-wanted: root.focus-target == "contact-remove-photo";
+                                        pressed => { root.contact-remove-photo(); }
+                                        focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                                    }
                                 }
                             }
                             NameField {
@@ -13655,6 +13644,7 @@ export component AppWindow inherits Window {
             anchor-y: root.safe-area-insets.top + chats-bar.controls-bottom;
             asked: root.id-switcher-focus;
             asked-seq: root.id-switcher-focus-seq;
+            focus-moves: root.focus-moves;
             closed => { root.id-switcher-closed(); }
             chosen(i) => { root.id-row-chosen(i); }
             try-again(i) => { root.id-try-again(i); }

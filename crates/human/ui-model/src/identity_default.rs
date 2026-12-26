@@ -92,6 +92,20 @@ impl RunningChange {
         }
     }
 
+    /// The identity the change acts on (cards §5.2 as d6e3be5ce writes it, "When its identity
+    /// leaves while it runs"): the page's, but for a default's Undo, the
+    /// identity it makes the default again; `None` for an Undo back to a
+    /// route that is no identity, which no list can stop holding.
+    pub(crate) const fn identity(&self) -> Option<&IdentityKey> {
+        match &self.kind {
+            ChangeKind::Undo { previous } => match previous.name {
+                Some(_) => Some(&previous.key),
+                None => None,
+            },
+            _ => Some(&self.page),
+        }
+    }
+
     /// Whether a Turn off or a Turn on turns the page's identity on
     /// (`Some(true)`) or off (`Some(false)`); `None` for a change of the
     /// default.
@@ -1516,6 +1530,153 @@ mod tests {
                 );
                 assert!(m.change_undo().is_some(), "{how}: with its Undo");
             }
+        }
+    }
+
+    /// Cards §5.2 as d6e3be5ce writes it, "When its identity leaves while it runs": whether the
+    /// change's identity is held is read once, at its end. Not held then,
+    /// whichever end it reaches, Make default and Turn on alike, the end
+    /// shows no snackbar, offers no Undo and asks no focus: F22's `Row`,
+    /// asked by the leaving, stays the request. Also in the root's
+    /// one-turn order, the end told before the leaving. A held Undo of an
+    /// earlier snackbar is enabled again. Control: the identity held
+    /// again before the end -- `ConfirmDefaultSet` naming it, with its
+    /// Undo. Mutation: the check in `change_ended` removed -- the end
+    /// shows `ConfirmDefaultSet` naming b, the identity no longer held,
+    /// and `ChangeEnded` replaces `Row`.
+    #[test]
+    fn a_change_whose_identity_left_while_it_ran_ends_with_nothing_shown() {
+        let abc = ["a", "b", "c"];
+        let endings = [
+            DefaultEnding::Done,
+            DefaultEnding::Refused,
+            DefaultEnding::Unknown,
+        ];
+        let left_then = |m: &mut Identities, how: &str| {
+            assert_eq!(focus(m), Some(IdentityFocus::Row), "{how}: F22's");
+            assert!(m.identities_open() && m.identity_page().is_none(), "{how}");
+            assert_eq!(m.focus_row(), Some(&key("c")), "{how}");
+        };
+        for ending in endings {
+            let how = format!("Make default, {ending:?}");
+            let mut m = model(&abc, Some("a"));
+            open_page(&mut m, "b");
+            assert_eq!(
+                m.act(IdentityIntent::MakeDefault(key("b")), false),
+                FrontOutcome::SettingDefault(key("b"))
+            );
+            m.held_changed(without(&abc, Some("a"), "b")).unwrap();
+            m.left(&key("b"));
+            left_then(&mut m, &how);
+            m.default_ended(&key("b"), ending);
+            assert_eq!(said(&m), None, "{how}: no snackbar");
+            assert_eq!(m.change_undo(), None, "{how}: no Undo");
+            assert_eq!(focus(&m), Some(IdentityFocus::Row), "{how}: not moved");
+
+            let how = format!("Turn on, {ending:?}");
+            let mut m = model(&abc, Some("a"));
+            m.profile_told(facts(&abc, &["b"], Some("a"))).unwrap();
+            open_page(&mut m, "b");
+            assert_eq!(
+                m.act(IdentityIntent::TurnOn(key("b")), false),
+                FrontOutcome::SettingEnabled {
+                    key: key("b"),
+                    on: true
+                }
+            );
+            m.held_changed(without(&abc, Some("a"), "b")).unwrap();
+            m.left(&key("b"));
+            left_then(&mut m, &how);
+            m.enabled_ended(&key("b"), true, ending);
+            assert_eq!(said(&m), None, "{how}: no snackbar");
+            assert_eq!(focus(&m), Some(IdentityFocus::Row), "{how}: not moved");
+        }
+
+        // The root's one-turn order: the held list, the end, the facts,
+        // then the leaving.
+        let mut m = model(&abc, Some("a"));
+        open_page(&mut m, "b");
+        m.act(IdentityIntent::MakeDefault(key("b")), false);
+        m.held_changed(without(&abc, None, "b")).unwrap();
+        m.default_ended(&key("b"), DefaultEnding::Done);
+        assert_eq!(said(&m), None, "one turn: no snackbar");
+        let _ = m.profile_told(facts(&["a", "c"], &[], Some("b")));
+        m.left(&key("b"));
+        assert_eq!(said(&m), None);
+        assert_eq!(focus(&m), Some(IdentityFocus::Row));
+
+        // A held Undo: c's Make default ended on the list with its Undo,
+        // then Make default of b, which leaves while it runs.
+        let mut m = model(&abc, Some("a"));
+        make_default_ended_on_the_list(&mut m, &abc, "c");
+        let undo = m.change_snackbar().map(|(id, _)| id);
+        open_page(&mut m, "b");
+        m.act(IdentityIntent::MakeDefault(key("b")), false);
+        assert_eq!(
+            m.change_undo().map(|u| u.enabled),
+            Some(false),
+            "control: held while it runs"
+        );
+        m.held_changed(without(&abc, Some("c"), "b")).unwrap();
+        m.left(&key("b"));
+        m.default_ended(&key("b"), DefaultEnding::Done);
+        assert_eq!(m.change_snackbar().map(|(id, _)| id), undo, "c's stays");
+        assert_eq!(
+            m.change_undo(),
+            Some(SnackbarUndo {
+                text: UiText::Undo,
+                enabled: true
+            }),
+            "named Undo again"
+        );
+
+        // Control: b held again before the end.
+        let mut m = model(&abc, Some("a"));
+        open_page(&mut m, "b");
+        m.act(IdentityIntent::MakeDefault(key("b")), false);
+        m.held_changed(without(&abc, Some("a"), "b")).unwrap();
+        m.left(&key("b"));
+        m.held_changed(holding(&abc, Some("b"))).unwrap();
+        m.default_ended(&key("b"), DefaultEnding::Done);
+        assert_eq!(
+            said(&m),
+            Some((UiText::ConfirmDefaultSet, Some(name("b")))),
+            "control: held at the end"
+        );
+        assert!(m.change_undo().is_some(), "control: with its Undo");
+        assert!(matches!(focus(&m), Some(IdentityFocus::ChangeEnded { .. })));
+    }
+
+    /// Cards §5.2: a default's Undo acts on the identity it makes the
+    /// default again, not on the page it was chosen on. b made the
+    /// default from c, then its Undo pressed, which asks c back; while
+    /// it runs one identity leaves, and the Undo ends refused. b gone, c
+    /// held: `IdentityChangeFailedDefault` names c. c gone: the end shows
+    /// nothing, and the leaving's own snackbar (c in front) stays. Mutation: `identity` answering the page for an Undo -- b
+    /// gone shows nothing.
+    #[test]
+    fn a_defaults_undo_is_judged_by_the_identity_it_gives_back() {
+        let abc = ["a", "b", "c"];
+        for (gone, shown) in [
+            (
+                "b",
+                Some((UiText::IdentityChangeFailedDefault, Some(name("c")))),
+            ),
+            ("c", None),
+        ] {
+            let mut m = model(&abc, Some("c"));
+            make_default_ended_on_the_list(&mut m, &abc, "b");
+            let id = m.change_snackbar().map(|(id, _)| id).unwrap();
+            assert_eq!(
+                m.act(IdentityIntent::UndoChange(id), false),
+                FrontOutcome::SettingDefault(key("c"))
+            );
+            m.held_changed(without(&abc, Some("b"), gone)).unwrap();
+            m.left(&key(gone));
+            let before = said(&m);
+            m.default_ended(&key("c"), DefaultEnding::Refused);
+            // Shown nothing: the leaving's own snackbar, if any, stays.
+            assert_eq!(said(&m), shown.or(before), "{gone} gone");
         }
     }
 }

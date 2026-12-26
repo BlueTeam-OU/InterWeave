@@ -747,6 +747,46 @@ impl IdentityViews {
         None
     }
 
+    /// Where focus on a row goes when its identity's row moved since the
+    /// last render (one held again above it, the held order changed):
+    /// to the row its identity is drawn on now, in Your identities, or in
+    /// the switcher, which takes it from within (so `None` is returned for
+    /// it). Focus on a row whose identity stays where it was, or left, or
+    /// anywhere else, is not this rule's.
+    fn row_moved_focus(
+        &self,
+        window: &AppWindow,
+        model: &UiModel,
+        drawn: &Drawn,
+    ) -> Option<String> {
+        if model.identities().add_form().is_some() {
+            return None;
+        }
+        let on = window.get_focus_id();
+        let moved = |place: Option<&str>, before: &[IdentityKey], now: &[IdentityKey]| {
+            let at = place?.parse::<usize>().ok()?;
+            let key = before.get(at)?;
+            let to = now.iter().position(|k| k == key)?;
+            (to != at).then_some(to)
+        };
+        if let Some(to) = moved(
+            on.strip_prefix("identities-row:"),
+            &drawn.list,
+            &self.list_keys.borrow(),
+        ) {
+            return Some(format!("identities-row:{to}"));
+        }
+        if let Some(to) = moved(
+            on.strip_prefix("identity-row:"),
+            &drawn.switcher,
+            &self.rows.borrow(),
+        ) {
+            window.set_id_switcher_focus(format!("row:{to}").into());
+            window.set_id_switcher_focus_seq(window.get_id_switcher_focus_seq().wrapping_add(1));
+        }
+        None
+    }
+
     /// Whether the card page shown is the one a replacement's focus
     /// request is about ([`interweave_human_ui_model::Identities::replace_focus_page`]):
     /// the page of the identity opened over Your identities, else the
@@ -1082,6 +1122,18 @@ impl IdentityViews {
                 page_focus = Some(target);
                 appears = made;
             }
+        }
+        // Rows are drawn in place by index, so a row held again above the
+        // focused one -- or any reorder -- would leave focus on the index,
+        // another identity's row, with nothing asked. Every render, with
+        // nothing else placing focus, it follows its identity; the
+        // leaving row above has already moved it, and finds its identity
+        // gone here (`a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity`).
+        if page_focus.is_none()
+            && let Some(target) = self.row_moved_focus(window, model, &before)
+        {
+            page_focus = Some(target);
+            appears = true;
         }
         (page_focus, appears) = self.went_to(window, model, (page_focus, appears), focus.is_some());
         let taken = focus.is_some() || page_focus.is_some() || switch.is_none();

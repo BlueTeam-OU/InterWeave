@@ -317,17 +317,14 @@ async fn a_second_change_while_one_runs_is_refused() {
 
 /// The change holds no identity's turn: while it is never answered, a
 /// message to the first identity is drained and committed unread. Run on
-/// a thread of its own and waited for with `recv_timeout`. Mutation: the
+/// a thread of its own and waited for up to a deadline (`common::on_own_runtime`). Mutation: the
 /// change polled until it ends inside the act -- it never returns.
 #[test]
 fn the_change_holds_no_identitys_turn() {
-    let (done, finished) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a runtime");
-        runtime.block_on(async {
+    common::on_own_runtime(
+        Duration::from_secs(60),
+        "the turns ran while the change was waited for",
+        || async {
             let device = Device::new(1);
             let a = device.added(0);
             device.script(|s| s.defaults.push_back(Reply::Holds));
@@ -346,12 +343,8 @@ fn the_change_holds_no_identitys_turn() {
                 default_ends(roster.take_change_told()).is_empty(),
                 "the change waits"
             );
-        });
-        let _ = done.send(());
-    });
-    finished
-        .recv_timeout(Duration::from_secs(60))
-        .expect("the turns ran while the change was waited for");
+        },
+    );
 }
 
 // An added identity un-held by a list read (ADR-0061 A 2026-12-24, its

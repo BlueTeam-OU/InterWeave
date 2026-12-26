@@ -740,6 +740,18 @@ component IdSwitcherRow inherits FocusScope {
     changed focus-seq => {
         if (root.focus-wanted) { root.focus(); }
     }
+    // A request for this row pending as it is made (the switcher's
+    // `pending`): a row the pass makes sees no change of `focus-seq`, so
+    // it takes the request in `init`, and reports it here, since
+    // `changed has-focus` reads its first value as no change
+    // (`a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity`).
+    in property <bool> focus-pending;
+    init => {
+        if (root.focus-pending) {
+            root.focus();
+            if (root.has-focus) { root.focused("identity-row:" + root.index); }
+        }
+    }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
     }
@@ -941,11 +953,24 @@ export component IdentitySwitcher inherits Rectangle {
         root.seq += 1;
     }
     // A stop the window asks for from outside -- "row:<n>", the row that
-    // takes the place of one that left (identities F22) -- by a new
-    // `asked-seq`.
+    // takes the place of one that left (identities F22), or the row its
+    // identity is drawn on now when rows moved (identities section 7) --
+    // by a new `asked-seq`. A row made by the same pass takes it as it is
+    // made (its `focus-pending`), while the window's `focus-moves` is as it
+    // was when asked, as the window's own `pending(key)`.
     in property <string> asked;
     in property <int> asked-seq;
-    changed asked-seq => { root.go(root.asked); }
+    in property <int> focus-moves;
+    property <string> pending-key;
+    property <int> pending-at: -1;
+    pure function pending(key: string) -> bool {
+        return root.pending-key == key && root.focus-moves == root.pending-at;
+    }
+    changed asked-seq => {
+        root.pending-key = root.asked;
+        root.pending-at = root.focus-moves;
+        root.go(root.asked);
+    }
     // The scrim: a press on it closes the switcher.
     PressArea {
         tapped => {
@@ -1072,6 +1097,7 @@ export component IdentitySwitcher inherits Rectangle {
                             rtl: root.rtl;
                             focus-seq: root.seq;
                             focus-wanted: root.want == "row:" + i;
+                            focus-pending: root.pending("row:" + i);
                             chosen(n) => { root.chosen(n); }
                             moved(n) => {
                                 if (n >= 0 && n < root.view.rows.length) { root.go("row:" + n); }

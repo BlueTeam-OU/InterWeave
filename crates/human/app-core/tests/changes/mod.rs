@@ -139,6 +139,14 @@ pub(crate) struct Script {
     pub(crate) trust_room: Option<usize>,
     /// The profile, whose key paths an add reads.
     pub(crate) paths: Option<ProfilePaths>,
+    /// Every advertise assertion asked, by endpoint, in order. Kept apart
+    /// from `steps`, which tests compare whole.
+    pub(crate) asserted: Vec<EndpointId>,
+    /// The ids no entry of the node holds, as the daemon answers them:
+    /// an assertion of one is answered `EndpointUnknown` before the fake
+    /// is asked. Emptied, the node configures the endpoint again, as one
+    /// added back by another client does.
+    pub(crate) unknown: BTreeSet<EndpointId>,
     /// Every join a session leasing an endpoint asked, in order. Kept
     /// apart from `steps`, which tests compare whole.
     pub(crate) joins: Vec<(EndpointId, ChannelId)>,
@@ -494,7 +502,17 @@ impl AdminPort for Port {
         endpoint: EndpointId,
         advertise: bool,
     ) -> impl Future<Output = Result<(), TransportError>> + Send {
-        self.inner.set_endpoint_advertise(endpoint, advertise)
+        let unknown = self.log.with(|s| {
+            s.asserted.push(endpoint.clone());
+            s.unknown.contains(&endpoint)
+        });
+        let inner = self.inner.set_endpoint_advertise(endpoint, advertise);
+        async move {
+            if unknown {
+                return Err(TransportError::EndpointUnknown);
+            }
+            inner.await
+        }
     }
     async fn seed_endpoint_trust(&self, endpoint: EndpointId) -> Result<TrustSeed, TransportError> {
         self.inner.seed_endpoint_trust(endpoint).await

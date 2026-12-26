@@ -25,11 +25,11 @@
 //!   add-identity form, each with and without a photo, every button
 //!   drawn in the body (a contact's Save and Open conversation; an
 //!   identity's Add or Change a photo and Save; the form's Add or Change a
-//!   photo and Create; Remove photo on the identity page and the form),
-//!   the photo circles, stand with their edge at the body's content edge
-//!   at the start (the right, right to left); a contact's Remove photo
-//!   stands in the photo's row, beside the circle on its end side, 16 px
-//!   from it; a contact route's menu button stands at the row's END (the
+//!   photo and Create; Remove photo on each of the three pages), the
+//!   photo circles, stand with their edge at the body's content edge at
+//!   the start (the right, right to left); a contact's photo line and
+//!   Remove photo stand under its circle, in that order (cards section
+//!   6.3); a contact route's menu button stands at the row's END (the
 //!   left content edge right to left); each name field's box fills the
 //!   column; and the ink of every label and caption drawn in the body
 //!   begins at the start edge.
@@ -128,7 +128,13 @@
 //! address field aligned by the window's start edge -- fails
 //! `a_just_opened_fields_caret_stands_at_its_edge` and
 //! `a_peer_id_pasted_into_an_empty_address_field_stands_at_the_left`
-//! right to left.
+//! right to left. The side reading itself: no `UNHUNG_SPACE` for a line
+//! before the last -- fails
+//! `a_line_short_by_an_unhung_space_before_the_last_stands_at_its_side`,
+//! and under `DejaVu Sans` alone
+//! `a_received_hebrew_then_latin_paragraph_stands_at_the_right`; the last
+//! line given it too -- fails
+//! `a_last_line_short_by_an_unhung_space_is_at_no_side`.
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
 //! fonts; a Peers page address, which no element names for a test (its
@@ -284,7 +290,7 @@ fn contact_with(photo: bool) -> ContactView {
         name: "Ada".to_owned(),
         name_from_card: true,
         name_at: Some(1_792_843_200_000),
-        photo_from_card: None,
+        photo_from_card: photo.then_some(true),
         photo_at: photo.then_some(1_792_843_200_000),
         photo: photo.then(a_photo),
         routes: vec![RouteView {
@@ -857,10 +863,7 @@ fn body_case(size: (u32, u32), rtl: bool, page: &'static str, photo: bool) {
     // Remove photo is drawn only for a photo, so the case with one is its
     // own run.
     let mut controls = open_body(&mut screen, page, photo);
-    // The contact page's Remove photo is not at the body's start edge: its
-    // lines stand beside the photo's circle (checked below), unlike the
-    // identity page's and the form's, whose buttons are under the circle.
-    if photo && page != "contact" {
+    if photo {
         controls.push(text(UiText::RemovePhoto).to_owned());
     }
     let (pane_left, pane_right) = screen.pane();
@@ -900,22 +903,18 @@ fn body_case(size: (u32, u32), rtl: bool, page: &'static str, photo: bool) {
         assert_eq!(circles.len(), 1, "{what}: the contact's photo");
         at_start(Edges::of(&circles[0]), &format!("{what}: the photo"));
         if photo {
-            // app.slint: "The photo at the start edge and its lines beside
-            // it": the lines column, Remove photo included, stands on the
-            // photo's end side, 16 px from the circle (section 7's mirror).
-            let remove = Edges::of(&screen.one(text(UiText::RemovePhoto), &what));
+            // Cards section 6.3: "the 96 dp avatar; under it, the photo's
+            // provenance line ..., and Remove photo", in both directions
+            // (its start edge is held above with the other controls).
             let circle = Edges::of(&circles[0]);
-            if rtl {
-                assert!(
-                    near(remove.right, circle.left - 16.0),
-                    "{what}: Remove photo's right edge 16 px left of the photo {circle:?}: {remove:?}"
-                );
-            } else {
-                assert!(
-                    near(remove.left, circle.right + 16.0),
-                    "{what}: Remove photo's left edge 16 px right of the photo {circle:?}: {remove:?}"
-                );
-            }
+            let source = screen.view.window().get_contact_photo_source().to_string();
+            assert!(!source.is_empty(), "{what}: the photo's line is drawn");
+            let line = Edges::of(&screen.one(&source, &what));
+            let remove = Edges::of(&screen.one(text(UiText::RemovePhoto), &what));
+            assert!(
+                line.top >= circle.bottom && remove.top >= line.bottom,
+                "{what}: under the photo {circle:?}, its line {line:?}, then Remove photo {remove:?}"
+            );
         }
     }
 
@@ -941,11 +940,7 @@ fn body_case(size: (u32, u32), rtl: bool, page: &'static str, photo: bool) {
             .collect()
     };
     let (actions, creates) = (of_type("ActionButton"), of_type("CreateButton"));
-    let beside_photo = text(UiText::RemovePhoto);
     for (i, b) in actions.iter().chain(&creates).enumerate() {
-        if page == "contact" && b.accessible_label().is_some_and(|l| l == beside_photo) {
-            continue;
-        }
         at_start(Edges::of(b), &format!("{what}: button {i}"));
     }
     // At the least: a contact's Save and Open conversation; an identity's
@@ -1207,19 +1202,89 @@ const fn start(rtl: bool) -> Side {
     if rtl { Side::Right } else { Side::Left }
 }
 
+/// How much further a wrapped line before a text's last may stop short of
+/// its aligned edge: one space of the body's 16 px, in the widest font a
+/// run draws it in (`DejaVu Sans`, CI's: 0.318 em, 5.1 px; `Noto Sans` 4.2).
+/// Parley 0.12 does not apply UAX #9 L1 (its `line_break.rs`, "We don't
+/// currently apply UAX #9 L1"), so a line's trailing space whose run is
+/// not at the paragraph's level -- Latin words in a right-to-left one --
+/// does not hang past the line's end but is drawn at the aligned edge.
+/// Without it `a_received_hebrew_then_latin_paragraph_stands_at_the_right`
+/// fails under `DejaVu Sans` alone (its middle line ends 5.4 px short).
+const UNHUNG_SPACE: f32 = 6.0;
+
 /// Which side of `b` every line of ink in it stands at: each line's first
 /// ink at the box's left, and not every line's last at its right, or the
-/// other way round. Ink at both or neither is no answer.
+/// other way round. Ink at both or neither is no answer. A line before the
+/// last may stand an [`UNHUNG_SPACE`] further in; the last line, with no
+/// break after it, may not.
 fn side_of(ink: &Ink, b: Edges, what: &str) -> Side {
     let lines = ink.lines(b);
     assert!(!lines.is_empty(), "{what}: drew nothing in {b:?}");
-    let left = lines.iter().all(|l| l.first - b.left <= BEARING);
-    let right = lines.iter().all(|l| b.right - l.last <= BEARING);
+    let near = |at: usize| {
+        BEARING
+            + if at + 1 < lines.len() {
+                UNHUNG_SPACE
+            } else {
+                0.0
+            }
+    };
+    let left = lines
+        .iter()
+        .enumerate()
+        .all(|(at, l)| l.first - b.left <= near(at));
+    let right = lines
+        .iter()
+        .enumerate()
+        .all(|(at, l)| b.right - l.last <= near(at));
     match (left, right) {
         (true, false) => Side::Left,
         (false, true) => Side::Right,
         _ => panic!("{what}: no one side (box {b:?}, lines {lines:?})"),
     }
+}
+
+/// A 100 x 30 frame with a line of ink across columns `first..last` in
+/// each of its three 10 px bands, for reading [`side_of`] on known lines.
+fn three_lines(lines: [(usize, usize); 3]) -> (Ink, Edges) {
+    let width = 100;
+    let mut buffer = vec![PremultipliedRgbaColor::default(); width * 30];
+    for (band, (first, last)) in lines.into_iter().enumerate() {
+        for y in band * 10 + 3..band * 10 + 7 {
+            for x in first..last {
+                buffer[y * width + x] = PremultipliedRgbaColor {
+                    red: 255,
+                    green: 255,
+                    blue: 255,
+                    alpha: 255,
+                };
+            }
+        }
+    }
+    let b = Edges {
+        left: 0.0,
+        top: 0.0,
+        right: 100.0,
+        bottom: 30.0,
+    };
+    (Ink { buffer, width }, b)
+}
+
+/// A wrapped line before the last stopping one unhung space short of the
+/// right edge still stands at the right ([`UNHUNG_SPACE`]).
+#[test]
+fn a_line_short_by_an_unhung_space_before_the_last_stands_at_its_side() {
+    let (ink, b) = three_lines([(1, 100), (40, 94), (60, 100)]);
+    assert_eq!(side_of(&ink, b, "middle line 6 short"), Side::Right);
+}
+
+/// The last line has no break after it, so no space to leave unhung: one
+/// stopping as far short of the right edge is at neither side.
+#[test]
+#[should_panic(expected = "no one side")]
+fn a_last_line_short_by_an_unhung_space_is_at_no_side() {
+    let (ink, b) = three_lines([(1, 100), (40, 100), (60, 94)]);
+    side_of(&ink, b, "last line 6 short");
 }
 
 /// Where the caret stands in `b`: the columns some frame of `later`
