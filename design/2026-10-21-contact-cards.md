@@ -3546,11 +3546,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     arrives from the device and before the call keeps the answer in
     the call's answer cell. The hook holds the answer before the answer
     is in that cell because `admin_call.rs` keeps an answer in the cell
-    the moment the answer arrives, and at the add's wait an answer that was kept is
-    the call's answer. So two things are true, as these runs and
-    item 1's rows on a held Turn on need: a daemon restart cannot drop
-    the held answer, and an answer still held at the add's wait is
-    lost. The
+    the moment the answer arrives, and at the add's wait an answer that
+    was kept is the call's answer. So two things are true, as these
+    runs and item 1's rows on a held Turn on need: a daemon restart
+    cannot drop the held answer, and an answer still held at the add's
+    wait is lost. The
     runs with Make default's answer made `Internal` (three runs: the
     list read back shows the new default, does not show it, or is held
     as well) are
