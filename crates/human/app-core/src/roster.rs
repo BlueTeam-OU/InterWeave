@@ -1314,12 +1314,17 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         let Some(factory) = self.factory.as_ref() else {
             return;
         };
-        // A record that cannot be read takes nothing: it may name an id.
+        // A list read while a record cannot be read is taken for what it
+        // says above -- the endpoints, the default, which are enabled --
+        // and for nothing a record could forbid: below, it deletes no
+        // rows, un-holds no identity and acquires none, since a record
+        // that cannot be read may name the id; the next list read with
+        // both does each (ADR-0061 decision 7, A 2026-12-26;
+        // `a_list_read_while_a_record_cannot_be_read_acquires_nothing_until_one_with_both_read`).
         let Ok(pending) = self.store.pending_adds() else {
             return;
         };
-        // Nor a replaces record: it may name a new key (ADR-0061 decision
-        // 7, A 2026-12-02 (ii)).
+        // A replaces record may name a new key (decision 7, A 2026-12-02 (ii)).
         let Ok(records) = self.store.replaces() else {
             return;
         };
@@ -1337,9 +1342,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         // a list that lacks the id is the un-hold's below. Not the old
         // identity of a replaces record, shown from its rows until the
         // record ends (`a_list_reacquires_no_old_identity_a_replaces_record_names`).
-        // Nor one a replacement running names, nor any identity while the
-        // record cannot be read, as it may name the id: those two
-        // conditions have no test of their own, as the un-hold's below.
+        // Nor any identity while either record cannot be read: the reads
+        // above return first (decision 7, A 2026-12-26). Nor one a
+        // replacement running names. For its old identity that condition
+        // is the record's, which the act's first step writes before any
+        // list can answer; for its new one it has no test of its own.
         let on = |id: &EndpointId| views.iter().any(|v| &v.endpoint == id && v.enabled);
         for held in &mut self.held {
             if on(&held.endpoint)
