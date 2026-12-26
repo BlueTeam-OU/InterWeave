@@ -1623,14 +1623,19 @@ fn a_record_unread_before_an_act_is_kept_with_no_act() {
 #[test]
 fn a_write_refused_at_the_bound_settles_once_and_is_made_once_more() {
     // Run apart, so that a settle that never ends fails the test rather
-    // than holding the suite.
+    // than holding the suite; and joined once it has sent, so the devices
+    // it built and the thread's own locals are gone before the test can
+    // end: a binary that exits while a worker still drops them frees under
+    // it (`double free or corruption` after a pass, #975).
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let worker = std::thread::spawn(move || {
         at_the_bound();
         tx.send(()).ok();
     });
-    rx.recv_timeout(Duration::from_secs(120))
-        .expect("each Create ends");
+    if rx.recv_timeout(Duration::from_secs(120)).is_err() {
+        assert!(worker.is_finished(), "each Create ends");
+    }
+    worker.join().expect("each Create ends without a panic");
 }
 
 fn at_the_bound() {

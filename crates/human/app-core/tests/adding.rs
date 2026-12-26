@@ -676,18 +676,15 @@ async fn a_card_that_cannot_be_written_still_ends_created_with_the_card_not_save
 /// A Create the daemon does not answer holds no other identity's turn:
 /// while its add is waited for, the first identity's session takes a
 /// message and commits it unread. Run on a thread of its own and waited
-/// for with `recv_timeout`, so a Create that blocks the turn fails here
+/// for up to a deadline (`common::on_own_runtime`), so a Create that blocks the turn fails here
 /// instead of hanging the suite. Mutation: the roster polling the form
 /// until it ends -- the turn never returns.
 #[test]
 fn a_create_never_holds_another_identitys_turn() {
-    let (done, finished) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a runtime");
-        runtime.block_on(async {
+    common::on_own_runtime(
+        Duration::from_secs(60),
+        "the turns ran while the add was waited for",
+        || async {
             let mut device = Device::new();
             device.script(|s| s.adds.push_back(Reply::Holds));
             let store = memory();
@@ -751,12 +748,8 @@ fn a_create_never_holds_another_identitys_turn() {
                 roster.take_add_told().is_empty(),
                 "the add still waited for"
             );
-        });
-        let _ = done.send(());
-    });
-    finished
-        .recv_timeout(Duration::from_secs(60))
-        .expect("the turns ran while the add was waited for");
+        },
+    );
 }
 
 /// A daemon that stops answering holds no add past its own bound: with
@@ -766,18 +759,15 @@ fn a_create_never_holds_another_identitys_turn() {
 /// wait the turn could make on the daemon is held across turns and
 /// polled, never awaited, so no turn waits for one; the worst case is
 /// that bound plus the step between two turns. Run on a thread of its
-/// own and waited for with `recv_timeout`. Mutation: the status read
+/// own and waited for up to a deadline (`common::on_own_runtime`). Mutation: the status read
 /// awaited inside the turn (`TransportClient::tick_connectivity`) -- the
 /// turn never returns.
 #[test]
 fn a_status_read_never_answered_holds_no_add_past_its_bound() {
-    let (done, finished) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a runtime");
-        runtime.block_on(async {
+    common::on_own_runtime(
+        Duration::from_secs(60),
+        "the turns ran while the status read was waited for",
+        || async {
             let mut device = Device::new();
             let mut roster = device.roster(memory(), Vec::new());
             started(&mut roster).await;
@@ -813,12 +803,8 @@ fn a_status_read_never_answered_holds_no_add_past_its_bound() {
                 device.log.count(|s| *s == Step::Status) > asked,
                 "the premise: a status read was asked of the stopped daemon"
             );
-        });
-        let _ = done.send(());
-    });
-    finished
-        .recv_timeout(Duration::from_secs(60))
-        .expect("the turns ran while the status read was waited for");
+        },
+    );
 }
 
 /// The settle runs at the first turn, at the list's opening and at a

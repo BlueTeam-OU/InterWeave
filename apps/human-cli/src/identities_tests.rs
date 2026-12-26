@@ -754,20 +754,106 @@ async fn an_add_refused_at_the_bound_is_the_limit_and_leaves_nothing() {
     assert_eq!(printed.result.unwrap_err().code(), 1);
 }
 
-/// A daemon that answers nothing ends every step within its wait: the
-/// seed ask, and with the seed answered the add and each list after it,
-/// each dropped once [`ADD_WAIT_MS`] has passed by the run's clock, so the
-/// run ends. Mutation: `until` polling without the clock moving -- the
-/// test never ends (it is run on its own thread with a deadline).
-#[test]
-fn a_daemon_that_never_answers_ends_each_step_within_its_wait() {
+/// Run `body` on a thread of its own, on a runtime of its own, and wait
+/// up to `deadline` for its value: a run that never ends fails the test
+/// with `what` instead of hanging the suite.
+///
+/// The worker is joined before its value is returned, so its runtime,
+/// the device it built (a store, a key directory) and the thread's own
+/// locals are gone before the test can end. Sending the value from inside
+/// the run let the last test of the binary return while its worker still
+/// dropped them, and the binary's exit freed under them: `double free or
+/// corruption` after a pass (#975, CI run 51884993393). A run that panics
+/// is the test's panic, with its own words.
+/// `on_own_runtime_returns_once_its_worker_has_ended` and
+/// `on_own_runtime_fails_with_the_runs_own_words` are the tests.
+fn on_own_runtime<T, F>(
+    deadline: Duration,
+    what: &str,
+    body: impl FnOnce() -> F + Send + 'static,
+) -> T
+where
+    T: Send + 'static,
+    F: Future<Output = T>,
+{
     let (done, ended) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let worker = std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("a runtime");
-        runtime.block_on(async {
+        let _ = done.send(runtime.block_on(body()));
+    });
+    match ended.recv_timeout(deadline) {
+        Ok(value) => {
+            worker.join().expect("the worker ends once it has sent");
+            value
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::panic::resume_unwind(
+            worker
+                .join()
+                .expect_err("a worker that sent nothing panicked"),
+        ),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            panic!("{what}: not within {deadline:?}")
+        }
+    }
+}
+
+/// [`on_own_runtime`] returns its value only once the worker's thread has
+/// ended: a thread-local the run set, whose drop is slow, has dropped by
+/// then. Mutation: the worker not joined -- the drop is not yet seen.
+#[test]
+fn on_own_runtime_returns_once_its_worker_has_ended() {
+    use std::cell::RefCell;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Slow(Arc<AtomicBool>);
+    impl Drop for Slow {
+        fn drop(&mut self) {
+            std::thread::sleep(Duration::from_millis(200));
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+    thread_local! {
+        static HELD: RefCell<Option<Slow>> = const { RefCell::new(None) };
+    }
+    let dropped = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&dropped);
+    let value = on_own_runtime(
+        Duration::from_secs(10),
+        "the run ends",
+        move || async move {
+            HELD.with(|held| *held.borrow_mut() = Some(Slow(flag)));
+            7
+        },
+    );
+    assert_eq!(value, 7);
+    assert!(
+        dropped.load(Ordering::SeqCst),
+        "the worker's thread had ended"
+    );
+}
+
+/// A run that panics fails the test with its own words, not the wait's.
+/// Mutation: a worker that sent nothing read as the deadline passing.
+#[test]
+#[should_panic(expected = "the run's own words")]
+fn on_own_runtime_fails_with_the_runs_own_words() {
+    on_own_runtime(Duration::from_secs(10), "the wait's words", || async {
+        panic!("the run's own words")
+    });
+}
+
+/// A daemon that answers nothing ends every step within its wait: the
+/// seed ask, and with the seed answered the add and each list after it,
+/// each dropped once [`ADD_WAIT_MS`] has passed by the run's clock, so the
+/// run ends. Mutation: `until` polling without the clock moving -- the
+/// test never ends (it is run by [`on_own_runtime`], with a deadline).
+#[test]
+fn a_daemon_that_never_answers_ends_each_step_within_its_wait() {
+    let (seedless, seed_pauses, unknown, pauses) =
+        on_own_runtime(Duration::from_secs(60), "the runs end", || async {
             let mut device = Device::new();
             device.admins.with(|s| s.seeds.push_back(Reply::Holds));
             let ticks = Ticks::new();
@@ -781,12 +867,8 @@ fn a_daemon_that_never_answers_ends_each_step_within_its_wait() {
             });
             let held = Ticks::new();
             let unknown = device.create(&held).await;
-            let _ = done.send((seedless, ticks.pauses.get(), unknown, held.pauses.get()));
+            (seedless, ticks.pauses.get(), unknown, held.pauses.get())
         });
-    });
-    let (seedless, seed_pauses, unknown, pauses) = ended
-        .recv_timeout(Duration::from_secs(60))
-        .expect("the runs end");
     // A daemon that opens a connection and answers nothing on it is one
     // that is there: the seed refused, exit 1.
     assert_eq!(seedless, CreateEnding::NoSeed { unreachable: false });
@@ -803,16 +885,11 @@ fn a_daemon_that_never_answers_ends_each_step_within_its_wait() {
 /// answered, refuses Remove with nothing taken; and create's
 /// reachability probe, its connection never opening, ends the run with
 /// no seed and no daemon. Mutation: `within` without its deadline -- the
-/// runs never end (the test is run on its own thread with a deadline).
+/// runs never end (the test is run by [`on_own_runtime`], with a deadline).
 #[test]
 fn a_call_outside_the_engines_ends_within_its_wait() {
-    let (done, ended) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a runtime");
-        runtime.block_on(async {
+    let (removed, kept, remove_pauses, seedless, create_pauses) =
+        on_own_runtime(Duration::from_secs(60), "the runs end", || async {
             let mut device = Device::new();
             let id = device.added(false);
             device.admins.with(|s| s.lists.push_back(Reply::Holds));
@@ -824,18 +901,14 @@ fn a_call_outside_the_engines_ends_within_its_wait() {
             probed.admins.with(|s| s.open_holds = true);
             let held = Ticks::new();
             let seedless = probed.create(&held).await;
-            let _ = done.send((
+            (
                 removed,
                 kept,
                 ticks.pauses.get(),
                 seedless,
                 held.pauses.get(),
-            ));
+            )
         });
-    });
-    let (removed, kept, remove_pauses, seedless, create_pauses) = ended
-        .recv_timeout(Duration::from_secs(60))
-        .expect("the runs end");
     assert_eq!(removed, RemoveEnding::Refused(RemoveRefusal::ListFailed));
     assert!(kept, "nothing taken, no remove sent");
     // The list's one wait.

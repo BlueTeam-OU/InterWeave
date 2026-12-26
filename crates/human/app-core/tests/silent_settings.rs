@@ -7,13 +7,15 @@
 //! once is told nothing by its execute, the facade's other commands and
 //! turns go on, and the first turn at or past `ADD_WAIT_MS` from the
 //! command tells its answer, naming the stage it stopped in, then its
-//! `Done`. Each test runs on a thread of its own and is waited for with
-//! `recv_timeout`, so a mutant that awaits the daemon fails rather than
+//! `Done`. Each test runs on a thread of its own and is waited for up
+//! to a deadline (`common::on_own_runtime`), so a mutant that awaits the daemon fails rather than
 //! hanging the suite.
 //!
 //! Every key here is TEST-ONLY (`interweave_test_support::endpoint_keys`).
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -291,18 +293,11 @@ fn side(node: &FakeNode, daemon: &Daemon) -> FacadeSide<FakeNode, Daemon> {
 /// for it: a body that waits for the stopped daemon never ends, and the
 /// wait says so.
 fn within<F: Future<Output = ()>>(body: impl FnOnce() -> F + Send + 'static) {
-    let (done, finished) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a runtime");
-        runtime.block_on(body());
-        let _ = done.send(());
-    });
-    finished
-        .recv_timeout(Duration::from_secs(60))
-        .expect("nothing waited for the stopped daemon");
+    common::on_own_runtime(
+        Duration::from_secs(60),
+        "nothing waited for the stopped daemon",
+        body,
+    );
 }
 
 /// Whether `updates` tell anything of `command`: its answer, its `Done`

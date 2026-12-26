@@ -448,18 +448,15 @@ async fn a_roster_not_told_to_clean_reads_no_list_and_deletes_nothing() {
 
 /// The list read holds no identity's turn: while it is never answered,
 /// a message to the first identity is drained and committed unread. Run
-/// on a thread of its own and waited for with `recv_timeout`. Mutation:
+/// on a thread of its own and waited for up to a deadline (`common::on_own_runtime`). Mutation:
 /// the read polled until it ends inside the turn -- the turn never
 /// returns.
 #[test]
 fn the_list_read_holds_no_identitys_turn() {
-    let (done, finished) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a runtime");
-        runtime.block_on(async {
+    common::on_own_runtime(
+        Duration::from_secs(60),
+        "the turns ran while the list was waited for",
+        || async {
             let device = Device::new(0);
             device.script(|s| s.lists.push_back(Reply::Holds));
             let mut roster = device.roster(None).cleaning();
@@ -472,10 +469,53 @@ fn the_list_read_holds_no_identitys_turn() {
                 }
             }
             assert_eq!(device.unread_of(&human()), 1, "the first drained it");
-        });
-        let _ = done.send(());
+        },
+    );
+}
+
+/// `common::on_own_runtime` returns its value only once the worker's
+/// thread has ended: a thread-local the body set, whose drop is slow, has
+/// dropped by then. Mutation: the worker not joined -- the drop is not yet
+/// seen.
+#[test]
+fn the_worker_has_ended_when_its_value_is_returned() {
+    use std::cell::RefCell;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Slow(Arc<AtomicBool>);
+    impl Drop for Slow {
+        fn drop(&mut self) {
+            std::thread::sleep(Duration::from_millis(200));
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+    thread_local! {
+        static HELD: RefCell<Option<Slow>> = const { RefCell::new(None) };
+    }
+    let dropped = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&dropped);
+    let value = common::on_own_runtime(
+        Duration::from_secs(10),
+        "the body ends",
+        move || async move {
+            HELD.with(|held| *held.borrow_mut() = Some(Slow(flag)));
+            7
+        },
+    );
+    assert_eq!(value, 7);
+    assert!(
+        dropped.load(Ordering::SeqCst),
+        "the worker's thread had ended"
+    );
+}
+
+/// A body that panics fails the test with its own words, not the wait's.
+/// Mutation: a worker that sent nothing read as the deadline passing.
+#[test]
+#[should_panic(expected = "the body's own words")]
+fn a_body_that_panics_fails_the_test_with_its_own_words() {
+    common::on_own_runtime(Duration::from_secs(10), "the wait's words", || async {
+        panic!("the body's own words")
     });
-    finished
-        .recv_timeout(Duration::from_secs(60))
-        .expect("the turns ran while the list was waited for");
 }

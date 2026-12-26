@@ -1204,18 +1204,15 @@ async fn a_start_carrying_a_partly_removed_default_writes_no_row_naming_it() {
 /// The remove's call holds no other identity's turn: while it is never
 /// answered, a message to the first identity is drained and committed
 /// unread, and the Remove has not ended. Run on a thread of its own and
-/// waited for with `recv_timeout`, so a Remove that blocks fails here
+/// waited for up to a deadline (`common::on_own_runtime`), so a Remove that blocks fails here
 /// instead of hanging the suite. Mutation: the remove polled until it
 /// ends inside the act -- the act never returns.
 #[test]
 fn the_calls_of_a_remove_hold_no_other_identitys_turn() {
-    let (done, finished) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("a runtime");
-        runtime.block_on(async {
+    common::on_own_runtime(
+        Duration::from_secs(60),
+        "the turns ran while the remove was waited for",
+        || async {
             let device = Device::new(1);
             let a = device.added(0);
             device.script(|s| s.removes.push_back(Reply::Holds));
@@ -1231,12 +1228,8 @@ fn the_calls_of_a_remove_hold_no_other_identitys_turn() {
             }
             assert_eq!(device.unread_of(&human()), 1, "the first drained it");
             assert!(roster.take_change_told().is_empty(), "the remove waits");
-        });
-        let _ = done.send(());
-    });
-    finished
-        .recv_timeout(Duration::from_secs(60))
-        .expect("the turns ran while the remove was waited for");
+        },
+    );
 }
 
 /// The dialog's count is the identity's own: a send of the added
