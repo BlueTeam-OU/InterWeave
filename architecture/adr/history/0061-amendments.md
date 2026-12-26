@@ -1063,7 +1063,12 @@ endpoint that answers `EndpointUnknown` to the new acquisition leaves
 the identity as it was until the next list, and the `EndpointUnknown`
 answer itself starts no list read: the list is read at the moments
 decision 7 already gives. A list that names the id disabled reads the
-identity as turned off. Nothing changes for a list that lacks the id,
+identity as turned off. A list acquires in this way neither identity
+that a Replace running at that moment names, its old or its new: both
+are left to that act until it ends, as the client's clean-up rule and
+its un-hold leave them, and the first list that answers after it ends
+decides as the sentence says. Nothing changes for a list that lacks
+the id,
 a list that failed, the old identity of a replaces record or an id a
 pending-add record names.
 
@@ -1076,6 +1081,12 @@ list read without a restart, and whether a list can name enabled an
 id whose assertion answers `EndpointUnknown` for longer than the
 window between an overlay write and the runtime taking it; the
 once-per-list rule bounds what the client sends in either case.
+
+The clause on a running Replace was added to this amendment before it
+landed, on a review finding of the pull request that carries it (#976,
+F2): the client as built excluded those two identities and the text
+listed four unchanged cases without it. No test of the client pins
+that exclusion on its own yet; rust-ui-dev carries it by name.
 
 Propagation: decision 5, one clause; this note; the log row; the
 digest entry's bullet; `human-client-ui.md` §13, the advertise bullet.
