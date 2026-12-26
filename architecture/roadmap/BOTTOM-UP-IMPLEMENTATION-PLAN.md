@@ -9164,7 +9164,9 @@ identity's, the comparison is to the lease as it was on that day.
   speak included, is the refusal with its notice, and nothing retries
   it on a timer. `Overloaded` is neither: it is the no-room state of
   the note below, retried. `human-client-ui.md` §13 carries the line
-  (A 2026-11-26).
+  (A 2026-11-26). Since ADR-0061's amendment of 2026-12-25
+  `EndpointUnknown` is not among "any other error": it takes no lease
+  and shows no notice and no Try again (§13, A 2026-12-25).
 - **Two things the line cannot tell apart, accepted.** A missing
   administrative socket beside a live data socket reaches the client
   as a daemon that is down, so it reads as reconnecting and is retried

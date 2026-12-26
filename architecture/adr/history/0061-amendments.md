@@ -981,3 +981,61 @@ client would then present, and send as, an identity whose endpoint
 the node does not have, with no lease to send on, and a key file
 left in `endpoint-keys/` by another program (ADR-0067 decision 4)
 would decide what the person is shown.
+
+### Amendment 2026-12-25 — An assertion answered `EndpointUnknown` is not the refusal: no lease, no notice of its own and no Try again, until a list that answered decides
+
+Decision 5 said, since the amendment of 2026-11-30, of the `advertise`
+assertion the client makes before every lease: "an error the daemon
+answers, `Internal` for an overlay write that failed and a method it
+does not speak included, refuses the lease and the client says so,
+with its notice and the person's Try again". `human-client-ui.md` §13
+(A 2026-11-26) said the same in the person's terms: such a daemon
+"leaves the identity not connected, saying that the device could not
+make sure it stays unlisted, with Try again". Neither named
+`EndpointUnknown`, which `LOCAL-IPC.md` gives every endpoint method
+for an id no entry holds, so both texts put it under the refusal.
+
+What was found. rust-ui-dev-02, running the take-out cases of #972:
+in 2 of about 10 runs the row of an identity whose endpoint had just
+been taken out read, for a moment before the row left, that the device
+could not make sure the identity stays unlisted, with Try again. The
+assertion had been answered `EndpointUnknown` before a list said the
+endpoint was gone. Both halves of the notice were false there: no
+endpoint was left that a directory could list, and a Try again would
+assert against the same absent entry and be answered the same. The
+design note (`design/2026-11-04-identities.md` §7, "Its endpoint gone,
+before a list says so") wrote the rule the client should follow, and
+rust-ui-dev-02 asked (QUESTION 01a2ad8d-c142-7de3-82ad-c92b202bc3a8)
+whether the accepted texts stood against it. They did, as written; the
+ruling of 2026-12-25 is that they change.
+
+What the decision now says. An assertion answered `EndpointUnknown` is
+not the refusal. The client takes no lease, shows the identity as one
+that cannot send or receive right now, which is what it shows after a
+lease answered `EndpointUnknown`, with no notice of its own and no Try
+again, and retries nothing on a timer. That stands until an
+`admin.endpoints.list` that answered decides whether the client still
+holds the identity, under decision 7's clean-up rule and its amendment
+of 2026-12-24; a list that failed changes nothing.
+
+What does not change. No lease is taken, so no listed-and-leased
+identity exists, the invariant the sentence protects. Every other
+error the daemon answers, `Internal` and a method it does not speak
+included, stays the refusal with its notice and Try again; a daemon
+not there to answer stays the reconnecting state; `Overloaded` stays
+the no-room state. No contract changes: `set_advertise` answered
+`EndpointUnknown` before and does now.
+
+Why an amendment and not a new record. The decision is that an
+assertion with no effect takes no lease and that the client says what
+is true of it; the 2026-11-30 list of answers did not consider one
+whose cause makes the notice's words false. A reader who followed the
+old text took no lease, which is still right, and showed a notice for
+one answer that now shows none: a refinement of what is shown, inside
+the decision.
+
+Propagation: decision 5, two clauses; this note; the log row; the
+digest entry's bullet; `human-client-ui.md` §13, the advertise bullet;
+plan §30's note of 2026-11-26, a pointer. The client's change is
+rust-ui-dev's, in `transport-client`'s `classify_assertion` and its
+app-core test, and lands in the pull request that carries this record.

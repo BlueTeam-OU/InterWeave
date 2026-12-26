@@ -702,6 +702,38 @@ impl Window<'_> {
             .expect("its extents")
     }
 
+    /// [`Self::extents`] of every one of `elements`, read together until two
+    /// passes in a row agree: where they stand relative to each other in one
+    /// drawn frame. Two separate reads can straddle a scroll (the focus
+    /// landing on one of them scrolls it into view), and then compare a
+    /// position from before with one from after: #972's merge-group build
+    /// failed `replacing_refused` so, with the line read 14 px above the
+    /// bottom of the Replace it was drawn under.
+    pub(crate) async fn extents_settled(
+        &self,
+        elements: &[&Element],
+        log: impl Fn() -> String,
+    ) -> Vec<(i32, i32, i32, i32)> {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        let mut last = Vec::new();
+        loop {
+            let mut now = Vec::with_capacity(elements.len());
+            for element in elements {
+                now.push(self.extents(element).await);
+            }
+            if now == last {
+                return now;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "extents never settled within {PATIENCE:?}: {last:?} then {now:?}\n{}",
+                log()
+            );
+            last = now;
+            tokio::time::sleep(POLL).await;
+        }
+    }
+
     /// Whether `element` holds the keyboard focus now, as a screen reader
     /// is told.
     pub(crate) async fn focused(&self, element: &Element) -> bool {

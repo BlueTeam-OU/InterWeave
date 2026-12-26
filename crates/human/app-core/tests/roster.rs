@@ -103,6 +103,9 @@ struct Spy {
     overloaded: Arc<Mutex<BTreeSet<EndpointId>>>,
     in_use: Arc<Mutex<BTreeSet<EndpointId>>>,
     time_outs: Arc<Mutex<BTreeMap<EndpointId, u32>>>,
+    /// Whether an admin connection is granted `admin.endpoints`: off, the
+    /// node answers the advertise assertion `CapabilityDenied`.
+    withhold_endpoints: Arc<Mutex<bool>>,
 }
 
 impl Spy {
@@ -113,7 +116,14 @@ impl Spy {
             overloaded: Arc::default(),
             in_use: Arc::default(),
             time_outs: Arc::default(),
+            withhold_endpoints: Arc::default(),
         }
+    }
+
+    /// Admin connections are asked `admin.endpoints` as before, but the
+    /// node is not granted it.
+    fn withhold_endpoints(&self) {
+        *self.withhold_endpoints.lock().expect("flag") = true;
     }
 
     /// The next `n` opens of `endpoint` time out.
@@ -220,7 +230,11 @@ impl AdminBinding for Spy {
         capabilities: BTreeSet<AdminCapability>,
     ) -> Result<Self::Admin, TransportError> {
         self.log(Asked::Admin(capabilities.clone()));
-        self.node.admin(capabilities).await
+        let mut granted = capabilities;
+        if *self.withhold_endpoints.lock().expect("flag") {
+            granted.remove(&AdminCapability::Endpoints);
+        }
+        self.node.admin(granted).await
     }
 }
 
@@ -1181,6 +1195,47 @@ fn told<'a>(held: &'a [HeldIdentity], endpoint: &EndpointId) -> &'a HeldIdentity
     held.iter()
         .find(|h| h.key.as_str() == endpoint.as_str())
         .expect("told")
+}
+
+/// An advertise assertion the node answers `EndpointUnknown` -- an added
+/// identity whose endpoint it does not configure -- reads the identity
+/// `Unavailable`: no endpoint is left to keep unlisted, so `NotHidden`'s
+/// words would be false and its Try again could not succeed. The row's
+/// Try again is offered for `NotHidden` alone and withheld from
+/// `Unavailable` (`ui-model`'s
+/// `with_one_held_nothing_names_an_identity`), so `Unavailable` is "no
+/// Try again". The CONTROL is an assertion refused another way, the node
+/// answering `CapabilityDenied` (`admin.endpoints` not granted), which
+/// still reads `NotHidden` (identities acceptance 15). Mutation:
+/// `classify_assertion` mapping `EndpointUnknown` back to `NotHidden` --
+/// the first half reads `NotHidden`.
+#[tokio::test]
+async fn an_assertion_answered_endpoint_unknown_reads_unavailable_not_not_hidden() {
+    let (a, _b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let spy = Spy::new(a);
+    let mut roster = build(&spy, memory(), config(vec![second()], None));
+    for now in 0..5 {
+        roster.turn(now).await;
+    }
+    assert_eq!(
+        session(&roster, &second()),
+        SessionState::Refused {
+            problem: interweave_human_client_api::SessionProblem::NotAvailableToThisClient
+        }
+    );
+    let held = roster.held_if_changed().expect("told");
+    assert_eq!(told(&held, &second()).state, IdentityState::Unavailable);
+    assert_ne!(told(&held, &second()).state, IdentityState::NotHidden);
+
+    let (a, _b) = FakeNetwork::pair(node(&[human(), second()]), node(&[human()]));
+    let spy = Spy::new(a);
+    spy.withhold_endpoints();
+    let mut roster = build(&spy, memory(), config(vec![second()], None));
+    for now in 0..5 {
+        roster.turn(now).await;
+    }
+    let held = roster.held_if_changed().expect("told");
+    assert_eq!(told(&held, &second()).state, IdentityState::NotHidden);
 }
 
 /// An identity added whose key file is missing is asserted and leased

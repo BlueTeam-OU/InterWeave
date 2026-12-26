@@ -45,9 +45,19 @@ use crate::turning_off::until_views;
 /// closed by its back arrow, and one the client already closed (a list
 /// that answers without the identity ends its page) is not pressed.
 async fn to_chats(window: &Window<'_>, log: &dyn Fn() -> String) {
+    to_chats_checked(window, &|_| {}, log).await;
+}
+
+/// [`to_chats`], holding every tree it reads to `check` first.
+async fn to_chats_checked(
+    window: &Window<'_>,
+    check: &dyn Fn(&[Element]),
+    log: &dyn Fn() -> String,
+) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     loop {
         let tree = window.read().await;
+        check(&tree);
         // App options stays drawn over a page, so the page's back arrow is
         // what says a page is open.
         let back = tree
@@ -101,6 +111,46 @@ fn assert_unnamed(tree: &[Element], names: &[&str], what: &str, log: &dyn Fn() -
     );
 }
 
+/// Whether an element says an identity is not hidden, in either of the
+/// line's two wordings (`IdentityNotHidden` names the identity, twice;
+/// `IdentityNotHiddenOne` does not), in its name or its description:
+/// every piece of the wording between its `{identity}` places is in the
+/// text, in order, whatever name fills them.
+fn says_not_hidden(e: &Element) -> bool {
+    [UiText::IdentityNotHidden, UiText::IdentityNotHiddenOne]
+        .into_iter()
+        .any(|key| {
+            [&e.name, &e.description]
+                .into_iter()
+                .any(|s| fills(text(key), s))
+        })
+}
+
+/// Whether `s` holds `template`'s fixed pieces (the text between its
+/// `{identity}` places) in order, as a filled template does.
+fn fills(template: &str, s: &str) -> bool {
+    let mut rest = s;
+    for piece in template.split("{identity}").filter(|p| !p.is_empty()) {
+        let Some(at) = rest.find(piece) else {
+            return false;
+        };
+        rest = &rest[at + piece.len()..];
+    }
+    true
+}
+
+/// Fails the run on a tree in which a row says an identity is not
+/// hidden.
+fn no_not_hidden(tree: &[Element], log: &dyn Fn() -> String) {
+    if let Some(said) = tree.iter().find(|e| says_not_hidden(e)) {
+        panic!(
+            "a row read IdentityNotHidden before the list: {:?}\n{}",
+            said.name,
+            log()
+        );
+    }
+}
+
 /// App options until its one entry names Your card, which it does with
 /// one identity held and Your identities with two (cards §4; ui-slint's
 /// `the_menu_reads_your_identities_with_two_and_your_card_with_one`).
@@ -111,6 +161,15 @@ fn assert_unnamed(tree: &[Element], names: &[&str], what: &str, log: &dyn Fn() -
 /// before the press: a list that ends the hold between the read and the
 /// press opens Your card on a round counted as Your identities, which
 /// goes back to Chats, and the next round reads Your card.
+///
+/// The trees a round reads itself and through `to_chats_checked` --
+/// after the menu entry is pressed, with Your identities or Your card
+/// open, until the window is back on Chats -- are held to
+/// [`says_not_hidden`]: from the take-out until the list that ends the
+/// hold, no identity's row reads `IdentityNotHidden` (identities
+/// acceptance 13). The reads inside `press` and `Window::until`, of
+/// Chats with App options and its menu, are not. A state shown between
+/// two reads is not seen, so a pass shows only that no read found it.
 async fn until_one_held(window: &Window<'_>, log: &dyn Fn() -> String) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     let entry = |e: &Element| {
@@ -125,7 +184,12 @@ async fn until_one_held(window: &Window<'_>, log: &dyn Fn() -> String) {
         window.activate(&found, "click").await;
         // The press closes the menu; what it opened, if it is still
         // open, is left by to_chats.
-        while window.read().await.iter().any(entry) {
+        loop {
+            let tree = window.read().await;
+            no_not_hidden(&tree, log);
+            if !tree.iter().any(entry) {
+                break;
+            }
             assert!(
                 tokio::time::Instant::now() < deadline,
                 "App options' menu never closed\n{}",
@@ -134,7 +198,7 @@ async fn until_one_held(window: &Window<'_>, log: &dyn Fn() -> String) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         let card = found.name == text(UiText::OwnCardTitle);
-        to_chats(window, log).await;
+        to_chats_checked(window, &|tree| no_not_hidden(tree, log), log).await;
         if card {
             return;
         }
@@ -349,4 +413,36 @@ async fn an_identity_taken_out_from_outside_keeps_its_rows_unheld_and_returns_wh
     assert!(client.running(), "{}", client.report());
     assert!(client.terminate().success(), "{}", client.log());
     assert!(daemon.terminate().await.success(), "{}", daemon.log());
+}
+
+#[cfg(test)]
+mod tests {
+    use interweave_human_ui_model::{UiText, fill};
+
+    use super::{fills, text};
+
+    /// The row's two wordings as the model fills them (the name isolated,
+    /// `IdentityNotHidden` naming it twice) are found; another state's
+    /// line naming the same identity is not.
+    #[test]
+    fn the_not_hidden_wordings_are_found_as_drawn() {
+        let named = fill(
+            text(UiText::IdentityNotHidden),
+            &[("identity", "\u{2068}Bea\u{2069}")],
+        );
+        assert!(fills(text(UiText::IdentityNotHidden), &named), "{named:?}");
+        assert!(fills(
+            text(UiText::IdentityNotHiddenOne),
+            text(UiText::IdentityNotHiddenOne)
+        ));
+        let other = fill(
+            text(UiText::IdentityUnavailable),
+            &[("identity", "\u{2068}Bea\u{2069}")],
+        );
+        assert!(!fills(text(UiText::IdentityNotHidden), &other), "{other:?}");
+        assert!(
+            !fills(text(UiText::IdentityNotHiddenOne), &other),
+            "{other:?}"
+        );
+    }
 }

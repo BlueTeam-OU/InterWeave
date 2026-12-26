@@ -5650,6 +5650,80 @@ fn a_same_name_warning_links_its_contact_and_back_returns_to_the_link() {
     );
 }
 
+/// Contact-cards 5.7.5: on a phone, a notification of the identity in
+/// front opened while the contact page a proposal's link opened is over
+/// its conversation: the page closes with the conversation, Chats shows,
+/// focus on that conversation's row ("also where a page of this note
+/// ... over that conversation closed with it"). Mutation (as run): the
+/// link's page left out of `card_page_over_shown` -- focus goes nowhere
+/// on the list.
+#[test]
+fn a_front_notification_over_a_contact_a_link_opened_on_a_phone_focuses_the_row() {
+    let view = link_page_then_front(390.0);
+    assert!(view.window().get_list_shown(), "Chats");
+    assert!(
+        focus(&view).starts_with("conversation:"),
+        "the conversation's row: {}",
+        focus(&view)
+    );
+}
+
+/// The same beside the list: §5.7.5 keeps only a share sheet up over its
+/// conversation, so the link's page is "anywhere else" -- it closes,
+/// focus on the title of Chats (the coordinator's ruling of 2026-12-25).
+/// Mutation (as run): no focus asked when the notification closes a page
+/// -- focus stays on the page's back arrow that went.
+#[test]
+fn a_front_notification_over_a_contact_a_link_opened_beside_the_list_focuses_chats_title() {
+    let view = link_page_then_front(1000.0);
+    assert!(!view.window().get_narrow(), "control: wide");
+    assert_eq!(focus(&view), "conversations-heading");
+}
+
+/// A window `width` wide showing P's proposal, its same-name link pressed
+/// to the contact's page, then a notification of the identity in front
+/// opened and taken.
+fn link_page_then_front(width: f32) -> View {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(width, 1600.0));
+    let mut model = UiModel::new();
+    model.contacts_listed(vec![contact("c1", "Ada", Q)]);
+    model.card_received(proposal(
+        1,
+        P,
+        card("Ada", false),
+        ProposalContext {
+            same_name: vec![ContactRef {
+                contact_id: "c1".to_owned(),
+                name: "Ada".to_owned(),
+            }],
+            ..context()
+        },
+    ));
+    let _ = shown(&mut view, &mut model, P);
+    let link = fill(text(UiText::ShowContact), &[("name", &isolated("Ada"))]);
+    press(&view, &link);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact,
+        "control: the link's contact"
+    );
+    view.show_front_chats();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    view
+}
+
 /// Contact-cards design section 9's focus table, "contact deleted": the
 /// Contacts list's first row once the list is drawn without the deleted
 /// contact, else the page's back arrow, the empty text being no focus
