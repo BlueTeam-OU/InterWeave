@@ -1770,13 +1770,15 @@ where focus lands — with its dialog changed for ADR-0067:
     put it. The identity in front does not change.
     `crates/human/app-core/tests/cleaning.rs`
     `an_identity_held_again_takes_its_place_in_the_held_order` checks
-    this: with three identities, the added identity whose card was
-    created before the other added identity's card is not held after
-    a list that lacks it and is held again by a list that names it; it
-    is then listed before that other identity, and the identity in
-    front has not changed. The client remembers at most `MAX_ENDPOINTS` identities
-    taken out in this way (that number is the most endpoints that a
-    profile can hold), so that the client can hold them again. While
+    both the row's place and the identity in front. The test has three
+    identities, two of them added. The added identity with the earlier
+    card is not held after a list that lacks it, and it is held again
+    by a list that names it. That identity is then listed before the
+    added identity with the later card, and the identity in front has
+    not changed. The client remembers at most
+    `MAX_ENDPOINTS` identities taken out in this way (that number is
+    the most endpoints that a profile can hold), so that the client
+    can hold them again. While
     that many are remembered, an identity that is taken out is not
     remembered, and no identity that is already remembered is dropped
     for it: every remembered identity can still be held again. The
@@ -1805,13 +1807,18 @@ where focus lands — with its dialog changed for ADR-0067:
     the row read `IdentityNotHidden` for a moment before the identity
     left. `crates/human/app-core/tests/roster.rs`
     `an_assertion_answered_endpoint_unknown_reads_unavailable_not_not_hidden`
-    checks this: it answers `EndpointUnknown` to an identity's
+    checks the first half of the `EndpointUnknown` rule, for an
+    assertion: the test answers `EndpointUnknown` to an identity's
     assertion and finds that the identity reads `IdentityUnavailable`
-    and not `IdentityNotHidden`; an assertion refused in another way
-    (`CapabilityDenied`) still reads `IdentityNotHidden`. That an
-    identity reading `IdentityUnavailable` is given no Try again is
-    checked on its composer line in `crates/human/ui-model`
-    (`with_one_held_nothing_names_an_identity`).
+    and not `IdentityNotHidden`.
+    To show that the `EndpointUnknown` answer makes the difference,
+    the test also refuses the assertion in another way
+    (`CapabilityDenied`), and the identity then still reads
+    `IdentityNotHidden`. The second half of that rule is that an
+    identity that reads `IdentityUnavailable` is given no Try again.
+    `with_one_held_nothing_names_an_identity` in `crates/human/ui-model`
+    checks the second half on the composer line, with one identity
+    held.
     A list that failed changes nothing. Once an identity that was
     taken out is held again, its Trust page shows no one trusted and it is not
     advertised: the remove dropped the endpoint's entry, its `inbound`
@@ -3109,11 +3116,11 @@ are on `main` (§1), so no case waits on one.
     (§7): the run fails if any read of the row that the run makes in
     that time gives that text. A state shown between two of the run's
     reads is not seen, so a pass shows only that none of the run's
-    reads found that state. The evidence for that rule is §7's test
-    of an assertion answered `EndpointUnknown`
+    reads found that state. That rule's own check is §7's test of an
+    assertion answered `EndpointUnknown`
     (`crates/human/app-core/tests/roster.rs`
-    `an_assertion_answered_endpoint_unknown_reads_unavailable_not_not_hidden`),
-    and the run's reads are a second check. With its endpoint
+    `an_assertion_answered_endpoint_unknown_reads_unavailable_not_not_hidden`);
+    the run's reads are a second check. With its endpoint
     configured again and the next list that answers holding its id,
     it is listed again with its conversations, contacts and card, and
     no snackbar shows; its Trust page shows no one trusted (§7). How
@@ -3286,11 +3293,12 @@ are on `main` (§1), so no case waits on one.
     authored and the assertion made to fail, the identity shows
     `IdentityNotHidden` with Try again and no lease is granted (when
     the assertion is made to fail with `EndpointUnknown`, the identity
-    instead shows `IdentityUnavailable` with no Try again, §7, "Its
-    endpoint gone, before a list says so", and
+    instead shows `IdentityUnavailable` with no Try again, as §7 says
+    in "Its endpoint gone, before a list says so", and
     `crates/human/app-core/tests/roster.rs`
     `an_assertion_answered_endpoint_unknown_reads_unavailable_not_not_hidden`
-    checks this case); made to block, it shows `IdentityStarting`
+    checks that the identity then reads `IdentityUnavailable` and not
+    `IdentityNotHidden`); made to block, it shows `IdentityStarting`
     and no lease is granted until it returns; made to block past the client's time-out on each of two
     attempts and to succeed on the third, the row and the composer line
     read `IdentityStarting` without a break from before the first
