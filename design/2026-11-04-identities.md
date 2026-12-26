@@ -382,7 +382,9 @@ the same text as its reason:
   its place, disabled, with its progress indicator, until an attempt
   is answered.
 - **Could not start** (`IdentityNotHidden`): the advertise assertion
-  failed, so the client took no lease. "{identity} is not connected.
+  failed, so the client took no lease (an assertion that is answered
+  `EndpointUnknown` does not lead to this state, §7, "Its endpoint
+  gone, before a list says so"). "{identity} is not connected.
   This device could not make sure that {identity} stays unlisted." With **Try again**
   (`TryAgain`) on the identity's row and, in a conversation, at the end
   of that line, which stands in place of `ComposerAs`; the composer's
@@ -1762,14 +1764,54 @@ where focus lands — with its dialog changed for ADR-0067:
     messages are not tried, since it has no lease. When a list that
     answered holds its id again, it is held again with its rows, in the
     way that an identity found by a settle appears (§6.2), and nothing
-    is announced. A list that failed changes nothing. Once it is held
-    again, its Trust page shows no one trusted and it is not
+    is announced. Its row takes the place that the held list's order
+    gives it (§6.1, "The order": by when its card was created), not
+    the end of the list, so that it stands where the next start would
+    put it. The identity in front does not change. A test is owed in
+    app-core, rust-ui-dev's: it holds three identities, takes out the
+    added identity whose card was created before the other added
+    identity's card, holds it again, and finds it before that other
+    identity. The client remembers at most `MAX_ENDPOINTS` identities
+    taken out in this way (that number is the most endpoints that a
+    profile can hold), so that the client can hold them again. While
+    that many are remembered, an identity that is taken out is not
+    remembered, and no identity that is already remembered is dropped
+    for it: every remembered identity can still be held again. The
+    identity that is not remembered comes back only at a start after
+    its endpoint is configured again, and it then comes back with its
+    rows; until then, nothing shows it.
+    **Its endpoint gone, before a list says so**: while the daemon
+    answers `EndpointUnknown` to an identity's advertise assertion or
+    to the identity's lease, that identity's row, switcher row and
+    composer line read `IdentityUnavailable`, with no Try again, until
+    a list that answered decides what follows. That list leads to one
+    of three outcomes: the identity leaves; the identity is held
+    again; or, for an identity that stays held anyway (one of the
+    three cases, below, that are outside the rule "Kept rows are not a
+    held identity"), the identity goes on reading
+    `IdentityUnavailable`. The identity never reads
+    `IdentityNotHidden` for an `EndpointUnknown` answer. The reason:
+    `IdentityNotHidden` says that the device could not make sure that
+    the identity stays unlisted, but no endpoint is left that could be
+    listed, and the Try again of `IdentityNotHidden` could not succeed.
+    `IdentityUnavailable` ("cannot send or receive right now") is true
+    of the identity, and it is the text that the old identity of a
+    replaces record reads once its endpoint is gone (below). The case
+    of an `EndpointUnknown` answer comes from rust-ui-dev-02's
+    observation on #972 (QUESTION 01a2aa79, D): in 2 of about 10 runs,
+    the row read `IdentityNotHidden` for a moment before the identity
+    left. A test is owed in app-core, rust-ui-dev's: it answers `EndpointUnknown` to an identity's
+    assertion and finds that the identity reads `IdentityUnavailable`,
+    with no Try again.
+    A list that failed changes nothing. Once an identity that was
+    taken out is held again, its Trust page shows no one trusted and it is not
     advertised: the remove dropped the endpoint's entry, its `inbound`
     and `outbound` sets and its `advertise`, and the add that
     configured it again writes both sets as empty and `advertise` as
     `false` (`LOCAL-IPC.md`, `admin.endpoints.add` and
     `admin.endpoints.remove`; identity-key acceptance 47 (a)). Three
-    cases are outside this rule: the first identity, which is always
+    cases are outside the rule "Kept rows are not a held identity":
+    the first identity, which is always
     held; either identity that a replaces record names, which stays
     held while the
     record names it; and the id that a pending-add record names, an id
@@ -3049,10 +3091,18 @@ are on `main` (§1), so no case waits on one.
     identity's rows are still there after the next list that answers,
     and the identity is no longer listed in Your identities, the
     switcher or the switch (§7, "Kept rows are not a held identity";
-    the build still holds such an identity, and
     `crates/human/app-core/tests/cleaning.rs`
-    `an_identity_whose_key_file_is_there_keeps_its_rows` asserts that
-    it stays held, rust-ui-dev's to change). With its endpoint
+    `an_identity_whose_key_file_is_there_keeps_its_rows_and_is_not_held`
+    asserts that such an identity is not held once a list that answers
+    lacks its id, and that its rows and its key file stay). From the
+    take-out until
+    that list, the identity's row does not read `IdentityNotHidden`
+    (§7): the run fails if any read of the row that the run makes in
+    that time gives that text. A state shown between two of the run's
+    reads is not seen, so a pass shows only that none of the run's
+    reads found that state. The evidence for that rule is §7's owed
+    test of an assertion answered `EndpointUnknown`, and the run's
+    reads are a second check. With its endpoint
     configured again and the next list that answers holding its id,
     it is listed again with its conversations, contacts and card, and
     no snackbar shows; its Trust page shows no one trusted (§7). How
@@ -3139,7 +3189,14 @@ are on `main` (§1), so no case waits on one.
     in that file sends its add of a third identity: the kept key
     file's name (`<EndpointId>.key`), the alias read before the
     take-out, and the client kind `human-client`; the answer expected
-    is `added` with the identity's id. No test on main was found that
+    is `added` with the identity's id. At that point one identity is
+    held, since the identity is taken out, and nothing in the app asks
+    for a list; so after the add, the run restarts the daemon, and the
+    client's reconnection after that restart makes the device answer
+    `admin.endpoints.list`. The run finds the identity's row in the
+    switcher by the name that the row shows: the name on the
+    identity's card once the identity has a card, not the alias read
+    before the take-out. No test on main was found that
     sends this add for an identity that no record names. For a
     settle's add, that file's module doc and `open_a` record that the
     shipped daemon answers `added` to an add after a bare
@@ -3161,12 +3218,14 @@ are on `main` (§1), so no case waits on one.
     no longer listed in Your identities, the switcher or the switch,
     and its rows are still in the store (§7, "Once no record names
     it"). This run does not configure an endpoint again either. The run
-    for the discard is identity-key acceptance 38's kept-key run. A
-    test is owed in `cleaning.rs`, beside
-    `an_identity_whose_key_file_is_there_keeps_its_rows`, that asserts
-    that the old identity of a replaces record as in the step-2 run stays
-    held. That test is rust-ui-dev's to write when
-    `an_identity_whose_key_file_is_there_keeps_its_rows` changes.
+    for the discard is identity-key acceptance 38's kept-key run.
+    `crates/human/app-core/tests/replacing.rs`
+    `neither_identity_a_replaces_record_names_is_unheld_while_it_names_them`
+    asserts that the old identity of a replaces record, as in the
+    step-2 run, stays held while the record names it, even when a list
+    that answers lacks its id, and that, once the record has ended, the
+    next list that answers without its id un-holds it, with its rows
+    kept.
     Needs D1.
     *(`human-client-ui.md` §13 bullets 17, 36; exit gate.)*
 13a. Remove while it runs (§7, "While Remove runs"): with the
@@ -3214,9 +3273,12 @@ are on `main` (§1), so no case waits on one.
     focus is on the page's title. *(§6.2, F31.)*
 15. Advertise: no screen offers a control for it; with `advertise: true`
     authored and the assertion made to fail, the identity shows
-    `IdentityNotHidden` with Try again and no lease is granted; made to
-    block, it shows `IdentityStarting` and no lease is granted until it
-    returns; made to block past the client's time-out on each of two
+    `IdentityNotHidden` with Try again and no lease is granted (when
+    the assertion is made to fail with `EndpointUnknown`, the identity
+    instead shows `IdentityUnavailable` with no Try again, §7, "Its
+    endpoint gone, before a list says so", and that paragraph's owed
+    test checks this case); made to block, it shows `IdentityStarting`
+    and no lease is granted until it returns; made to block past the client's time-out on each of two
     attempts and to succeed on the third, the row and the composer line
     read `IdentityStarting` without a break from before the first
     attempt until the lease, no Try again is shown and focus does not

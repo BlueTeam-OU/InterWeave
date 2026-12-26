@@ -1086,6 +1086,19 @@ impl CardScreens {
         self.focus_link = None;
         self.return_to_share = None;
     }
+
+    /// The conversation whose share sheet opened the card page shown, held
+    /// as its way back: the page is over that conversation, and the sheet
+    /// stands behind it.
+    pub(crate) fn sheet_under(&self) -> Option<&ConversationKey> {
+        self.return_to_share.as_ref().map(|(key, ..)| key)
+    }
+
+    /// The conversation whose proposal link opened the contact page shown,
+    /// held as its way back: the page is over that conversation.
+    pub(crate) fn link_under(&self) -> Option<&ConversationKey> {
+        self.return_to_link.as_ref().map(|(key, ..)| key)
+    }
 }
 
 impl View {
