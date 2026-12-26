@@ -1819,7 +1819,9 @@ where focus lands — with its dialog changed for ADR-0067:
     `with_one_held_nothing_names_an_identity` in `crates/human/ui-model`
     checks the second half on the composer line, with one identity
     held.
-    A list that failed changes nothing. Once an identity that was
+    A list that failed changes nothing. A change of an identity that
+    runs when the identity leaves ends with no snackbar, as cards
+    §5.2's "When its identity leaves while it runs" says. Once an identity that was
     taken out is held again, its Trust page shows no one trusted and it is not
     advertised: the remove dropped the endpoint's entry, its `inbound`
     and `outbound` sets and its `advertise`, and the add that
