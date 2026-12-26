@@ -1816,9 +1816,17 @@ where focus lands — with its dialog changed for ADR-0067:
     (`CapabilityDenied`), and the identity then still reads
     `IdentityNotHidden`. The second half of that rule is that an
     identity that reads `IdentityUnavailable` is given no Try again.
-    `with_one_held_nothing_names_an_identity` in `crates/human/ui-model`
-    checks the second half on the composer line, with one identity
-    held.
+    `the_composer_names_the_identity_or_its_state` in
+    `crates/human/ui-model` checks the second half on the composer
+    line, with two identities held. This is the case of the rule,
+    because the identity that the rule is about is an added one, held
+    beside the first: the composer line reads `IdentityUnavailable`
+    and has no Try again. `with_one_held_nothing_names_an_identity`
+    checks only that the composer line has no Try again when an
+    unavailable identity is held alone. With one identity held, the
+    line shows no text for an unavailable identity (§4, "With one
+    identity held, nothing of this note's identity naming is shown"),
+    so that test does not show `IdentityUnavailable`.
     A list that failed changes nothing. Once an identity that was
     taken out is held again, its Trust page shows no one trusted and it is not
     advertised: the remove dropped the endpoint's entry, its `inbound`
