@@ -2101,8 +2101,9 @@ impl Identities {
 
     /// What every change's end shows: its snackbar and its Undo, and
     /// [`IdentityFocus::ChangeEnded`] asked at every end -- unless the
-    /// change's identity is not held when it ends (cards §5.2, "When its
-    /// identity leaves while it runs"): read here, once, after whatever
+    /// change's identity is not held when it ends (cards §5.2 as
+    /// d6e3be5ce writes it, "When its identity leaves while it runs"):
+    /// read here, once, after whatever
     /// list came while it ran, that end shows no snackbar, offers no Undo
     /// and asks no focus, which stays where F22's leaving put it. Taking
     /// the change out of `running` already released its holds: an Undo
