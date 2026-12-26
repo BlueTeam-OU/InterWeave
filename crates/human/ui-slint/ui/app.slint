@@ -6051,8 +6051,9 @@ export component AppWindow inherits Window {
     // The action's accessible name while it is held (cards section 5.2,
     // "While a change runs"); empty, its label.
     in property <string> id-snack-action-name;
-    // A switcher row the window asks focus for, "row:<n>" (identities
-    // F22), by a new `id-switcher-focus-seq`.
+    // A switcher stop the window asks focus for, "row:<n>" (identities
+    // F22, section 7) or "try-again:<n>" (section 7), by a new
+    // `id-switcher-focus-seq`.
     in property <string> id-switcher-focus;
     in property <int> id-switcher-focus-seq;
     // The card pages' back arrow's name: where it leads (identities
