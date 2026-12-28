@@ -12,6 +12,13 @@
 # target API 36 from 2026-08-31; AGP 9.4 needs JDK 17 and Gradle 9.6.0
 # and defaults to build-tools 36.0.0 and NDK 28.2.13676358.
 #
+# The NDK is r30 (30.0.16248370), not AGP's default, since 2026-12-29:
+# the prebuilt Skia that skia-bindings 0.157 (Slint 1.19.1) links needs
+# libc++'s std::__ndk1::__hash_memory, which the aarch64 libc++_static.a
+# of 28.2.13676358 and of r29 (29.0.14206865) does not define and r30's
+# does (llvm-nm, a T entry in functional.cpp.o). With 28.2 the library
+# linked with that symbol undefined and failed to load on a phone.
+#
 # The same SDK serves gzapp's Flutter apps on this host, whose AGP 8.11
 # Gradle cannot install into a read-only SDK and so needs, ready: AGP 8's
 # default build-tools 35.0.0; the CMake 3.22.1 Flutter's Gradle plugin
@@ -34,7 +41,7 @@ PKG_1=platforms;android-30@3
 PKG_2=platforms;android-36@2
 PKG_3=build-tools;30.0.3@30.0.3
 PKG_4=build-tools;36.0.0@36.0.0
-PKG_5=ndk;28.2.13676358@28.2.13676358
+PKG_5=ndk;30.0.16248370@30.0.16248370
 
 # HOST_PKG_<n>, the same form: only the host's SDK carries these (for
 # gzapp, above, and platform-tools, below), so CI's android jobs never spend
