@@ -1250,7 +1250,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     no input-event trace on this build, so the log, not a trace, is the
     reading. The record of the 2026-12-28 run,
     `apps/human-android/device-runs/2026-12-28-pixel-9a-back-gesture-steal.md`,
-    gives each try's touches and log lines. The record shows that each
+    gives each try's touches and, for each try, which windows its
+    `input_cancel` lines named, as a summary, not the lines as logged.
+    The record shows that each
     gesture cancels the monitor of the other gesture, and that the line
     names the monitor that is cancelled: a Back gesture gives the line
     naming `[Gesture Monitor] swipe-up`, and the gesture to go home
