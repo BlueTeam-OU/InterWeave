@@ -1247,11 +1247,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     has been read this way yet, and the run's control readings are what
     show that the reading holds for a finger. The phone's Perfetto has
     no input-event trace on this build, so the log, not a trace, is the
-    reading. That run's record,
+    reading. The record of the 2026-12-28 run,
     `apps/human-android/device-runs/2026-12-28-pixel-9a-back-gesture-steal.md`,
-    gives each try's touches and log lines; in it, each gesture monitor's
-    line is logged for the other gesture, which is why a Back gesture's
-    line names `swipe-up` (the names are the system's).
+    gives each try's touches and log lines. The record shows that each
+    gesture cancels the monitor of the other gesture, and that the line
+    names the monitor that is cancelled: a Back gesture gives the line
+    naming `[Gesture Monitor] swipe-up`, and the gesture to go home
+    gives the line naming `[Gesture Monitor] edge-swipe`. The system,
+    not InterWeave, gives the monitors these names.
     After a try that counts, no ring shows. In two checks, an ordinary
     touch would also leave no ring: the first check with an abandoned
     Back gesture (Tab to a bubble, then the gesture), and the composer
