@@ -22,8 +22,9 @@
 # The same SDK serves gzapp's Flutter apps on this host, whose AGP 8.11
 # Gradle cannot install into a read-only SDK and so needs, ready: AGP 8's
 # default build-tools 35.0.0; the CMake 3.22.1 Flutter's Gradle plugin
-# builds an empty native project with in every app; and the platforms
-# its Android plugins compile against, 34, 35 and 37. Google publishes
+# builds an empty native project with in every app; the platforms its
+# Android plugins compile against, 34, 35 and 37; and NDK 28.2.13676358,
+# Flutter's default ndkVersion (HOST_PKG_7). Google publishes
 # API 37 only as platforms;android-37.0, which AGP 8 looks up as
 # android-37: LINK_1 is that name.
 
