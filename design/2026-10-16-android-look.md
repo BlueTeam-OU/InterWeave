@@ -231,8 +231,9 @@ From the top:
   dismissed (swipe spec §8) while the conversation was open, and the
   conversation holds no other row that keeps it listed under
   start-window §3 and §6.1, such as a card the person sent into it, a
-  received card proposal (read or not), or a card set aside as damaged; or when a direct conversation that the
-  person opened with "Open conversation" on a contact's route row
+  received card proposal (read or not), or a card set aside as
+  damaged; or when a direct conversation that the person opened with
+  "Open conversation" on a contact's route row
   (`design/2026-10-21-contact-cards.md` §6.3) held no item when the
   person opened it and still holds none when they come back. A joined
   channel always keeps its row, even when every message row in it was
@@ -1393,7 +1394,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
     | every message row of a direct conversation dismissed, the conversation holding no card, then Back | the "Conversations" title | keyboard; tests |
     | every message row of a direct conversation dismissed, the conversation still holding a card the person sent into it, then Back | that conversation's row | keyboard; tests |
-    | every message row of a direct conversation dismissed, the conversation still holding a received card proposal, neither accepted nor declined, then Back | that conversation's row | keyboard, with the proposal shown in the conversation (so read); no view test yet: the model's part, for the proposal read and unread, is `a_conversation_holding_a_received_proposal_stays_listed_after_every_message_is_hidden` (`crates/human/ui-model/tests/swipe.rs`), which checks that the conversation stays listed, not where focus goes |
+    | every message row of a direct conversation dismissed, the conversation still holding a received card proposal, neither accepted nor declined, then Back | that conversation's row | keyboard, with the proposal shown in the conversation, and so read; no view test yet. The model test, run once with the proposal read and once with it unread, is `a_conversation_holding_a_received_proposal_stays_listed_after_every_message_is_hidden` (`crates/human/ui-model/tests/swipe.rs`), which checks that the conversation stays listed, not where focus goes |
     | a direct conversation whose only row is a received card that a page sets aside as damaged (start-window §6.1; planted as start-window §10 item 13b(e) plants it), opened, then Back | that conversation's row | tests: a view test over a conversation that Chats lists and whose page shows no item, because app-core, not the view, sets the damaged card aside, and app-core's recorded test (`crates/human/app-core/tests/window.rs`, `a_damaged_route_key_sets_its_proposal_aside_not_the_page`) checks that app-core sets it aside; keyboard, on the phone, blocked (not failed) until a way to plant such a card on Android is recorded (start-window §10 item 13b); on the desktop, such a card is planted as 13b says, and no recorded case checks this row's focus yet |
     | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
     | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |

@@ -177,7 +177,7 @@ Evidence and hypotheses behind the choices below:
   exception for rows the app cannot show. Card proposals count in it:
   contact-cards §5.4.5 says so. When this was written the badge
   counted message items only (`UiModel::conversations`); since #920 it
-  counts proposals too, an unread one once
+  counts proposals too, each unread proposal once
   (`a_received_card_proposal_alone_lists_its_conversation_in_both_modes`,
   `crates/human/ui-model/tests/swipe.rs`).
 - **A Chats row needs a summary, not the conversation's rows.** The
