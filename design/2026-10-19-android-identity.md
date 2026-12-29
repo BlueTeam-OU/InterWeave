@@ -550,21 +550,24 @@ C4 at Continue.
 Revised 2026-12-29, with the device runs of acceptance 15's sixth
 return run and the focus part of acceptance 12's R2 recreation run.
 They were made on the Pixel 9a on the debug build of 72116a0d8, which
-holds #764's focus carry (375cdabb9). A recreation was a change of
-the app's language, the app's own setting. That is a variant of the
-runs' steps, which recreate the window as a change of the system
-language does: both changes recreate the window, and the app's
+holds #764's focus carry (375cdabb9). Each recreation in these runs
+was made by a change of the app's language, a setting in the app
+itself. The runs' steps recreate the window by a change of the system
+language, so a change of the app's language is a variant of those
+steps: both changes recreate the window, and a change of the app's
 language changes nothing outside the app. No run was made with a
 change of the system language. The debug trace names a grid position
 by its number (`identity-slot:23`) and each other control by its own
 name (`identity-banner`, `identity-copy`, `r4-heading`), but a keypad
-key or a chip only by its kind (`identity-key`, `identity-chip`). It
-names the control that the app means to focus, which need not be the
-control the window focuses, as the keypad-key case below shows. So
-which control had focus was shown by where the next Tab or Shift+Tab
-landed. On R4 under `IdStartBusy`, two
-recreations and a rotation kept focus: the first recreation on the
-notice's text, the second recreation and the rotation on Try again.
+key or a chip only by its kind (`identity-key`, `identity-chip`). The
+trace names the control that the app means to focus. That control
+need not be the control the window focuses, as the keypad-key case
+below shows. Because the trace names a keypad key or a chip only by
+its kind, and can name a control that the window does not focus, the
+runs checked which control had focus by where the next Tab or
+Shift+Tab landed. On R4 under `IdStartBusy`, two recreations and a
+rotation kept focus: the first recreation on the notice's text, the
+second recreation and the rotation on Try again.
 Each recreation made one start, which the hook answered `LockHeld`.
 The rotation made none. On R2, a recreation kept focus on a chip. A
 recreation did not keep focus on a keypad key: the trace named
@@ -2658,14 +2661,15 @@ landscape:
     Pixel 9a with the debug build of 72116a0d8, on R2 after K1 (K1
     raised by `REFUSE_IDENTITY`, then `RESTART`) and again on a fresh
     R2. No notice was shown, because no device hook fails a read-back.
-    The count was not taken. The recreation was a change of the app's
-    language, a variant of this step (the revision of 2026-12-29 says
-    why). The trace names a keypad key or a chip only by its kind, so
-    which control had focus was checked by where the next Tab or
-    Shift+Tab landed. The chip case passed: Shift+Tab after the
-    recreation reached `identity-slot:23`, as it does before a
-    recreation. The keypad-key case failed. Focus was on the key
-    before delete in Tab order, which Shift+Tab from delete reaches.
+    The count was not taken. Each recreation was made by a change of
+    the app's language, a variant of this step (the revision of
+    2026-12-29 that records these runs says why). The trace names a
+    keypad key or a chip only by its kind, so the runs checked which
+    control had focus by where the next Tab or Shift+Tab landed. The
+    chip case passed: Shift+Tab after the recreation reached
+    `identity-slot:23`, as it does before a recreation. The
+    keypad-key case failed. Focus was on the key before delete in Tab
+    order, which Shift+Tab from delete reaches.
     After the recreation the trace named `identity-key`, but the next
     Tab reached the heading of the Chats page behind R2, and not
     delete. So the focus part fails for a key until the build puts
@@ -3024,8 +3028,9 @@ scale would also be a finding of the Android review
       15 s on `IdStartBusy`. On R4, in that mode, the sixth run
       matched this check. Two recreations were made by a change of the
       app's language, a variant of this step (the revision of
-      2026-12-29 says why), the first with focus on the notice's text
-      and the second with focus on Try again. Each recreation made one
+      2026-12-29 that records this run says why). The first
+      recreation was made with focus on the notice's text, and the
+      second with focus on Try again. Each recreation made one
       start, which the hook answered `LockHeld` within 0.2 s, and
       `IdStartBusy` showed again. After each recreation, the trace
       named the same control as before it (`identity-banner` after the
