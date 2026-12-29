@@ -516,6 +516,37 @@ screen, that those two runs
 were blocked until j311 landed, and that the ten return runs were host
 tests.
 
+Revised 2026-12-29, after a device run of acceptance 15's second
+foreground-only run (`busyStarts` 1). It ran on the Pixel 9a
+(GrapheneOS, API 37) with the debug build of 72116a0d8 (main on
+2026-12-14), not with main's head: no build of main since 3f051a17e
+starts on a phone (rust-ui-dev-01's REPLY 01a2bee8, #979). It ran on
+R4, not on C4. C3 asks for two of the words C2 shows, and C2 is drawn
+under `FLAG_SECURE`, so a run with no person at the phone cannot pass
+C3, while R2 takes a test phrase by key events; §6 gives R4 the same
+rule as C4. Two runs on C4, with the owner making the identity at
+the phone, did not produce the step under test: Continue and then
+Try again were pressed by touch, and Home was not pressed. In both
+runs, `IdStartBusy` showed on C4 after a seal. What the run on R4 saw,
+from the app's log and the system's events log, in seconds after
+06:49: Try again pressed by Enter (35.613), Home sent in the same
+shell line (35.69 to 35.83), the launcher resumed (35.873), the start
+answered started (35.969), the Activity stopped (36.325), Chats shown
+(36.347), the service's stop answered (36.372). The start answered
+before the service's stop: after the launcher had resumed and before
+the Activity's `onStop`. Each start that was not refused answered 0,
+which is `Native.FOREGROUND_ONLY`, so the run was in foreground-only
+mode, and the service stopped at Home. At the return (45.74), one
+start answered started, neither `IdStartBusy` nor `LockHeld` showed,
+and Connect opened over Chats with focus on its title. So the run on
+R4 matched the check of acceptance 15's second foreground-only run.
+Each run started from cleared app data: three `pm clear` commands on
+the owner's word, given in the designer's session on 2026-12-28 and
+2026-12-29, with architect-cto's REPLY 01a2bef1 for the slot. The
+notification permission was granted before the second and third
+launches, because in the first run the system's dialog opened over
+C4 at Continue.
+
 Owner of the design: ux-designer. The words are language-culture's: §9
 gives each string's text, where it shows and why. The rules
 behind the design are fixed by `android-key-custody.md` (Recovery, and
@@ -1795,13 +1826,14 @@ service still holds the lock, would be refused with `LockHeld`
 (§11c, Q11), so the person would see "profile in use" caused by the
 app's own start. The answer that came is the one true status to show
 (*visibility of system status*, Nielsen 1), and an unanswered start
-needs no cancel: the stop already ends it. Not verified on a phone:
-which comes first, and that an answer received while the Activity is
-stopped shows at the return. Acceptance 15's second device run in
-foreground-only mode (`busyStarts` 1) records which comes first; the
-run sees an answer received while the Activity is stopped only when
-the order of events on that phone produces one, and the run says
-which it saw.
+needs no cancel: the stop already ends it. Acceptance 15's second
+device run in foreground-only mode (`busyStarts` 1) records which
+comes first. A variant of it ran once, on R4 (the revision of
+2026-12-29): the start answered first, after the launcher had resumed
+and before the Activity stopped, and at the return one start was made
+and the next screen showed, as the first bullet above requires. Not
+verified on a phone: the stop coming first, an answer received after
+the Activity has stopped, and either order on C4.
 
 ## 7. Leaving, Back and interruptions
 
@@ -3117,7 +3149,11 @@ scale would also be a finding of the Android review
         notice with focus unmoved, as §6 describes, and the run
         records the refusal and still passes); after the stop, `IdStartBusy` and a second start,
         with Try again disabled until it answers. This run needs no
-        new hook.
+        new hook. A variant on R4 ran on 2026-12-29 and matched this
+        check, with the answer first (the revision of that date says
+        why it ran on R4 and what was seen). This run, on C4, has not
+        passed and is still owed. A run in which the stop comes first
+        is owed as well.
       - Connect: with no address recorded, after R4's Continue (so
         Connect is owed and was deferred at the bound), Try again's
         start is answered as started and both reads answer empty
