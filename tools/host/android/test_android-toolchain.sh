@@ -178,6 +178,14 @@ for kv in 'PKG_6A=platforms;android-30@3' 'HOST_PKG_5A=platforms;android-30@3' '
     run bash "$UNDER_TEST" --check
     expect "a family key with a suffix that is not a number (${kv%%=*}) is refused" 2 "${kv%%=*} is not of the form PKG_<n>"
 done
+# The profile names the one NDK among the PKG_<n>; a HOST_PKG_<n> NDK never
+# stands in for it.
+sed '/^PKG_10=ndk;/d' "$SANDBOX/pins.good" > "$PINS"
+run bash "$UNDER_TEST" --check
+expect "an NDK only among the HOST_PKG is refused" 2 "must carry exactly one ndk;<version> (they carry 0)"
+cp "$SANDBOX/pins.good" "$PINS"; printf 'PKG_11=ndk;30.0.16248370@30.0.16248370\n' >> "$PINS"
+run bash "$UNDER_TEST" --check
+expect "two NDKs among the PKG are refused" 2 "must carry exactly one ndk;<version> (they carry 2)"
 cp "$SANDBOX/pins.good" "$PINS"
 
 echo "android-toolchain --check"
