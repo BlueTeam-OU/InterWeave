@@ -255,7 +255,7 @@ printf 'config=%s cache=%s' "${AGENT_FABRIC_GUARDS_CONFIG-<unset>}" "${AGENT_FAB
 exit 3
 STUB
 # shellcheck disable=SC2034 # read in hcheck's eval'd conditions
-hrun() { hout="$(env -u AGENT_FABRIC_GUARDS_CONFIG -u AGENT_FABRIC_TOOL_CACHE -u INTERWEAVE_TOOL_CACHE AGENT_FABRIC_ROOT="$hstub/fabric" "$@" 2>&1)"; hrc=$?; }
+hrun() { hout="$(env -u AGENT_FABRIC_GUARDS_CONFIG -u AGENT_FABRIC_OPERATOR -u AGENT_FABRIC_TOOL_CACHE -u INTERWEAVE_TOOL_CACHE AGENT_FABRIC_ROOT="$hstub/fabric" "$@" 2>&1)"; hrc=$?; }
 # shellcheck disable=SC2034 # read in hcheck's eval'd conditions
 hrepo="$( cd -- "$SCRIPT_DIR/../.." && pwd )"
 hrun bash "$CHECK" --root /elsewhere
@@ -266,6 +266,28 @@ hrun bash "$CHECK"
 hcheck "InterWeave's guards.json is named" '[[ "$hout" == "config=$hstub/fabric/projects/interweave/integration/gh/guards.json "* ]]'
 hrun env AGENT_FABRIC_GUARDS_CONFIG=/x.json bash "$CHECK"
 hcheck "an explicit AGENT_FABRIC_GUARDS_CONFIG wins" '[[ "$hout" == "config=/x.json "* ]]'
+# The rules are the operator's (blueteam-fabric beside the fabric, or
+# AGENT_FABRIC_OPERATOR); the fabric's own copy above is the layout of the
+# commit CI pins, from before they moved. Each place, and neither.
+mkdir -p "$hstub/blueteam-fabric/projects/interweave/integration/gh" "$hstub/op/projects/interweave/integration/gh"
+printf '{}' > "$hstub/blueteam-fabric/projects/interweave/integration/gh/guards.json"
+printf '{}' > "$hstub/op/projects/interweave/integration/gh/guards.json"
+hrun env AGENT_FABRIC_OPERATOR="$hstub/op" bash "$CHECK"
+hcheck "AGENT_FABRIC_OPERATOR's guards.json is named before the fabric's" '[[ $hrc -eq 3 && "$hout" == "config=$hstub/op/projects/interweave/integration/gh/guards.json "* ]]'
+hrun bash "$CHECK"
+hcheck "the operator clone beside the fabric is named before the fabric's" '[[ $hrc -eq 3 && "$hout" == "config=$hstub/blueteam-fabric/projects/interweave/integration/gh/guards.json "* ]]'
+# An operator there without the file is a failure, never the fabric's copy (review F1 on PR 918).
+mkdir -p "$hstub/empty-op"
+hrun env AGENT_FABRIC_OPERATOR="$hstub/empty-op" bash "$CHECK"
+hcheck "a named operator without guards.json: exit 2, naming it, though the fabric has a copy" '[[ $hrc -eq 2 && "$hout" == *"guards.json not found at $hstub/empty-op/projects/interweave/integration/gh/guards.json (AGENT_FABRIC_OPERATOR)"* ]]'
+rm -f "$hstub/blueteam-fabric/projects/interweave/integration/gh/guards.json"
+hrun bash "$CHECK"
+hcheck "blueteam-fabric beside the fabric without guards.json: exit 2, naming it, though the fabric has a copy" '[[ $hrc -eq 2 && "$hout" == *"guards.json not found at $hstub/blueteam-fabric/projects/interweave/integration/gh/guards.json (blueteam-fabric beside agent-fabric)"* ]]'
+rm -rf "$hstub/blueteam-fabric" "$hstub/fabric/projects"
+hrun bash "$CHECK"
+hcheck "no operator, no fabric copy: exit 2, naming both places, not a missing agent-fabric" '[[ $hrc -eq 2 && "$hout" == *"guards.json not found at $hstub/fabric/projects/interweave/integration/gh/guards.json (agent-fabric'"'"'s own; no blueteam-fabric at $hstub/blueteam-fabric)"* && "$hout" != *"agent-fabric not found"* ]]'
+hrun env AGENT_FABRIC_GUARDS_CONFIG=/x.json bash "$CHECK"
+hcheck "  and an explicit AGENT_FABRIC_GUARDS_CONFIG needs neither" '[[ $hrc -eq 3 && "$hout" == "config=/x.json "* ]]'
 hout="$(AGENT_FABRIC_ROOT="$hstub/none" bash "$CHECK" x 2>&1)"
 # shellcheck disable=SC2034 # read in hcheck's eval'd conditions
 hrc=$?

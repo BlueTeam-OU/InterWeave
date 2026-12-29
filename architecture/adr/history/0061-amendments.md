@@ -923,3 +923,244 @@ not to do. Not chosen either: leaving the amendment above as it was
 and accepting the key. A file in `endpoint-keys/` that no record
 names is never removed by the client, the directory being shared
 with a deployment's keys (ADR-0067 decision 4).
+
+### Amendment 2026-12-24 — An identity the list lacks whose key file is kept is not held, and its rows stay
+
+Decision 7's clean-up rule deletes the store rows of an identity
+whose EndpointId an answered `admin.endpoints.list` does not hold
+and whose key path holds no key file. It said nothing of the other
+half: the id not listed and the key file still there. The rows stay,
+since the key can name the same EndpointId again (ADR-0067
+decision 2). Whether the client still holds that identity was left
+to be read, and as this was asked (ux-designer's question from a
+review of the design's pull request, 2026-12-24) the build read it
+as held: `crates/human/app-core/tests/cleaning.rs` asserted that an
+identity whose key file is there stays among the identities.
+
+Decision 1 already decided it. What makes an endpoint an identity
+is the endpoint's standing in the profile, the authored human
+endpoint or an entry of the overlay's `added`, with the card the
+person gives it. Rows and a key file are neither. So an added
+identity whose id an answered list lacks, its key file kept, is not
+an identity the client holds: its rows are not shown, counted or
+notified, and its pending outbound is not attempted. When a list
+that answered holds its id again it is held again with the rows it
+had, and nothing is said of the return.
+
+The bounds are those the rule already had. A list that failed
+un-holds nothing, as it deletes nothing. The first identity is not
+un-held: it is turned off and stays listed. The new identity of a
+replaces record and the id of a pending-add record are what those
+records say they are, a list's silence being no proof that an add
+is gone. The old identity a replaces record names stays held while
+the record names it, with no lease. That is so while the list lacks
+both ids, where the amendment of 2026-12-02 (ii) leaves its rows and
+the record to the settlement, and the same where the list holds the
+new id and the old key file is kept: the replacement is finished
+from the old identity's page and from its rows, so un-holding it
+would leave a record nothing can settle and rows the rule cannot
+take while that key file is there. The condition is the record and
+nothing about the new identity: where the new identity is listed
+with its key missing, the record is neither settled nor finished,
+and the old identity is held until the person removes either.
+When the record ends, by a discard or in the new one's Remove, the old
+identity is one no record names, and the next list that answers
+without its id un-holds it while its key file is kept, as it
+un-holds any. The body first said "while its record is still to be
+settled or finished", which read the key-missing state as un-held; a
+review of the design's pull request named it, and the body now says
+"while the record names it".
+
+Not chosen: holding the old identity after a discard while its key
+file is kept. Nothing would then mark it but the memory of a record
+the discard deleted, and decision 1 would hold for every unlisted
+identity except one that was once being replaced.
+
+Not chosen: holding the identity while its key file is there. The
+client would then present, and send as, an identity whose endpoint
+the node does not have, with no lease to send on, and a key file
+left in `endpoint-keys/` by another program (ADR-0067 decision 4)
+would decide what the person is shown.
+
+### Amendment 2026-12-25 — An assertion answered `EndpointUnknown` is not the refusal: no lease, no notice of its own and no Try again, until a list that answered decides
+
+Decision 5 said, since the amendment of 2026-11-30, of the `advertise`
+assertion the client makes before every lease: "an error the daemon
+answers, `Internal` for an overlay write that failed and a method it
+does not speak included, refuses the lease and the client says so,
+with its notice and the person's Try again". `human-client-ui.md` §13
+(A 2026-11-26) said the same in the person's terms: such a daemon
+"leaves the identity not connected, saying that the device could not
+make sure it stays unlisted, with Try again". Neither named
+`EndpointUnknown`, which `LOCAL-IPC.md` gives every endpoint method
+for an id no entry holds, so both texts put it under the refusal.
+
+What was found. rust-ui-dev-02, running the take-out cases of #972:
+in 2 of about 10 runs the row of an identity whose endpoint had just
+been taken out read, for a moment before the row left, that the device
+could not make sure the identity stays unlisted, with Try again. The
+assertion had been answered `EndpointUnknown` before a list said the
+endpoint was gone. Both halves of the notice were false there: no
+endpoint was left that a directory could list, and a Try again would
+assert against the same absent entry and be answered the same. The
+design note (`design/2026-11-04-identities.md` §7, "Its endpoint gone,
+before a list says so") wrote the rule the client should follow, and
+rust-ui-dev-02 asked (QUESTION 01a2ad8d-c142-7de3-82ad-c92b202bc3a8)
+whether the accepted texts stood against it. They did, as written; the
+ruling of 2026-12-25 is that they change.
+
+What the decision now says. An assertion answered `EndpointUnknown` is
+not the refusal. The client takes no lease, shows the identity as one
+that cannot send or receive right now, which is what it shows after a
+lease answered `EndpointUnknown`, with no notice of its own and no Try
+again, and retries nothing on a timer. That stands until an
+`admin.endpoints.list` that answered decides whether the client still
+holds the identity, under decision 7's clean-up rule and its amendment
+of 2026-12-24; a list that failed changes nothing.
+
+What does not change. No lease is taken, so no listed-and-leased
+identity exists, the invariant the sentence protects. Every other
+error the daemon answers, `Internal` and a method it does not speak
+included, stays the refusal with its notice and Try again; a daemon
+not there to answer stays the reconnecting state; `Overloaded` stays
+the no-room state. No contract changes: `set_advertise` answered
+`EndpointUnknown` before and does now.
+
+Why an amendment and not a new record. The decision is that an
+assertion with no effect takes no lease and that the client says what
+is true of it; the 2026-11-30 list of answers did not consider one
+whose cause makes the notice's words false. A reader who followed the
+old text took no lease, which is still right, and showed a notice for
+one answer that now shows none: a refinement of what is shown, inside
+the decision.
+
+Propagation: decision 5, two clauses; this note; the log row; the
+digest entry's bullet; `human-client-ui.md` §13, the advertise bullet;
+plan §30's note of 2026-11-26, a pointer. The client's change is
+rust-ui-dev's, in `transport-client`'s `classify_assertion` and its
+app-core test, and lands in the pull request that carries this record.
+
+### Amendment 2026-12-26 — A list that answered and names the id enabled acquires an identity left without a lease by `EndpointUnknown` again, once for that list
+
+Decision 5 (A 2026-12-25) said that an identity whose assertion was
+answered `EndpointUnknown` takes no lease and reads as one that cannot
+send or receive right now "until an `admin.endpoints.list` that
+answered decides whether the client still holds the identity". It did
+not say what follows when that list says the client does hold it.
+ux-designer-01 asked (QUESTION 01a2b051) after measuring the client as
+built on #975: an identity whose endpoint was removed and added again
+with the same key file, by another client or by `transportctl`, with
+no list read between the two, stayed without a lease through a list
+that named it enabled, and the person had no control and no way out
+short of a restart. An identity that a list first lacked and then held
+was already held again; only the one that no list had seen gone was
+not.
+
+The body now says it: a list that answered and names the id enabled
+acquires the identity again, the assertion first and then the lease.
+It happens once for each such list and never on a timer, so an
+endpoint that answers `EndpointUnknown` to the new acquisition leaves
+the identity as it was until the next list, and the `EndpointUnknown`
+answer itself starts no list read: the list is read at the moments
+decision 7 already gives. A list that names the id disabled reads the
+identity as turned off. A list acquires in this way neither identity
+that a Replace running at that moment names, its old or its new: both
+are left to that act until it ends, as the client's clean-up rule and
+its un-hold leave them, and the first list that answers after it ends
+decides as the sentence says. Nothing changes for a list that lacks
+the id,
+a list that failed, the old identity of a replaces record or an id a
+pending-add record names.
+
+A reader who followed the 2026-12-25 text waited for the list and was
+not told what to do with one of its answers: a refinement the
+decision already implied, since "decides whether the client still
+holds the identity" has no meaning if holding it changes nothing.
+Not decided here, and not measured: which act of the person reaches a
+list read without a restart, and whether a list can name enabled an
+id whose assertion answers `EndpointUnknown` for longer than the
+window between an overlay write and the runtime taking it; the
+once-per-list rule bounds what the client sends in either case.
+
+The clause on a running Replace was added to this amendment before it
+landed, on a review finding of the pull request that carries it (#976,
+F2): the client as built excluded those two identities and the text
+listed four unchanged cases without it. No test of the client pins
+that exclusion on its own yet; rust-ui-dev carries it by name.
+
+Propagation: decision 5, one clause; this note; the log row; the
+digest entry's bullet; `human-client-ui.md` §13, the advertise bullet.
+The design's §7 already names "the identity is held again" as an
+outcome. The client's change is rust-ui-dev's, in the roster's reading
+of a list, and lands in the pull request that carries this record.
+
+### Amendment 2026-12-26 — A list read while the client's pending-add or replaces records cannot be read deletes no rows, un-holds none and acquires none
+
+Decision 5 (the amendment above) said that a list that answered and
+names the id enabled acquires again an identity left without a lease
+by `EndpointUnknown`, "once for each list that answered and names it
+so", and named what it leaves alone: neither identity of a Replace
+then running, the old identity of a replaces record, an id a
+pending-add record names. Decision 7 (A 2026-12-24) named the same
+records for the un-hold, and its clean-up rule for the rows. Each of
+those exceptions is read from the store's pending-add records and
+replaces records, and none of the three texts said what the client
+does on a list that answered when it cannot read them.
+
+The second review round of the pull request that carried the
+amendment above (#976) raised it as a risk, and rust-ui-dev-02 put it
+to this role (REPLY 01a2b25b): the client as built reads both records
+after it has taken the list's endpoints, default and enabled states,
+and where either read fails it stops there for that list
+(`roster.rs`, `listed`), so it deleted no rows, un-held no identity
+and acquired none. For the rows and the un-hold the client was built
+so from the first (the clean-up rule's change, before 2026-12-24); the
+acquisition was placed after the same two reads.
+
+The body now says it, in decision 7 where the records' exceptions
+stand, and decision 5's list of what "decision 7 has" names the case:
+a list that answered while the client cannot read its pending-add
+records or its replaces records is taken for what it says of the
+endpoints, of the default and of which are enabled, and for nothing a
+record could forbid. A record that cannot be read may name the id: an
+old identity a replaces record names holds no lease while the record
+names it, and an id a pending-add record names is no identity yet, so
+acquiring on such a list could take a lease the record forbids, and
+deleting or un-holding on it could take what the record keeps. The
+next list that answers with both records read does each, so nothing
+waits on more than the store being readable again.
+
+It is not "a list that failed": what such a list says of the
+endpoints, the default and the enabled states is taken and an identity
+it names on after naming it off is opened again, neither of these
+reading either record. One un-held this run whose id the list holds is
+held again by a hold that reads the pending-add record and not the
+replaces record: an id the pending-add record names is not held, so
+while that record cannot be read the hold is refused and, where the
+client's bounded queue of such holds takes it, tried again at each
+later poll, and with nothing else refusing it the identity is held at
+the first poll after the record reads again. An unreadable replaces
+record does not delay it.
+
+The sentence on the hold was corrected before this amendment landed,
+on a review finding of the pull request that carries it (#978, F1): as
+first written it said the hold read neither record, and the client as
+built reads the pending-add record in it.
+
+A reader who followed the texts above and met an unreadable record had
+no sentence to follow; the one the exceptions already implied is the
+one written, a refinement and no change of the decision. The
+acquisition's half is pinned by a test of the client that lands with
+this record
+(`a_list_read_while_a_record_cannot_be_read_acquires_nothing_until_one_with_both_read`,
+`cleaning.rs`): with an unreadable row in either record a list asserts
+and leases nothing, and the next list read with both does. The running
+Replace's exclusion of the amendment above still has no test of its
+own, for the act's new identity; rust-ui-dev carries it by name. Not
+decided here: how long a store may stay unreadable, and what
+the client says of it, which are the store's own states (ADR-0060).
+
+Propagation: decision 7, one clause; decision 5, one clause; this
+note; the log row; the digest entry's 2026-12-24 bullet;
+`human-client-ui.md` §13, the advertise bullet. The comment in
+`roster.rs` that cites decision 5 follows in rust-ui-dev's change.

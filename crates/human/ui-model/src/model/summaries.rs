@@ -69,6 +69,73 @@ pub(super) struct Summaries {
     /// over, or at a relist's re-base, so it holds only rows committed and
     /// not handed over yet.
     paged_first: BTreeSet<RowId>,
+    /// Conversations hidden from Chats for the session, each with the
+    /// newest row the summaries showed when it was hidden. Kept here and
+    /// not read off the held items, which a closed snackbar drops. A key
+    /// enters only for a conversation these summaries list, and leaves on
+    /// a new row in it ([`Self::arrived`]), an Undo ([`Self::unhide`]), or
+    /// a re-base that no longer lists it, lists a newer newest row, or
+    /// counts an unread or kept row of it ([`Self::keep_hidden_of`]); so it
+    /// is no larger than the summaries, which the store's listing bounds
+    /// (`hidden_marks_are_bounded_by_the_listed_conversations`, below).
+    hidden: BTreeMap<ConversationKey, NewestRow>,
+    /// Per listed conversation, the row of its summary's `newest` that a
+    /// single-message Hide dismissed. Kept here for the same reason as
+    /// `hidden`: the held item that says it is dropped when the Hide's
+    /// snackbar closes, while the stored newest stays. It counts only while
+    /// the summary's newest is still that row
+    /// (`a_mark_does_not_count_once_the_newest_is_another_row`, below; a
+    /// guard for a future writer of `newest`, since every path that writes
+    /// one today drops the mark as well), leaves on an Undo of that Hide ([`Self::undismiss`]) or a newer
+    /// arrival ([`Self::arrived`]), and a re-base starts it empty, the
+    /// store's newest being the truth then. A key enters only for a
+    /// conversation these summaries list, so it is no larger than they are
+    /// (`dismissed_marks_are_bounded_by_the_listed_conversations`, below).
+    dismissed: BTreeMap<ConversationKey, ItemKey>,
+    /// Per listed conversation, the unread cards a page set aside as
+    /// corrupt ([`UiModel::card_set_aside`]): kept apart from the store's
+    /// count, which still holds their rows, so only what the person is
+    /// shown -- the badge and the earlier-unread line -- leaves them out,
+    /// while Hide and the hidden marks go on seeing a row the store holds
+    /// (`a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide`,
+    /// `tests/swipe.rs`). A key enters only for a conversation these
+    /// summaries list, so it is no larger than they are
+    /// (`a_card_set_aside_leaves_its_conversations_count`, below); a
+    /// re-base starts
+    /// it empty, and the caller applies its set-aside rows again.
+    set_aside: BTreeMap<ConversationKey, u64>,
+    /// Per listed conversation, the ask for its newest stored row after
+    /// the summary's `newest` row left the store: one record per
+    /// conversation, a later ask replacing an earlier (so no larger than
+    /// the summaries,
+    /// `newest_asks_are_bounded_by_the_listed_conversations`, below).
+    /// It leaves with its answer or failure, with a newer row that
+    /// replaces `newest` ([`Self::arrived`]), and at a re-base, which
+    /// starts it empty: an answer from before the re-base finds no record
+    /// and changes nothing.
+    newest_asks: BTreeMap<ConversationKey, PendingNewest>,
+}
+
+/// An ask for a conversation's newest stored row, as the summaries keep it.
+#[derive(Debug)]
+struct PendingNewest {
+    /// The ask's [`NewestAsk::seq`].
+    seq: u64,
+    /// The row of the summary's `newest` that left the store.
+    left: ItemKey,
+    /// Whether [`UiModel::take_newest_asks`] has handed it out.
+    taken: bool,
+}
+
+/// What the model asks the store: the newest unread or kept row it holds
+/// of `conversation`, since the one the summary names left it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct NewestAsk {
+    /// The conversation.
+    pub conversation: ConversationKey,
+    /// Which ask this is: an answer counts only for the latest ask of its
+    /// conversation, never one a later ask replaced.
+    pub seq: u64,
 }
 
 impl Summaries {
@@ -81,7 +148,76 @@ impl Summaries {
             counted_through,
             handed_through: None,
             paged_first: BTreeSet::new(),
+            hidden: BTreeMap::new(),
+            dismissed: BTreeMap::new(),
+            set_aside: BTreeMap::new(),
+            newest_asks: BTreeMap::new(),
         }
+    }
+
+    /// Hide `conversation` from the list, if these summaries list it.
+    pub(super) fn hide(&mut self, conversation: &ConversationKey) {
+        if let Some(newest) = self.by.get(conversation).and_then(|s| s.newest.clone()) {
+            self.hidden.insert(conversation.clone(), newest);
+        }
+    }
+
+    /// Bring `conversation` back to the list.
+    pub(super) fn unhide(&mut self, conversation: &ConversationKey) {
+        self.hidden.remove(conversation);
+    }
+
+    /// Mark `row` dismissed if it is the very newest row these summaries
+    /// show of `conversation`; any other row leaves the summary as it is.
+    pub(super) fn dismiss(&mut self, conversation: &ConversationKey, row: ItemKey) {
+        if self
+            .by
+            .get(conversation)
+            .and_then(|s| s.newest.as_ref())
+            .is_some_and(|n| n.last().key == row)
+        {
+            self.dismissed.insert(conversation.clone(), row);
+        }
+    }
+
+    /// Take back the dismissal of `row` in `conversation`, if that is the
+    /// row marked: an Undo of another Hide leaves an earlier mark alone.
+    pub(super) fn undismiss(&mut self, conversation: &ConversationKey, row: ItemKey) {
+        if self.dismissed.get(conversation) == Some(&row) {
+            self.dismissed.remove(conversation);
+        }
+    }
+
+    /// Whether `conversation`'s newest row is the one a Hide dismissed.
+    pub(super) fn newest_dismissed(&self, conversation: &ConversationKey) -> bool {
+        self.dismissed.get(conversation).is_some_and(|row| {
+            self.by
+                .get(conversation)
+                .and_then(|s| s.newest.as_ref())
+                .is_some_and(|n| n.last().key == *row)
+        })
+    }
+
+    /// Whether `conversation` is hidden from the list.
+    pub(super) fn is_hidden(&self, conversation: &ConversationKey) -> bool {
+        self.hidden.contains_key(conversation)
+    }
+
+    /// Carry `old`'s hidden conversations over a re-base: only those these
+    /// summaries still list with the very newest row they were hidden at
+    /// and holding no unread or kept row -- a conversation the store shows
+    /// anew is listed again (`a_rebase_keeps_the_mark_only_for_the_same_newest_row`
+    /// and `a_rebase_counting_unread_or_kept_rows_lists_a_hidden_conversation`,
+    /// `tests/swipe.rs`).
+    fn keep_hidden_of(&mut self, old: BTreeMap<ConversationKey, NewestRow>) {
+        self.hidden = old
+            .into_iter()
+            .filter(|(key, newest)| {
+                self.by.get(key).is_some_and(|s| {
+                    s.unread == 0 && s.kept == 0 && s.newest.as_ref() == Some(newest)
+                })
+            })
+            .collect();
     }
 
     fn above_mark(&self, row: RowId) -> bool {
@@ -109,7 +245,9 @@ impl Summaries {
     }
 
     /// A row the store committed unread: counted, and the newest if it is.
+    /// A new row brings a hidden conversation back to the list.
     pub(super) fn arrived(&mut self, conversation: &ConversationKey, newest: NewestRow) {
+        self.hidden.remove(conversation);
         let summary = self
             .by
             .entry(conversation.clone())
@@ -126,11 +264,54 @@ impl Summaries {
             .is_none_or(|n| (n.received_at, n.row) <= (newest.received_at, newest.row))
         {
             summary.newest = Some(newest);
+            self.dismissed.remove(conversation);
+            self.newest_asks.remove(conversation);
         }
     }
 
+    /// The message held as `item` was kept, as `kept`'s row: a stored row
+    /// of its own now, in the table the unread row it was read from left.
+    /// It is the conversation's newest stored row when nothing newer is
+    /// stored, so the summary previews it from here on, whatever the
+    /// store's answer to an ask for the newest said before the Keep
+    /// (`a_kept_newest_is_the_row_once_the_stored_answer_is_older`); a Hide
+    /// of the message that stands stays on the row that replaces it.
+    pub(super) fn kept_as_newest(
+        &mut self,
+        conversation: &ConversationKey,
+        item: ItemKey,
+        kept: NewestRow,
+    ) {
+        let Some(summary) = self.by.get_mut(conversation) else {
+            return;
+        };
+        if summary
+            .newest
+            .as_ref()
+            .is_some_and(|n| n.received_at > kept.received_at)
+        {
+            return;
+        }
+        let new_key = kept.last().key;
+        summary.newest = Some(kept);
+        self.newest_asks.remove(conversation);
+        if self.dismissed.get(conversation) == Some(&item) {
+            self.dismissed.insert(conversation.clone(), new_key);
+        }
+    }
+
+    /// Whether `row` is the newest row these summaries show of
+    /// `conversation`.
+    fn is_newest(&self, conversation: &ConversationKey, row: ItemKey) -> bool {
+        self.by
+            .get(conversation)
+            .and_then(|s| s.newest.as_ref())
+            .is_some_and(|n| n.last().key == row)
+    }
+
     /// An unread row of `conversation` left the unread table: read, or
-    /// resolved.
+    /// resolved. (The caller asks for the newest too, when the row was it:
+    /// [`UiModel::row_left_store`].)
     pub(super) fn left_unread(&mut self, conversation: &ConversationKey) {
         if let Some(summary) = self.by.get_mut(conversation) {
             summary.unread = summary.unread.saturating_sub(1);
@@ -140,6 +321,13 @@ impl Summaries {
     /// The store's count of `conversation`'s unread rows, as kept current.
     pub(super) fn unread_of(&self, conversation: &ConversationKey) -> u64 {
         self.by.get(conversation).map_or(0, |s| s.unread)
+    }
+
+    /// The count of `conversation`'s unread rows shown to the person: the
+    /// store's, less the cards a page set aside.
+    pub(super) fn shown_unread_of(&self, conversation: &ConversationKey) -> u64 {
+        self.unread_of(conversation)
+            .saturating_sub(self.set_aside.get(conversation).copied().unwrap_or(0))
     }
 
     /// The store's count of `conversation`'s kept rows, as kept current.
@@ -231,6 +419,102 @@ impl NewestRow {
 }
 
 impl UiModel {
+    /// A row of `conversation` left the store (read, resolved while
+    /// unread, or its Keep removed). When it is the row the summary
+    /// previews, the summary names a row the store no longer holds, so the
+    /// store is asked for the newest it holds now
+    /// ([`Self::take_newest_asks`]); until it answers, the stored newest
+    /// stays the preview. Any other row leaves the summary as it is.
+    pub(super) fn row_left_store(&mut self, conversation: &ConversationKey, key: ItemKey) {
+        let Some(windowed) = self.windowed.as_mut() else {
+            return;
+        };
+        if !windowed.is_newest(conversation, key) {
+            return;
+        }
+        self.newest_asked += 1;
+        windowed.newest_asks.insert(
+            conversation.clone(),
+            PendingNewest {
+                seq: self.newest_asked,
+                left: key,
+                taken: false,
+            },
+        );
+    }
+
+    /// What the store is to be asked since the last take: the newest row
+    /// of each conversation whose summary's newest left it. The model
+    /// keeps one record per conversation, a later ask replacing an
+    /// earlier one, so the records -- and the asks one take hands out --
+    /// are no more than the summaries list
+    /// (`newest_asks_are_bounded_by_the_listed_conversations`); an answer
+    /// to a replaced ask is told apart by its number and changes nothing.
+    pub fn take_newest_asks(&mut self) -> Vec<NewestAsk> {
+        let Some(windowed) = self.windowed.as_mut() else {
+            return Vec::new();
+        };
+        windowed
+            .newest_asks
+            .iter_mut()
+            .filter(|(_, p)| !p.taken)
+            .map(|(conversation, pending)| {
+                pending.taken = true;
+                NewestAsk {
+                    conversation: conversation.clone(),
+                    seq: pending.seq,
+                }
+            })
+            .collect()
+    }
+
+    /// The store's answer to `ask`: `newest` is the newest unread or kept
+    /// row it holds of the conversation. It replaces the summary's only
+    /// while `ask` is the latest of its conversation and no row has
+    /// replaced the one that left since; a re-base drops every ask, so an
+    /// answer from before it changes nothing. `None` while the summary
+    /// still counts an unread or kept row keeps the current newest: the
+    /// store holds a row this build cannot show (a damaged card a page set
+    /// aside), listed with the preview the start gave it.
+    pub fn newest_read(&mut self, ask: &NewestAsk, newest: Option<NewestRow>) {
+        let Some(windowed) = self.windowed.as_mut() else {
+            return;
+        };
+        let Some(pending) = windowed
+            .newest_asks
+            .get(&ask.conversation)
+            .filter(|p| p.seq == ask.seq)
+        else {
+            return;
+        };
+        let left = pending.left;
+        windowed.newest_asks.remove(&ask.conversation);
+        if !windowed.is_newest(&ask.conversation, left) {
+            return;
+        }
+        let Some(summary) = windowed.by.get_mut(&ask.conversation) else {
+            return;
+        };
+        if newest.is_none() && (summary.unread > 0 || summary.kept > 0) {
+            return;
+        }
+        summary.newest = newest;
+        windowed.dismissed.remove(&ask.conversation);
+    }
+
+    /// The store could not answer `ask`: the stored newest stays, as it
+    /// did before the ask.
+    pub fn newest_failed(&mut self, ask: &NewestAsk) {
+        if let Some(windowed) = self.windowed.as_mut()
+            && windowed
+                .newest_asks
+                .get(&ask.conversation)
+                .is_some_and(|p| p.seq == ask.seq)
+        {
+            windowed.newest_asks.remove(&ask.conversation);
+        }
+    }
+
     /// The start from the store's summaries rather than every row: the
     /// pending rows, held as at any start, and each conversation's count
     /// and newest row, with the unread table's high-water mark read beside
@@ -269,7 +553,10 @@ impl UiModel {
         if self.windowed.is_none() {
             return;
         }
-        let summaries = Summaries::of(summaries, counted_through);
+        let mut summaries = Summaries::of(summaries, counted_through);
+        if let Some(old) = self.windowed.as_mut() {
+            summaries.keep_hidden_of(std::mem::take(&mut old.hidden));
+        }
         let missed = self.windows.open_conversation().cloned().filter(|open| {
             summaries
                 .by
@@ -289,6 +576,24 @@ impl UiModel {
         self.windowed = Some(summaries);
         if let Some(open) = missed {
             self.open_window(open);
+        }
+    }
+
+    /// An unread card of `conversation` at `row` that the store's page set
+    /// aside as corrupt leaves the conversation's shown unread count for
+    /// this session: the row stays unread in the store, which counts it
+    /// again at the next start, and the store's count, which Hide reads,
+    /// keeps it. Only a row the counts hold is taken off them -- one at or
+    /// below the mark of the start or relist they were read at; a damaged
+    /// card committed after that was never counted, since the drain hands
+    /// over no card it cannot read. Nothing under zero; a conversation not
+    /// listed has no count to lower.
+    pub fn card_set_aside(&mut self, conversation: &ConversationKey, row: RowId) {
+        if let Some(windowed) = self.windowed.as_mut()
+            && !windowed.above_mark(row)
+            && windowed.by.contains_key(conversation)
+        {
+            *windowed.set_aside.entry(conversation.clone()).or_default() += 1;
         }
     }
 
@@ -314,7 +619,7 @@ mod tests {
 
     use super::super::cards::{KeyView, Proposal, ProposalContext, ValueChanges};
     use super::{NewestRow, StoredSummary};
-    use crate::model::{ConversationKey, Direction, Table, UiModel};
+    use crate::model::{ConversationKey, Direction, ItemKey, Table, UiModel};
     use crate::preview::cut;
 
     const P: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
@@ -440,6 +745,41 @@ mod tests {
         assert_eq!(model.conversations()[0].key, direct(P), "newest first");
     }
 
+    /// A card set aside leaves its conversation's count, never below zero,
+    /// and a conversation not listed is left alone; a card above the mark
+    /// the counts were read at was never in them and takes nothing off.
+    /// Mutations: the set-aside count not taken off the badge -- the count
+    /// stands; the mark ignored -- the card above it lowers the count; the
+    /// listed check removed -- the unlisted conversation is counted aside.
+    #[test]
+    fn a_card_set_aside_leaves_its_conversations_count() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 2, Table::Unread, 1, 10, "older")],
+            Some(RowId::from_stored(20)),
+        );
+        model.card_set_aside(&direct(P), RowId::from_stored(21));
+        assert_eq!(listed(&model, P).unread, 2, "above the mark: never counted");
+        model.card_set_aside(&direct(P), RowId::from_stored(5));
+        assert_eq!(listed(&model, P).unread, 1);
+        model.card_set_aside(&direct(P), RowId::from_stored(6));
+        model.card_set_aside(&direct(P), RowId::from_stored(7));
+        assert_eq!(listed(&model, P).unread, 0, "never below zero");
+        model.card_set_aside(&direct(Q), RowId::from_stored(8));
+        assert!(
+            model.conversations().iter().all(|s| s.key != direct(Q)),
+            "an unlisted conversation is not made"
+        );
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .is_some_and(|w| !w.set_aside.contains_key(&direct(Q))),
+            "nor counted aside: a row of it arriving later would show 0"
+        );
+    }
+
     /// A row that arrives is counted once and is the preview; read, it
     /// leaves the count -- the store's count, kept current. Mutations: the
     /// arrival not counted; the read not taken off; a held unread row
@@ -497,12 +837,12 @@ mod tests {
         assert_eq!(now.unread, 1, "an own row is never unread");
     }
 
-    /// In the windowed mode a card someone sent counts in the badge and is
-    /// the preview, as a card (contact-cards §5.4.5); resolved unread, it
-    /// leaves the count. A model given a whole listing keeps cards out of
-    /// both, as it always has. Mutation: the card's arrival not counted.
+    /// A card someone sent counts in the badge and is the preview, as a
+    /// card (contact-cards §5.4.5, start-window §3); read, it leaves the
+    /// count. A model given a whole listing counts and previews it alike,
+    /// from the proposal it holds. Mutation: the card's arrival not counted.
     #[test]
-    fn a_card_counts_in_the_badge_in_the_windowed_mode_only() {
+    fn a_card_counts_in_the_badge_in_both_modes() {
         let mut model = UiModel::new();
         model.started(Vec::new(), Vec::new(), None);
         model.window_input(crate::model::window::WindowInput::Opened(direct(P)));
@@ -520,10 +860,11 @@ mod tests {
 
         let mut listed_mode = UiModel::new();
         listed_mode.card_arrived(card(3, P, 40));
-        assert!(
-            listed_mode.conversations().is_empty(),
-            "the listed mode lists no card"
-        );
+        let held = listed(&listed_mode, P);
+        assert_eq!(held.unread, 1, "the listed mode counts it too, once");
+        assert!(held.last.as_ref().unwrap().card);
+        listed_mode.read(RowId::from_stored(3));
+        assert_eq!(listed(&listed_mode, P).unread, 0, "read, it leaves it");
     }
 
     /// A card the store already counts, handed over with a page or a
@@ -619,6 +960,362 @@ mod tests {
         let now = listed(&model, P);
         assert_eq!(now.unread, 7);
         assert_eq!(now.last.as_ref().unwrap().preview.shown(), "after a while");
+    }
+
+    /// The hidden marks hold only conversations the summaries list: a hide
+    /// of one they do not list leaves no mark, so the marks are no more
+    /// than the summaries are, and a re-base that drops a conversation
+    /// drops its mark. Mutation: `hide` inserting without the summary.
+    #[test]
+    fn hidden_marks_are_bounded_by_the_listed_conversations() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 0, Table::Unread, 1, 10, "read")],
+            None,
+        );
+        let windowed = model.windowed.as_mut().expect("windowed");
+        windowed.hide(&direct(Q));
+        assert!(!windowed.is_hidden(&direct(Q)), "not listed: no mark");
+        assert!(windowed.hidden.is_empty());
+        windowed.hide(&direct(P));
+        assert_eq!(windowed.hidden.len(), 1);
+        model.summaries_listed(Vec::new(), None);
+        assert!(
+            model.windowed.as_ref().expect("windowed").hidden.is_empty(),
+            "a re-base that lists nothing drops the mark"
+        );
+    }
+
+    /// The ask for a conversation's newest holds one record per listed
+    /// conversation: successive newest rows read of one conversation
+    /// queue one ask, the latest, and a row of a conversation the
+    /// summaries do not list queues none. Mutation: `row_left_store`
+    /// keying the record by the row, or queueing without `is_newest`.
+    #[test]
+    fn newest_asks_are_bounded_by_the_listed_conversations() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 3, Table::Unread, 3, 10, "three")],
+            None,
+        );
+        for (row, at) in [(3_i64, 10_u64), (2, 9), (1, 8)] {
+            // Each left row is the newest at the time: an answer names it.
+            model.row_left_store(&direct(P), ItemKey(Table::Unread, RowId::from_stored(row)));
+            let ask = model.take_newest_asks().pop().expect("an ask");
+            model.newest_read(
+                &ask,
+                Some(NewestRow::message(
+                    Table::Unread,
+                    RowId::from_stored(row - 1),
+                    at - 1,
+                    "older",
+                )),
+            );
+        }
+        // Two leave before any is taken: one record, the later ask.
+        model.row_left_store(&direct(P), ItemKey(Table::Unread, RowId::from_stored(0)));
+        model.row_left_store(&direct(P), ItemKey(Table::Unread, RowId::from_stored(0)));
+        model.row_left_store(&direct(Q), ItemKey(Table::Unread, RowId::from_stored(5)));
+        let windowed = model.windowed.as_ref().expect("windowed");
+        assert_eq!(
+            windowed.newest_asks.len(),
+            1,
+            "one conversation, one record"
+        );
+        assert!(!windowed.newest_asks.contains_key(&direct(Q)), "not listed");
+        assert_eq!(model.take_newest_asks().len(), 1);
+        assert!(model.take_newest_asks().is_empty(), "taken once");
+        model.summaries_listed(Vec::new(), None);
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .expect("windowed")
+                .newest_asks
+                .is_empty(),
+            "a re-base drops the records"
+        );
+    }
+
+    /// A message read, its stored answer older (or none), then kept: the
+    /// kept row is the conversation's newest stored row, so the summary
+    /// names it -- the row would otherwise preview the older row, or lose
+    /// the conversation, once the held item is let go. A Keep of a message
+    /// older than the newest leaves the newest alone. White-box: the kept
+    /// item is held and shown, so no view tells the summary's newest
+    /// apart. Mutations: `kept` not calling `kept_as_newest`;
+    /// `kept_as_newest` not comparing times.
+    #[test]
+    fn a_kept_newest_is_the_row_once_the_stored_answer_is_older() {
+        let held = |r: Received| crate::model::ListedInbound {
+            row: r.row,
+            origin: r.origin,
+            envelope: r.envelope,
+            received_at: r.received_at,
+        };
+        let newest = |m: &UiModel| {
+            m.windowed
+                .as_ref()
+                .expect("windowed")
+                .by
+                .get(&direct(P))
+                .and_then(|s| s.newest.clone())
+                .map(|n| (n.table, n.row, n.preview.shown().into_owned()))
+        };
+        let row = RowId::from_stored;
+        for answer in [
+            Some(NewestRow::message(Table::Unread, row(1), 1, "older")),
+            None,
+        ] {
+            let mut model = UiModel::new();
+            model.started(
+                Vec::new(),
+                vec![summary(P, 2, Table::Unread, 2, 2, "newer")],
+                None,
+            );
+            model.unread_listed(vec![
+                held(received(1, P, 1, "older")),
+                held(received(2, P, 2, "newer")),
+            ]);
+            model.read(row(2));
+            let ask = model.take_newest_asks().pop().expect("an ask");
+            model.newest_read(&ask, answer.clone());
+            model.read(row(1));
+            model.kept(ItemKey(Table::Unread, row(2)), row(20));
+            assert_eq!(
+                newest(&model),
+                Some((Table::Kept, row(20), "newer".to_owned())),
+                "{answer:?}: the kept row"
+            );
+            assert!(model.take_newest_asks().is_empty());
+        }
+        // A Keep of a message older than the newest stored row changes
+        // nothing.
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 2, Table::Unread, 2, 2, "newer")],
+            None,
+        );
+        model.unread_listed(vec![held(received(1, P, 1, "older"))]);
+        model.read(row(1));
+        model.kept(ItemKey(Table::Unread, row(1)), row(10));
+        assert_eq!(
+            newest(&model),
+            Some((Table::Unread, row(2), "newer".to_owned()))
+        );
+    }
+
+    /// An answer to an older ask changes nothing once a newer ask of the
+    /// conversation is out: the arrival of a newer row cleared the first,
+    /// the row's own leaving made the second. White-box, because a public
+    /// path to two asks of one conversation passes through a held row that
+    /// the windowed arrival does not make. Mutation: `newest_read` not
+    /// comparing `ask.seq` with the record's.
+    #[test]
+    fn an_older_asks_answer_after_a_newer_ask_changes_nothing() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 3, Table::Unread, 3, 10, "three")],
+            None,
+        );
+        let row = |n: i64| ItemKey(Table::Unread, RowId::from_stored(n));
+        model.row_left_store(&direct(P), row(3));
+        let first = model.take_newest_asks().pop().expect("an ask");
+        model.windowed.as_mut().expect("windowed").arrived(
+            &direct(P),
+            NewestRow::received(RowId::from_stored(4), 11, "four"),
+        );
+        model.row_left_store(&direct(P), row(4));
+        let second = model.take_newest_asks().pop().expect("an ask");
+        assert_ne!(first.seq, second.seq);
+        let older = NewestRow::message(Table::Unread, RowId::from_stored(1), 1, "one");
+        model.newest_read(&first, Some(older.clone()));
+        let newest = |m: &UiModel| {
+            m.windowed
+                .as_ref()
+                .expect("windowed")
+                .by
+                .get(&direct(P))
+                .and_then(|s| s.newest.clone())
+        };
+        assert_eq!(
+            newest(&model).map(|n| n.row),
+            Some(RowId::from_stored(4)),
+            "the first's answer is ignored"
+        );
+        model.newest_read(&second, Some(older.clone()));
+        assert_eq!(newest(&model), Some(older), "the latest's answer counts");
+    }
+
+    /// The dismissed marks hold only a listed conversation's newest row: a
+    /// dismissal of a conversation the summaries do not list, or of a row
+    /// that is not its newest, leaves no mark, and a re-base drops the one
+    /// there is. Mutation: `dismiss` inserting without the check.
+    #[test]
+    fn dismissed_marks_are_bounded_by_the_listed_conversations() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 0, Table::Unread, 1, 10, "read")],
+            None,
+        );
+        let newest = ItemKey(Table::Unread, RowId::from_stored(1));
+        let windowed = model.windowed.as_mut().expect("windowed");
+        windowed.dismiss(&direct(Q), newest);
+        assert!(windowed.dismissed.is_empty(), "not listed: no mark");
+        windowed.dismiss(&direct(P), ItemKey(Table::Unread, RowId::from_stored(0)));
+        assert!(windowed.dismissed.is_empty(), "not its newest: no mark");
+        windowed.dismiss(&direct(P), newest);
+        windowed.dismiss(&direct(P), newest);
+        assert_eq!(windowed.dismissed.len(), 1);
+        assert!(windowed.newest_dismissed(&direct(P)));
+        model.summaries_listed(Vec::new(), None);
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .expect("windowed")
+                .dismissed
+                .is_empty(),
+            "a re-base drops the mark"
+        );
+    }
+
+    /// A mark counts only while the summary's newest is the row it names:
+    /// with the newest replaced by another row and the mark left in place,
+    /// `newest_dismissed` says no. White-box, because every path that
+    /// writes `newest` today also drops the mark. Mutation:
+    /// `newest_dismissed` reading only whether a mark exists.
+    #[test]
+    fn a_mark_does_not_count_once_the_newest_is_another_row() {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 0, Table::Unread, 1, 10, "read")],
+            None,
+        );
+        let windowed = model.windowed.as_mut().expect("windowed");
+        windowed.dismiss(&direct(P), ItemKey(Table::Unread, RowId::from_stored(1)));
+        assert!(windowed.newest_dismissed(&direct(P)), "control: marked");
+        let stored = windowed.by.get_mut(&direct(P)).expect("listed");
+        if let Some(newest) = stored.newest.as_mut() {
+            newest.row = RowId::from_stored(2);
+        }
+        assert_eq!(windowed.dismissed.len(), 1, "the mark is still there");
+        assert!(!windowed.newest_dismissed(&direct(P)));
+    }
+
+    /// A conversation `P` whose two rows, 1 ("older") and 2 ("newer", the
+    /// store's newest), are held and read, the newer one just hidden.
+    fn newer_hidden() -> UiModel {
+        let mut model = UiModel::new();
+        model.started(
+            Vec::new(),
+            vec![summary(P, 2, Table::Unread, 2, 2, "newer")],
+            Some(RowId::from_stored(2)),
+        );
+        let held = |r: Received| crate::model::ListedInbound {
+            row: r.row,
+            origin: r.origin,
+            envelope: r.envelope,
+            received_at: r.received_at,
+        };
+        model.unread_listed(vec![
+            held(received(1, P, 1, "older")),
+            held(received(2, P, 2, "newer")),
+        ]);
+        model.read(RowId::from_stored(1));
+        model.read(RowId::from_stored(2));
+        model.hide(ItemKey(Table::Unread, RowId::from_stored(2)));
+        model
+    }
+
+    fn preview_of(model: &UiModel) -> String {
+        listed(model, P)
+            .last
+            .map(|l| l.preview.shown().to_string())
+            .expect("a preview")
+    }
+
+    /// The dismissal of the newest row is kept past the Hide's snackbar,
+    /// and the older held row is the preview throughout. Mutations: the
+    /// mark not set by `hide`; `conversations` not reading it; the mark
+    /// read off the held items, which the closing snackbar drops.
+    #[test]
+    fn a_dismissed_newest_stays_dismissed_after_the_snackbar_closes() {
+        let mut model = newer_hidden();
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .unwrap()
+                .newest_dismissed(&direct(P))
+        );
+        assert_eq!(preview_of(&model), "older");
+        let id = model.snackbar().expect("the Hide's snackbar").id;
+        model.snackbar_closed(id);
+        assert!(
+            model
+                .windowed
+                .as_ref()
+                .unwrap()
+                .newest_dismissed(&direct(P))
+        );
+        assert_eq!(
+            preview_of(&model),
+            "older",
+            "the item is gone, the mark not"
+        );
+    }
+
+    /// An Undo of the Hide takes the dismissal back. Mutation: `unhide`
+    /// not clearing it.
+    #[test]
+    fn an_undo_takes_the_dismissal_back() {
+        let mut model = newer_hidden();
+        let id = model.snackbar().expect("a snackbar").id;
+        assert_eq!(model.undo(id), None);
+        assert!(
+            !model
+                .windowed
+                .as_ref()
+                .unwrap()
+                .newest_dismissed(&direct(P))
+        );
+        assert_eq!(preview_of(&model), "newer");
+    }
+
+    /// A newer arrival makes the dismissal moot and removes it. Mutation:
+    /// `arrived` leaving the mark.
+    #[test]
+    fn a_newer_arrival_removes_the_dismissal() {
+        let mut model = newer_hidden();
+        let id = model.snackbar().expect("a snackbar").id;
+        model.snackbar_closed(id);
+        model.received(received(3, P, 3, "newest"));
+        let windowed = model.windowed.as_ref().unwrap();
+        assert!(!windowed.newest_dismissed(&direct(P)));
+        assert!(windowed.dismissed.is_empty());
+        assert_eq!(preview_of(&model), "newest");
+    }
+
+    /// A re-base starts without the mark: the store's newest is the truth.
+    /// Mutation: `summaries_listed` carrying `dismissed` over.
+    #[test]
+    fn a_relist_drops_the_dismissal() {
+        let mut model = newer_hidden();
+        let id = model.snackbar().expect("a snackbar").id;
+        model.snackbar_closed(id);
+        model.summaries_listed(
+            vec![summary(P, 1, Table::Unread, 2, 2, "newer")],
+            Some(RowId::from_stored(2)),
+        );
+        assert!(model.windowed.as_ref().unwrap().dismissed.is_empty());
+        assert_eq!(preview_of(&model), "newer");
     }
 
     /// A path notice for a peer whose conversation the start summarised is

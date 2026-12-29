@@ -111,7 +111,8 @@ pub struct TrustSettings {
     pending: Option<TrustChange>,
     in_flight: Option<TrustChange>,
     outcome: Option<TrustOutcome>,
-    /// Bumped at every outcome, so the same outcome twice is still news.
+    /// A new mark at every outcome, so the same outcome twice is still
+    /// news ([`crate::mark::next_mark`]).
     outcomes: u64,
     /// The list shown may not be the daemon's: a change was made, or may
     /// have been, and its list was not read back.
@@ -476,7 +477,7 @@ impl TrustSettings {
     fn say(&mut self, outcome: TrustOutcome, from: OutcomeFrom) {
         self.outcome = Some(outcome);
         self.outcome_from = from;
-        self.outcomes = self.outcomes.wrapping_add(1);
+        self.outcomes = crate::mark::next_mark();
     }
 
     /// Carry out `shown` for a trust step on Peers, as [`Self::confirm`]
@@ -593,8 +594,8 @@ impl TrustSettings {
         self.in_flight.as_ref()
     }
 
-    /// The last outcome, and a count that changes with each, so a view
-    /// announces one only when it is new.
+    /// The last outcome, and a mark that rises with each, so a view
+    /// announces one only when its mark is above the last it announced.
     #[must_use]
     pub const fn outcome(&self) -> (Option<&TrustOutcome>, u64) {
         (self.outcome.as_ref(), self.outcomes)
@@ -759,13 +760,12 @@ mod tests {
             change,
             Err(TrustSetFailure::NotMade(TrustProblem::Unavailable)),
         );
+        let (outcome, after) = s.outcome();
         assert_eq!(
-            s.outcome(),
-            (
-                Some(&TrustOutcome::Problem(TrustProblem::Unavailable)),
-                before + 1
-            )
+            outcome,
+            Some(&TrustOutcome::Problem(TrustProblem::Unavailable))
         );
+        assert!(after > before, "a new outcome is a new mark");
         assert_eq!(s.list().map(|l| l.allowed.len()), Some(0));
         assert_eq!(s.entry(), them.as_str(), "the field keeps what was typed");
     }

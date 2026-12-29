@@ -9,6 +9,14 @@
 //! from the panes -- held a desktop window wider than 600 px whatever it
 //! was resized to. So the views are compiled again here, as the build
 //! does, and any warning fails.
+//!
+//! A warning or an error fails; an info does not. Slint 1.19 began
+//! reporting infos, which its compiler calls suggestions that do not
+//! affect the compilation: that no edition is set (the views keep 1.18's
+//! language behaviour on purpose, since 1.19's changes layout, Flickable,
+//! default geometry and states, a migration of its own), and that a
+//! binding restates a property's default (35 in the views at the bump,
+//! left as written).
 
 #![allow(clippy::expect_used)]
 
@@ -28,7 +36,17 @@ fn the_views_compile_without_a_warning() {
     let config = CompilerConfiguration::new(OutputFormat::Llr);
     let (_, diag, _) =
         spin_on::spin_on(i_slint_compiler::compile_syntax_node(syntax, diag, config));
-    let all = diag.to_string_vec();
+    let all: Vec<String> = diag
+        .iter()
+        .filter(|d| {
+            matches!(
+                d.level(),
+                i_slint_compiler::diagnostics::DiagnosticLevel::Error
+                    | i_slint_compiler::diagnostics::DiagnosticLevel::Warning
+            )
+        })
+        .map(ToString::to_string)
+        .collect();
     assert!(
         all.is_empty(),
         "the views compile with diagnostics:\n{}",
@@ -521,5 +539,560 @@ fn a_wrap_binding_is_found_as_a_word_and_nothing_else_is() {
         "x: 1px; // wrap: word-wrap",
     ] {
         assert!(!binds_wrap(&code_of(other)), "{other}");
+    }
+}
+
+/// A press moves focus only onto a text field
+/// (design/2026-10-16-android-look.md section 7,
+/// design/2026-10-19-android-identity.md section 8): every `FocusScope`
+/// in the views -- a component inheriting one, or one written inline --
+/// binds `focus-on-click: false` itself, so a button, a row, a heading or
+/// a note takes no focus on a press, enabled or disabled. A `TextInput`
+/// is no `FocusScope` and keeps the toolkit's own press focus. What a
+/// press then does is tested in `tests/press_focus.rs`. Mutation: the line
+/// taken off any one scope, outer or inner (the switcher's `title` inside
+/// its `panel`), or set to `true`.
+#[test]
+fn no_focus_scope_takes_focus_on_a_press() {
+    for file in ["ui/app.slint", "ui/identities.slint"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let source = std::fs::read_to_string(&path).expect("a view");
+        let lines: Vec<&str> = source.lines().collect();
+        let (checked, refused) = focus_scope_scan(&lines);
+        // A floor of 8, the smaller file's count when this was written
+        // (app.slint's is several times it), applied to both: a scan
+        // that stops finding scopes fails rather than checks nothing.
+        assert!(checked >= 8, "{file}: the scan found only {checked} scopes");
+        assert!(
+            refused.is_empty(),
+            "{file}: a FocusScope that takes focus on a press:\n{}",
+            refused.join("\n")
+        );
+    }
+}
+
+/// The scopes the scan checked, and each one it refuses: a `FocusScope`
+/// that does not bind `focus-on-click: false` directly (not in a child),
+/// a line naming `FocusScope` the scan cannot read as an element opening,
+/// and any `focus-on-click: true`.
+fn focus_scope_scan(lines: &[&str]) -> (usize, Vec<String>) {
+    let mut checked = 0_usize;
+    let mut refused = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let code = code_of(line);
+        let place = || format!("{}: {}", at + 1, line.trim());
+        if code.split_whitespace().collect::<String>() == "focus-on-click:true;" {
+            refused.push(place());
+            continue;
+        }
+        if !code.contains("FocusScope") {
+            continue;
+        }
+        if element_name(&code) != Some("FocusScope") {
+            refused.push(format!("{} (not read as an element)", place()));
+            continue;
+        }
+        checked += 1;
+        let mut depth = 0_i32;
+        let mut binds = false;
+        for inner in &lines[at + 1..] {
+            if depth == 0 && code_of(inner).trim() == "focus-on-click: false;" {
+                binds = true;
+            }
+            depth += braces(inner, '{') - braces(inner, '}');
+            if depth < 0 {
+                break;
+            }
+        }
+        if !binds {
+            refused.push(place());
+        }
+    }
+    (checked, refused)
+}
+
+/// The scope scan passes a component, an element and a named element
+/// that each bind the line, and refuses a scope whose child binds it, an
+/// outer scope whose inner one does, an inner whose outer does, a `true`,
+/// and a scope it cannot read.
+#[test]
+fn the_focus_scope_scan_refuses_a_scope_that_takes_a_press() {
+    let bound = [
+        "component A inherits FocusScope {",
+        "    focus-on-click: false;",
+        "}",
+        "if root.open: b := FocusScope {",
+        "    x: 0; // focus-on-click: true;",
+        "    focus-on-click: false;",
+        "}",
+        "for row in root.rows: FocusScope { // a row",
+        "    focus-on-click: false;",
+        "}",
+    ];
+    assert_eq!(focus_scope_scan(&bound), (3, Vec::new()));
+    let in_child = [
+        "component A inherits FocusScope {",
+        "    Rectangle {",
+        "        focus-on-click: false;",
+        "    }",
+        "}",
+    ];
+    assert_eq!(
+        focus_scope_scan(&in_child),
+        (1, vec!["1: component A inherits FocusScope {".to_owned()])
+    );
+    let inner_only = [
+        "panel := FocusScope {",
+        "    title := FocusScope {",
+        "        focus-on-click: false;",
+        "    }",
+        "}",
+    ];
+    assert_eq!(
+        focus_scope_scan(&inner_only),
+        (2, vec!["1: panel := FocusScope {".to_owned()])
+    );
+    let outer_only = [
+        "panel := FocusScope {",
+        "    focus-on-click: false;",
+        "    title := FocusScope {",
+        "        x: 0;",
+        "    }",
+        "}",
+    ];
+    assert_eq!(
+        focus_scope_scan(&outer_only),
+        (2, vec!["3: title := FocusScope {".to_owned()])
+    );
+    let set_true = ["Foo {", "    focus-on-click : true;", "}"];
+    assert_eq!(
+        focus_scope_scan(&set_true),
+        (0, vec!["2: focus-on-click : true;".to_owned()])
+    );
+    let unread = ["FocusScope { focus-on-click: false; }"];
+    assert_eq!(focus_scope_scan(&unread).1.len(), 1);
+}
+
+/// `clicked` is bound in exactly one element of the views: `PressArea`'s
+/// definition in identities.slint, which acts on a press only as a tap
+/// released within the slop of where it went down. Slint turns a touch the
+/// system cancels (Android's Back gesture) into a release, so a plain
+/// `TouchArea { clicked => ... }` anywhere else acts on a cancelled drag;
+/// every press-to-act area is a `PressArea`, or a `TapArea`, which
+/// inherits it and draws the press. What a drag from each does is tested
+/// in tests/pointer.rs and tests/identities.rs. The scan reads
+/// `clicked =>`, `clicked() =>` and `clicked <=>`, on a line of its own or
+/// in a one-line element. Mutation: a plain `clicked => { ... }` put on
+/// any `TouchArea`, or a `PressArea`'s `tapped =>` turned back to
+/// `clicked =>`.
+#[test]
+fn clicked_is_bound_in_one_element_only() {
+    let mut in_base = 0_usize;
+    let mut users = 0_usize;
+    for file in ["ui/app.slint", "ui/identities.slint"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let source = std::fs::read_to_string(&path).expect("a view");
+        let lines: Vec<&str> = source.lines().collect();
+        let (base, found, refused) = clicked_scan(&lines);
+        assert!(
+            refused.is_empty(),
+            "{file}: `clicked` bound outside the press area:\n{}",
+            refused.join("\n")
+        );
+        in_base += base;
+        users += found;
+    }
+    assert_eq!(in_base, 1, "`clicked` is bound once, in PressArea");
+    // A floor, the count when this was written (30) less a margin of 4: a
+    // scan that stops finding the press areas' users fails rather than
+    // checks nothing.
+    assert!(users >= 26, "the scan found only {users} press areas");
+}
+
+/// The `clicked` bindings in the press area's definition, the elements
+/// naming `PressArea` or `TapArea` (not a definition inheriting one), and
+/// each `clicked` binding anywhere else, by line.
+fn clicked_scan(lines: &[&str]) -> (usize, usize, Vec<String>) {
+    let mut in_base = 0_usize;
+    let mut users = 0_usize;
+    let mut refused = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let code = code_of(line);
+        for name in ["PressArea", "TapArea"] {
+            users += code
+                .match_indices(name)
+                .filter(|(from, _)| {
+                    let before = &code[..*from];
+                    let word = !before.ends_with(|c: char| c.is_alphanumeric() || c == '-');
+                    word && !before.trim_end().ends_with("inherits")
+                        && code[from + name.len()..].trim_start().starts_with('{')
+                })
+                .count();
+        }
+        for (from, _) in code.match_indices("clicked") {
+            let before = &code[..from];
+            let alone = before.is_empty()
+                || before.ends_with(|c: char| c.is_whitespace() || c == '{' || c == ';');
+            let after = code[from + 7..].trim_start();
+            let after = after.strip_prefix("()").unwrap_or(after).trim_start();
+            if !alone || !(after.starts_with("=>") || after.starts_with("<=>")) {
+                continue;
+            }
+            let opening = if before.trim().is_empty() {
+                element_start(lines, at).map(|open| code_of(lines[open]))
+            } else {
+                Some(before.to_owned())
+            };
+            if opening.is_some_and(|open| open.contains("component PressArea inherits")) {
+                in_base += 1;
+            } else {
+                refused.push(format!("{}: {}", at + 1, line.trim()));
+            }
+        }
+    }
+    (in_base, users, refused)
+}
+
+/// The scan counts the press area's own `clicked` and its users, and
+/// refuses a one-line `TouchArea { clicked => ... }`, a multi-line one, one
+/// under `if cond:`, a `clicked() =>`, a `clicked <=>` alias and a binding
+/// in a component that is not the press area, and passes a comment and a
+/// string holding the words.
+#[test]
+fn the_clicked_scan_refuses_a_press_that_acts_on_a_cancelled_drag() {
+    let base = [
+        "export component PressArea inherits TouchArea {",
+        "    clicked => {",
+        "        if (!self.drifted) { root.tapped(); }",
+        "    }",
+        "}",
+        "component TapArea inherits PressArea {",
+        "}",
+        "PressArea { tapped => { root.go(); } }",
+        "if root.open: TapArea {",
+        "    // clicked => { root.go(); }",
+        "    accessible-label: \"clicked => x\";",
+        "}",
+    ];
+    assert_eq!(clicked_scan(&base), (1, 2, Vec::new()));
+    let one_line = ["Foo {", "    TouchArea { clicked => { root.go(); } }", "}"];
+    assert_eq!(
+        clicked_scan(&one_line).2,
+        vec!["2: TouchArea { clicked => { root.go(); } }".to_owned()]
+    );
+    let multi = [
+        "Foo {",
+        "    TouchArea {",
+        "        clicked => {",
+        "        }",
+        "    }",
+        "}",
+    ];
+    assert_eq!(clicked_scan(&multi).2, vec!["3: clicked => {".to_owned()]);
+    let conditional = [
+        "if root.open: TouchArea {",
+        "    width: root.width;",
+        "    clicked => { root.close(); }",
+        "}",
+    ];
+    assert_eq!(
+        clicked_scan(&conditional).2,
+        vec!["3: clicked => { root.close(); }".to_owned()]
+    );
+    let call_form = ["Foo {", "    clicked() => { }", "}"];
+    assert_eq!(clicked_scan(&call_form).2.len(), 1);
+    let alias = ["Foo {", "    clicked <=> root.go;", "}"];
+    assert_eq!(clicked_scan(&alias).2.len(), 1);
+    let elsewhere = [
+        "component Other inherits TouchArea {",
+        "    clicked => { }",
+        "}",
+    ];
+    assert_eq!(clicked_scan(&elsewhere).0, 0);
+    assert_eq!(clicked_scan(&elsewhere).2.len(), 1);
+}
+
+/// Every accessible action declared in the views asks `Layers.acts`
+/// (identities.slint) before it acts, and every `TextInput` declares its
+/// own set-value, which asks it too. Slint keeps what lies under an
+/// overlay's translucent scrim in the accessibility tree, so an action
+/// that does not ask runs beneath an open dialog, sheet or menu; and a
+/// `TextInput` without its own set-value keeps Slint's, which writes the
+/// text and calls `edited` whatever `read-only` says. What the guard does
+/// is tests/covered.rs'; this holds that a new handler or field cannot
+/// leave it out. Mutation: `Layers.acts(...)` taken out of any one
+/// handler, or the set-value taken off any one `TextInput`.
+#[test]
+fn every_accessible_action_asks_whether_it_acts() {
+    let mut handlers = 0_usize;
+    let mut inputs = 0_usize;
+    for file in ["ui/app.slint", "ui/identities.slint"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let source = std::fs::read_to_string(&path).expect("a view");
+        let lines: Vec<&str> = source.lines().collect();
+        let (found, fields, refused) = action_scan(&lines);
+        assert!(
+            refused.is_empty(),
+            "{file}: an accessible action that does not ask `Layers.acts`:\n{}",
+            refused.join("\n")
+        );
+        handlers += found;
+        inputs += fields;
+    }
+    // Floors, the counts when this was written (14 default actions and 13
+    // set-values; 13 TextInputs): a scan that stops finding them fails
+    // rather than checks nothing.
+    assert!(handlers >= 27, "the scan found only {handlers} handlers");
+    assert!(inputs >= 13, "the scan found only {inputs} TextInputs");
+}
+
+/// The accessible-action handlers, the `TextInput` elements, and each
+/// handler not asking `Layers.acts` or `TextInput` without its own
+/// set-value, by line.
+fn action_scan(lines: &[&str]) -> (usize, usize, Vec<String>) {
+    let mut handlers = 0_usize;
+    let mut inputs = 0_usize;
+    let mut refused = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let code = code_of(line);
+        if let Some(from) = code.find("accessible-action-")
+            && code[from..].contains("=>")
+        {
+            handlers += 1;
+            let mut body = String::new();
+            let mut depth = 0_i32;
+            for next in &lines[at..] {
+                let next = code_of(next);
+                depth += braces(&next, '{') - braces(&next, '}');
+                body.push_str(&next);
+                if depth <= 0 {
+                    break;
+                }
+            }
+            if !body.contains("Layers.acts(") {
+                refused.push(format!("{}: {}", at + 1, line.trim()));
+            }
+        }
+        let opens_input = code.match_indices("TextInput").any(|(from, _)| {
+            let before = &code[..from];
+            !before.ends_with(|c: char| c.is_alphanumeric() || c == '-')
+                && !before.trim_end().ends_with("inherits")
+                && code[from + "TextInput".len()..]
+                    .trim_start()
+                    .starts_with('{')
+        });
+        if opens_input {
+            inputs += 1;
+            let mut depth = 0_i32;
+            let mut declared = false;
+            for next in &lines[at + 1..] {
+                let next = code_of(next);
+                if depth == 0 && next.trim_start().starts_with("accessible-action-set-value") {
+                    declared = true;
+                }
+                depth += braces(&next, '{') - braces(&next, '}');
+                if depth < 0 {
+                    break;
+                }
+            }
+            if !declared {
+                refused.push(format!(
+                    "{}: {} without its own set-value",
+                    at + 1,
+                    line.trim()
+                ));
+            }
+        }
+    }
+    (handlers, inputs, refused)
+}
+
+/// The scan passes a guarded handler on one line or several and a
+/// `TextInput` with its own set-value, and refuses a handler without the
+/// guard, one whose guard is only in a comment, a `TextInput` without a
+/// set-value, and one whose set-value is a child's, not its own.
+#[test]
+fn the_action_scan_refuses_an_action_that_does_not_ask() {
+    let passing = [
+        "component B inherits FocusScope {",
+        "    accessible-action-default => { if (Layers.acts(root.layer)) { root.pressed(); } }",
+        "    accessible-action-increment => {",
+        "        if (Layers.acts(0)) {",
+        "            root.up();",
+        "        }",
+        "    }",
+        "    input := TextInput {",
+        "        accessible-action-set-value(value) => {",
+        "            if (!self.read-only && Layers.acts(0)) { self.text = value; }",
+        "        }",
+        "    }",
+        "}",
+    ];
+    assert_eq!(action_scan(&passing), (3, 1, Vec::new()));
+    let bare = [
+        "B {",
+        "    accessible-action-default => { root.pressed(); }",
+        "}",
+    ];
+    assert_eq!(
+        action_scan(&bare).2,
+        vec!["2: accessible-action-default => { root.pressed(); }".to_owned()]
+    );
+    let multi = [
+        "B {",
+        "    accessible-action-expand => {",
+        "        root.open();",
+        "    }",
+        "    accessible-action-default => { if (Layers.acts(0)) { root.go(); } }",
+        "}",
+    ];
+    assert_eq!(action_scan(&multi).2.len(), 1);
+    let commented = [
+        "B {",
+        "    accessible-action-default => { root.go(); } // Layers.acts(0)",
+        "}",
+    ];
+    assert_eq!(action_scan(&commented).2.len(), 1);
+    let no_value = ["if root.shown: TextInput {", "    read-only: true;", "}"];
+    assert_eq!(
+        action_scan(&no_value),
+        (
+            0,
+            1,
+            vec!["1: if root.shown: TextInput { without its own set-value".to_owned()]
+        )
+    );
+    let childs = [
+        "TextInput {",
+        "    Rectangle {",
+        "        accessible-action-set-value(v) => { if (Layers.acts(0)) { } }",
+        "    }",
+        "}",
+    ];
+    assert_eq!(action_scan(&childs).2.len(), 1);
+}
+
+/// Every key handler that acts, and every field's Return (`accepted`),
+/// asks `Layers.acts` too. AT-SPI's Focus action can put focus on a
+/// control beneath an overlay's scrim or a full-window screen, and a key
+/// then reaches that control's own handler, and the handlers of the
+/// elements around it, all beneath. A handler that touches neither
+/// `root.` nor `self.` -- `KeyboardScope`'s, which only marks keyboard
+/// mode -- acts on nothing and is left out. `RefusalWindow` is its own
+/// window with no overlay of `Layers`' (its dialog guards its own keys)
+/// and is not scanned. What the guard does is tests/covered.rs'
+/// (`no_key_acts_beneath_an_overlay`). Mutation: `Layers.acts(...)` taken
+/// out of any one key handler or `accepted`.
+#[test]
+fn every_key_that_acts_asks_whether_it_acts() {
+    let mut handlers = 0_usize;
+    for file in ["ui/app.slint", "ui/identities.slint"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let source = std::fs::read_to_string(&path).expect("a view");
+        let lines: Vec<&str> = source
+            .lines()
+            .take_while(|l| !l.starts_with("export component RefusalWindow"))
+            .collect();
+        let (found, refused) = key_scan(&lines);
+        assert!(
+            refused.is_empty(),
+            "{file}: a key handler that does not ask `Layers.acts`:\n{}",
+            refused.join("\n")
+        );
+        handlers += found;
+    }
+    // A floor, the count when this was written (36 key handlers and 2
+    // `accepted`): a scan that stops finding them fails rather than checks
+    // nothing.
+    assert!(
+        handlers >= 38,
+        "the scan found only {handlers} key handlers"
+    );
+}
+
+/// The key handlers and `accepted` handlers that act, and each not asking
+/// `Layers.acts`, by line.
+fn key_scan(lines: &[&str]) -> (usize, Vec<String>) {
+    let mut handlers = 0_usize;
+    let mut refused = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let code = code_of(line);
+        let trimmed = code.trim_start();
+        let is_key = (trimmed.starts_with("key-pressed(")
+            || trimmed.starts_with("capture-key-pressed(")
+            || trimmed.starts_with("key-released(")
+            || trimmed.starts_with("capture-key-released(")
+            || trimmed.starts_with("accepted"))
+            && code.contains("=>");
+        // A field's Return: `accepted` bound on a TextInput, not a
+        // component's callback of that name, which the field's calls.
+        if !is_key
+            || (trimmed.starts_with("accepted")
+                && element_start(lines, at).and_then(|open| element_name(lines[open]))
+                    != Some("TextInput"))
+        {
+            continue;
+        }
+        let mut body = String::new();
+        let mut depth = 0_i32;
+        for next in &lines[at..] {
+            let next = code_of(next);
+            depth += braces(&next, '{') - braces(&next, '}');
+            body.push_str(&next);
+            if depth <= 0 {
+                break;
+            }
+        }
+        if !body.contains("root.") && !body.contains("self.") {
+            continue;
+        }
+        handlers += 1;
+        if !body.contains("Layers.acts(") {
+            refused.push(format!("{}: {}", at + 1, line.trim()));
+        }
+    }
+    (handlers, refused)
+}
+
+/// The key scan passes a guarded key handler and `accepted`, leaves out a
+/// handler that acts on nothing, and refuses an unguarded key handler, a
+/// capture handler, a release handler and an `accepted`.
+#[test]
+fn the_key_scan_refuses_a_key_that_does_not_ask() {
+    let passing = [
+        "component B inherits FocusScope {",
+        "    key-pressed(event) => {",
+        "        if (!Layers.acts(root.layer)) { return reject; }",
+        "        if (event.text == Key.Return) { root.pressed(); }",
+        "        reject",
+        "    }",
+        "    capture-key-pressed(event) => {",
+        "        if (FocusMode.navigates(event)) { FocusMode.keyboard = true; }",
+        "        reject",
+        "    }",
+        "    TextInput {",
+        "        accepted => { if (Layers.acts(0)) { root.go(); } }",
+        "    }",
+        "    NameField {",
+        "        accepted => { root.save(); }",
+        "    }",
+        "}",
+    ];
+    assert_eq!(key_scan(&passing), (2, Vec::new()));
+    for opening in [
+        "key-pressed(event) => {",
+        "capture-key-pressed(event) => {",
+        "key-released(event) => {",
+        "accepted => {",
+    ] {
+        let bare = [
+            "TextInput {".to_owned(),
+            format!("    {opening}"),
+            "        root.pressed();".to_owned(),
+            "    }".to_owned(),
+            "}".to_owned(),
+        ];
+        let bare: Vec<&str> = bare.iter().map(String::as_str).collect();
+        assert_eq!(key_scan(&bare).1.len(), 1, "{opening}");
     }
 }

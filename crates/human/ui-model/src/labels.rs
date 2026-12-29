@@ -172,11 +172,22 @@ ui_texts! {
     /// its name, with unread messages (design/2026-10-16-android-look.md
     /// sections 7 and 9): `{kind}` is what the conversation is, `{unread}`
     /// its unread count's text, `{preview}` the last message as the list
-    /// shows it, `{time}` the list's time. Three whole templates rather than
-    /// one with optional parts, so a translation can reorder each.
+    /// shows it, `{time}` the list's time as spoken: the clock time today,
+    /// `Yesterday`, else `DateFull`, not the short row form
+    /// (`a_row_before_yesterday_draws_its_date_short_and_reads_it_whole` in
+    /// `ui-slint`'s `tests/views.rs`). Three whole
+    /// templates rather than
+    /// one with optional parts, so a translation can reorder each, and no
+    /// placeholder is ever filled with nothing.
     ConversationDescription => "{kind}, {unread}, {preview}, {time}",
     /// The same, with nothing unread.
     ConversationDescriptionRead => "{kind}, {preview}, {time}",
+    /// The same for a row with no message and so no time: only a channel
+    /// listed before any post (`only_a_channel_is_listed_with_no_message`),
+    /// whose `{preview}` is the words in the preview's place:
+    /// `ChannelNoPostsYet`, or `ChannelNotJoinedNow` for a stored join the
+    /// session refused.
+    ConversationDescriptionNoTime => "{kind}, {preview}",
     /// The list's preview of one's own last message: `{message}` is the
     /// preview text. A template, not a prefix.
     OwnLastMessage => "You: {message}",
@@ -190,8 +201,7 @@ ui_texts! {
     Today => "Today",
     /// The list's time, and a day separator, for yesterday.
     Yesterday => "Yesterday",
-    /// A weekday: the list's time, and a day separator, within the last
-    /// seven days.
+    /// A weekday's full name, in `DateFull`.
     Monday => "Monday",
     /// A weekday.
     Tuesday => "Tuesday",
@@ -205,7 +215,22 @@ ui_texts! {
     Saturday => "Saturday",
     /// A weekday.
     Sunday => "Sunday",
-    /// A month's short name, in a date.
+    /// A weekday's short name, in a row's date (`DateRowThisYear`,
+    /// `DateRowOtherYear`).
+    MondayShort => "Mon",
+    /// A weekday's short name.
+    TuesdayShort => "Tue",
+    /// A weekday's short name.
+    WednesdayShort => "Wed",
+    /// A weekday's short name.
+    ThursdayShort => "Thu",
+    /// A weekday's short name.
+    FridayShort => "Fri",
+    /// A weekday's short name.
+    SaturdayShort => "Sat",
+    /// A weekday's short name.
+    SundayShort => "Sun",
+    /// A month's short name, in a short date.
     January => "Jan",
     /// A month's short name.
     February => "Feb",
@@ -229,13 +254,48 @@ ui_texts! {
     November => "Nov",
     /// A month's short name.
     December => "Dec",
-    /// A date earlier than the last seven days, in the current year:
-    /// `{month}` a month's short name, `{day}` the day's number in ASCII
-    /// digits with no leading zero. Never a numeric date, which reads
-    /// differently in different countries.
-    DateThisYear => "{month} {day}",
-    /// The same, in another year: `{year}` the four-digit year.
-    DateOtherYear => "{month} {day}, {year}",
+    /// A day before yesterday in the current year, as a list row's time
+    /// and the reader's sent line draw it (look spec sections 5.2 and 9):
+    /// `{weekday}` a weekday's short name, `{day}` the day's number with
+    /// no leading zero, `{month}` a month's short name: "Sat 17 Oct".
+    /// Spoken, the same date is `DateFull`. Never a numeric date, which
+    /// reads differently in different countries.
+    DateRowThisYear => "{weekday} {day} {month}",
+    /// The same, in another year: `{year}` the four-digit year,
+    /// "Fri 17 Oct 2025".
+    DateRowOtherYear => "{weekday} {day} {month} {year}",
+    /// A month's full name, in `DateFull`.
+    JanuaryFull => "January",
+    /// A month's full name.
+    FebruaryFull => "February",
+    /// A month's full name.
+    MarchFull => "March",
+    /// A month's full name.
+    AprilFull => "April",
+    /// A month's full name; the short name reads the same in English.
+    MayFull => "May",
+    /// A month's full name.
+    JuneFull => "June",
+    /// A month's full name.
+    JulyFull => "July",
+    /// A month's full name.
+    AugustFull => "August",
+    /// A month's full name.
+    SeptemberFull => "September",
+    /// A month's full name.
+    OctoberFull => "October",
+    /// A month's full name.
+    NovemberFull => "November",
+    /// A month's full name.
+    DecemberFull => "December",
+    /// A date in full (look spec section 9): before yesterday, a
+    /// conversation's day separator, a list row's time in its description
+    /// and the reader's sent line in its accessible label; and, today's
+    /// included, every `{date}` of a card and a contact's page
+    /// (contact-cards section 10). `{weekday}` a weekday, `{month}` a
+    /// month's full name, `{day}` the day's number with no leading zero,
+    /// `{year}` the four-digit year, always: "Saturday, 17 October 2026".
+    DateFull => "{weekday}, {day} {month} {year}",
     /// A clock time on a phone set to 24 hours: `{hour}` 00 to 23 and
     /// `{minute}` 00 to 59, each two digits, in ASCII digits.
     Time24 => "{hour}:{minute}",
@@ -712,8 +772,8 @@ ui_texts! {
     /// question.
     IdActiveElsewhere => "If another device still uses this PeerId, a restore here puts the same PeerId on two devices. One PeerId must never be on two devices, and this phone cannot check whether another device uses it.",
     /// ANDROID, identity screens: under `IdActiveElsewhere` on R1, and on
-    /// K1 when it offers a restore and the state root holds no
-    /// `identity-keys/`: the phrase restores the node's `PeerId`, not the
+    /// K1 when it offers a restore and the state root holds
+    /// no identity key (an `endpoint-keys/` entry named `<derived EndpointId>.key`, or the legacy `identity-keys/human.key`): the phrase restores the node's `PeerId`, not the
     /// identities' keys, and since an identity's id is derived from its
     /// key, each identity is replaced by a new one (ADR-0067 decision 5;
     /// `human-client-ui.md` section 9, IDENTITY-RECOVERY.md item 12,
@@ -1219,9 +1279,9 @@ ui_texts! {
     // PLACEHOLDER (en)
     ContactPhotoFromCard => "Photo from their card, {date}",
     /// A contact's page: the person removed the photo; a later card's
-    /// photo does not replace it. `{date}` when.
-    // PLACEHOLDER (en)
-    ContactPhotoRemoved => "You removed the photo, {date}. A card they share later does not bring it back.",
+    /// photo does not replace it. `{date}` when. Final English
+    /// (language-culture, 2026-12-18; contact-cards section 10).
+    ContactPhotoRemoved => "You removed the photo on {date}. If this contact shares a card with a photo later, that photo is not added.",
     /// A contact's page: the person chose the photo; `{date}` when.
     // PLACEHOLDER (en)
     ContactPhotoChosen => "Photo you chose, {date}",
@@ -1235,10 +1295,11 @@ ui_texts! {
     /// A contact's page: delete the contact and its routes.
     // PLACEHOLDER (en)
     DeleteContact => "Delete contact",
-    /// A contact's page: Delete's confirmation, Cancel first; `{name}`
-    /// the contact. Its conversations and the peer's trust stay.
-    // PLACEHOLDER (en)
-    ContactDeleteConfirm => "Delete {name}? Your conversations with them stay, and so does whether you trust their PeerId.",
+    /// A contact's page: its app bar's overflow button, its accessible
+    /// name (contact-cards design section 6.3), told apart from
+    /// `AppOptions`, `MoreOptions` and `IdentityOptions` as identities
+    /// section 6.2 tells those apart.
+    ContactOptions => "Contact options",
     /// A contact's page, a route row's one visible button: opens that
     /// route's direct conversation, an empty one when nothing of it is
     /// held (contact-cards design section 6.3).
@@ -1367,6 +1428,23 @@ ui_texts! {
     /// Announced once in the editor when a chosen photo has been
     /// prepared: never that it is saved or sent (design 5.2, #443).
     PhotoAdded => "Photo ready",
+    /// The own card's Save while it runs, its accessible name: the save is
+    /// under way, never that it is done (contact-cards design 5.2, "While
+    /// Save runs").
+    CardSaving => "Saving your changes",
+    /// The line above the own card's Save after a Save that wrote nothing,
+    /// whatever the store's cause, or whose write did not start within
+    /// 5 s; and in place of the two photo lines once the photo changes
+    /// (design 5.2, "The line above Save"). Names no cause.
+    CardNotSaved => "Your changes were not saved. They are still on this page. Choose Save to try again.",
+    /// The line above Save after a Save whose new photo could not be
+    /// prepared: nothing saved, the photo the cause, and both ways on
+    /// (design 5.2).
+    CardNotSavedPhoto => "Your changes were not saved, because the new photo cannot be used. Choose another photo, or choose Save to save your card without the new photo.",
+    /// The line above Save after a Save whose photo was not ready within
+    /// 30 seconds: still being prepared, never that it cannot be used
+    /// (design 5.2).
+    CardNotSavedPhotoSlow => "Your changes were not saved, because the new photo is still being prepared. When the photo is ready, choose Save.",
     /// A contact's page and the own card: save the edit.
     // PLACEHOLDER (en)
     Save => "Save",
@@ -1411,20 +1489,60 @@ ui_texts! {
     /// The share sheet: the heading over what goes.
     // PLACEHOLDER (en)
     ShareCardPreview => "What {title} will see",
-    /// The share sheet: a card cannot be taken back.
+    /// The share sheet, while its primary sends the card with its photo:
+    /// a card cannot be taken back.
     // PLACEHOLDER (en)
     ShareCardNote => "They will see this name and photo, and they can save them. You cannot remove a card from their device after it arrives.",
+    /// The same note when no photo goes: the card has none, or the
+    /// primary is Share without the photo.
+    ShareCardNoteNoPhoto => "They will see this name, and they can save it. You cannot remove a card from their device after it arrives.",
     /// The share sheet's primary.
     // PLACEHOLDER (en)
     ShareCardAction => "Share",
     /// The share sheet when the card has no name yet.
     // PLACEHOLDER (en)
     ShareCardNoName => "Your card has no name yet. Add your name, then share the card.",
-    /// The share sheet, the card's photo going too.
+    /// The share sheet's primary when the card has no name yet: opens
+    /// the identity's card page.
+    // PLACEHOLDER (en)
+    CreateCard => "Add your name",
+    /// The share sheet, under the preview, when the card with its photo
+    /// is over the profile's payload limit.
+    // PLACEHOLDER (en)
+    ShareCardNoPhoto => "The photo is too large to send in this conversation.",
+    /// The share sheet's primary in that case.
+    // PLACEHOLDER (en)
+    ShareCardWithoutPhoto => "Share without the photo",
+    /// The share sheet when not even the card without its photo fits:
+    /// no primary is offered.
+    // PLACEHOLDER (en)
+    ShareCardTooLarge => "This card is too large to send in this conversation.",
+    /// Share's accessible name, or Share without the photo's, while its
+    /// progress indicator shows: the share is under way, never that it is
+    /// done (contact-cards design 5.3, "While Share runs").
+    ShareCardSending => "Sharing your card",
+    /// The line above the share sheet's actions after a Share that made
+    /// no row, whatever the cause, while the sheet shows the form Share
+    /// was chosen in (design 5.3). Names no cause.
+    ShareCardNotSent => "Your card was not sent.",
+    /// In `ShareCardNotSent`'s place when the sheet's form changed after
+    /// the Share that sent nothing: the primary changed or is gone, the
+    /// preview lost its photo, or another state replaced the preview
+    /// (design 5.3).
+    ShareCardNotSentChanged => "Your card was not sent. What you can share in this conversation has changed.",
+    /// The share sheet, under the name, when the card's photo goes too:
+    /// never beside `ShareCardNoPhoto`, whose preview shows the initials
+    /// (ui-slint's `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
     // PLACEHOLDER (en)
     ShareCardWithPhoto => "With your photo",
-    /// Details: when this identity's card was shared here, this session;
-    /// `{date}` the day.
+    /// The offer an empty direct conversation shows over its Share a
+    /// card (design/2026-10-21-contact-cards.md section 5.3); `{title}`
+    /// the conversation's.
+    // PLACEHOLDER (en)
+    ShareCardOffer => "Let {title} see your name instead of a PeerId.",
+    /// Details: when this identity's card was last shared here, as
+    /// stored (`card_shared_at`, told by the start and by each Accepted
+    /// since); `{date}` the day.
     // PLACEHOLDER (en)
     DetailsCardShared => "You shared your card here on {date}.",
     /// Details: no card shared here.
@@ -1468,6 +1586,22 @@ ui_texts! {
     CopyAddress => "Copy address",
     /// An added row's menu item.
     RemoveAddress => "Remove",
+    /// An added row's menu item in Remove's place while any change of the
+    /// address list awaits its answer, the row's own Remove included
+    /// (add-a-peer §5.2, §9): Remove cannot be used yet and why, the wait
+    /// ending by itself; claims no outcome.
+    RemoveWaiting => "Remove (can be used when the change in progress ends)",
+    /// Peers' snackbar Undo or Try again's accessible name, never drawn,
+    /// while the change its own press sent awaits its answer, through
+    /// the read back a lost answer starts (add-a-peer §5.2, §9,
+    /// `SnackHold::UnderWay`): `{action}` its visible label, first; says
+    /// the change is under way and claims no outcome. language-culture's
+    /// English (881818942).
+    SnackActionUnderWay => "{action} (in progress)",
+    /// The same while any other change of the address list holds it
+    /// (`SnackHold::WaitingOther`): it cannot be used yet, a change is
+    /// why, and the wait ends by itself; claims no outcome.
+    SnackActionWaitingOther => "{action} (cannot be used until another change to the list of addresses ends)",
     /// A configuration row's menu, in place of Remove.
     PeerConfigNotRemovable => "Set in this device's configuration, so it cannot be removed here.",
     /// Peers with no address.
@@ -1500,6 +1634,12 @@ ui_texts! {
     /// its answer: says it is under way, claims no outcome.
     // PLACEHOLDER (en)
     AddWaiting => "Adding…",
+    /// Under Add, in its own line before any note, while another change
+    /// of the address list awaits its answer with the add page open
+    /// (add-a-peer §5.2, §9): Add cannot be used yet and why, the wait
+    /// ending by itself, nothing for the person to do; claims no outcome.
+    // PLACEHOLDER (en)
+    AddWaitingOther => "A change to the list of addresses is in progress. Add can be used when that change ends. You do not need to do anything.",
     /// Under the field: the add stored nothing. `{line}` the line,
     /// `{reason}` one Refused* value.
     AddRefused => "Not added: {line}. {reason}",
@@ -1557,8 +1697,11 @@ ui_texts! {
     /// The snackbar when an address was added.
     ConfirmAddressAdded => "Address added",
     /// Announced only, before focus moves, when focus was asked for a
-    /// row after the person's own act on it and a later read no longer
-    /// has it: claims nothing about who removed it or about trust.
+    /// row after the person's own act on it -- or sent to its menu by a
+    /// `RemoveFailed` or `RemoveSuperseded`, whatever read decided it --
+    /// and a later read no longer has it: claims nothing about who
+    /// removed it or about trust. No `RemoveFailed` or `RemoveSuperseded`
+    /// line beside it: that snackbar goes with its row (add-a-peer §5.7).
     PeerRowGoneAfterAct => "The address you acted on is no longer in the list of addresses.",
     /// Announced only, before focus moves, when focus is on a row, or a
     /// control of it, however it got there, and a later read drops it:
@@ -1586,18 +1729,26 @@ ui_texts! {
     /// The same, several lines.
     AddSupersededOther => "This attempt to add the addresses saved nothing. Another program or window on this device might have changed one or more of these addresses at about the same time. Check the list of addresses before you add them again.",
     /// The snackbar, with no action, after a removal refused `superseded`
-    /// whose list read back still lists the address (§5.7).
+    /// whose list read back still lists the address, taken away by a
+    /// read that drops it or that fails (§5.7).
     RemoveSuperseded => "The address was not removed. Another program or window on this device might have changed this address at about the same time. The address is still in the list.",
     /// The snackbar, with no action, after an Undo refused `superseded`
     /// whose list read back does not list the address (§5.7).
     UndoSuperseded => "The address was not added back. Another program or window on this device might have changed this address at about the same time. The address is not in the list.",
-    /// The snackbar after a removal not made, with Try again.
+    /// The snackbar after a removal not made, with Try again, taken away
+    /// by a read that drops its row or that fails (§5.7).
     RemoveFailed => "The address could not be removed. It is still in the list.",
     /// The snackbar after a removal whose answer was lost and whose list
     /// could not be read back, with Try again: says neither.
     RemoveUnknown => "InterWeave could not check whether the address was removed. Removing it again does no harm.",
     /// The snackbar after an Undo likewise.
     UndoUnknown => "InterWeave could not check whether the address was added back. Adding it back again does no harm.",
+    /// Announced only, no visible line, once and politely: a read listed
+    /// the address of an Undo left unknown after its snackbar had gone,
+    /// nothing asked since (add-a-peer §8). Says the address is now in the
+    /// list and nothing of which change put it there, which the read
+    /// cannot show.
+    UndoCheckedListed => "The address you removed is now in the list of addresses.",
     /// Step one's result after a read back that lists one line: never
     /// that this add made it.
     AddedCheckedOne => "This device has this address.",
@@ -1715,10 +1866,13 @@ ui_texts! {
     ReadNotShownOne => "1 message that you read or sent is no longer shown. It cannot be shown again.",
     /// The same for more than one; `{count}` is the number.
     ReadNotShown => "{count} messages that you read or sent are no longer shown. They cannot be shown again.",
-    /// The line at the end of Chats: one stored row this build cannot show.
-    RowsNotShownOne => "1 message is saved on this device, but this version of InterWeave cannot show it.",
+    /// The line at the end of Chats: one stored row the app cannot show,
+    /// either because this build does not read it or because it is a
+    /// received card a page set aside as damaged (start-window §6.1). It
+    /// names neither cause, since one count holds both (§9).
+    RowsNotShownOne => "1 item is saved on this device, but InterWeave cannot show it.",
     /// The same for more than one; `{count}` is the number.
-    RowsNotShown => "{count} messages are saved on this device, but this version of InterWeave cannot show them.",
+    RowsNotShown => "{count} items are saved on this device, but InterWeave cannot show them.",
     /// The limit row's text, before anything is let go (§7.1).
     EarlierAtLimit => "If you choose Show more messages, InterWeave makes room for more messages by no longer showing some messages that you read or sent in this session. It begins with the ones you read or sent first, in any conversation, including this one. It never stops showing kept messages. The messages that it no longer shows cannot be shown again.",
     /// The limit row's button.
@@ -1792,6 +1946,9 @@ ui_texts! {
     NewConversationAs => "You are starting this conversation as {identity}.",
     /// The share sheet, under the title.
     ShareCardAs => "as {identity}",
+    /// The share sheet's text button between Cancel and the primary:
+    /// opens the identity's card page, which returns to the sheet.
+    EditCard => "Edit your card",
     /// Accept's context, its last sentence, in every case but S.
     ProposalAs => "If you accept, the card is saved in the contacts of {identity}.",
     /// An identity's page when that identity is not the one in front.
@@ -1991,6 +2148,10 @@ ui_texts! {
     /// The same with one identity held, reached by Make default and its
     /// Undo alone: names no identity.
     IdentityChangingOne => "Setting the default",
+    /// A shown snackbar's Undo's accessible name while Make default, Turn
+    /// off, Turn on or an Undo of one runs (cards §5.2, "While a change
+    /// runs", §10); its visible label stays `Undo`, which comes first.
+    IdentityUndoWaiting => "Undo (cannot be used until another change ends)",
     /// The snackbar when Make default's answer was lost and the list read
     /// back did not answer, one identity held, no Undo: says neither that
     /// nothing was changed nor that it was
@@ -3285,6 +3446,7 @@ mod tests {
             ("message", "hi"),
             ("month", "Oct"),
             ("day", "9"),
+            ("weekday", "Thursday"),
             ("year", "2025"),
             ("hour", "01"),
             ("minute", "18"),
@@ -3318,6 +3480,7 @@ mod tests {
             ("char", "é"),
             ("position", "5"),
             ("left", "4"),
+            ("action", "Undo"),
             (
                 "path",
                 "/home/ada/.local/state/interweave/default/identity-keys",
@@ -3449,6 +3612,9 @@ mod tests {
         // A trust step's done line; a contact's route row's trust in words
         // (contact-cards design section 6.3).
         (UiText::TrustStepDone, UiText::ContactRouteTrusted),
+        // A month's short name in a row's date; its full name in DateFull.
+        // English does not shorten May; another language may.
+        (UiText::May, UiText::MayFull),
     ];
 
     #[test]

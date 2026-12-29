@@ -805,9 +805,9 @@ impl Screens {
     }
 
     /// On Contacts, the case's own `contact` opened (`contact:<handle>`),
-    /// Delete contact (`contact-delete`) and its confirmation
-    /// (`contact-delete-confirm`), and the handle gone from the list: the
-    /// app stays on Contacts after a delete. Only a [`CaseContact`] is
+    /// its app bar's overflow (`contact-options`) and the menu's Delete
+    /// contact (`contact-delete`), which deletes at once, and the handle
+    /// gone from the list: the app stays on Contacts after a delete. Only a [`CaseContact`] is
     /// deleted: Contacts' handles are positions in name order, and a
     /// position under an identity that held contacts before can be the
     /// owner's
@@ -821,8 +821,8 @@ impl Screens {
         let deleted = self
             .still_sole(contact)
             .and_then(|()| self.press(&format!("contact:{handle}"), &[], patience))
+            .and_then(|()| self.press("contact-options", &[], patience))
             .and_then(|()| self.press("contact-delete", &[], patience))
-            .and_then(|()| self.press("contact-delete-confirm", &[], patience))
             .and_then(|()| self.settle().map(drop))
             .and_then(|()| self.until_gone("contact:", handle, patience));
         self.answer("delete_contact", deleted)
@@ -890,8 +890,15 @@ impl Screens {
     /// `remove:`, `row-menu:`) within one launch it is given to one row
     /// and not given again (ui-slint `Handles`,
     /// `a_handle_is_given_once_even_after_its_key_is_dropped`), so a case
-    /// compares counts, or sets taken in the same launch. Contacts'
-    /// `contact:` handles are not `Handles`: each is the row's position
+    /// compares counts, or sets taken in the same launch. Chats' and
+    /// Trust's are the row's under its identity (`IdentityHandles`); a
+    /// Peers row is the profile's, the same under every identity, and
+    /// keeps its handle across a switch and back to an identity that has
+    /// not read Peers or holds an older read without the row, as row 0 does
+    /// when the host is added under row 1 (`AddressHandles`,
+    /// `a_rows_handle_survives_an_identity_that_has_not_read_peers`,
+    /// `a_rows_handle_survives_an_identity_holding_an_older_read`).
+    /// Contacts' `contact:` handles are not `Handles`: each is the row's position
     /// in name order (ui-slint `cards.rs`, `render_contacts`), so a set
     /// difference there names the last position, not the new row, and a
     /// contact is acted on only as a [`CaseContact`]
@@ -1007,7 +1014,8 @@ impl Screens {
                 false,
                 format!(
                     "{line:?} holds a character `input text` would mangle or key events \
-                     cannot type (a capital or a shifted symbol: the Slint 1.18.1 limit)"
+                     cannot type (a capital or a shifted symbol: Slint 1.18.1's limit, \
+                     not yet measured on 1.19.1)"
                 ),
             );
         }
@@ -1740,10 +1748,11 @@ pub fn app_lines(log: &str) -> Vec<String> {
 
 /// Whether `input text` types `line` as it is: it reads `%s` as a space,
 /// the device shell would read its metacharacters, and it sends key
-/// events, whose Shift the app's Slint 1.18.1 backend drops
+/// events, whose Shift the app's Slint 1.18.1 backend dropped
 /// (apps/human-android/README.md): no capital and no shifted symbol
-/// reaches the field. A `PeerId` has capitals, so the field route cannot
-/// take one over adb until that bump; a lowercased one is refused as not
+/// reached the field. 1.19.1's backend reads the key's meta state, which
+/// no phone has measured yet, so the rule stands until one does: a
+/// `PeerId` has capitals, so the field route does not take one over adb; a lowercased one is refused as not
 /// an address (A40 and Pixel, 2026-11-08/09).
 fn typable(line: &str) -> bool {
     !line.is_empty()
@@ -2989,8 +2998,8 @@ esac
     /// while Contacts, read again just before the press, is exactly its
     /// row: with another row drawn the step fails and nothing is pressed
     /// on Contacts. Mutation: `delete_contact` without its `still_sole`
-    /// -- the assert "the read, then the row, Delete and its confirm"
-    /// fails; `start_conversation_with_contact` without it -- the assert
+    /// -- the assert "the read, then the row, the overflow and its
+    /// Delete" fails; `start_conversation_with_contact` without it -- the assert
     /// "a start under a second row fails" fails.
     #[test]
     fn a_contact_is_pressed_only_while_it_is_the_identitys_sole_one() {
@@ -3000,8 +3009,9 @@ esac
             &std::collections::BTreeSet::from(["0".to_owned()]),
         )
         .expect("the sole contact of an identity that held none");
-        // Delete: on Contacts, the read, the row, Delete, its confirm,
-        // and the read that finds it gone.
+        // Delete: on Contacts, the read, the row, the overflow, its
+        // Delete (the menu's first item, focused as it opens), and the
+        // read that finds it gone.
         let (dir, mut s) = scripted(&[
             (0, "page=cards"),
             (0, "focus=cards-title"),
@@ -3010,23 +3020,20 @@ esac
             (3, "focus=cards-title"),
             (4, "focus=contact:0"),
             (5, "focus=contact-title"),
-            (6, "focus=contact-delete"),
-            (7, "focus=contact-delete-cancel"),
-            (8, "focus=contact-delete-confirm"),
-            (9, "focus=cards-title"),
-            (10, "focus=contacts-empty"),
-            (11, "focus=close-cards"),
-            (12, "focus=cards-title"),
-            (13, "focus=contacts-empty"),
+            (6, "focus=contact-options"),
+            (7, "focus=contact-delete"),
+            (8, "focus=cards-title"),
+            (9, "focus=contacts-empty"),
+            (10, "focus=close-cards"),
+            (11, "focus=cards-title"),
+            (12, "focus=contacts-empty"),
         ]);
         let step = s.delete_contact(&contact, Duration::from_millis(200));
         assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
         assert_eq!(
-            inputs(&dir)[..9],
-            [
-                "TAB", "TAB", "TAB", "TAB", "ENTER", "TAB", "ENTER", "TAB", "ENTER"
-            ],
-            "the read, then the row, Delete and its confirm"
+            inputs(&dir)[..8],
+            ["TAB", "TAB", "TAB", "TAB", "ENTER", "TAB", "ENTER", "ENTER"],
+            "the read, then the row, the overflow and its Delete"
         );
         let (dir, mut s) = scripted(&[
             (0, "page=cards"),
@@ -3037,9 +3044,8 @@ esac
             (4, "focus=cards-title"),
             (5, "focus=contact:0"),
             (6, "focus=contact-title"),
-            (7, "focus=contact-delete"),
-            (8, "focus=contact-delete-cancel"),
-            (9, "focus=contact-delete-confirm"),
+            (7, "focus=contact-options"),
+            (8, "focus=contact-delete"),
         ]);
         let step = s.delete_contact(&contact, Duration::from_millis(200));
         assert_eq!(

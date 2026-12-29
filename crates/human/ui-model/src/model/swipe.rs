@@ -127,8 +127,11 @@ pub enum ContactChange {
 /// The one snackbar, while it is up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snackbar {
-    /// Its identity: the view closes or undoes THIS one by it, so an
-    /// answer to a snackbar already replaced does nothing.
+    /// Its identity, a mark of the process-wide sequence
+    /// ([`crate::mark::next_mark`]): the view closes or undoes THIS one by
+    /// it, so an answer to a snackbar already replaced, or to one of
+    /// another model, does nothing
+    /// (`another_models_snackbar_id_closes_nothing_of_a_fresh_model`).
     pub id: u64,
     /// What it confirms.
     pub confirms: Confirmation,
@@ -214,8 +217,9 @@ pub enum Announce {
 }
 
 /// The latest outcome of a swipe, a button or an Undo, for the view to
-/// act on once: each has a new `id`, and the view acts on an id it has
-/// not acted on yet.
+/// act on once: each has a new `id`, a mark above every one before it of
+/// any model ([`crate::mark::next_mark`]), and the view acts on an id
+/// above the last it acted on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     /// Its identity.
@@ -237,7 +241,8 @@ pub struct Outcome {
 /// A snackbar closed with no Undo taken -- its timeout, a swipe away, a
 /// newer snackbar, leaving, an arrival (§7, §8, §10): where focus goes if
 /// the closed snackbar's Undo held it, since that control is gone. The
-/// view knows where focus was, and acts on each `id` once.
+/// view knows where focus was, and acts on an `id` above the last it acted
+/// on, so once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UndoClosed {
     /// Its identity.
@@ -361,6 +366,9 @@ enum Awaiting {
 /// The swipe state the model holds.
 #[derive(Debug, Default)]
 pub(super) struct SwipeState {
+    /// The mark of the last snackbar, outcome or closing made
+    /// ([`crate::mark::next_mark`]): a Cancel stamps itself with it, and a
+    /// snackbar opened later has a higher id.
     seq: u64,
     open: Option<Open>,
     awaiting: Option<Awaiting>,
@@ -493,9 +501,44 @@ impl UiModel {
     /// Whether conversation `key` may be hidden from the list (§10): it
     /// shows something, and every message it shows is a read, unkept
     /// received one or a sent one the transport is done with. Nothing
-    /// unread, kept or pending.
+    /// unread, kept or pending -- in the windowed mode, held or in the
+    /// store.
     #[must_use]
     pub fn conversation_hide_offered(&self, key: &ConversationKey) -> bool {
+        // §6: a channel the identity joined or the configuration names is
+        // listed whether or not it holds a post, so a hide would do nothing.
+        if let ConversationKey::Channel(channel) = key
+            && self
+                .channel_standing(channel)
+                .is_some_and(|s| !s.listed_while_held())
+        {
+            return false;
+        }
+        // The windowed mode's summary counts the store's rows, held or not:
+        // a conversation the store holds an unread or kept row of is not
+        // one this hides, and the mark would hide those rows too.
+        if let Some(windowed) = &self.windowed
+            && (windowed.unread_of(key) > 0 || windowed.kept_of(key) > 0)
+        {
+            return false;
+        }
+        // The listed mode lists a held received card proposal's
+        // conversation (`conversations`), so a hide would leave the row
+        // where it was. The windowed mode needs no such check: its Hide
+        // conversation always marks the summary hidden, and the proposal
+        // loop of `conversations` only edits rows already listed, so a
+        // held proposal, read or not, does not bring the row back
+        // (`a_read_proposal_does_not_stop_a_windowed_conversation_being_hidden`).
+        if self.windowed.is_none()
+            && self.cards.held().any(|(p, _)| {
+                *key == ConversationKey::Direct {
+                    peer: p.peer.clone(),
+                    endpoint: Some(p.endpoint.clone()),
+                }
+            })
+        {
+            return false;
+        }
         let mut shown = self
             .items
             .values()
@@ -537,6 +580,36 @@ impl UiModel {
         if let Some(item) = self.items.get_mut(&key) {
             item.hidden = true;
         }
+        // The summary's newest row, if this was it, stays dismissed after
+        // the snackbar drops the item (`Summaries::dismiss`).
+        if let Some(windowed) = self.windowed.as_mut() {
+            windowed.dismiss(&conversation, key);
+        }
+        // The last shown message of a conversation the store holds nothing
+        // unread or kept of takes the conversation off the list with it, as
+        // in a model that lists only what it holds; the summary would
+        // otherwise go on listing it. A received card proposal the model
+        // holds, read or not, is a row of the conversation the app can show
+        // and keeps it listed (start-window §3), so it is something left.
+        let proposal_left = self.cards.held().any(|(p, _)| {
+            conversation
+                == ConversationKey::Direct {
+                    peer: p.peer.clone(),
+                    endpoint: Some(p.endpoint.clone()),
+                }
+        });
+        let nothing_left = !proposal_left
+            && !self
+                .items
+                .values()
+                .any(|i| i.conversation == conversation && !i.hidden);
+        if nothing_left
+            && let Some(windowed) = self.windowed.as_mut()
+            && windowed.unread_of(&conversation) == 0
+            && windowed.kept_of(&conversation) == 0
+        {
+            windowed.hide(&conversation);
+        }
         self.open(
             Confirmation::Hidden,
             Some(conversation),
@@ -550,7 +623,9 @@ impl UiModel {
     }
 
     /// Hide conversation `key` from the list, every message in it as
-    /// [`Self::hide`] hides one (§10).
+    /// [`Self::hide`] hides one (§10). In the windowed mode the list also
+    /// takes it from the summaries, which outlive the messages held, until
+    /// a new message, an Undo or a re-base showing it anew lists it again.
     pub fn hide_conversation(&mut self, key: &ConversationKey) {
         if !self.conversation_hide_offered(key) {
             return;
@@ -575,6 +650,11 @@ impl UiModel {
             if let Some(item) = self.items.get_mut(k) {
                 item.hidden = true;
             }
+        }
+        // The summaries list the conversation whether or not any row of it
+        // is held, and outlive the snackbar's items.
+        if let Some(windowed) = self.windowed.as_mut() {
+            windowed.hide(key);
         }
         self.open(
             Confirmation::ConversationHidden,
@@ -815,7 +895,14 @@ impl UiModel {
             self.swipe.contact_awaiting = None;
             self.swipe.contact_restore_focus = None;
             self.swipe.released.contacts.push(*hold);
-            let focus = contact_closed_focus(contact_id, *change);
+            // A refused Undo of Delete contact is F16's, the title of the
+            // page shown, and not the list's first row a delete sent focus
+            // to: the page shown may be a contact page (contact-cards
+            // section 9, "Undo of Delete contact").
+            let focus = match change {
+                ContactChange::Deleted => FocusTarget::CardsTitle,
+                _ => contact_closed_focus(contact_id, *change),
+            };
             self.set_outcome(None, Some(focus), None);
             return;
         }
@@ -889,7 +976,12 @@ impl UiModel {
             }
             Awaiting::Card(row) => {
                 // The answer stands, as the snackbar said; what its Undo
-                // needed is let go.
+                // needed is let go. For a Decline that is the card itself:
+                // the Undo press itself closed the snackbar (`undo` takes
+                // `swipe.open`; message-swipe §7), the refusal only lets the
+                // card go, and a declined card whose Undo window has closed does not
+                // come back -- the peer can send it again (contact-cards
+                // §5.4.3; cards.rs `a_refused_undo_of_a_decline_lets_the_card_go`).
                 self.swipe.released.cards.push(row);
                 let focus = self.swipe.card_focus.take().map(|focus| *focus);
                 self.set_outcome(None, focus, None);
@@ -969,7 +1061,7 @@ impl UiModel {
                 items,
                 conversation,
             } => {
-                self.unhide(&items);
+                self.unhide_all(&items, conversation.as_ref());
                 let focus = match conversation {
                     Some(c) => Some(FocusTarget::Conversation(c)),
                     None => items.first().map(|k| FocusTarget::Item(*k)),
@@ -1370,7 +1462,7 @@ impl UiModel {
         // A channel's snackbar too: there is one snackbar
         // (`one_snackbar_at_a_time_across_channels_and_rows`).
         self.channel_snack_closed();
-        self.swipe.seq += 1;
+        self.swipe.seq = crate::mark::next_mark();
         self.swipe.open = Some(Open {
             id: self.swipe.seq,
             confirms,
@@ -1394,7 +1486,7 @@ impl UiModel {
         focus: Option<FocusTarget>,
         moves_from: Option<FocusTarget>,
     ) {
-        self.swipe.seq += 1;
+        self.swipe.seq = crate::mark::next_mark();
         self.swipe.outcome = Some(Outcome {
             id: self.swipe.seq,
             announce,
@@ -1491,7 +1583,7 @@ impl UiModel {
                 .clone()
                 .map_or(FocusTarget::ConversationsHeading, FocusTarget::Header)
         });
-        self.swipe.seq += 1;
+        self.swipe.seq = crate::mark::next_mark();
         self.swipe.undo_closed = Some(UndoClosed {
             id: self.swipe.seq,
             conversation: open.conversation.clone(),
@@ -1503,6 +1595,26 @@ impl UiModel {
         for key in items {
             if let Some(item) = self.items.get_mut(key) {
                 item.hidden = false;
+                if let Some(windowed) = self.windowed.as_mut() {
+                    windowed.undismiss(&item.conversation, *key);
+                }
+            }
+        }
+    }
+
+    /// Take back a Hide: its items shown again and, for a conversation's,
+    /// the conversation listed again.
+    fn unhide_all(&mut self, items: &[ItemKey], conversation: Option<&ConversationKey>) {
+        // A message's own Hide may have hidden its conversation with it
+        // (`hide`), so the items' conversations come back too.
+        let of_items: Vec<ConversationKey> = items
+            .iter()
+            .filter_map(|k| self.items.get(k).map(|i| i.conversation.clone()))
+            .collect();
+        self.unhide(items);
+        if let Some(windowed) = self.windowed.as_mut() {
+            for c in of_items.iter().chain(conversation) {
+                windowed.unhide(c);
             }
         }
     }
@@ -1515,14 +1627,21 @@ impl UiModel {
         let was_hidden = self.items.get(&key).is_some_and(|i| i.hidden);
         if let Some(item) = self.items.get_mut(&key) {
             item.hidden = false;
+            if let Some(windowed) = self.windowed.as_mut() {
+                windowed.undismiss(&item.conversation, key);
+            }
         }
         let hid_it =
             self.swipe.open.as_ref().is_some_and(
                 |o| matches!(&o.undo, Undo::Unhide { items, .. } if items.contains(&key)),
             );
         if hid_it && let Some(open) = self.swipe.open.take() {
-            if let Undo::Unhide { items, .. } = &open.undo {
-                self.unhide(items);
+            if let Undo::Unhide {
+                items,
+                conversation,
+            } = &open.undo
+            {
+                self.unhide_all(items, conversation.as_ref());
             }
             self.closed_under(&open);
             self.evict();
@@ -1539,8 +1658,12 @@ impl UiModel {
             |o| matches!(&o.undo, Undo::Unhide { conversation: Some(c), .. } if c == conversation),
         );
         if hid_it && let Some(open) = self.swipe.open.take() {
-            if let Undo::Unhide { items, .. } = &open.undo {
-                self.unhide(items);
+            if let Undo::Unhide {
+                items,
+                conversation,
+            } = &open.undo
+            {
+                self.unhide_all(items, conversation.as_ref());
             }
             self.closed_under(&open);
             self.evict();

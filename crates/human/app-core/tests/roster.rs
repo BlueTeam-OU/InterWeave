@@ -23,7 +23,9 @@ use interweave_human_app_core::{
 };
 use interweave_human_client_api::{ClientEvent, Connectivity, SessionState};
 use interweave_human_store::identity_key::{self, FilesystemCustody};
-use interweave_human_store::{HumanStore, OwnCard, StoreOptions};
+use interweave_human_store::{
+    AppMessageId, HumanStore, InboundKind, InboundOrigin, NewInbound, OwnCard, StoreOptions,
+};
 use interweave_human_transport_client::{ClientConfig, TransportClient};
 use interweave_human_ui_model::{ConversationKey, HeldIdentity, IDENTITY_CAP, IdentityState};
 use interweave_local_client_api::{
@@ -34,8 +36,8 @@ use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork, FakeNo
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{
-    BroadcastMessageV1, ChannelId, DirectDestination, EndpointDirectoryV1, EndpointId, MessageId,
-    Payload, TransportError, TransportIdentity,
+    BroadcastMessageV1, ChannelId, DirectDestination, EndpointDirectoryV1, EndpointId, MediaType,
+    MessageId, Payload, TransportError, TransportIdentity,
 };
 
 const WALL: u64 = 1_786_600_000_000;
@@ -101,6 +103,9 @@ struct Spy {
     overloaded: Arc<Mutex<BTreeSet<EndpointId>>>,
     in_use: Arc<Mutex<BTreeSet<EndpointId>>>,
     time_outs: Arc<Mutex<BTreeMap<EndpointId, u32>>>,
+    /// Whether an admin connection is granted `admin.endpoints`: off, the
+    /// node answers the advertise assertion `CapabilityDenied`.
+    withhold_endpoints: Arc<Mutex<bool>>,
 }
 
 impl Spy {
@@ -111,7 +116,14 @@ impl Spy {
             overloaded: Arc::default(),
             in_use: Arc::default(),
             time_outs: Arc::default(),
+            withhold_endpoints: Arc::default(),
         }
+    }
+
+    /// Admin connections are asked `admin.endpoints` as before, but the
+    /// node is not granted it.
+    fn withhold_endpoints(&self) {
+        *self.withhold_endpoints.lock().expect("flag") = true;
     }
 
     /// The next `n` opens of `endpoint` time out.
@@ -218,7 +230,11 @@ impl AdminBinding for Spy {
         capabilities: BTreeSet<AdminCapability>,
     ) -> Result<Self::Admin, TransportError> {
         self.log(Asked::Admin(capabilities.clone()));
-        self.node.admin(capabilities).await
+        let mut granted = capabilities;
+        if *self.withhold_endpoints.lock().expect("flag") {
+            granted.remove(&AdminCapability::Endpoints);
+        }
+        self.node.admin(granted).await
     }
 }
 
@@ -321,6 +337,7 @@ fn card(store: &mut HumanStore, endpoint: &EndpointId, at: u64) {
                 name: "x".to_owned(),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             at,
         )
@@ -680,21 +697,105 @@ async fn the_front_at_start_is_the_last_held_else_the_default_else_the_first() {
     );
 }
 
+/// A store on disk whose last-front row this build cannot read (a label,
+/// not a derived `EndpointId`), planted past the store.
+fn unreadable_row() -> (tempfile::TempDir, std::path::PathBuf, HumanStore) {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("opens");
+    rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute(
+            "INSERT INTO settings (key, value) VALUES ('last_front', 'human')",
+            [],
+        )
+        .expect("a label");
+    (dir, path, store)
+}
+
+/// The last-front row's raw value, past the store.
+fn raw_row(path: &std::path::Path) -> Option<String> {
+    rusqlite::Connection::open(path)
+        .expect("a second connection")
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'last_front'",
+            [],
+            |r| r.get(0),
+        )
+        .ok()
+}
+
+/// A start that read no row, or a row naming an identity it does not
+/// hold, writes the identity it put in front (STATE.md, A 2026-12-18);
+/// one that read a held identity's row leaves it. Mutation: the start's
+/// write removed -- the no-row and the unheld-row cases read what was
+/// there before.
+#[tokio::test]
+async fn a_start_writes_the_front_it_resolved_from_no_row_or_an_unheld_one() {
+    let row_after = |row: Option<EndpointId>, default: Option<EndpointId>| {
+        let (a, _b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+        let spy = Spy::new(a);
+        let mut store = memory();
+        if let Some(row) = row {
+            store.set_last_front(&row).expect("a row");
+        }
+        let rows = store.handle_speaking_as(human());
+        let roster = build(&spy, store, config(vec![second(), third()], default));
+        assert_eq!(
+            rows.last_front().expect("read").as_ref(),
+            Some(roster.front()),
+            "the row names the identity in front"
+        );
+        rows.last_front().expect("read")
+    };
+    assert_eq!(row_after(None, Some(second())), Some(second()), "no row");
+    assert_eq!(row_after(None, None), Some(human()), "no row, no default");
+    assert_eq!(
+        row_after(Some(endpoint_id("gone")), Some(third())),
+        Some(third()),
+        "a row naming no identity held"
+    );
+    assert_eq!(
+        row_after(Some(third()), Some(second())),
+        Some(third()),
+        "a held identity's row stands"
+    );
+}
+
+/// A start whose read of the row fails puts the default in front, as
+/// with no row, and leaves the row as it is: what could not be read was
+/// not shown to be wrong (STATE.md, A 2026-12-18). Mutation: the start
+/// writing whether or not its read failed -- the row reads the default's
+/// id, not the label.
+#[tokio::test]
+async fn a_start_that_cannot_read_the_row_leaves_it_as_it_is() {
+    let (_dir, path, store) = unreadable_row();
+    let (a, _b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let spy = Spy::new(a);
+    let roster = build(&spy, store, config(vec![second()], Some(second())));
+    assert_eq!(roster.front(), &second(), "the premise: the default");
+    assert!(roster.front_unread().is_some(), "the premise: unread");
+    assert_eq!(raw_row(&path).as_deref(), Some("human"), "left as it was");
+}
+
 /// A change of the identity in front swaps it and only then is the
 /// last-front row written, naming the new front, the open order leading
 /// with it; a change to the identity in front or to one not held changes
-/// nothing and writes no row. The model side's steps, which run before it
-/// on their own thread, are pinned where they live
-/// (`a_switch_drains_sends_closes_tells_then_names_the_new_front`).
+/// nothing and writes no row. Over a row the start could not read and
+/// left (`a_start_that_cannot_read_the_row_leaves_it_as_it_is`): any
+/// other row the start leaves already names the identity in front, so a
+/// write for an unchanged front would read the same. The model side's
+/// steps, which run before it on their own thread, are pinned where they
+/// live (`a_switch_drains_sends_closes_tells_then_names_the_new_front`).
 /// Mutations: `set_front` writing the row for an unchanged front -- the
-/// row reads the first identity; `set_front` writing the row without the
-/// swap -- the front stays; the swap without the row -- the row reads
-/// none.
+/// row reads the first identity, not the label; `set_front` writing the
+/// row without the swap -- the front stays; the swap without the row --
+/// the row reads the label.
 #[tokio::test]
 async fn set_front_swaps_and_writes_the_row_and_an_unchanged_front_writes_nothing() {
     let (a, _b) = FakeNetwork::pair(node(&[human(), second()]), node(&[human()]));
     let spy = Spy::new(a);
-    let store = memory();
+    let (_dir, path, store) = unreadable_row();
     let rows = store.handle_speaking_as(human());
     let mut roster = build(&spy, store, config(vec![second()], None));
     roster.turn(0).await;
@@ -709,7 +810,7 @@ async fn set_front_swaps_and_writes_the_row_and_an_unchanged_front_writes_nothin
         SwitchOutcome::Unchanged
     ));
     assert_eq!(roster.front(), &human());
-    assert_eq!(rows.last_front().expect("read"), None, "no row written");
+    assert_eq!(raw_row(&path).as_deref(), Some("human"), "no row written");
 
     let outcome = roster.set_front(&second());
     assert!(
@@ -1096,6 +1197,47 @@ fn told<'a>(held: &'a [HeldIdentity], endpoint: &EndpointId) -> &'a HeldIdentity
         .expect("told")
 }
 
+/// An advertise assertion the node answers `EndpointUnknown` -- an added
+/// identity whose endpoint it does not configure -- reads the identity
+/// `Unavailable`: no endpoint is left to keep unlisted, so `NotHidden`'s
+/// words would be false and its Try again could not succeed. The row's
+/// Try again is offered for `NotHidden` alone and withheld from
+/// `Unavailable` (`ui-model`'s
+/// `with_one_held_nothing_names_an_identity`), so `Unavailable` is "no
+/// Try again". The CONTROL is an assertion refused another way, the node
+/// answering `CapabilityDenied` (`admin.endpoints` not granted), which
+/// still reads `NotHidden` (identities acceptance 15). Mutation:
+/// `classify_assertion` mapping `EndpointUnknown` back to `NotHidden` --
+/// the first half reads `NotHidden`.
+#[tokio::test]
+async fn an_assertion_answered_endpoint_unknown_reads_unavailable_not_not_hidden() {
+    let (a, _b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let spy = Spy::new(a);
+    let mut roster = build(&spy, memory(), config(vec![second()], None));
+    for now in 0..5 {
+        roster.turn(now).await;
+    }
+    assert_eq!(
+        session(&roster, &second()),
+        SessionState::Refused {
+            problem: interweave_human_client_api::SessionProblem::NotAvailableToThisClient
+        }
+    );
+    let held = roster.held_if_changed().expect("told");
+    assert_eq!(told(&held, &second()).state, IdentityState::Unavailable);
+    assert_ne!(told(&held, &second()).state, IdentityState::NotHidden);
+
+    let (a, _b) = FakeNetwork::pair(node(&[human(), second()]), node(&[human()]));
+    let spy = Spy::new(a);
+    spy.withhold_endpoints();
+    let mut roster = build(&spy, memory(), config(vec![second()], None));
+    for now in 0..5 {
+        roster.turn(now).await;
+    }
+    let held = roster.held_if_changed().expect("told");
+    assert_eq!(told(&held, &second()).state, IdentityState::NotHidden);
+}
+
 /// An identity added whose key file is missing is asserted and leased
 /// as the first identity is (ADR-0067 decisions 3 and 5): its session
 /// opens once and is asserted once, however many turns run, reaches
@@ -1255,6 +1397,48 @@ async fn an_added_identity_is_named_by_its_alias_after_its_card_page_was_read() 
     assert_ne!(work.name(), second().as_str());
     let home = told(&held, &third());
     assert_eq!(home.name(), "x", "a chosen name wins over the alias");
+}
+
+/// The held row says whether the person saved the card, apart from the
+/// name it shows (contact-cards §5.7.6; identity-key §5.1's
+/// `NeedsName`): the card the page read made is unsaved, and a Save that
+/// keeps the route label as the name is saved -- what brings Replace --
+/// while the row still shows the alias, the label being no name to show.
+/// Mutations (as run): `held_identities` telling `card_saved` from
+/// `chosen_card_name` (`is_some`) -- fails on "the label saved";
+/// telling it `true` for every card -- fails on "made by the page read".
+#[tokio::test]
+async fn the_held_row_tells_a_saved_label_saved_and_still_shows_the_alias() {
+    let (a, _b) = FakeNetwork::pair(node(&[human(), second()]), node(&[human()]));
+    let spy = Spy::new(a);
+    let mut config = config(vec![second()], None);
+    config.aliases.insert(second(), "work".to_owned());
+    let mut roster = build(&spy, memory(), config);
+    let (_dir, paths) = key_paths();
+    roster
+        .side_mut(&second())
+        .expect("held")
+        .set_key_source(KeySource::new(paths, second(), Box::new(FilesystemCustody)));
+    let start = roster
+        .side_mut(&second())
+        .expect("held")
+        .start()
+        .expect("start");
+    assert!(start.identity.is_some(), "the premise: the page was read");
+    roster.execute(&human(), Command::Reopen, 1).await;
+    let held = roster.held_if_changed().expect("told");
+    assert!(!told(&held, &second()).card_saved, "made by the page read");
+
+    let save = Command::SetOwnCard {
+        name: second().as_str().to_owned(),
+        surname: None,
+        photo: interweave_human_ui_model::PhotoEdit::Keep,
+    };
+    roster.execute(&second(), save, 2).await;
+    let held = roster.held_if_changed().expect("told");
+    let work = told(&held, &second());
+    assert!(work.card_saved, "the label saved");
+    assert_eq!(work.name(), "work", "the alias still shown");
 }
 
 /// Try again re-opens the identity it names and no other: refused, it
@@ -1516,4 +1700,72 @@ fn the_bound_holds_at_runtime_too() {
     ));
     assert_eq!(below.held().len(), IDENTITY_CAP);
     assert_eq!(below.take_held_more().len(), 1);
+}
+
+/// The test build's relist hook (`Roster::relist_as_unread_in_store`)
+/// runs on every held identity, in the order turns run, each one's
+/// summaries routed to it: the unread row of the second identity is in
+/// its listing alone. It marks the held list to be read again, as a
+/// turn's updates do: a row committed past the roster, which an idle
+/// turn does not read, is in the second's row count after it.
+/// Mutations (as run): the routing naming the front for every side's
+/// updates -- every update is routed to the front, and the order read off
+/// the routing fails; `stale` left unmarked -- the held list is not read
+/// again.
+#[tokio::test]
+async fn the_relist_hook_lists_every_held_identity_again() {
+    let (a, _b) = FakeNetwork::pair(node(&[human(), second(), third()]), node(&[human()]));
+    let spy = Spy::new(a);
+    let store = memory();
+    // A handle of the same open, to write behind the roster's back.
+    let mut rows = store.handle_speaking_as(second());
+    let mut roster = build(&spy, store, config(vec![second(), third()], None));
+    for (endpoint, started) in roster.start() {
+        assert!(started.is_ok(), "{endpoint:?} started");
+    }
+    roster.turn(0).await;
+    let _ = roster.held_if_changed();
+    let id = "000000000000000000000000000000c1";
+    rows.commit_unread_inbound(&NewInbound {
+        app_message_id: AppMessageId::parse(id.to_owned()).expect("an id"),
+        origin: InboundOrigin {
+            peer: peer(),
+            endpoint: Some(second()),
+            channel: None,
+        },
+        media_type: Some(
+            MediaType::parse("application/vnd.interweave-human-chat+json;v=2").expect("media"),
+        ),
+        payload: format!(r#"{{"v":2,"kind":"text","app_message_id":"{id}","text":"hi"}}"#)
+            .into_bytes(),
+        received_at: 1,
+        kind: InboundKind::Text,
+    })
+    .expect("committed");
+    roster.turn(1).await;
+    assert_eq!(roster.held_if_changed(), None, "an idle turn reads nothing");
+
+    let routed = roster.relist_as_unread_in_store();
+    let order: Vec<EndpointId> = routed.iter().map(|(e, _)| e.clone()).collect();
+    assert_eq!(order, roster.open_order());
+    assert_eq!(order, [human(), second(), third()]);
+    for (endpoint, updates) in &routed {
+        match updates.as_slice() {
+            [
+                Update::Client(ClientEvent::UnreadInStore { .. }),
+                Update::SummariesListed { summaries, .. },
+            ] => {
+                let unread: Vec<_> = summaries.iter().map(|s| s.unread).collect();
+                let listed = usize::from(*endpoint == second());
+                assert_eq!(unread.len(), listed, "{endpoint:?}: {unread:?}");
+                assert!(unread.iter().all(|&n| n == 1), "{endpoint:?}: {unread:?}");
+            }
+            other => panic!("{endpoint:?}: expected the event and the summaries: {other:?}"),
+        }
+    }
+    let held = roster
+        .held_if_changed()
+        .expect("the relist marks the held list to be read again");
+    let counts: Vec<u32> = held.iter().map(|h| h.unread).collect();
+    assert_eq!(counts, [0, 1, 0], "the second's row counted");
 }

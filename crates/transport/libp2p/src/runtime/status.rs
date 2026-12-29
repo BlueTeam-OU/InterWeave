@@ -34,6 +34,9 @@ pub struct RuntimeStatus {
     /// `kademlia-integration.md` §12: inbound record writes dropped,
     /// counted and never stored. `None` with Kademlia off.
     pub kademlia_record_writes_dropped: Option<u64>,
+    /// The Kademlia driver's diagnostic block (ADR-0009 A 2026-12-11,
+    /// `kademlia-integration.md` §3). `None` with Kademlia off.
+    pub kademlia: Option<interweave_kademlia_control_api::KademliaStatus>,
     /// Inbound direct requests in flight in the dedup reservation map,
     /// owners and waiters together -- the count the map's global budget
     /// is measured against.

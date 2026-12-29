@@ -491,7 +491,7 @@ pub struct RelayServerConfig {
     /// profile declares one. Each entry is `/ip4|ip6/<global literal>/
     /// tcp/<port>` or `.../udp/<port>/quic-v1`, its port that of a
     /// `transport.listen.addresses` entry of the same transport; the
-    /// rules are [`ConnectivityConfig::check_declared_addresses`].
+    /// rules are `ConnectivityConfig::check_declared_addresses`.
     #[serde(default, deserialize_with = "de_declared_addresses")]
     pub declared_addresses: Vec<String>,
 }

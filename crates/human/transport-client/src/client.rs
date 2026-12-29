@@ -428,6 +428,27 @@ pub struct ClientConfig {
     pub max_payload_bytes: usize,
 }
 
+/// Whether a card's text -- the JSON `build_card` made -- goes out under a
+/// payload limit of `max_payload_bytes`: raw, or compressed when it may be
+/// (`encode_raw_envelope`). The one encoding [`TransportClient::send_card`]
+/// sends, so a share sheet that asks this knows what Share would do,
+/// compression included, never an estimate of it
+/// (`card_fits_answers_as_send_card_does_at_every_limit`;
+/// contact-cards design section 5.3, "Too large for this profile").
+#[must_use]
+pub fn card_fits(card: &str, max_payload_bytes: usize) -> bool {
+    encode_card(card, max_payload_bytes).is_ok()
+}
+
+/// A card's text as it goes on the wire: [`card_fits`] and
+/// [`TransportClient::send_card`] both encode through this alone.
+fn encode_card(
+    card: &str,
+    max_payload_bytes: usize,
+) -> Result<interweave_human_chat_protocol::Encoded, interweave_human_chat_protocol::EncodeError> {
+    encode_raw_envelope(card.as_bytes().to_vec(), max_payload_bytes)
+}
+
 #[derive(Debug, Clone)]
 struct Row {
     app_message_id: AppMessageId,
@@ -574,7 +595,7 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     state: SessionState,
     /// Where a degrade came from, if it was `Refused`: a recovered store
     /// returns there rather than re-opening on a timer.
-    refused_before_degrade: Option<SessionProblem>,
+    refused_before_degrade: Option<(SessionProblem, Option<TransportError>)>,
     reopen_attempt: u32,
     /// A [`Self::reopen`] asked while an attempt was on its way, which
     /// had nothing to leave yet: that attempt's refusal re-opens once
@@ -584,11 +605,12 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// in, so it is owed to that attempt alone
     /// (`a_reopen_owed_to_an_open_re_opens_once`).
     reopen_owed: bool,
-    /// What the open or the assertion that put the session back on the
-    /// re-open timer was answered: kept while the session is
-    /// `Reconnecting` from it, cleared by the next change of state
-    /// ([`TransportClient::retrying_for_room`]).
-    retry_cause: Option<TransportError>,
+    /// What the open or the assertion whose failure put the session in
+    /// its state was answered: kept while the session is `Reconnecting`
+    /// on the re-open timer or `Refused` from it, cleared by the next
+    /// change of state ([`TransportClient::retrying_for_room`],
+    /// [`TransportClient::refused_endpoint_unknown`]).
+    cause: Option<TransportError>,
     recheck_attempt: u32,
     next_recheck_at: u64,
     connectivity: Connectivity,
@@ -616,10 +638,15 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// The configuration's channels, the identity's rows, and the joins
     /// and leaves on their way (`joins.rs`).
     channels: Channels,
-    /// TEST BUILDS ONLY: while a file exists at this path, no pending row
-    /// is attempted ([`Self::hold_attempts_while`]).
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while
+    /// a file exists at this path, no pending row is attempted
+    /// ([`Self::hold_attempts_while`]).
     #[cfg(feature = "test-hooks")]
     attempts_hold: Option<std::path::PathBuf>,
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): a payload
+    /// limit lower than the configured one ([`Self::limit_payload_for_test`]).
+    #[cfg(feature = "test-hooks")]
+    payload_limit_for_test: Option<usize>,
 }
 
 impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
@@ -740,7 +767,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             refused_before_degrade: None,
             reopen_attempt: 0,
             reopen_owed: false,
-            retry_cause: None,
+            cause: None,
             recheck_attempt: 0,
             next_recheck_at: now,
             connectivity: Connectivity::Unknown,
@@ -756,6 +783,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             channels,
             #[cfg(feature = "test-hooks")]
             attempts_hold: None,
+            #[cfg(feature = "test-hooks")]
+            payload_limit_for_test: None,
         };
         let mut after = None;
         loop {
@@ -810,10 +839,24 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// cause (`retrying_for_room_names_an_overloaded_retry_alone`).
     #[must_use]
     pub fn retrying_for_room(&self) -> bool {
-        // The cause is set only beside a `Reconnecting` its failure made,
-        // and every change of state clears it (`set_state`), so it speaks
-        // for the state it was set with alone.
-        self.retry_cause == Some(TransportError::Overloaded)
+        // The cause is set only beside a state its failure made, which
+        // for `Overloaded` is `Reconnecting`, and every change of state
+        // clears it (`set_state`), so it speaks for the state it was set
+        // with alone.
+        self.cause == Some(TransportError::Overloaded)
+    }
+
+    /// Whether the session stands `Refused` because the daemon answered
+    /// its advertise assertion or its lease `EndpointUnknown`: no entry
+    /// of the daemon holds the identity's id, which a later endpoint list
+    /// naming the id enabled says is no longer so (ADR-0061 decision 5,
+    /// A 2026-12-26). False for every other refusal, the other answers
+    /// read `NotAvailableToThisClient` included, and in any other state
+    /// (`refused_endpoint_unknown_names_that_refusal_alone`).
+    #[must_use]
+    pub fn refused_endpoint_unknown(&self) -> bool {
+        matches!(self.state, SessionState::Refused { .. })
+            && self.cause == Some(TransportError::EndpointUnknown)
     }
 
     /// How many of this identity's pending rows may have reached their
@@ -942,17 +985,17 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         HumanChatV2::parse(&json).map_err(|_| SendError::InvalidEnvelope)?;
         let app_message_id = AppMessageId::parse(envelope.app_message_id.clone())
             .map_err(|_| SendError::InvalidEnvelope)?;
-        let encoded = encode_outbound(envelope, self.config.max_payload_bytes)
-            .map_err(|_| SendError::TooLarge)?;
+        let encoded =
+            encode_outbound(envelope, self.payload_limit()).map_err(|_| SendError::TooLarge)?;
         Ok((app_message_id, encoded))
     }
 
-    /// TEST BUILDS ONLY: [`Self::send`] with no wait, for a hook that
-    /// commits a post where nothing can be awaited (app-core's
-    /// `INTERWEAVE_TEST_LEAVE_RACE`). The row is committed and held as a
-    /// sent one is, so it is attempted and cancelled as any other. A
-    /// store that fails the commit leaves the degrade to the next
-    /// [`Self::tick`], which notices it first.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`):
+    /// [`Self::send`] with no wait, for a hook that commits a post where
+    /// nothing can be awaited (app-core's `INTERWEAVE_TEST_LEAVE_RACE`). The
+    /// row is committed and held as a sent one is, so it is attempted and
+    /// cancelled as any other. A store that fails the commit leaves the degrade
+    /// to the next [`Self::tick`], which notices it first.
     ///
     /// # Errors
     /// As [`Self::send`]: no row exists after any of them.
@@ -971,18 +1014,19 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             })
     }
 
-    /// TEST BUILDS ONLY: while a file exists at `file`, the turns attempt
-    /// no pending row -- neither a first attempt nor a retry -- and do
-    /// all else they do; an attempt already on the wire still lands.
-    /// `None` lifts it. A test makes the file and removes it at the
-    /// moments it chooses (app-core's `INTERWEAVE_TEST_SEND_HOLD_FILE`).
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while
+    /// a file exists at `file`, the turns attempt no pending row -- neither a
+    /// first attempt nor a retry -- and do all else they do; an attempt already
+    /// on the wire still lands. `None` lifts it. A test makes the file and
+    /// removes it at the moments it chooses (app-core's
+    /// `INTERWEAVE_TEST_SEND_HOLD_FILE`).
     #[cfg(feature = "test-hooks")]
     pub fn hold_attempts_while(&mut self, file: Option<std::path::PathBuf>) {
         self.attempts_hold = file;
     }
 
-    /// TEST BUILDS ONLY: whether [`Self::hold_attempts_while`]'s file
-    /// exists now.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`):
+    /// whether [`Self::hold_attempts_while`]'s file exists now.
     #[cfg(feature = "test-hooks")]
     #[must_use]
     pub fn attempts_held(&self) -> bool {
@@ -1023,8 +1067,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         };
         let app_message_id =
             AppMessageId::parse(parsed.app_message_id).map_err(|_| SendError::InvalidEnvelope)?;
-        let encoded = encode_raw_envelope(card.as_bytes().to_vec(), self.config.max_payload_bytes)
-            .map_err(|_| SendError::TooLarge)?;
+        let encoded = encode_card(card, self.payload_limit()).map_err(|_| SendError::TooLarge)?;
         self.commit_send(
             Destination::Direct {
                 peer,
@@ -1035,6 +1078,34 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             now,
         )
         .await
+    }
+
+    /// Whether [`Self::send_card`] would encode `card` under this client's
+    /// payload limit: [`card_fits`] at [`ClientConfig::max_payload_bytes`].
+    #[must_use]
+    pub fn card_fits(&self, card: &str) -> bool {
+        card_fits(card, self.payload_limit())
+    }
+
+    /// The payload limit this client sends and measures under:
+    /// [`ClientConfig::max_payload_bytes`], or a test's lower one
+    /// ([`Self::limit_payload_for_test`]) in a build with the hooks.
+    fn payload_limit(&self) -> usize {
+        #[cfg(feature = "test-hooks")]
+        if let Some(lower) = self.payload_limit_for_test {
+            return lower.min(self.config.max_payload_bytes);
+        }
+        self.config.max_payload_bytes
+    }
+
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): send and
+    /// measure under `limit` where it is lower than the configured one,
+    /// from now on; `None` lifts it (app-core's
+    /// `INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE`). Never raises the limit
+    /// (`a_test_limit_lowers_what_fits_and_never_raises_it`).
+    #[cfg(feature = "test-hooks")]
+    pub fn limit_payload_for_test(&mut self, limit: Option<usize>) {
+        self.payload_limit_for_test = limit;
     }
 
     /// This node's `PeerId`, as the open session learned it; `None` while
@@ -1953,7 +2024,11 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 self.recheck_attempt = 0;
                 self.reopen_attempt = 0;
                 match self.refused_before_degrade.take() {
-                    Some(problem) => self.set_state(SessionState::Refused { problem }),
+                    Some((problem, cause)) => {
+                        self.set_state(SessionState::Refused { problem });
+                        // After the state: setting one clears the cause.
+                        self.cause = cause;
+                    }
                     None => self.set_state(SessionState::Reconnecting {
                         attempt: 0,
                         next_at: now,
@@ -2085,6 +2160,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             }
             OpenFailure::Refused(problem) => {
                 self.set_state(SessionState::Refused { problem });
+                // After the state: setting one clears the cause.
+                self.cause = Some(error);
             }
             OpenFailure::Retry => {
                 self.reopen_attempt = self.reopen_attempt.saturating_add(1);
@@ -2094,7 +2171,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                     next_at: now + REOPEN.delay(attempt, 1),
                 });
                 // After the state: setting one clears the cause.
-                self.retry_cause = Some(error);
+                self.cause = Some(error);
             }
         }
     }
@@ -2314,7 +2391,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         let Ok(payload) = Payload::new(
             pending.media_type.clone(),
             pending.payload.clone(),
-            self.config.max_payload_bytes,
+            self.payload_limit(),
         ) else {
             self.failed(row_id, TransportError::PayloadTooLarge, now);
             return;
@@ -2870,7 +2947,9 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     async fn enter_degraded(&mut self, now: u64) {
         match &self.state {
             SessionState::Closed | SessionState::StorageDegraded => return,
-            SessionState::Refused { problem } => self.refused_before_degrade = Some(*problem),
+            SessionState::Refused { problem } => {
+                self.refused_before_degrade = Some((*problem, self.cause));
+            }
             SessionState::Ready { .. } | SessionState::Reconnecting { .. } => {}
         }
         // What the close hands back is committed as any inbound: a store
@@ -2885,7 +2964,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     fn set_state(&mut self, state: SessionState) {
         self.reopen_owed = false;
         if self.state != state {
-            self.retry_cause = None;
+            self.cause = None;
             self.state = state.clone();
             self.queue.push(ClientEvent::Session(state));
         }

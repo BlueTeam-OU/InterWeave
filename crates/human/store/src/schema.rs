@@ -29,7 +29,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use crate::StoreError;
 
 /// The schema version this build writes and expects.
-pub const SCHEMA_VERSION: i64 = 18;
+pub const SCHEMA_VERSION: i64 = 19;
 
 /// The three tables ADR-0044 lets hold content.
 const RETENTION_TABLES: &[&str] = &["pending_outbound", "unread_inbound", "kept_inbound"];
@@ -210,6 +210,9 @@ fn run_migrations(
     }
     if current < 18 {
         migration_18(&tx)?;
+    }
+    if current < 19 {
+        migration_19(&tx, first_identity)?;
     }
     // The version bump rides the SAME transaction as the DDL above, which
     // is what makes a crashed migration a no-op rather than a schema the
@@ -988,7 +991,7 @@ fn migration_17(tx: &Transaction<'_>) -> Result<(), StoreError> {
 /// A table build only: no row is written, not for `channels.desired`,
 /// which is the configuration's and no row's, and not for a channel
 /// conversation the store already holds
-/// (`a_v17_store_opens_at_v18_with_an_empty_join_table_and_every_row_kept`).
+/// (`a_v17_store_opens_at_the_current_version_with_an_empty_join_table_and_every_row_kept`).
 fn migration_18(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.execute_batch(
         "
@@ -1001,6 +1004,70 @@ fn migration_18(tx: &Transaction<'_>) -> Result<(), StoreError> {
         ",
     )
     .map_err(migration_error)
+}
+
+/// v19 -- whether the person has saved an own card (contact-cards design
+/// 5.3 and 5.7.6, "No name yet"; architect-cto's ruling of 2026-12-16,
+/// REPLY 01a27f24).
+///
+/// `own_cards.person_saved`, 0 or 1 and nothing else: 0 while the card
+/// holds the route label the client made for it and the person has not
+/// saved it since, 1 from the first Save, whatever name it holds, the
+/// label included. A name alone cannot tell the two apart: a person may
+/// save the label as their name. Local to the row: no card that is sent
+/// and no log line carries it.
+///
+/// A row from before takes 0 where it reads as the client made it and
+/// the person has not saved it since (STATE.md's Schema v19 paragraph):
+/// no surname, no photo, its `updated_at` equal to its `created_at`, and
+/// the name the client gave it. That name has two forms. On any row it
+/// is the row's own `endpoint_id`. On the first identity's row it is
+/// also any name that is not a derived `EndpointId`
+/// (`EndpointId::parse_derived` fails on it): a client before v14 named
+/// the card it made by the route label, v14's `rekey_own_card` moved
+/// that row to the first identity's derived id and left its name, and
+/// no table holds the label since. The second form is read on the first
+/// identity's row alone: a store before v14 held no other card, and an
+/// identity added since by a Create that carried a name was written
+/// once, both times equal, with a name that is no id -- the person's,
+/// which takes 1. Every other row takes 1, a name that is a derived id
+/// other than the row's own included
+/// (`a_v18_store_marks_each_card_by_the_rule`).
+fn migration_19(tx: &Transaction<'_>, first_identity: &EndpointId) -> Result<(), StoreError> {
+    tx.execute(
+        "ALTER TABLE own_cards
+           ADD COLUMN person_saved INTEGER NOT NULL DEFAULT 0 CHECK (person_saved IN (0, 1))",
+        [],
+    )
+    .map_err(migration_error)?;
+    tx.execute(
+        "UPDATE own_cards SET person_saved = 1
+           WHERE NOT (surname IS NULL
+                      AND photo IS NULL
+                      AND updated_at = created_at
+                      AND (name = endpoint_id OR endpoint_id = ?1))",
+        params![first_identity.as_str()],
+    )
+    .map_err(migration_error)?;
+    // The first identity's row, left at 0 under a name not its own id:
+    // whether that name is a derived id is asked here, which SQL cannot.
+    let name: Option<String> = tx
+        .query_row(
+            "SELECT name FROM own_cards
+               WHERE endpoint_id = ?1 AND person_saved = 0 AND name <> endpoint_id",
+            params![first_identity.as_str()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(migration_error)?;
+    if name.is_some_and(|name| EndpointId::parse_derived(&name).is_ok()) {
+        tx.execute(
+            "UPDATE own_cards SET person_saved = 1 WHERE endpoint_id = ?1",
+            params![first_identity.as_str()],
+        )
+        .map_err(migration_error)?;
+    }
+    Ok(())
 }
 
 /// v13 — a reply's target by its id (STATE.md's v13 paragraph;
@@ -1500,10 +1567,11 @@ fn carry_sequence_of(
 /// reintroduced, for NULL endpoints, precisely the bug being fixed.
 ///
 /// `source_endpoint_key` collapses NULL to the empty string. That cannot
-/// alias a real endpoint: `endpoints/endpoint-id.schema.json` gives the
-/// grammar as `^[a-z][a-z0-9._-]{0,63}$` with `minLength: 1`, so an
-/// `EndpointId` always has a leading lower-case letter and the empty string
-/// is outside the language. It is
+/// alias a real endpoint: `endpoints/endpoint-id.schema.json` (ADR-0067)
+/// gives the grammar as `^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$` with
+/// `minLength: 52`, so an `EndpointId` always begins `12D3KooW` and is
+/// fifty-two characters long, and the empty string is outside the language.
+/// It is
 /// VIRTUAL: it computes on read and stores nothing, so it is not a second
 /// place a body can be kept and does not widen the content surface
 /// ADR-0044 bounds. `PRAGMA table_info` does not report generated columns
@@ -1898,23 +1966,34 @@ const _: () = assert!(LONGEST_CHANNEL.len() == 128 && LONGEST_CHANNEL_PREFIX.len
 
 /// Values the probe varies `derived_from` over.
 ///
-/// Chosen against the `EndpointId` grammar `^[a-z][a-z0-9._-]{0,63}$`
-/// rather than picked for variety, because the expression only has to be
-/// right for values that can actually occur:
+/// Chosen against the `EndpointId` grammar, a derived name
+/// `^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$` of exactly fifty-two characters
+/// (ADR-0067; transport-api's `a_derived_id_has_the_peer_id_shape_and_round_trips_its_key`
+/// and `parse_derived_keeps_the_shape_errors` pin the length), rather than picked for variety, because the expression only
+/// has to be right for values that can actually occur:
 ///
 /// - `NULL`, the case the whole NULL collapse exists for;
-/// - one character, the shortest legal id;
-/// - SIXTY-FOUR characters, the longest. This is the one that matters
-///   most: a truncation defeats a short sample and cannot defeat a
-///   maximum-length one, and `substr(x, 1, 64)` IS the identity on every
+/// - a derived id at its one legal length, fifty-two characters, the
+///   maximum: a truncation defeats a short sample and cannot defeat a
+///   maximum-length one, and `substr(x, 1, 52)` IS the identity on every
 ///   legal id, so it is not a defect to catch;
-/// - two ids differing only in their LAST character, so a comparison that
-///   stops early collapses them;
-/// - a prefix pair, for the same reason from the other side;
-/// - each legal character class, so a filter dropping `.`, `-`, `_` or a
-///   digit shows up.
+/// - two derived ids differing only in their LAST character, so a
+///   comparison that stops early collapses them;
+/// - a prefix of the first, for the same reason from the other side.
+///
+/// The remaining probes are shapes the grammar before ADR-0067 allowed
+/// (`^[a-z][a-z0-9._-]{0,63}$`, up to sixty-four characters). A store
+/// migrated by v14 holds none in `source_endpoint`: a direct row takes the
+/// id its pair maps to or stays NULL, and a channel row takes the mapped id
+/// or NULL (see [`rebound`]). They are kept because the expression acts on
+/// text rather than on the grammar, so a truncation below sixty-four
+/// characters or a filter dropping `.`, `-`, `_` or a digit still shows up
+/// against them.
 const ENDPOINT_PROBES: &[Option<&str>] = &[
     None,
+    Some("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN"),
+    Some("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTM"),
+    Some("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXT"),
     Some("a"),
     Some("human"),
     Some("automation"),
@@ -1927,6 +2006,29 @@ const ENDPOINT_PROBES: &[Option<&str>] = &[
     Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
     Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"),
 ];
+
+const fn probe(i: usize) -> &'static [u8] {
+    match ENDPOINT_PROBES[i] {
+        Some(id) => id.as_bytes(),
+        None => &[], // fails the length assertion below
+    }
+}
+
+// The derived probes are what their doc says: "the maximum" is otherwise a
+// claim about nothing. Probes 1 and 2 are the legal length and differ only in
+// the last character; probe 3 is probe 1's first fifty-one. Mutation (as
+// run): probe 2's last character made equal to probe 1's fails the build on
+// "assertion failed: a[51] != b[51]".
+const _: () = {
+    let (a, b, c) = (probe(1), probe(2), probe(3));
+    assert!(a.len() == 52 && b.len() == 52 && c.len() == 51);
+    let mut i = 0;
+    while i < 51 {
+        assert!(a[i] == b[i] && a[i] == c[i]);
+        i += 1;
+    }
+    assert!(a[51] != b[51]);
+};
 
 /// The reference column's name, chosen not to collide with a real one.
 const REFERENCE_COLUMN: &str = "__interweave_expected";
@@ -2374,6 +2476,7 @@ const EXPECTED_SCHEMA: &[TableShape] = &[
             col("photo", "BLOB", false),
             col("created_at", "INTEGER", true),
             col("updated_at", "INTEGER", true),
+            col("person_saved", "INTEGER", true),
         ],
         unique_keys: &[&["endpoint_id"]],
         generated: &[],

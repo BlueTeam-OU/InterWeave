@@ -31,8 +31,9 @@
 //! opening.
 //!
 //! Typing: `adb shell input text` types key events, and the app's Slint
-//! 1.18.1 backend drops Shift (apps/human-android/README.md), so no
-//! capital and no `#` reaches the field, and no non-ASCII character can
+//! 1.18.1 backend dropped Shift (apps/human-android/README.md; 1.19.1's
+//! reading of it is not measured on a phone), so no capital and no `#`
+//! reached the field, and no non-ASCII character can
 //! be typed at all. The ids here are therefore lowercase, the `#` of
 //! acceptance 2 is not typed (the app's trim of a leading `#` is the
 //! host tests' of ui-model), `Test One` is typed as `test one`, and the

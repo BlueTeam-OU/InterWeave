@@ -32,7 +32,10 @@ slint = { workspace = true }
 i-slint-common = { workspace = true }
 # The image decoder the embedded window icon needs in every build of
 # this crate, not only those a backend feature selects (the workspace
-# manifest says why). Named for its feature; no code calls it.
+# manifest says why). Named for its feature; the library calls none of
+# it, and the press tests (tests/press_observer.rs, press_focus.rs,
+# trace.rs) give the window touch points through its
+# `InternalEvent::Touch`, as the Android backend does.
 i-slint-core = { workspace = true }
 # The local time zone a message's time is shown in (`clock.rs`).
 chrono = { workspace = true }
@@ -85,7 +88,7 @@ desktop = [
 # feature is named (i-slint-backend-android-activity's window adapter), so
 # none is: the desktop's software renderer would be compiled and unused.
 # `slint/accessibility` is not named, because on this backend it switches
-# nothing on: in Slint 1.18.1 it is `i-slint-backend-selector/accessibility`,
+# nothing on: in Slint 1.19.1 it is `i-slint-backend-selector/accessibility`,
 # which is `i-slint-backend-winit?/accessibility`, and winit is not in this
 # graph; i-slint-backend-android-activity has no accessibility adapter.
 # So TalkBack reads no tree from these views, and human-client-ui.md §13's
@@ -103,10 +106,20 @@ android = [
 # (src/trace.rs), for a driver that steps the app by key events and
 # cannot read the screen: android-e2e's, through apps/human-android's
 # `ui-trace` in the debug APK, and desktop-e2e's opening case, through
-# apps/human-desktop's `ui-trace` test build. No shipped build does:
+# apps/human-desktop's `ui-trace` test build. It also exposes the
+# snackbar waits' rankings (`rank_probe`) so this crate's tests can hold
+# them against a real window's Tab walk. No shipped build does:
 # tools/checks/check_shipped_test_hooks.sh fails a shipped build whose
 # graph turns it on.
 ui-trace = []
+# TEST BUILDS ONLY: the own card's photo read from the file
+# INTERWEAVE_TEST_PHOTO_PICK_FILE names in place of the file dialog
+# (src/scan_images.rs), for the desktop end-to-end runs of contact-cards
+# acceptance 28 on a display with no file chooser service. Turned on by
+# the desktop's own `test-hooks`, off by default;
+# tools/checks/check_shipped_test_hooks.sh fails a shipped build whose
+# graph turns any `test-hooks` on.
+test-hooks = []
 
 [build-dependencies]
 slint-build = { workspace = true }
@@ -145,5 +158,6 @@ interweave-human-ui-slint = { path = ".", features = ["ui-trace"] }
 [package.metadata.cargo-machete]
 # slint-build is a BUILD dependency, called from build.rs to compile
 # ui/app.slint; `cargo-machete --with-metadata` reports it unused.
-# i-slint-core is named only to turn on its image decoder.
+# i-slint-core is named for its image decoder; the library calls none of
+# it (the tests do).
 ignored = ["slint-build", "i-slint-core"]

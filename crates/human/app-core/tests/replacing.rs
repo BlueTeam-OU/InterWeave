@@ -919,6 +919,7 @@ async fn an_owed_settle_runs_for_an_old_identity_not_held() {
                     name: "Old one".to_owned(),
                     surname: None,
                     photo: None,
+                    person_saved: true,
                 },
                 WALL,
             )
@@ -1009,6 +1010,7 @@ async fn the_rule_takes_no_new_identity_a_record_names() {
                 name: "Kept".to_owned(),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             WALL,
         )
@@ -1054,6 +1056,7 @@ async fn the_first_turn_settles_a_record_and_finish_writes_a_card_only_where_non
                         name: "Renamed".to_owned(),
                         surname: None,
                         photo: None,
+                        person_saved: true,
                     },
                     WALL,
                 )
@@ -1087,6 +1090,51 @@ async fn the_first_turn_settles_a_record_and_finish_writes_a_card_only_where_non
         }));
         let expected = if has_card { "Renamed" } else { "Added 0" };
         assert_eq!(card_name(&device, &new).as_deref(), Some(expected));
+    }
+}
+
+/// The new identity's card is the old one's name with the old one's
+/// saved mark (contact-cards §5.7.6, "No name yet"; architect-cto's
+/// ruling of 2026-12-16): an old card holding its label, never saved,
+/// gives a new card that is no name yet though its text is not the new
+/// identity's label; an old card the person saved gives a saved one.
+/// Mutations (as run): `card_for` writing `person_saved: true` -- fails
+/// on "never saved"; writing `false` -- fails on "saved".
+#[tokio::test]
+async fn the_new_card_carries_the_old_cards_saved_mark() {
+    for saved in [false, true] {
+        let what = if saved { "saved" } else { "never saved" };
+        let device = Device::new(1);
+        let a = device.added(0);
+        let new = identity_key::create(&device.paths, &FilesystemCustody)
+            .expect("a key")
+            .endpoint()
+            .clone();
+        device
+            .sql()
+            .execute(
+                "UPDATE own_cards SET name = endpoint_id, person_saved = ?2
+                 WHERE endpoint_id = ?1",
+                rusqlite::params![a.as_str(), saved],
+            )
+            .expect("the old card set by hand");
+        device
+            .open(StoreOptions::default())
+            .write_replaces(&a, &new)
+            .expect("a record");
+        device.script(|s| s.trust = trust_of(Vec::new()));
+        let mut roster = device.roster(None);
+        for now in 0..5 {
+            roster.turn(now).await;
+        }
+        let _ = act(&mut roster, finish(&a, None), 10).await;
+        let card = device
+            .open(StoreOptions::default())
+            .own_card(&new)
+            .expect("the card reads")
+            .expect("a card written");
+        assert_eq!(card.name, a.as_str(), "{what}: the old card's name");
+        assert_eq!(card.person_saved, saved, "{what}");
     }
 }
 
@@ -3052,4 +3100,74 @@ async fn a_replacement_identity_holds_no_join_row_and_joins_nothing_of_the_confi
         );
     }
     assert!(device.joins_of(&new).is_empty(), "its session joins none");
+}
+
+/// Neither identity a replaces record names is un-held while the record
+/// names it, though the list lacks it and its key file is kept
+/// (ADR-0061 decision 7, A 2026-12-24): the list lacking both keeps the
+/// old and the new identity held, the record settled and kept; the list
+/// holding the new one and lacking the old keeps the old one held. Once
+/// the record ends, the next list that answers without the old id
+/// un-holds it, its rows kept. Mutations: the old id not spared -- it
+/// leaves at the first list; the new id not spared -- it leaves at the
+/// first list.
+#[tokio::test]
+async fn neither_identity_a_replaces_record_names_is_unheld_while_it_names_them() {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device
+        .open(StoreOptions::default())
+        .write_replaces(&a, &b)
+        .expect("a record");
+    device.script(|s| {
+        s.listed = vec![view(&human())];
+        // The settle's add not known: the record stays.
+        for _ in 0..8 {
+            s.adds.push_back(Reply::Now(Err(TransportError::Internal)));
+        }
+    });
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    let left = |told: &[IdentityTold]| {
+        told.iter()
+            .filter(|t| matches!(t, IdentityTold::Left(_)))
+            .count()
+    };
+    assert!(device.log.count(|s| *s == Step::Listed) > 0, "a list read");
+    assert!(roster.held().any(|e| e == &a), "the old one held");
+    assert!(roster.held().any(|e| e == &b), "the new one held");
+    assert_eq!(records(&device).len(), 1, "the record kept");
+    assert_eq!(left(&roster.take_change_told()), 0);
+
+    // The list holds the new identity and lacks the old one.
+    device.script(|s| s.listed = vec![view(&human()), view(&b)]);
+    roster
+        .change(IdentityAct::RemoveAsked(b.clone()), 10, 10)
+        .await;
+    for now in 11..15 {
+        roster.turn(now).await;
+    }
+    assert!(roster.held().any(|e| e == &a), "the old one still held");
+    assert_eq!(left(&roster.take_change_told()), 0);
+
+    // The record ends, past the roster: the next list un-holds the old.
+    device
+        .sql()
+        .execute("DELETE FROM replaces", [])
+        .expect("the record gone");
+    roster
+        .change(IdentityAct::RemoveAsked(b.clone()), 20, 20)
+        .await;
+    for now in 21..25 {
+        roster.turn(now).await;
+    }
+    assert!(
+        !roster.held().any(|e| e == &a),
+        "un-held once no record names it"
+    );
+    assert!(device.rows_of(&a), "its rows kept");
+    assert!(roster.take_change_told().contains(&IdentityTold::Left(a)));
 }

@@ -258,21 +258,42 @@ time of the Join until a post arrives.
 **Where a channel's row stands in the list** (rust-ui-dev-02's U2;
 STATE.md, A 2026-12-05: the stored join carries `joined_at`, the time
 of the person's own Join). Chats orders its rows by a time, the most
-recent first. A channel's time is the later of its last post's time
-and its stored join's `joined_at`. So a channel just joined stands at
-the top, and stays there after a restart, until other rows have
-something newer. A channel joined again with older unread posts still
-held stands at the time of the new Join, not at the time of its old
-posts: the Join is what the person just did. A channel of the
-first identity's `channels.desired` that a stored join also names takes
-that join's time. A channel of the configuration with no stored join
+recent first. A channel's time is the later of two times: the time of
+the newest of its posts that the client holds, and its stored join's
+`joined_at`. So a channel just joined stands at the top, and stays
+there after a restart, until other rows have something newer. A
+channel joined again with older unread posts still held stands at the
+time of the new Join, not at the time of its old posts: the Join is
+what the person just did. A channel of the
+first identity's `channels.desired` that a stored join also names has
+that join's `joined_at` as its join time, as any joined channel does.
+A channel of the configuration with no stored join
 has no join time. Before its first post it stands after every row that
 has a time, and such channels are ordered by ChannelId, byte by byte,
 so that each start lists them in the same order. The client's start
 gives them no time: a time taken at each start would move them to the
-top at every start, for no act of the person's. A refused stored join
-(§8) still has its `joined_at`, and its channel is ordered by that
-time, as any joined channel is.
+top at every start, for no act of the person's. From its first post,
+such a channel has the time of the newest of its posts that the client
+holds, as any channel does, and stands among the timed rows: a post
+that has just arrived puts it at the top. A post that is read and not
+kept still gives the channel its time while the client holds the
+post: until the client is restarted,
+or until the session's bound drops the post (start-window §7.1). Once
+the client holds no post of the channel, no post gives the channel a
+time. A joined channel then stands at its `joined_at` again, and a
+configured channel with no stored join again stands after every row
+that has a time, ordered by ChannelId. STATE.md leaves it to this
+design where a configured channel with no stored join stands before
+its first post, and this design gives such a channel the place it has
+before its first post, once the client holds none of its posts. The client has no record of the time
+of a post it no longer holds (RETENTION.md: a post read and not kept
+leaves the store), so a restart cannot give a channel back the place
+that such a post gave it. To give a channel the time of such a post
+after a restart, the client would need a stored time that STATE.md
+does not have. Whether to add one is
+architect-cto's decision, not this design's. A refused
+stored join (§8) still has its `joined_at`, and its channel is ordered
+by that time, as any joined channel is.
 
 **A channel with no posts is still a row.** This holds for every
 channel the identity in front has joined, `channels.desired` included
@@ -282,17 +303,27 @@ channel shows only once something of it is held. The person needs to
 see that the Join took effect, and an empty channel would otherwise
 look like a Join that did nothing.
 
-**Such a row offers no Hide conversation**, from its overflow or by the
-swipe (rust-ui-dev-02's U5). Hide is offered only where every item the
-conversation shows is read and not kept, and that rule, read alone,
-is true of an empty conversation, since it shows no item. This note
-adds the condition: the conversation shows at least one item. A
-joined channel is listed from its stored join, and its row is the one
-place where the person finds the channel again, to read it or to Leave
-it. If an empty row were hidden, the joined channel would not be on
-the list until a post arrives, and a post may never arrive. The way to
-take a joined channel off the list is Leave. Once a post has come and
-been read, Hide works as on any row.
+**A joined or configured channel's row offers no Hide conversation**, in
+its overflow or by the swipe on the row (rust-ui-dev-02's U5), whether
+or not a post has arrived. This applies while the identity in front has
+joined the channel. It also applies while the first identity is in front
+and the configuration names the channel (`channels.desired`, §7.1, which
+holds the first identity's joins). In this section, "configured channel"
+means a channel that the configuration names, and it has that meaning
+only while the first identity is in front. On every other row, Hide is
+offered only when every item the conversation shows is read and not
+kept. Read alone, that rule would offer Hide on a channel with no posts,
+since its conversation shows no item, and on a channel whose posts have
+all been read. A joined channel is listed from its stored join, and a
+configured one from the configuration, so a Hide on such a row would say
+the row is hidden while the row stays on the list. The row is also the
+only place where the person finds the channel again, to read it or to
+Leave it: if the row were hidden, the channel would not be on the list
+until a post arrives, and a post may never arrive. The way to take a
+joined channel off the list is Leave (§7). A configured channel cannot
+be left in the client (§7.1; `ChannelFromSettings`, §9), and its row
+stays while the configuration names it. For a channel that has been left
+(§7.3), or that was never joined, Hide works as on any other row.
 
 ## 6. When a Join is refused
 
@@ -600,9 +631,9 @@ last bullet's.
   shows.
   **The posts the Leave cancelled** are treated as the posts of a
   single Cancel are (STATE.md, A 2026-12-05). Each is gone from the
-  conversation at once, as a cancelled post is gone at once after a
-  Cancel (the swipe note §5:
-  "slides out, then the space closes"), whether or not it may have
+  conversation at once, as a cancelled post is gone at once when its
+  Cancel succeeds (the swipe note §5: "the space closes when the
+  Cancel succeeds"), whether or not it may have
   reached the channel. A Cancel says "may have reached" in its
   snackbar, not on the post (the swipe note §8). The Leave says so in
   its dialog, before the act (`LeavePendingMayHaveReached`,
@@ -696,18 +727,24 @@ last bullet's.
     build).
   The snackbar closes as an Undo snackbar does (the swipe note §5 and
   §6; rust-ui-dev-02's U6): at its timeout (6 s, or the platform's
-  accessibility timeout where longer, never more than 2 minutes), on
-  a swipe away, when another snackbar replaces it, when the
-  conversation is no longer shown (it is closed, or another page opens
-  over it: the swipe note's "leaving the conversation"), and when the
-  app goes to the background or is killed. Once it closes, Try again
+  accessibility timeout where longer, waiting while the person is on
+  their way to Try again, never more than 2 minutes: the swipe note
+  §6), on a swipe away, when another snackbar replaces it (two
+  outcomes do not replace it, because each is only announced: the
+  refusal of a Cancel because too many Cancels are waiting, as the
+  swipe note §8 says; and the success of a Cancel issued before the
+  Leave failed, as the swipe note §6 says), when
+  the conversation is no longer shown (it is closed, or another page
+  opens over it: the swipe note's "leaving the conversation"), and when
+  the app goes to the background or is killed. Once it closes, Try again
   is gone, and nothing was changed, so nothing is lost: Leave channel
   in the overflow is the way to try again. Where Try again had focus
   when the snackbar closed, focus goes to the conversation's overflow
   button (F15), except where the snackbar closed because the
   conversation was closed (by Back or Escape in the narrow layout):
-  focus then goes to the conversation's row on the Chats list, as the
-  swipe note §5 says of leaving the conversation (F16). A press that
+  focus then goes to the conversation's row on the Chats list, else
+  the "Conversations" heading, as the "Back to Chats" bullet of look
+  spec §5 says of leaving the conversation (F16). A press that
   opens another page over the conversation, or in its place (for
   example, one of the conversation's own controls, or, in the wide
   layout, the Chats menu or another row on the Chats list), takes
@@ -859,17 +896,19 @@ Identities §11's keys hold. Tab order:
 | F12 | Leave runs (§7.2) | stays on Leave, read as `Leaving`; Tab does not reach the disabled Cancel | keyboard; desktop screen reader, with the store made slow to answer |
 | F13 | Leave ends with `LeaveFailed` or `LeaveFailedMorePending`, or Leave channel is chosen and the counts cannot be read (no dialog) | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete; with the count made to fail; with a post added by the test build's `post` race while the dialog is open (9d) |
 | F14 | Join of a stored join the session does not hold (§5.1, step 4) | the Try again at the end of `ChannelNotJoinedLine` in the conversation that opens | keyboard, with acceptance 11b |
-| F15 | a §7.3 "Leave failed" snackbar closes while its Try again has focus (timeout, swipe away, replaced, the app to the background) | the conversation's overflow button | keyboard, both layouts |
-| F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list | keyboard, narrow layout, with focus on Try again: on Android, Back; on the desktop, Escape, which closes the conversation as the conversation's back arrow does (identities §11). The wide layout has no way to close the conversation (there is no back arrow, and Back in that layout closes the app's window, and the snackbar closes with it), so this case does not occur in the wide layout. On the desktop, Escape does not yet close a conversation in the narrow layout (Escape reaches the back action only on card pages), so the desktop check is blocked, not failed, until that Escape is built |
-| F17 | a notification is opened while a §7.3 "Leave failed" snackbar shows with focus on its Try again, and opening it no longer shows the conversation (§7.3) | a notification of the identity in front, when opening the notification shows that identity's Chats: the conversation's row on the Chats list, as F16; a notification of another identity: identities F18; the summary that shows the switcher: identities F19 (the lock-screen entry is opened only after the screen turned off, which closed the snackbar: F15). Where the conversation stays shown, opening the notification does not close the snackbar, and focus stays on Try again | keyboard, on Android, with focus on Try again: the notification shade is pulled down (which is not the app going to the background, §7.3, so the snackbar stays), a post arrives while the shade is down and raises a notification, and that notification is then opened. In the narrow layout: once a notification of the identity in front, once one of another identity, and once the summary with news in two identities (the switcher shown). In the wide layout, one run with a notification of the identity in front: where the conversation stays shown, the snackbar and focus stay. The desktop has no system notification (identities §9), so this case does not occur there until a system notification is built |
+| F15 | a §7.3 "Leave failed" snackbar closes while its Try again has focus (its 2 minutes, swipe away, replaced, the app to the background) | the conversation's overflow button | keyboard, both layouts |
+| F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list, else the "Conversations" heading (look spec §5, "Back to Chats") | keyboard, narrow layout, with focus on Try again: on Android, the Back key or the navigation bar's Back button (the Back gesture is a touch and hides the ring, look spec §5); on the desktop, Escape, which closes the conversation as the conversation's back arrow does (identities §11). The wide layout has no way to close the conversation (there is no back arrow, and Back in that layout closes the app's window, and the snackbar closes with it), so this case does not occur in the wide layout. On the desktop, Escape does not yet close a conversation in the narrow layout (Escape reaches the back action only on card pages), so the desktop check is blocked, not failed, until that Escape is built |
+| F17 | a notification is opened while a §7.3 "Leave failed" snackbar shows with focus on its Try again, and opening it no longer shows the conversation (§7.3) | a notification of the identity in front, when opening the notification shows that identity's Chats: the conversation's row on the Chats list, else the "Conversations" heading, as F16; a notification of another identity: identities F18; the summary that shows the switcher: identities F19 (the lock-screen entry is opened only after the screen turned off, which closed the snackbar: F15). Where the conversation stays shown, opening the notification does not close the snackbar, and focus stays on Try again | keyboard, on Android, with focus on Try again: the notification shade is pulled down (which is not the app going to the background, §7.3, so the snackbar stays), a post arrives while the shade is down and raises a notification, and that notification is then opened. In the narrow layout: once a notification of the identity in front, once one of another identity, and once the summary with news in two identities (the switcher shown). In the wide layout, one run with a notification of the identity in front: where the conversation stays shown, the snackbar and focus stay. The desktop has no system notification (identities §9), so this case does not occur there until a system notification is built |
 
 TalkBack does not reach the app yet (identities §11), so the TalkBack
 checks of these rows are blocked until it does. That is a
 precondition, not a pass.
 
-No gesture is added. The swipe Hide on a row is unchanged, and Leave is
-never a swipe: a gesture that ends the posts is one accidental move
-from an act the person cannot undo.
+No gesture is added. The Hide swipe on a row is the one the swipe
+note gives (§10), except that the row of a joined or configured
+channel offers none (§5.3). Leave is never a swipe: a gesture that
+ends the posts is one accidental move from an act the person cannot
+undo.
 
 ## 11. Acceptance
 
@@ -898,18 +937,30 @@ observable on the running build, on the desktop and on Android.
    `a<U+200D>` at position 3.
 2b. The list's order (§5.3). Under A, holding a configured channel
    `cfg.b` and a configured channel `cfg.a`, neither with a post, and
-   a direct conversation with a message: Join `j.one`, then `j.two`.
+   a direct conversation whose one message is received and stays
+   unread through the whole item (so the store keeps that message
+   across each restart, RETENTION.md): Join `j.one`, then `j.two`.
    Chats lists `j.two`, `j.one`, the direct conversation (when its
    message is older than both Joins), then `cfg.a`, then `cfg.b`.
    After a restart the order is the same. A post arriving in `j.one`
    moves it to the top. The empty rows of `j.two`, `cfg.a` and `cfg.b`
    offer no Hide conversation in their overflow, and no swipe hides
-   them. Then: B leaves `k.one`, which holds an unread post older than
-   every other row, and joins it again: `k.one` stands at the top. A
-   joins `cfg.c`, then the configuration is made to name `cfg.c` and
-   the client is restarted: `cfg.c`, with no post, stands at the time
-   of A's Join, among the timed rows, not after them. In 11's state,
-   the refused channel stands at the time of its Join.
+   them. After `j.one`'s post is read and not kept, its overflow
+   offers no Hide conversation, and no swipe hides it. A post then
+   arrives in `cfg.a`, and `cfg.a` moves to the top, above `j.one`;
+   `cfg.b` stays last. After that post is read and not kept, `cfg.a`'s
+   overflow offers no Hide conversation either, and no swipe hides it.
+   `cfg.a` still stands above `j.one`. After a restart, Chats lists
+   `j.two`, `j.one`, the direct conversation, `cfg.a`, then `cfg.b`,
+   as before the two posts: `cfg.a` again stands after every row that
+   has a time. This item does not check the case where the session's
+   bound drops a held post before a restart.
+   Then: B leaves `k.one`, which holds an unread post older than every
+   other row, and joins it again: `k.one` stands at the top. A joins
+   `cfg.c`, then the configuration is made to name `cfg.c` and the
+   client is restarted: `cfg.c`, with no post, stands at the time of
+   A's Join, among the timed rows, not after them. In 11's state, the
+   refused channel stands at the time of its Join.
 4. Under A, with two identities held, Join of an id in
    `channels.desired` shows `AlreadyJoinedSettingsAs`, opens the
    conversation and writes no stored join; with A alone held, the same
@@ -1129,7 +1180,11 @@ observable on the running build, on the desktop and on Android.
    `a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reached`
    shows the same count, read from the attempt the post's row holds.
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
-   timeout, and when its Try again had focus, focus then goes to the
+   timeout, 6 s after focus has left the span (between the control
+   that held focus after the failure and Try again) while the pointer
+   is off the snackbar; or, if focus stays in the span or the pointer
+   stays on the snackbar, at 2 minutes (the swipe note §6); and when
+   its Try again had focus, focus then goes to the
    conversation's overflow button. After it closes, Leave channel in
    the overflow opens the dialog as before.
 9g. "Left" ends with a join (§7.3): after Leave under B, Join again

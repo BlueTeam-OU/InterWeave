@@ -69,6 +69,10 @@ fn a_valid_card_accepted_creates_the_contact_with_its_route_and_key() {
         )
         .expect("accepted");
     assert!(accepted.created);
+    assert_eq!(
+        accepted.name, "Ada Lovelace",
+        "created: the card's full name"
+    );
     let contact = store
         .contact(&accepted.contact_id)
         .expect("read")
@@ -105,6 +109,7 @@ fn a_second_card_from_the_same_route_updates_it_and_overwrites_no_local_edit() {
         .accept_card(&card(&p, &human, "Ada L.", 1), 20)
         .expect("second");
     assert!(!second.created);
+    assert_eq!(second.name, "Ada L.", "updated: the card's name now");
     assert_eq!(second.contact_id, first.contact_id);
     assert_eq!(second.key, KeyStanding::Same);
     assert_eq!(
@@ -126,6 +131,7 @@ fn a_second_card_from_the_same_route_updates_it_and_overwrites_no_local_edit() {
         .accept_card(&card(&p, &human, "Ada again", 1), 40)
         .expect("third");
     assert!(third.name_kept);
+    assert_eq!(third.name, "Countess", "kept: the person's name stands");
     let contact = store
         .contact(&first.contact_id)
         .expect("read")

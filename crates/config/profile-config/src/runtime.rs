@@ -17,14 +17,15 @@
 //!
 //! 1. and 2. `daemon-ipc` runs the IPC boundary and `embedded-android`
 //!    does not (`ipc.enabled`) -- checked since Stage 13 modelled `ipc`
-//!    ([`RuntimeConfig::validate_into`]).
+//!    (`RuntimeConfig::validate_into`).
 //! 3. `embedded-android` names an enabled configured endpoint -- split
 //!    between the load and the START (`ENDPOINTS.md`, A 2026-11-21): the
 //!    first-run document has no identity until onboarding seals one, and
 //!    it must load. At load a `runtime.android.endpoint` that is present
-//!    must be a configured entry's id ([`RuntimeConfig::validate_into`]);
+//!    must be a configured entry's id (`RuntimeConfig::validate_into`);
 //!    at the start it must be present and the composed set must enable
-//!    at least one identity ([`RuntimeConfig::require_android_identity`]).
+//!    at least one identity -- the named entry or one the endpoint
+//!    overlay added ([`RuntimeConfig::require_android_identity`]).
 //! 4. `embedded-android` runs no AutoNAT or relay server and Kademlia
 //!    only as a client -- checked.
 //! 5. `stay-reachable` means `foreground_service_type = remoteMessaging`
@@ -40,11 +41,12 @@
 //! listener on one address dies with it and nothing issues it again,
 //! and Android names no address that stays; a wildcard listener follows
 //! the interfaces as they come and go. Checked
-//! ([`RuntimeConfig::validate_into`]); a daemon may name a specific one.
+//! (`RuntimeConfig::validate_into`); a daemon may name a specific one.
 
 use interweave_transport_api::EndpointId;
 use serde::{Deserialize, Serialize};
 
+use crate::endpoint_overlay::EndpointOverlay;
 use crate::{ConfigError, DiscoveryProviderType, EndpointsConfig};
 
 /// The `runtime` block.
@@ -255,23 +257,42 @@ impl RuntimeConfig {
 
 impl RuntimeConfig {
     /// The start's half of rule 3, judged on the COMPOSED endpoints --
-    /// `config.yaml`'s with the endpoint overlay applied: an
+    /// `authored` (`config.yaml`'s) with `overlay` applied: an
     /// embedded-android profile with no `runtime.android.endpoint`, or
-    /// whose composed set enables no endpoint at all, has no identity to
-    /// start as; any enabled identity will do, the named one included or
-    /// not (ADR-0061 decision 7).
+    /// whose composed set enables no IDENTITY, has none to start as. An
+    /// identity is the entry `runtime.android.endpoint` names or an entry
+    /// of the overlay's `added` member (ADR-0061 decision 1); any one of
+    /// them enabled will do, the named one included or not (decision 7).
+    /// Any other enabled endpoint -- an authored `agent` entry, any other
+    /// authored route -- is a route and no identity, and does not
+    /// satisfy it. Every added entry counts: the rule reads no store.
+    /// Taking the authored set and the overlay, never a composed set,
+    /// is what lets it tell an added entry from an authored one.
     /// Nothing is asked of a daemon
     /// (`tests/runtime_rules.rs`, `an_android_start_needs_an_identity`).
     ///
     /// # Errors
     /// [`ConfigError::AndroidNoIdentity`].
-    pub fn require_android_identity(&self, composed: &EndpointsConfig) -> Result<(), ConfigError> {
+    pub fn require_android_identity(
+        &self,
+        authored: &EndpointsConfig,
+        overlay: &EndpointOverlay,
+    ) -> Result<(), ConfigError> {
         if self.deployment != Deployment::EmbeddedAndroid {
             return Ok(());
         }
+        let Some(named) = &self.android.endpoint else {
+            return Err(ConfigError::AndroidNoIdentity);
+        };
         // ANY enabled identity, not the named one: the first identity may
         // be turned off once another is enabled (ADR-0061 decision 7).
-        if self.android.endpoint.is_none() || !composed.entries.iter().any(|e| e.enabled) {
+        let identity = |id: &EndpointId| id == named || overlay.is_added(id);
+        if !overlay
+            .apply(authored)
+            .entries
+            .iter()
+            .any(|e| e.enabled && identity(&e.id))
+        {
             return Err(ConfigError::AndroidNoIdentity);
         }
         Ok(())

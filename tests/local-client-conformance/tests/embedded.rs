@@ -627,6 +627,20 @@ fn endpoint_trust_is_the_endpoints_own() {
     pair.stop();
 }
 
+#[test]
+fn endpoint_trust_on_the_local_peer_refuses_an_allow_not_a_revoke() {
+    let pair = EmbeddedPair::start();
+    let (a, _b) = pair.bindings();
+    pair.run(
+        suite::endpoint_trust_on_the_local_peer_refuses_an_allow_not_a_revoke(
+            &a,
+            &pair.a_peer,
+            &human(),
+        ),
+    );
+    pair.stop();
+}
+
 /// Gate (d)'s row: the host's paths refuse a private directory under the
 /// platform's `files/`, naming the runtime root, and create nothing; the
 /// walk alone -- the same boundary without the root -- accepts it, which

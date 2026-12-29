@@ -38,8 +38,9 @@ interweave-transport-api = { path = "../../crates/api/transport-api" }
 interweave-profile-config = { path = "../../crates/config/profile-config" }
 # S10's store cases, agreed with the human client's owner first.
 interweave-human-store = { path = "../../crates/human/store" }
-# The daemon, transportctl and the bridge come from the workspace build
-# through `workspace_binary`, as in desktop-e2e. None is a dependency.
+# The daemon and transportctl come through `package_binary`: the
+# workspace build, or a release package's `bin/` when
+# INTERWEAVE_PACKAGE_BIN names one. None is a dependency.
 interweave-test-support = { path = "../support", features = ["e2e"] }
 serde_json = { workspace = true }
 tempfile = { workspace = true }

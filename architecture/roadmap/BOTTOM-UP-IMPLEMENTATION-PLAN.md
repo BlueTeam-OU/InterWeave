@@ -4470,6 +4470,37 @@ the `deny.toml` edits land in batch 4 citing this paragraph. ADR-0054
 reads accepted on the owner's arming of the pull request that lands this
 record.**
 
+A 2026-12-24 to (14), the Slint bump: the graph the owner ruled on
+moved from Slint 1.18.1 to 1.19.1 on the owner's word of 2026-12-22
+("bump slint"), built by rust-ui-dev (j449, 3f051a17e on #968, the pull
+request that lands this paragraph), the six exact pins together. The
+four choices of 2026-10-04 stand on the new graph, none re-decided. The
+backend is still winit with `renderer-software` and the accessibility
+adapter: `Cargo.toml`'s Slint features are the ones it had, but for the
+compiler's `std` feature, which 1.19.1 gates its modules behind. No
+licence term is new: `deny.toml`'s licence table is untouched (its diff
+read, which changes the advisory ignores' comments and reasons only),
+and `cargo deny` is green at 478e9acf6 (rust-ui-dev's run, not repeated
+by architect-cto). The revisit RUSTSEC-2026-0192 named was made:
+`ttf-parser` is still reached only through winit's Wayland decorations
+at Slint 1.19.1 and winit 0.30.13, so the ignore stays, with the next
+Slint or winit bump as its revisit again; the later ignores that
+`deny.toml` ties to a Slint bump were re-read the same day
+(2026-12-23), and each crate is still reached at 1.19.1. BSL-1.0 is
+still admitted nowhere. The lock ends on `accesskit_winit` 0.34.3,
+`accesskit_unix` 0.24.2 and `accesskit_atspi_common` 0.21.2, and on
+Skia 0.157.0 for Android, its prebuilt pin renewed. Two things the
+bump brings to this section are recorded where they were carried: the
+AT-SPI state of a disabled control, and acceptance 24's focus clause
+(both under "Found after the close" below). Not taken with it: Slint's
+edition 1.19 language behaviour, since the views set no edition and
+keep 1.18's (rust-ui-dev's choice inside the bump, not overruled; a
+migration of its own). Not read at this bump: whether 1.19.1 offers a
+styled-text constructor that takes a tree, so (15)'s inline-styling
+carry stands until it is read. Not measured: anything on a phone —
+§20's Android records that name 1.18.1 stand as measured on it, and
+1.19.1 has run on no device.
+
 (15) Added 2026-10-04 (architect-cto's ruling to rust-ui-dev on the body-drawing batch): the drawn body is rendered from `chat-protocol`'s own block tree; no second markdown parser enters the graph (Slint's `StyledText::from_markdown` refused); each link is a separate focusable control naming its full destination, never cut (since HUMAN-CHAT.md's Bounds amendment of 2026-11-04 (ii), a link whose control's label as shown would pass the drawn-body cluster figure has no control at all and is drawn inert, the whole in the source); a show-source toggle shows the body as received (since HUMAN-CHAT.md's Bounds amendment of 2026-11-04, cut past its figures like the drawn body, the whole read in the reader); inline styling is carried until Slint offers a styled-text constructor that takes a tree, not markdown — the styling the parser already carries stays in the tree, drawn plain until then.
 
 ### Preconditions
@@ -4760,6 +4791,207 @@ sits there; PeerId copy is not carried: the decided backend brings
 `arboard` into the Linux graph, so batch 4 proves a PeerId copies in its
 exact canonical form (human-client-ui.md §11) on the desktop, and
 Stage 17 proves it on Android. Added 2026-10-04: inline styling in drawn bodies, which waits for a Slint styled-text constructor that takes a tree, not markdown (§18 (15)) — carried with the next Slint bump, the revisit (14) already names. Carried to Stage 17 (§20): the audit sink for an embedded host.
+
+Found after the close, from ux-designer's run of the message-swipe
+design's acceptance 24 on the desktop (2026-12-14, OBSERVATION 01a274ab,
+finding F2; rust-ui-dev-01's REQUEST 01a275c3-c375 and architect-cto's
+DECISION 01a275c4-c607 of the same day): the mouse wheel scrolling the
+focused message row out of view dropped the keyboard focus, so the next
+Tab started at the page's first control. The cause is the toolkit's,
+not the client's, and architect-cto read it in the pinned source:
+i-slint-core 1.18.1's `window.rs` takes the focus from a focused item
+that fails `is_visible()` at the start of each pointer event, the wheel
+included, and of each key event, and a row clipped by its Flickable
+fails that test, while the same file's Tab navigation accepts
+`is_visible_or_clipped_by_flickable()`; the row's element stayed alive
+and listed. Ruled 2026-12-14 (architect-cto): the vendored patch of
+i-slint-core that would make both sites use the second test is
+DEFERRED, not refused, on one thing nobody had measured and on the
+patch's weight. The source's comment gives the drop's purpose as tearing input methods
+down, so the patch would leave a focused text field scrolled out of any
+list or form with its focus, and on Android with its soft keyboard and
+input connection, which was not measured on a phone or on the desktop. And
+the toolkit's core, pinned exactly with its sibling i-slint-* crates,
+is a tree of another weight than the three under `third_party/`,
+re-patched at each Slint bump, against one bullet on one path. The
+licence is not a ground: the DECISION named it as unread, and §20's
+record of 2026-10-18 had already answered it (the Slint Royalty-free
+2.0 licence grants a modified copy under the attribution duty already
+owed, so a patched Slint crate lands vendored in the
+ADR-0051/0053/0054 shape, by an ADR of its own). The
+design is not changed to fit the defect: the swipe design's §6 ("A
+control scrolled out of view has not left the page, and stays the
+anchor") and acceptance 24 stand as written, and re-focusing the row
+after each event stays rejected, because it undoes the person's scroll.
+So the bullet is CARRIED to the owner's release gate, by name, as not
+met and toolkit-limited: **acceptance 24's "a scrolled-out anchor has
+not left", its clause that focus is still on the row the wheel scrolled
+out of view**; in the run of 2026-12-14 focus did not stay on that row,
+and the next Tab started at the page's first control. ADR-0039's
+accessibility revisit trigger is not ruled on here: it reads on what
+fails a release criterion, so it is the owner's to fire at that gate,
+if the clause is held a release criterion and is still unmet. The
+bullet's other clauses (the snackbar still
+shown after 10 s, the list not scrolled back by the app) are not
+carried by this record and are the run's to state. As this record was
+written the test of the carried clause was on main, ignored
+(`crates/human/ui-slint/tests/snack_wait.rs`,
+`the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it`, d1de4b4a0
+on #920), ready to be un-ignored, and it has been un-ignored since (the
+Met paragraph below); its ignore reason and comment,
+written before this ruling as a decision for the designer and on the
+span's rule, were reworded to this record by rust-ui-dev (45d4ac75e).
+The deferral ends, and architect-cto
+rules again, when one of these is known: upstream's answer (a fix in a
+release, or a refusal; filing it is rust-ui-dev's and waits for the
+owner's word, being outward); the input-method measurement above,
+which needs the patch built locally and not merged; or the owner asking for the bullet
+before a release.
+
+Met 2026-12-23 by the Slint bump ((14)'s amendment of 2026-12-24; #968,
+the pull request that lands this paragraph), which is the first of
+those three in substance, a fix in a release: i-slint-core 1.19.1 asks
+`is_visible_or_clipped_by_flickable` on its pointer path and on its key
+path (rust-ui-dev's reading of the 1.19.1 source; architect-cto has not
+read it), and `the_wheel_scrolling_the_focused_row_out_leaves_focus_on_it`
+passes on it unpatched and is un-ignored (776bb0bf2), so it runs with
+the workspace tests. The carried clause is no longer toolkit-limited
+and leaves the release gate's list as met by that test; the deferred
+patch is closed as not needed, with no ADR and nothing vendored. As
+this paragraph landed, ux-designer's own run of acceptance 24 on a
+1.19.1 build was not yet made (the run of 2026-12-14 was on 1.18.1).
+They made it on 2026-12-24 (INFO 01a2a691-7d69; their report, which
+architect-cto has not repeated): a debug build of main f3d587174 on
+the Linux desktop under Xvfb with the e2e harness, by keyboard, in a
+direct conversation of 14 messages. The scrolled-out anchor bullet
+passed: Dismiss chosen from message 12's menu put focus on message
+13, the wheel scrolled that row out of view, at 21 s the snackbar was
+still shown and the list had not been scrolled back, AT-SPI read focus
+on message 13, and its ring was drawn once the wheel brought it back.
+That run did not measure the glide of the toolkit's focus scroll, nor
+reduced motion, which nothing on Linux reads; its screenshots are kept
+in ux-designer's own home and its staging case was not committed, so
+the tree holds no evidence of it beyond the workspace test above. Not
+shown still: what the deferral asked of the patch, now asked of the
+release — a focused text field scrolled out of view keeps its focus on
+1.19.1, and whether its input method, on Android its soft keyboard and
+input connection, stays up with it is measured on neither the desktop
+nor a phone.
+
+Found after the close, from rust-ui-dev's desktop case for the
+add-a-peer design's held controls (2026-12-22, OBSERVATION
+01a29e05-2dde; architect-cto's DECISION of the same day): on Linux a
+control the client marks disabled was reported over AT-SPI with the
+Enabled and Sensitive states, as a usable one is, so a screen reader
+was told of a held or disabled button only by what words the screen
+gave it, where it gave any. The
+cause is the toolkit's adapter, not the client's, and architect-cto
+read it in the pinned source: `accesskit_atspi_common` 0.19.1's state
+mapping withheld the two states only from a disabled node whose role
+`accesskit_consumer` 0.38.0 lists as supporting read-only (text
+inputs, check box, radio, slider, switch and the like), giving it
+ReadOnly in their place, and a button's role is not in that list;
+Slint 1.18.1's winit backend did pass the disabled flag down. Upstream
+has fixed it: `accesskit_atspi_common` 0.21.0 (2026-09-25, its
+changelog's "Expose non-disabled nodes as enabled and sensitive on
+Unix") gives the two states to no disabled node, whatever its role,
+and 0.21.2 reads the same; 0.20.0 does not carry the fix. That release
+is not reachable under the pinned toolkit: 0.21 needs `accesskit` 0.25,
+and Slint 1.18.1's winit backend requires `accesskit` 0.24 and
+`accesskit_winit` 0.33, while Slint 1.19.1's requires 0.25 and 0.34,
+whose newest release names `accesskit_unix` 0.24.2 and through it
+`accesskit_atspi_common` 0.21.2 (manifests read; no build of the bump
+was run). Ruled 2026-12-22 (architect-cto): the fix is CARRIED BY THE
+SLINT BUMP, the revisit (14) already names; no upstream report is
+owed, and no vendored copy of the adapter is made. ADR-0051's route is
+for what no registry release would give, and a release gives this one,
+so a fourth tree under `third_party/` with its ADR, its provenance
+rows and its advisory check would be bought against a dependency
+update. A changed role is refused as well: a button declared a menu
+item check box to borrow the read-only branch would tell a screen
+reader a role the control does not have. The design is not changed to
+fit the defect: the add-a-peer design's rows that ask for that state
+over AT-SPI stand as written, and are CARRIED to the owner's release
+gate, by name, as not met on Linux and toolkit-limited, until the bump
+lands: **§8 item 10's held Add, Scan and Open or Paste an image "read
+as unavailable (AT-SPI)"; the focus table's row of a menu opened
+while a change awaits its answer, its Remove read "unavailable" by a
+screen reader on the desktop; the focus table's row of a
+snackbar's Undo or Try again pressed while a change awaits its
+answer, its action read as unavailable over the desktop's AT-SPI; and
+the contact-cards design's §9 item 1 row of a snackbar's Undo reached
+while Make default, Turn off, Turn on or an Undo of one runs, its Undo
+read as unavailable by a screen reader on the desktop**. These four
+are every row of the designs that asks the desktop's screen reader,
+AT-SPI on Linux, for this state (the first three were the count as the
+ruling was written; the fourth came with the row itself, #962, which
+writes the Linux exception into it);
+the identity screens' disabled Continue is not among them, since the
+desktop client does not show those screens (the identity design
+records its desktop screen-reader check of R2's letter keys as
+blocked on that). What
+tells the state meanwhile is not the same on every held control:
+Remove's label reads `RemoveWaiting`; the add page's held controls
+keep their own labels, and the page's `AddWaitingOther` line says the
+wait; a snackbar's held Undo or Try again is given words by the
+designs in its accessible name, and none in visible text, where
+dimming alone marks it: add-a-peer's `SnackActionUnderWay` while its
+own change is under way and `SnackActionWaitingOther` while another
+change holds it, and contact-cards' `IdentityUndoWaiting` for its held
+Undo (#962; as the ruling was written the designs had no words for
+that hold). No build has those names yet: none of the three is in
+`crates/` on main (read 2026-12-22), and each design row records its
+view test as rust-ui-dev's to add, so until they are built a screen
+reader is still told nothing of that hold. A press on any of them is
+refused, which the case proves for
+the ones it reaches. As this was written the case pinned what the
+adapter reported on Slint 1.18.1
+(`tests/desktop-e2e/tests/human_app/peers_held.rs`,
+`read_usable_though_held`, 3ded55574 on rust-ui-dev's branch, not then
+on main), so that the bump would fail it and whoever landed the bump
+would turn it to assert the state's absence, which the Met paragraph
+below records as done. The bump carries the
+fix only if its lock reaches `accesskit_atspi_common` 0.21.0 or later:
+Slint 1.19.1 accepts any `accesskit_winit` 0.34, and an early one
+names `accesskit_unix` 0.23.0 and through it 0.20.0, which lacks the
+fix. How the versions were read: the 0.19.1 and 0.38.0 sources from
+the lock's registry copy, and the 0.20.0, 0.21.0 and 0.21.2 sources
+with 0.21.2's changelog from the registry's tarballs. Not measured: a
+screen reader's own speech, and the Windows and macOS adapters. The
+carry ends when the bump is on main and the case reads the state
+absent; architect-cto rules again, on a vendored `accesskit_atspi_common`
+0.19.1 with the 0.21.0 hunk under ADR-0051's route and an ADR of its
+own, if the bump's measurement shows it cannot land, or if the owner
+asks for the rows before a release that still ships Slint 1.18.1.
+
+Met 2026-12-23 by the Slint bump ((14)'s amendment of 2026-12-24;
+rust-ui-dev's j449 on #968, the pull request that lands this
+paragraph): the lock reaches `accesskit_atspi_common` 0.21.2
+(3f051a17e), and the case is turned (407951810) into
+`read_unavailable_while_held`, which requires Enabled and Sensitive
+both absent. Measured on Linux under Xvfb, through the real adapter
+and the accessibility bus, the hooked client rebuilt for each step: on
+1.18.1 the four `peers_held.rs` cases passed with the old assertion;
+on 1.19.1 before the turn the two cases that call it failed; after the
+turn all 25 desktop hooked cases pass. What the case reads unavailable
+while held: the menu's Remove (`RemoveWaiting`); the add page's Open an
+image, Paste an image and Add; and a snackbar's Undo held by another
+change (`SnackActionWaitingOther`). Released, Remove and Undo read
+available again, which is the control that shows the read is live. So
+the carry of the four rows as toolkit-limited ends with this pull
+request: the adapter now withholds the two states from a disabled node
+of any role, and no row is held back by the toolkit. The first three
+rows are met as far as the case reaches. Not read over AT-SPI by any
+case, and so not yet shown: the first row's Scan; the third row's Try
+again, and an action held by its own change (`SnackActionUnderWay`);
+and the fourth row, contact-cards' held Undo (`IdentityUndoWaiting`),
+which has a view test (`crates/human/ui-slint/tests/identities.rs`)
+and no desktop case. The words are built: `IdentityUndoWaiting` is on
+main, and the two snackbar names come with #968 (467818a3b), so "No
+build has those names yet" above is the state of 2026-12-22. The
+ruling's other branch, a vendored adapter, is closed unused. Still not
+measured: a screen reader's own speech, and the Windows and macOS
+adapters.
 
 ## 19. Stage 16 — Claude Code Channel bridge
 
@@ -7082,12 +7314,14 @@ is brought with. The requirements are SPIKE-003's expected evidence
   (`tests/kademlia/tests/overlay_health.rs`), 50 of 50 there and
   green in CI, unchanged since 2026-09-25; the cause is not found
   (their j169).
-- *Not implemented:* the `Snapshot` command and response (no such
-  command in `kademlia-control-api` or the driver); server mode
-  consuming AutoNAT or relay evidence
-  (`crates/discovery/kademlia/src/health.rs` caps server mode at
-  `Degraded` "before Stage 11", and nothing feeds a verdict or a
-  reservation into Kademlia's mode or health).
+- *Not implemented when the census was taken, and since changed (the
+  note of 2026-12-13):* the `Snapshot` command and response (no such
+  command in `kademlia-control-api` or the driver; it stays absent,
+  the status block answering it); server mode consuming AutoNAT or
+  relay evidence (`crates/discovery/kademlia/src/health.rs` then
+  capped server mode at `Degraded` "before Stage 11", and nothing fed
+  a verdict or a reservation into Kademlia's mode or health; it now
+  reads both strong classes).
 - *No test, and none buildable on one host today:* disjoint paths and
   several seeds reducing capture, which needs a router that lies in a
   topology where capture happens without them (SPIKE-003 found none
@@ -7103,15 +7337,15 @@ is owed; and the go for server mode to consume Stage 11's evidence,
 which changes behaviour and rests on SPIKE-004's four deferred limits.
 
 **2026-12-11 (ii), the three ruled by architect-cto.** The first and
-the third owe code, not built as this note is written and
-p2p-network-dev's to build after the `v0.5.0` cut; the second owes
-none. None moves the refusal of an implied `enabled`.
+the third owed code, not built as this note was written and
+p2p-network-dev's to build after the `v0.5.0` cut (both built since,
+the note of 2026-12-13); the second owes none. None moves the refusal of an implied `enabled`.
 
 - *`Snapshot`.* The status surface as built did not stand in: it
   carried one Kademlia value, the count of dropped record writes. The
   carrier is ruled to be the status read all the same, and the command
   is withdrawn (ADR-0009 A 2026-12-11, `kademlia-integration.md` §3):
-  the seven fields are owed as a Kademlia block of that read, absent
+  the seven fields were owed as a Kademlia block of that read, absent
   with Kademlia off, and owed before the gate is put as passable.
 - *Dial volume by query class.* No production counter is owed. The
   item is SPIKE-003's expected evidence and the spike met it (K23),
@@ -7135,6 +7369,63 @@ none. None moves the refusal of an implied `enabled`.
   discharged by it: they bound what a strong class means outside the
   measured matrix, and whether that is enough for the default is the
   owner's at the gate (ADR-0034 rule 7).
+
+**2026-12-13, the two pieces built (p2p-network-dev's j170).** Both
+pieces the note of 2026-12-11 (ii) left owed are in the code. Neither
+moves the refusal of an implied `enabled`, and neither puts the gate
+as passable: that stays the owner's.
+
+- *The Kademlia block.* The runtime's status read carries the seven
+  fields and the admin socket serves them as `admin.status`'s
+  `kademlia` member at IPC 3.1 (ADR-0009 A 2026-12-13, `LOCAL-IPC.md`
+  A 2026-12-13). Held by
+  `crates/transport/libp2p/tests/kademlia_status.rs` (the block absent
+  with Kademlia off and present in both modes with it on; the routing
+  counts; queries and held dials in flight, then zero), by the
+  composition case
+  `the_admin_status_carries_the_kademlia_block_at_three_one`
+  (`crates/transport/composition/tests/admin.rs`), and for 3.0 against
+  3.1 by `the_kademlia_block_is_served_at_three_one_only`
+  (`ipc-protocol`) and
+  `a_status_carries_the_kademlia_block_at_three_one_only`
+  (`ipc-server`). The `Snapshot` command stays absent, as ruled.
+- *Server mode and Stage 11's evidence.* `health.rs` no longer caps
+  server mode. It reads the two strong classes from
+  `ConnectivitySummary`, `direct_inbound` verified public or one
+  active reservation, which composition hands the provider with each
+  state publish (`publish_state`, from the status that publish
+  reads), which also follows each round the driver's tick runs, and
+  from `first_round`'s own status read, before the first round and
+  before any publish. The read after a tick's round is there because the
+  libp2p runtime queues its relay events under the base-capacity rule
+  (`buffer_informational`) and can drop one when its outbox has no
+  base room. A lapse returns the provider to `Degraded` either way,
+  from that read when no event said so; the published health
+  follows it at a later drain of the discovery manager. The mode is not
+  touched. Held over real sockets for the relay class, gain and loss,
+  by
+  `a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`,
+  with
+  `without_evidence_a_server_mode_kademlia_stays_degraded_where_a_client_is_healthy`
+  beside it, and the read after a tick's round by
+  `a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`
+  (`crates/transport/composition/tests/kademlia_reachability.rs`).
+  That last case withholds the whole event-driven announce through a
+  test hook, more than the outbox can drop: it shows that read
+  moves the provider's health, not a full outbox, and not in how many
+  rounds.
+- *Limits carried by name.*
+  - §14's reason `server_reachability_unverified` has no carrier:
+    `ProviderHealth` has no reason field, so the state is `Degraded`
+    and no reason is shown.
+  - An active relay reservation with no advertised address counts as
+    strong: the summary counts active reservations, and §14's
+    "advertised" is not read.
+  - The AutoNAT strong class is held at unit level alone
+    (`health.rs`): one host refuses loopback and private addresses as
+    public, so no case reaches `verified_public` over a socket.
+  - SPIKE-004's four deferred limits stand as the note of 2026-12-11
+    (ii) left them.
 
 ## 23. Parallel workstreams
 
@@ -7272,6 +7563,28 @@ When a stage starts:
 5. do not silently contradict an accepted ADR/contract to make implementation easier;
 6. when empirical spike evidence invalidates architecture, amend the ADR/contract first;
 7. keep the Git tree green at every stage boundary.
+
+**When no stage is open** (recorded 2026-12-11, with Stage 22's closing
+record, §30). Every stage of this plan may be closed at once, and the
+status value then says so in the form the guards already read:
+`stage-<N>-none-open`, the slug reserved and N the number the next
+stage would take. The number is kept because two guards compare by
+the value's number and expire a deferral or an exemption that names a
+stage below it (`tests/transport-contract`'s error-contract matrix,
+`tools/checks/check_domain_fns_are_called.sh`; each reads the slug
+only to word its message); with every stage below N closed, expiring
+them all is the right answer. README.md, IMPLEMENTATION.md and
+AGENTS.md then each say "No stage is open." and name no stage as
+open, which `tools/checks/check_stage_status.sh` holds (devex-tooling's
+form of it, landed with this paragraph). From the same change that
+check holds, whatever the slug, a status value one of the three quotes
+in backticks to the manifest's own: a tightening of the open-stage
+form too, which changed the outcome for no tree that existed. While
+the value has that slug no record authorises a new package (`AGENTS.md`
+§3): the work is what the closing records carry by name, defects,
+review findings, dependency updates and releases. A stage opens as
+before, by a record in this plan on the owner's word, which sets the
+value to that stage's own slug in the same change.
 
 ## 27. Release interpretation of the old numbered phases
 
@@ -8851,7 +9164,9 @@ identity's, the comparison is to the lease as it was on that day.
   speak included, is the refusal with its notice, and nothing retries
   it on a timer. `Overloaded` is neither: it is the no-room state of
   the note below, retried. `human-client-ui.md` §13 carries the line
-  (A 2026-11-26).
+  (A 2026-11-26). Since ADR-0061's amendment of 2026-12-25
+  `EndpointUnknown` is not among "any other error": it takes no lease
+  and shows no notice and no Try again (§13, A 2026-12-25).
 - **Two things the line cannot tell apart, accepted.** A missing
   administrative socket beside a live data socket reaches the client
   as a daemon that is down, so it reads as reconnecting and is retried
@@ -9714,7 +10029,9 @@ holds one build, of Stage 13, and no published release); whether
 broadcast between the two versions still passes; the 12 files changed
 under the other fixture directories; the profile-format marker; and
 `crates/api/discovery-api`'s two test strings that still spell
-`direct/2.0.0`, which read as test data.
+`direct/2.0.0`, which read as test data. (The schema figure above is
+overtaken, 18 where this draft says 16, and this count of strings is
+corrected: the note of 2026-12-11 (iv) below.)
 
 *Owed before the cut, in order:* the stage's close, the owner's, on
 the census re-read once the lanes' builds are on `main`; the version
@@ -11185,8 +11502,11 @@ note of 2026-12-11 below states.)
   `identities rename` is run by no case as the built binary or against
   a daemon.
 
-*Open: Android on a phone.* Built and host-tested for every act of
-step 3; what no phone has shown, by the records read:
+*Open: Android on a phone.* (Overtaken in part by #885 on `main` at
+fe77c9ade: the notification cases, the Pixel's cases and the two
+counterparty cases have runs, and the rest stands; the note of
+2026-12-11 (iii) below says which.) Built and host-tested for every
+act of step 3; what no phone has shown, by the records read:
 
 - The switch: `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`
   has run on neither phone.
@@ -11223,7 +11543,9 @@ waits on the accessibility tree; the migration notice on a phone, with
 the desktop's reading order and its two hooked cases; Copy PeerId in
 Move's confirmation, which the note of 2026-12-08 left to the owner;
 the route mark between two one-route contacts on one PeerId; the six
-`#[ignore]` Move race cases, run by no suite; the limits carried by
+`#[ignore]` Move race cases, run by no suite (as this was written;
+an advisory CI job runs them from #889, the note of 2026-12-11 (iii));
+the limits carried by
 name (identities against `ipc.max_clients`, a pending row removed
 behind a live client, the copy that tells of no skipped route); the
 review carries of #830 and #838; the Join, Leave and command-line
@@ -11325,7 +11647,9 @@ record.
   six `#[ignore]` Move race cases of the paragraph "Not clauses of the
   gate", except that this one is a clause of the gate, so the owner is
   asked in the closing record whether it is carried so or a hooked
-  build is asked of devex-tooling for CI.
+  build is asked of devex-tooling for CI. (Overtaken the same day: the
+  owner carried it, and #889's advisory job runs it; the notes of
+  2026-12-11 (ii) and (iii).)
 - **B's own send to a route the remote does not serve, in B's
   window:**
   `bs_message_to_a_route_the_peer_does_not_serve_is_told_route_unavailable`,
@@ -11359,7 +11683,8 @@ by this; each is named again in the closing record.
   counterparty: carried beside the six `#[ignore]` Move race cases, its
   case being in the tree, run by hand by its lane and by no suite. A
   CI step that builds the client with `test-hooks` and runs the seven
-  is asked of devex-tooling, for after the close.
+  is asked of devex-tooling, for after the close. (Built before it:
+  #889, the note of 2026-12-11 (iii).)
 - The lock screen's one entry, its draw observed on no phone. The
   question offered it as carried or as a run with the owner at the
   phone and named neither as the recommendation; it is recorded here
@@ -11379,6 +11704,528 @@ by this; each is named again in the closing record.
   `enabled: true` alone, as every release before it; the gate stays
   undecided (§22's note of this day).
 
+**2026-12-11 (iii), the phone clauses after #885, and the hooked cases
+in CI.** rust-ui-dev-01's #885 is on `main` at fe77c9ade and answers
+the second "Open" list of the note of 2026-12-10 (ii). Read by
+architect-cto from that pull request's body, from
+`apps/human-android/device-runs/2026-12-10-stage-22-phones.md` and
+from the lane's messages of this day (REQUEST 01a266de-9097, INFO
+01a266de-d433 as corrected by 01a266df-8a14); the case names and the
+relay's code were read again at fe77c9ade. Read, not run: no phone was
+touched for this note. The phones are the Pixel 9a (API 37) and the
+Samsung A40 (API 30). The run record in the tree ends at the runs of
+2026-12-10; the runs after them are the lane's messages alone until
+its next branch carries them, and each is marked so below.
+
+- **The notice relay.** Every notification the relay posts is
+  enqueued at least 250 ms after its previous enqueue, across plans
+  and identities (`NetworkService.kt`, `spaced`, 98c252d1b), which
+  keeps its own posts under the platform's rate of five a second for
+  a package. Before it the Pixel shed a summary at a rate it logged as
+  5.21 (run 1). After it
+  `several_identities_posting_at_once_shed_no_update` passed on both
+  phones (run 3). The case shows no update shed; no case measures the
+  spacing, and the two posts outside the relay (the network-off notice
+  and the foreground service's own) are not spaced, with no
+  measurement of whether one pushes a relay post over the rate.
+- **The notification cases on `main`'s relay.** With the relay as #840
+  merged it and the spacing, on both phones (runs 3 and 6): the one
+  identity held alone naming none, each identity with news, the
+  dismissed last notification, the opening from the shade and the
+  arrival while the service is recreated. The dismissed child's
+  identity staying dismissed passed on the A40 and is carried on the
+  Pixel (the note of 2026-12-11 (ii)). **Not passing on either
+  phone:** `a_post_that_does_not_alert_stays_silent_...`. Its two
+  alert windows pass on both; the case then fails in its clean-up,
+  where the cards page loses its first focus to the menu item that
+  opened it after an endpoint-list answer. That is a defect of the
+  client's focus, rust-ui-dev-01's j378, and it goes to the closing
+  record by name. On the Pixel the alert is read from the platform's
+  `notification_alert` records, on the A40 from One UI's flash line.
+- **Remove on a phone.** The Remove case of `identity_change.rs`
+  passed on the Pixel in run 1, its first record there, and on both
+  phones on the spaced build (run 3); before these runs the A40 alone
+  had a record of it (#840).
+- **The Pixel 9a.** After the removal of the identities earlier cases
+  had left there (the owner's word (a) of 2026-12-10; nine removed,
+  the first untouched), the chats-menu case and both replacements
+  passed (run 2). The first identity's key file was at the same path,
+  size and date after its replacement case as before it (word (b)).
+- **A share and a new conversation with two identities held, at a
+  counterparty.**
+  `a_card_shared_from_the_case_identity_reaches_the_host_as_that_identity_alone`
+  and
+  `a_new_conversation_started_in_front_of_the_case_identity_speaks_as_it_at_the_host`
+  (`tests/android-e2e/tests/identity_counterparty.rs`), the
+  counterparty a daemon on the host reading the source endpoint it was
+  handed, and the first identity's trust list, contacts and Chats read
+  the same before and after. Both passed on the Pixel at b2e06c87c
+  and at ad70b558b, and on the A40 before the review's fixes and not
+  since; the case files changed again after ad70b558b, so neither
+  phone ran them as merged (the lane's REPLY 01a266eb-1743 confirms
+  both). These runs are in the lane's messages and the pull request's
+  body; their record is written (5608ab12d, on the lane's branch) and
+  not on `main`. The
+  Accept under an added identity is proved on the desktop (the note
+  of 2026-12-11) and run on no phone.
+- **The switch on a phone** stayed, as this note was written, as the
+  note of 2026-12-11 (ii) had it; the restatement of 2026-12-13 below
+  says what changed. From #885 the case also refused to start under an identity that
+  already held a contact, before it made anything, so on a phone
+  whose first identity held contacts it did not run. (Changed with
+  #903, 35a820b1e: the case makes its conversations from a plain text
+  and acts on no Contacts row, so that refusal is gone; it reads each
+  identity's Chats, Contacts and Trust before and after and fails if
+  they differ. As this note was written it had run on no phone since
+  that change, by the lane's OBSERVATION 01a26f22-72d2. Restated
+  2026-12-13, read by architect-cto from
+  `apps/human-android/device-runs/2026-12-10-stage-22-phones.md` on
+  `main` at f73b83aa3, read and not run: the case passed on the Pixel
+  9a at 1d1198688, #903's head after its third review round (by `git
+  diff 1d1198688..67d9ab35c`, and not by that record, the four commits
+  after it to the merged head change the record alone), as that file's
+  run 17, each identity's Chats, Contacts and Trust reading as before.
+  Its reads do not show
+  that the host cannot deliver the plain text twice, and the added
+  identity's Chats were not read again after its own read, so a later
+  delivery under it would not have been seen. As restated the case
+  had run on no A40: the phone could not be reached after run 17, and
+  the case was carried there by name.)
+- **Unchanged from the census:** the lock screen's draw, on no phone;
+  the replacement stopped by the service's end, the refused
+  replacement and "after a Save of a name, Replace shows", host cases;
+  the earlier device cases (`human_chat`, `paths`, `app_lifecycle`) at
+  a Stage 22 head, which is the release's device run after the cut.
+
+*What the runs left on the phones, for the closing record.* The
+Pixel's first identity keeps one `conversation_index` row and its
+read-pair row with the host daemon from the switch case's failed run,
+listed nowhere: the decided retention (STATE.md, A 2026-10-27 (ii): no
+operation takes an index row away; Remove of the identity or a discard
+does), not a gap. The paste that adds the host overwrote whatever each
+phone's clipboard held, if anything, and did not put it back where the
+test code could not read it.
+
+*The hooked desktop cases run in CI.* devex-tooling's #889 (on `main`
+at af5f2f124) added the job `desktop hooked cases`: it builds the
+desktop client with `test-hooks` and runs the six Move race cases and
+`a_pending_message_of_a_removed_identity_never_reaches_a_live_peer_within_the_wait`.
+It is advisory: the ruleset does not require it, and a red there
+blocks no merge until the owner's word adds it. It was green on #889's
+merge and on `main` at fe77c9ade. So the Remove clause's "attempted no
+further" and the six race cases are no longer run by no suite, which
+overtakes that statement in the notes of 2026-12-10 (ii) and
+2026-12-11; the Remove clause stays carried by name, its case's
+absence being a 10 s wait. The two hooked cases of the migration
+notice need `ui-trace` as well and are not in that job.
+
+**2026-12-11 (iv), the pre-cut record read again.** The draft of
+2026-12-03 (iv) read `v0.4.0..9ad466662`. Read again by architect-cto
+on `9ad466662..f0b6822ea` (`main` this day; 1,080 commits, 198 of them
+merges; `v0.4.0..f0b6822ea` is 3,049 commits, 553 merges), the same
+diff of the public surfaces and nothing run. This note adds to the
+draft and does not complete it: the completion is owed with the
+version commit, on whatever lands between this reading and that one.
+
+- **The human store is at schema 18, not 16** (`schema.rs`). 17 adds
+  the second mark of a replacement's record and 18 creates
+  `channel_joins` empty; neither discards or rewrites a row
+  (`a_v16_store_gains_the_second_mark_unset_and_keeps_its_records`,
+  `a_v17_store_opens_at_the_current_version_with_an_empty_join_table_and_every_row_kept`,
+  the test's name since #931, which took the store to 19 after this
+  reading).
+  What a `v0.4.0` store loses is still the migration to 14 alone, and
+  a `v0.4.0` build refuses a store written at 18 as it would one
+  at 16.
+- **Local IPC is still major 3, minor 0.** Two texts of `LOCAL-IPC.md`
+  changed with their code, neither a new method or member: a request
+  holding the JSON library's reserved member name is a frame the
+  daemon cannot read (A 2026-12-07), and a `set_enabled` of the value
+  in effect is answered `ok` with nothing written. `TRANSPORT.md`'s
+  EndpointId grammar now states the derived name.
+- **No change under `architecture/contracts/schemas/` or `fixtures/`**
+  between the two readings; the draft's counts stand.
+- **The wire is as the draft has it:** `/interweave/direct/3.0.0` and
+  `/interweave/endpoints/2.0.0`. Under `crates/`, `direct/2.0.0` is
+  still spelled in four places, each in a test: two in
+  `crates/api/discovery-api` as an accepted protocol id, read as test
+  data; one in `crates/discovery/cache` as an id of another family
+  that the Kademlia protocol parse refuses; and one in
+  `crates/config/profile-config` in a list of values the parse
+  refuses. Under `tests/` the interoperability and contract suites
+  spell it on purpose, for the refusal.
+- **What is new for a person since the draft**, which the notes name
+  beside the breaks: an identity is turned off and on, replaced,
+  renamed and made the default; a channel is joined and left per
+  identity; a route is moved between contacts or removed from one;
+  on Android an identity is added and removed and a notification
+  names the identity it arrived on.
+- **Unchanged and still not verified:** each item of the draft's "Not
+  verified" paragraph. `tools/ci/previous-builds.txt` still holds the
+  Stage 13 build alone, so no published release is run against
+  `main`, and whether a `v0.4.0` node and a `main` node exchange a
+  broadcast is unmeasured; it stays owed with the version commit.
+  The workspace is at 0.4.0 and the APK's `versionCode` at 4.
+
+**2026-12-12, the pre-cut record completed with the version commit.**
+The stage closed this day on the owner's word (the record below, on
+`main` at 7b353fd90), and the version commit is 6a92de024,
+p2p-network-dev-01's, on that `main`: the workspace at 0.5.0, the
+APK's `versionCode` at 5. This note completes the draft of 2026-12-03
+(iv) as the note of 2026-12-11 (iv) left it, and lands with that
+commit. Read by architect-cto on `f0b6822ea..7b353fd90` (68 commits,
+16 of them merges; `v0.4.0..7b353fd90` is 3,117 commits, 569 merges),
+the same diff of the public surfaces; and from p2p-network-dev-01's
+run of the published `v0.4.0` archive against a build of 6a92de024
+(`packaging/linux/evidence/2026-12-12-v0.4.0-and-main-broadcast.md`;
+REPLY 01a269be-1304), a run of theirs and none of this note's, each
+cause it names read here in the tree at both commits.
+
+- **Nothing of the draft's breaks moved between the last reading and
+  the version commit.** No file under `architecture/contracts/` or
+  `fixtures/` changed, the human store is at schema 18 and local IPC
+  at major 3, minor 0. What landed is the stage's close, the hooked
+  cases and their test hooks, the two-NAT hole-punch case and the
+  status value `stage-23-none-open`.
+- **Broadcast between a `v0.4.0` node and a `v0.5.0` node, measured.**
+  The transport carries it both ways: each build's bridge joined one
+  channel and received the other's post, with nothing counted lost,
+  beside a control of each build against itself. The topic and the
+  `BroadcastMessageV1` frame are the same in both.
+- **The human clients of the two versions show none of each other's
+  channel posts**, and that is the notes' third break. Each post
+  reads `published` at its sender and neither side shows an error. A
+  human client of either build writes `from_endpoint` in every post
+  (`crates/human/app-core/src/facade.rs`), and each build reads the
+  other's value as a malformed envelope, which HUMAN-CHAT.md stores
+  and shows nothing of: `main` reads the member off the wire as a
+  derived id and `v0.4.0` wrote the label `human`; `v0.4.0` reads it
+  by the label grammar, whose first character is a lowercase letter,
+  which a derived id is not. The run pinned it to that member: the
+  same post without it was shown both ways. A bridge of either build
+  forwards the other's post as the envelope's text. HUMAN-CHAT.md is
+  not changed for it: a stored row's label reads as absent and one
+  off the wire stays malformed
+  (`a_stored_label_reads_as_absent_and_off_the_wire_is_malformed`),
+  ADR-0067 being a clean break; reading a label on a channel post as
+  absent would show `v0.4.0`'s posts to `v0.5.0` and never the
+  reverse, and is put to the owner with the tag as a choice not
+  taken.
+- **A person's trust act and broadcast, read and not run.** In
+  `v0.4.0` the client's allow and revoke wrote the node's overlay,
+  which was also the set of authorized publishers. From `v0.5.0` the
+  act writes the identity's set, and broadcast admission reads the
+  operator's list (ENDPOINTS.md, "Broadcast admission, subscription
+  and the ingress bucket stay the node's"; `broadcast.rs`,
+  `adopt_trust`). What a person allowed or revoked before the update
+  carries, the overlay being untouched; a peer allowed in an identity
+  after it is no publisher until the operator's list names it, and
+  one revoked in an identity stays a publisher while that list holds
+  it. The notes say so beside the breaks.
+- **The two nodes connect and stay connected.** Direct and the
+  endpoint directory are refused at protocol negotiation, not at the
+  connection.
+- **The update in place on a host, run once by them:** the daemon of
+  6a92de024 on a copy of the `v0.4.0` profile is refused
+  `EndpointIdNotDerived`, naming `transportctl endpoint adopt`; after
+  the adopt and the entry rewritten by hand it starts under the same
+  PeerId, and the human client opens the store with its two channel
+  posts unread. The store held no direct conversation, so the
+  migration's discard and its count were not exercised by that run.
+
+*Of the draft's "Not verified" paragraph:* the published `v0.4.0`
+binary against the version commit is run on broadcast (above), by
+hand, once, on one host and between two nodes; on direct it is still
+read from the matrix's case and not run. Not verified still: a mesh
+of more than two nodes or a relayed path between the two versions;
+the desktop client and Android on the channel break, which post and
+parse through the same code; the archive's minisign signature in that
+run; the 12 files changed under the other fixture directories; the
+profile-format marker. `tools/ci/previous-builds.txt` holds the
+Stage 13 build alone: the matrix's old side builds the daemon and
+`transportctl`, and a broadcast row across the break needs a client
+program of the old build; a row for it is p2p-network-dev's follow-up
+after the cut, if asked.
+
+*What the notes say first,* replacing the draft's paragraph of that
+name: the nodes of one deployment are updated together, because a
+`v0.4.0` node and a `v0.5.0` node exchange no direct message and no
+endpoint-directory query, and their human clients show none of each
+other's channel posts while each sender reads `published`; the update
+discards the messages and proposals the draft names; and from this
+release a person's allow or revoke no longer changes who may publish
+on a channel.
+
+*Owed now, in order:* the tag, the owner's act by hand under ADR-0066,
+on `main` once this commit's pull request is on it; then the draft's
+"Owed after it" as written, the page read against its checksums and
+signatures and the Android update in place on the test phone.
+
 ### Record
 
-The closing record lands here when the owner closes the stage.
+**Met (the closing record, written 2026-12-11).** Stage 22 closes on
+the owner's word, given on the arming of the pull request that lands
+this record, which is its approval on record, as Stage 20's was. It
+opened on 2026-11-19 beside Stages 18 and 19 and was the one stage
+open from their close on 2026-11-21. It added no crate. Written by
+architect-cto from the census notes above (2026-12-02, 2026-12-10
+(ii), 2026-12-11 and its (ii) and (iii)) and from a reader's search of
+`main` at f0b6822ea, every case name below found in the tree at that
+commit by name; read, not run, for this record. A phone's case is
+`#[ignore]`d and its result is its run's own record.
+
+*Gate (a).* Steps 1 to 4 are on `main`, with one thing of step 2
+carried (below). The administrative add, remove and set_advertise
+methods are in `LOCAL-IPC.md` (IPC 3.0) and held on a served runtime
+by `crates/transport/composition/tests/endpoint_set.rs`
+(`an_add_is_leasable_at_once_and_after_a_restart`,
+`the_sixty_fifth_endpoint_is_refused_bound`,
+`a_remove_revokes_the_lease_and_closes_only_the_peer_it_held`,
+`set_advertise_is_in_the_directory_before_it_answers` among its
+cases) and over the admin socket by `tests/support/tests/served_runtime.rs`
+(`a_failed_publish_answers_set_advertise_with_an_error_over_the_admin_socket`,
+`a_held_publish_holds_the_answer_and_the_lease_is_read_during_it`).
+The error-contract matrix holds no row for the three methods' own
+refusals; that is stated here as a limit.
+
+*Gate (b), met as the gate asks:* by the built desktop client over
+its window, or the built `human` binary, against the shipped daemon,
+or by a served runtime where the clause is the daemon's. The desktop
+cases are under `tests/desktop-e2e/tests/human_app/`.
+
+- **A conversation's identity at the counterparty, and the act under
+  the identity in front:**
+  `a_message_typed_in_front_of_b_reaches_the_peer_from_b_and_one_in_front_of_a_from_a`
+  (`identities_two.rs`);
+  `a_card_shared_in_front_of_b_reaches_the_peer_from_b_and_one_in_front_of_a_from_a`,
+  `a_new_conversation_in_front_of_b_speaks_from_b_and_one_in_front_of_a_from_a`
+  and `accept_in_front_of_b_writes_bs_contact_and_in_front_of_a_as`
+  (`identities_acts.rs`), the Accept read in the store.
+- **Nothing of the other identity in front of one, and the title by
+  the short PeerId of a message from a route only A holds:**
+  `each_identity_shows_its_own_conversations_and_contacts_across_a_switch_and_back`
+  (`identities_two.rs`) and
+  `bs_card_page_and_share_sheet_never_show_as_name_or_photo_across_a_switch`
+  (`identities_acts.rs`), the card read on those two screens.
+- **B's Accept on a route only A holds, A's unchanged:**
+  `a_card_to_b_on_a_route_only_a_holds_creates_bs_contact_and_leaves_as`
+  (`identities_acts.rs`). That no other identity's contact is
+  consulted is observed as the proposal naming nothing of A's, not at
+  the lookup.
+- **`no_route` for B while A's delivers:**
+  `a_peer_trusted_by_a_alone_is_answered_no_route_at_b_and_delivered_at_a`
+  (`identities_two.rs`). B's own send to a route the remote does not
+  serve, in B's window:
+  `bs_message_to_a_route_the_peer_does_not_serve_is_told_route_unavailable`
+  (`identities_remove_live.rs`), which infers the remote's `no_route`
+  from the row's label. The trust act with two identities held:
+  `a_trust_act_pressed_in_front_of_b_is_written_to_bs_set_and_not_as`
+  (the same file), an allow only.
+- **Remove:** `remove_of_b_takes_every_kind_of_bs_rows_and_leaves_as`
+  (`identities_two.rs`),
+  `remove_takes_the_endpoint_its_trust_set_its_key_and_every_row` and
+  `remove_is_offered_on_neither_the_first_nor_the_default`
+  (`removing.rs`).
+- **The first identity turned off, never removed, listed as off, the
+  daemon restarted on the composed profile:**
+  `turn_off_the_first_identity_once_another_is_on` (`turning_off.rs`),
+  with `the_first_identity_is_turned_off_beside_an_added_one`
+  (`crates/transport/embedded/tests/host.rs`).
+- **Advertise:** created off by
+  `an_added_identity_is_leased_unadvertised_beside_the_first`
+  (`identities.rs`); a trusted peer's query listing no identity at
+  the first lease and after a restart by
+  `a_trusted_peer_is_listed_no_unadvertised_identity_while_leased` and
+  `a_trusted_peer_is_listed_no_identity_after_a_restart`
+  (`served_runtime.rs`) and by the two cases of
+  `apps/human-desktop/tests/hiding_directory.rs`; the assertion's
+  fail and block cases at the first lease and at the re-lease by the
+  six cases of `apps/human-desktop/tests/hiding_served.rs` and, for
+  the embedded host, of `tests/android-e2e/tests/advertise_assertion.rs`,
+  whose seventh is
+  `the_delta_on_an_existing_profile_turns_human_off_in_the_overlay_and_leaves_config_yaml`.
+- **A discard:**
+  `a_discard_with_two_identities_held_keeps_both_named_by_their_aliases`
+  (`identities_two.rs`).
+- **An unconfigured endpoint's session refused:**
+  `item_4_local_refusals_map_exactly`, over IPC, embedded and in
+  process (`tests/local-client-conformance`).
+- **The add refused at the 64-endpoint bound, by name:**
+  `identities_create_at_the_endpoint_bound_ends_limit_and_writes_nothing`
+  (`tests/desktop-e2e/tests/human_cli.rs`), with
+  `the_sixty_fifth_endpoint_is_refused_bound` on the daemon's side.
+- **Every act from the command line with no display:** the cases of
+  `human_cli.rs`, among them
+  `an_identity_is_created_listed_refused_while_default_and_removed`,
+  `identities_rename_sets_the_alias_and_card_name_on_the_daemon_and_is_refused_a_taken_alias`,
+  `identities_disable_turns_the_first_off_once_another_is_the_default`
+  and `listen_with_endpoint_leases_the_one_named`; an authored entry
+  refused as no identity by
+  `identity_show_names_any_identity_held_and_a_list_is_judged_before_any_daemon`,
+  which runs the built binary with no daemon, the refusal being judged
+  before one is reached.
+  The command line replaces no identity, which is the design's (the
+  note of 2026-12-10 (ii)).
+
+*Gate (b), held below the layer the gate names.* Built, and tested
+where no daemon or no window is in the path, each limit stated in the
+census: no identity control with one identity and the "As" line
+(`with_one_identity_nothing_of_the_switch_is_shown`,
+`the_as_line_and_send_as_follow_the_identity_in_front`, the view); a
+card on a second endpoint of a known PeerId
+(`a_card_on_another_route_of_a_known_peer_id_makes_its_own_contact_and_names_the_one_sharing_its_node`,
+the store); one route of a PeerId in a contact
+(`a_contact_holds_at_most_one_route_per_peer_id`, the store); what
+identities of one node share (the model and the view; the settings
+statement's words are asserted by no case); Remove's confirmation
+(`the_dialog_lists_what_goes_in_the_designs_order_with_the_key_and_what_others_keep`,
+the model); the desktop offering an authored entry as no identity
+(`a_second_authored_human_entry_is_not_held`); the notification
+naming its identity, opening to it, and the lock screen's one entry
+naming none (`a_notification_names_its_identity_as_sub_text`,
+`a_notification_of_no_one_identity_switches_only_to_the_one_with_news`,
+`the_lock_screen_entry_is_one_and_names_nothing`, the model; on
+Android the notice plan's unit cases).
+
+*Built beyond the gate's clauses, on the owner's word of 2026-12-03
+("Build"):* the replacement of an identity
+(`replacing_the_first_identity_turns_it_off_and_turn_on_brings_it_back`,
+`replace_on_a_degraded_store_is_refused_before_step_one`); the join of
+a channel per identity and its Leave
+(`a_join_under_b_is_bs_alone_and_b_joins_it_again_after_a_restart`,
+`the_configurations_channel_is_the_first_identitys_with_no_leave`);
+Remove from this contact and Move
+(`a_move_lands_on_the_target_page_and_its_undo_restores_the_source`);
+rename and Make default.
+
+*On the phones* (Pixel 9a, API 37; Samsung A40, API 30), by the run
+records the notes above name and by no run of this record's: Add,
+Remove, Turn off, Make default, rename, both replacements, the join
+and Leave of a channel, Remove from this contact and Move, a card and
+a new conversation from an added identity read at a host daemon, and
+the notification cases, with the two exceptions carried below. No TalkBack pass: the accessibility
+tree is not built.
+
+**Carried by name.** None is met by this close; each stays with the
+lane named or with the owner.
+
+- **On the owner's word of 2026-12-10:** step 2's record that a card
+  of the identity may have left this device, assigned to no one; a
+  replacement stopped by the service's end and the refused
+  replacement on a phone, which stay host cases; and each item of
+  that census's paragraph "Not clauses of the gate": C-06, TalkBack,
+  the migration notice on a phone with the desktop's reading order
+  and its two hooked cases, Copy PeerId in Move's confirmation, the
+  route mark between two one-route contacts of one PeerId, the six
+  `#[ignore]` Move race cases (the next item says where they run), the
+  limits
+  carried by name there, the review carries of #830 and #838, the
+  Join, Leave and command-line texts awaiting their placement and
+  their language read, and every "not verified" of the pre-cut
+  record.
+- **On the owner's word of 2026-12-11:** the Remove clause's
+  "attempted no further", whose case is a 10 s wait at a counterparty
+  (that the wait would see a send was measured once by hand, by no
+  case in the tree) and runs, with the six Move race cases, in the advisory job
+  `desktop hooked cases` and in no required one; the switch on a
+  phone, held on both until its case is redesigned (rust-ui-dev-01);
+  the dismissed child's swipe on the Pixel 9a, proved on the A40;
+  ADR-0034 rule 7's gate, undecided, `v0.5.0` composing Kademlia from
+  an entry stating `enabled: true` alone.
+- **Put to the owner with this record:** the lock screen's one entry,
+  its draw observed on no phone, no word for a change of a phone's
+  lock-screen settings having been given; and
+  `a_post_that_does_not_alert_stays_silent_...`, passing on neither
+  phone: its alert windows pass and its clean-up fails on a focus
+  defect of the client's cards page (rust-ui-dev-01's j378).
+- **Limits of what was proved:** the two counterparty cases on a
+  phone ran before their last changes and not as merged, and the
+  Accept under an added identity ran on no phone; the earlier device
+  cases (`human_chat`, `paths`, `app_lifecycle`) ran at no Stage 22
+  head and are the release's device run; the desktop's add form is
+  not run at the bound; the relay's spacing is measured by no case.
+  The Pixel's first identity keeps one index row and its read-pair
+  row with a host daemon from a failed run, the decided retention,
+  and both phones' clipboards were overwritten by the paste that adds
+  the host.
+
+With this close no stage is open (§26). The next release, `v0.5.0`,
+is cut from here: the notes of 2026-12-03 (iv) and 2026-12-11 (iv)
+say what is owed before and after the tag.
+
+**2026-12-13, `v0.5.0` is released: the record after the tag.** The
+fifth release is the owner's tag on bdb6095d0, `main` after #895's
+merge, made by hand under ADR-0066 on 2026-12-13 at 03:18Z. The
+version commit is p2p-network-dev-01's 6a92de024, which reached
+`main` with #896's merge (7b0b851ae) together with the note of
+2026-12-12 above and
+`packaging/linux/evidence/2026-12-12-v0.4.0-and-main-broadcast.md`;
+after that merge `main` took #897 and #895. From the version commit
+to the tag no file under `architecture/contracts/` or `fixtures/`
+changed. #895 carries the
+circuit dial's wait for the relay's Identify, built and timed over
+real sockets and read in no run of the daemons (`DCUTR.md` §2), and
+the tag waited for it on the owner's word of 2026-12-12.
+
+*Read by architect-cto after the tag, each a command's result and not
+a reading of the page alone:*
+
+- the tag:
+  `tools/ci/release_verify_tag.sh v0.5.0 bdb6095d0ca4e89161c90a091051bccb61cdd98f`
+  exited 0, the signer the pin's `[tag] fingerprint`;
+- the run, 49060862134: `release tag`, the archive's build, the
+  archive run at glibc 2.35, the APK's build, `release apk signing`
+  after the owner's approval of the `release` environment, and
+  `publish the release`, all six passed at the first attempt;
+- the page, "InterWeave 0.5.0", published 2026-12-13 at 06:19Z, not a
+  draft: the APK `interweave-0.5.0-arm64-v8a.apk`, the Linux archive
+  with its `.minisig`, the `.sha256` of each with the archive's own
+  `.minisig`, and the Android notices file with its `.sha256`;
+- the three `.sha256` files check their files; both `.minisig` verify
+  under `packaging/release-keys.toml`'s archive key on `main`; the
+  provenance attestation verifies for the archive and for the APK,
+  one attestation naming both files, the tag's commit and the run;
+  and the APK verifies under `apksigner`, its certificate the one
+  `v0.4.0`'s APK carries;
+- the values the page prints: the SHA-256 of the APK, of the archive
+  and of the Android notices file are the `.sha256` files' values,
+  the certificate's SHA-256 is the one `apksigner` prints for the
+  APK, and the minisign key is the pin's.
+
+*Not read:* no program of the archive was started and the APK was
+installed on no phone by this record; the notes' text was not read
+again against the pre-cut record after the owner's last edit of it.
+
+*Not run, on the owner's word:* the Android update in place from the
+published `v0.4.0` to the published `v0.5.0`, which the pre-cut record
+owed after the tag. The owner's word of 2026-12-12, in session: the
+update on a phone need not be managed, the app being installed on the
+two test phones alone. So no run shows the store's break crossed on a
+phone, with the same PeerId, the first identity's derived id and the
+migration notice with its count; the desktop's migration cases stand
+for the store's change, and the notes' Android line describes the
+program, not a run.
+
+*Known at the tag, found after the version commit:* Hide conversation
+leaves a read, unkept conversation on the Chats list where the list
+is read from the store's summaries, which is how the app starts
+(rust-ui-dev-01, on the Pixel 9a and then on the host; the same code
+is in `v0.4.0`, so the release does not add it). Its fix and
+`human-client-ui.md` §6's amended list rule are rust-ui-dev-01's
+branch, after the tag.
+
+*Owed after this record, by name:* the bridge of the tagged archive
+under the alias `claude` beside two other endpoints, with the end of
+case B3 of
+`packaging/claude-plugin/evidence/2026-12-10-v0.4.0-across-the-stage-22-break.md`
+(rust-services-dev-01, asked 2026-12-13); the move of the agents'
+own deployment from `v0.4.0` to `v0.5.0`, which is that deployment's
+plan and not this repository's, and which the release does not wait
+for; p2p-network-dev's build after the cut, which §22's note of
+2026-12-11 (ii) owes and which was not built at the tag: the
+Kademlia block of the status read, the seven fields of the withdrawn
+`Snapshot`, owed before ADR-0034 rule 7's gate is put as passable,
+and a server-mode provider's health read from Stage 11's evidence
+(`kademlia-integration.md` §14), whose sufficiency for the default is
+the owner's at the gate; and every item the close record above
+carries, unchanged.

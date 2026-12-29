@@ -320,8 +320,9 @@ async fn the_assertion_answers_on_its_own_connection_before_the_lease() {
     );
 }
 
-/// A daemon that answered with anything but success refuses the lease as
-/// `NotHidden`, and no timer asks again; Try again asserts again and,
+/// A daemon that answered with anything but success or
+/// `EndpointUnknown` (the next test) refuses the lease as `NotHidden`,
+/// and no timer asks again; Try again asserts again and,
 /// on `Ok`, leases. A port the daemon refused to open -- it answered the
 /// hello -- is the same refusal. Mutations: an answered error classified
 /// as a retry; the open taken whatever the answer; `reopen` leaving the
@@ -333,7 +334,6 @@ async fn an_answered_error_refuses_the_lease_and_try_again_asserts_again() {
         (None, Some(TransportError::CapabilityDenied)),
         (None, Some(TransportError::ProtocolUnsupported)),
         (None, Some(TransportError::InvalidArgument)),
-        (None, Some(TransportError::EndpointUnknown)),
         (Some(TransportError::CapabilityDenied), None),
         (Some(TransportError::ProtocolUnsupported), None),
     ] {
@@ -372,6 +372,82 @@ async fn an_answered_error_refuses_the_lease_and_try_again_asserts_again() {
             "{case}: {:?}",
             client.session_state()
         );
+    }
+}
+
+/// The one answered error that is not `NotHidden`: `EndpointUnknown`, the
+/// daemon holding no such endpoint, refuses the lease as not available to
+/// this client, as an open so answered does -- no endpoint is left to keep
+/// unlisted, so `NotHidden`'s words would be false -- and no timer asks
+/// again, no lease is taken. Mutation: `classify_assertion` mapping it
+/// back to `NotHidden`.
+#[tokio::test]
+async fn an_assertion_answered_endpoint_unknown_is_not_available_not_not_hidden() {
+    let node = node();
+    let log = Log::default();
+    log.with(|s| {
+        s.answers
+            .push_back(Answer::Fails(TransportError::EndpointUnknown));
+    });
+    let mut client = graphical(&node, &log);
+    client.tick(0).await;
+    assert_eq!(
+        client.session_state(),
+        &SessionState::Refused {
+            problem: SessionProblem::NotAvailableToThisClient
+        }
+    );
+    assert_eq!(log.leased(), 0, "no lease");
+    log.take();
+    for now in (1..=3_600).step_by(60) {
+        client.tick(now * 1_000).await;
+    }
+    assert!(log.steps().is_empty(), "nothing asked again");
+}
+
+/// `refused_endpoint_unknown` names a session refused because the daemon
+/// answered `EndpointUnknown` -- its assertion, or its lease after an
+/// assertion it took -- and no other: the CONTROLS are a lease answered
+/// `EndpointDisabled`, which reads the same `NotAvailableToThisClient`,
+/// and an assertion refused `NotHidden`. A re-open leaves it, and so
+/// does the lease the re-open takes. What the roster does with it is
+/// ADR-0061 decision 5 (A 2026-12-26), proved in app-core's
+/// `cleaning.rs`. Mutations: the refusal's answer not kept as the cause
+/// -- the first two cases read false; any refusal read as it -- the
+/// controls read true.
+#[tokio::test]
+async fn refused_endpoint_unknown_names_that_refusal_alone() {
+    for (open_fails, answer, unknown) in [
+        (None, Answer::Fails(TransportError::EndpointUnknown), true),
+        (Some(TransportError::EndpointUnknown), Answer::Ok, true),
+        (Some(TransportError::EndpointDisabled), Answer::Ok, false),
+        (None, Answer::Fails(TransportError::CapabilityDenied), false),
+    ] {
+        let node = node();
+        let log = Log::default();
+        log.with(|s| {
+            s.open_fails = open_fails;
+            s.answers.push_back(answer);
+        });
+        let mut client = graphical(&node, &log);
+        client.tick(0).await;
+        let case = format!("{open_fails:?} {answer:?}");
+        assert!(
+            matches!(client.session_state(), SessionState::Refused { .. }),
+            "{case}: {:?}",
+            client.session_state()
+        );
+        assert_eq!(client.refused_endpoint_unknown(), unknown, "{case}");
+        log.with(|s| s.open_fails = None);
+        client.reopen(1);
+        assert!(!client.refused_endpoint_unknown(), "{case}: re-opening");
+        client.tick(1).await;
+        assert!(
+            matches!(client.session_state(), SessionState::Ready { .. }),
+            "{case}: {:?}",
+            client.session_state()
+        );
+        assert!(!client.refused_endpoint_unknown(), "{case}: leased");
     }
 }
 

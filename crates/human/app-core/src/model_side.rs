@@ -8,12 +8,14 @@ use std::collections::{HashSet, VecDeque};
 
 use interweave_human_chat_protocol::is_allowed_link_scheme;
 use interweave_human_client_api::{ClientEvent, SessionState};
+use interweave_human_store::RowId;
 use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
     AddDone, AddEnding, AddForm, AddIntent, AddValues, ChannelAct, ConnectGate, ConversationKey,
     FrontOutcome, HeldChange, HeldIdentity, HeldProblem, Identities, IdentityIntent, IdentityKey,
-    Intent, JoinOutcome, Leave, LeaveEnding, MigratedNotice, NotificationOpened, RemoveEnding,
-    StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
+    Intent, JoinOutcome, Leave, LeaveEnding, MigratedNotice, NotificationOpened, OwnSaveEnd,
+    OwnSaveState, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent,
+    WindowEvent, WindowInput,
 };
 use interweave_transport_api::{ChannelId, EndpointId};
 
@@ -93,11 +95,22 @@ pub trait Surface {
         Vec::new()
     }
     /// Show Chats of the identity in front with nothing open over it: no
-    /// conversation, reader or page, whatever the person was on. A
-    /// notification of the identity already in front asks it
-    /// ([`ModelSide::open_notification`]; identities §9). Nothing by
-    /// default: a surface that draws no pages has nothing to close.
+    /// conversation, reader or page, whatever the person was on, in
+    /// every layout. A notification that opens the switcher asks it; one
+    /// of the identity in front asks [`Self::show_front_chats`]. Nothing
+    /// by default: a surface that draws no pages has nothing to close.
     fn show_chats(&mut self) {}
+    /// Show Chats for a notification of the identity already in front
+    /// ([`ModelSide::open_notification`]; identities §9): a surface with
+    /// the list beside the open conversation keeps that conversation, and
+    /// one that shows them one at a time shows Chats as
+    /// [`Self::show_chats`] does. Closes a page in either layout; beside
+    /// the list, a card page a share sheet opened goes back to that sheet,
+    /// which stays up over its conversation (contact-cards §5.7.5). As
+    /// [`Self::show_chats`] by default.
+    fn show_front_chats(&mut self) {
+        self.show_chats();
+    }
     /// Show the page of an identity behind the front, opened from its row
     /// of Your identities: `model` is THAT identity's, whose card the page
     /// edits ([`ModelSide::page_turn`]). Nothing by default: a surface
@@ -321,6 +334,7 @@ struct Behind {
     in_flight: HashSet<InFlight>,
     hidden_unread: usize,
     hidden_other: usize,
+    set_aside: Vec<(ConversationKey, RowId)>,
     kept: usize,
     reads_owed: bool,
 }
@@ -332,6 +346,7 @@ impl Behind {
             in_flight: HashSet::new(),
             hidden_unread: 0,
             hidden_other: 0,
+            set_aside: Vec::new(),
             kept: 0,
             reads_owed: false,
         }
@@ -438,6 +453,14 @@ pub struct ModelSide<S: Surface, O: Opener> {
     problems_dropped: u64,
     hidden_unread: usize,
     hidden_other: usize,
+    /// The unread cards this session's pages set aside as corrupt, each
+    /// taken out of its conversation's unread count and counted among the
+    /// rows not shown, until the session ends: the store still counts them
+    /// as cards, so every listing of the counts has them applied again
+    /// ([`Self::reapply_set_aside`]). At most
+    /// [`crate::facade::TOLD_SET_ASIDE_CAP`], which the facade's own memory
+    /// keeps and this checks again.
+    set_aside: Vec<(ConversationKey, RowId)>,
     kept: usize,
     /// The trust and address lists are to be read: a session became
     /// ready with either unread, which is the start for a runtime that is
@@ -476,9 +499,14 @@ pub struct ModelSide<S: Surface, O: Opener> {
 }
 
 /// A replacement done (`IdentityTold::Replaced`), as the switch owed for
-/// it carries it out.
-#[derive(Debug)]
-struct ReplacedOwed {
+/// it carries it out. A root that puts the model side away while the
+/// switch waits -- a stop of the service, a window made again -- takes it
+/// ([`ModelSide::take_replaced_owed`]) and hands it to the model side shown
+/// next ([`ModelSide::owe_replaced`]), so the switch is never lost by the
+/// wait (contact-cards design 5.3, "A replacement that finishes while
+/// Share runs").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplacedOwed {
     new: EndpointId,
     old: EndpointId,
     /// The old identity's name, as it was shown.
@@ -486,6 +514,30 @@ struct ReplacedOwed {
     /// Step 5 stopped after the old identity's rows were deleted:
     /// `IdentityRemoveUnfinishedRows` follows `KeyReplaced`.
     rows_left: bool,
+    /// The switch met a share sheet showing its Share running, so it
+    /// waits behind that Share: until it answers, and after a Share that
+    /// sent nothing until the sheet closes (contact-cards design 5.3, "A
+    /// replacement that finishes while Share runs").
+    behind_share: bool,
+    /// A notification's opening that came while the switch waited for the
+    /// sheet to close: it releases the switch, which drops it once carried
+    /// out, and is carried out in its place where the switch is not, its
+    /// new identity no longer held (design 5.3, "An opening held with the
+    /// switch").
+    released: Option<NotificationOpened>,
+    /// Carried from a model side put away while it waited: the sheet it
+    /// waited for is gone, so it waits for no ending, and an opening made
+    /// before it is carried out is dropped for it, as one made while the
+    /// switch waits for the service (design 5.3, "An opening held with
+    /// the switch").
+    carried: bool,
+    /// The identity the put-away model side had in front, with the name
+    /// it was shown by: where it has left the held list by the time the
+    /// switch is carried out and the start put the new identity in front
+    /// itself, `ConfirmIdentityRemoved` names it after `KeyReplaced` (design
+    /// 5.3, the start that meets the condition of the sub-bullet on the
+    /// identity in front leaving).
+    left_front: Option<(EndpointId, String)>,
 }
 
 /// The model's standing for a replacement's state as the roster tells it.
@@ -530,6 +582,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             problems_dropped: 0,
             hidden_unread: 0,
             hidden_other: 0,
+            set_aside: Vec::new(),
             kept: 0,
             reads_owed: false,
             identity: None,
@@ -627,11 +680,25 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         };
         // The front's first: a refused list is refused alike by every
         // model, so none is told when the front's is not.
-        let change = tell(&mut self.model, own(self.identity.as_ref()))?;
+        let mut change = tell(&mut self.model, own(self.identity.as_ref()))?;
         for (identity, behind) in &mut self.behind {
             let _ = tell(&mut behind.model, own(Some(identity)));
         }
-        self.drop_departed(held, change.came_in_front.as_ref());
+        // The identity in front leaving while a replacement's switch waits,
+        // its new identity held: the taking brings that identity in front,
+        // not the default (STATE.md, A 2026-12-20; contact-cards design
+        // 5.3, the sub-bullet on the identity in front leaving).
+        let named = |e: &EndpointId| held.iter().any(|h| h.key.as_str() == e.as_str());
+        let taking = self
+            .replaced_owed
+            .as_ref()
+            .filter(|_| self.identity.as_ref().is_some_and(|f| !named(f)))
+            .filter(|o| named(&o.new) && self.behind.iter().any(|(e, _)| *e == o.new))
+            .map(|o| IdentityKey::new(o.new.as_str()));
+        if taking.is_some() {
+            change.came_in_front.clone_from(&taking);
+        }
+        self.drop_departed(held, change.came_in_front.as_ref(), taking.is_some());
         // Done waits for this list to name its identity, so the row it
         // focuses exists (F6).
         self.done_if_held();
@@ -649,7 +716,17 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// and NOTHING of the old front is drained or sent, as a switch
     /// drains it: it is no identity the facade side holds any more
     /// (`the_front_removed_brings_the_next_fronts_model_and_sends_nothing_as_the_old`).
-    fn drop_departed(&mut self, held: &[HeldIdentity], came: Option<&IdentityKey>) {
+    ///
+    /// With `taking`, `came` is the new identity of a replacement whose
+    /// switch waits: the switch is carried out with the leaving, in this
+    /// one change, the default never in front between, and spent --
+    /// `KeyReplaced` focused on the new identity's page, then
+    /// `ConfirmIdentityRemoved` naming the identity that left, taking no
+    /// focus -- and a notification opening held with it is dropped
+    /// (contact-cards design 5.3, the sub-bullet on the identity in front
+    /// leaving while the switch waits, and "An opening held with the
+    /// switch"; `the_front_leaving_while_the_switch_waits_brings_the_new_identity_in_front_at_once`).
+    fn drop_departed(&mut self, held: &[HeldIdentity], came: Option<&IdentityKey>, taking: bool) {
         let named = |e: &EndpointId| held.iter().any(|h| h.key.as_str() == e.as_str());
         self.behind.retain(|(e, _)| named(e));
         let Some(old) = self.identity.clone() else {
@@ -666,14 +743,39 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             return;
         };
         let carried = self.model.identities().clone();
+        // The sheet goes with the identity before its Share answered: an
+        // opening held behind that Share outlives the model dropped below,
+        // handed to the model that comes in front and carried out at the
+        // next take as if opened then (contact-cards design 5.3;
+        // `an_opening_held_behind_a_share_outlives_its_front_leaving`). Held
+        // in the model, not in a field of this side, whose size every
+        // root's futures carry.
+        self.model.share_lost();
+        let owed = self.model.take_opening_after_share();
         let (new, mut behind) = self.behind.remove(i);
         // What the surface hands back is the departed front's, whose
         // model is dropped below: nothing of it is applied or sent.
         let _ = self.surface.front_changed(&old, &new, &self.model);
         self.exchange(&mut behind);
         // `behind` holds the old front's model now: dropped here.
+        let gone_name = carried
+            .shown_name(&IdentityKey::new(old.as_str()))
+            .unwrap_or_default();
         *self.model.identities_mut() = carried;
         self.identity = Some(new);
+        if taking && let Some(switch) = self.replaced_owed.take() {
+            // Spent here: nothing later carries it out a second time. The
+            // openings due with it go with it.
+            drop((owed, switch.released.clone()));
+            self.show_replaced(&switch);
+            self.model
+                .identities_mut()
+                .removed_beside_replaced(&IdentityKey::new(old.as_str()), &gone_name);
+            return;
+        }
+        if let Some(opened) = owed {
+            self.model.owe_opening(opened);
+        }
     }
 
     /// Carry out what the person did to the identities, sending what the
@@ -700,11 +802,25 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// `now` (ms) is the moment the acts are taken: a notification's
     /// opening held behind `CardDiscardChanges` goes on at it when the
     /// person answers Close without saving
-    /// (`close_without_saving_carries_on_a_held_notification_opening`).
+    /// (`close_without_saving_carries_on_a_held_notification_opening`), and
+    /// one held behind a Share whose row has been made since, or whose
+    /// sheet closed before it answered -- its answer lost, or its identity
+    /// gone from the held list ([`Self::take_opening_owed`]) -- goes on at
+    /// it first ([`Self::open_notification`]).
     pub fn take_identity_acts(&mut self, now: u64, mut send: impl FnMut(Crossing)) {
         // A replacement told done since the last take switches first: what
         // the person does next is the new identity's.
-        self.replaced_now(&mut send);
+        let switch_waits = self.replaced_now(&mut send);
+        // A notification's opening held behind a Share whose row is made
+        // since, or whose sheet closed before it answered: carried out
+        // now, as if it had been opened at this moment (contact-cards
+        // design 5.3, "A notification opened while Share runs"). Not while
+        // a replacement's switch waits behind the same Share: carried out
+        // with it, the switch drops the opening ("An opening held with the
+        // switch").
+        if !switch_waits && let Some(opened) = self.take_opening_owed() {
+            let _ = self.open_notification(opened, now, &mut send);
+        }
         for intent in self.surface.take_identity_intents() {
             if let IdentityIntent::TryAgain(key) = intent {
                 if let Some(identity) = self.held_endpoint(&key) {
@@ -981,11 +1097,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         std::mem::take(&mut self.add.change_out)
     }
 
-    /// TEST BUILDS ONLY: `act` sent to the facade side as if the person
-    /// had made it, though no page offers it -- identity-key acceptance
-    /// 44's seam for a Replace of the new identity of a kept record,
-    /// which the client must answer with `KeyReplaceRefused`, not
-    /// silence.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): `act`
+    /// sent to the facade side as if the person had made it, though no page
+    /// offers it -- identity-key acceptance 44's seam for a Replace of the new
+    /// identity of a kept record, which the client must answer with
+    /// `KeyReplaceRefused`, not silence.
     #[cfg(feature = "test-hooks")]
     pub fn send_change_for_test(&mut self, act: IdentityAct) {
         self.add.change_out.push(act);
@@ -1128,6 +1244,10 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     old,
                     name,
                     rows_left: false,
+                    behind_share: self.model.share_state().shown_running(),
+                    released: None,
+                    carried: false,
+                    left_front: None,
                 });
             }
             IdentityTold::DesiredChannels => {
@@ -1185,30 +1305,86 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// delete. The identities' shown state goes in front with the switch,
     /// as a choice in the switcher carries it
     /// (`a_replacement_done_switches_to_the_new_identity_with_its_line`).
-    fn replaced_now(&mut self, send: &mut impl FnMut(Crossing)) {
-        let Some(owed) = self.replaced_owed.take() else {
-            return;
+    ///
+    /// While the share sheet shows its Share running, the switch waits:
+    /// until the Share answers, and after a Share that sent nothing until
+    /// the sheet closes, however it closes; after a Share that made the
+    /// row, until the sheet has closed on it (contact-cards design 5.3, "A
+    /// replacement that finishes while Share runs";
+    /// `a_replacement_waits_behind_a_share_the_sheet_shows`). Answers true
+    /// while it waits. A switch carried out drops a notification's opening
+    /// due at the same moment, the one held behind the same Share: the
+    /// person can reach that conversation again from Chats, and
+    /// `KeyReplaced` they could not (design 5.3, "An opening held with the
+    /// switch"; `an_opening_due_with_the_switch_is_dropped_and_the_switch_carried_out`).
+    fn replaced_now(&mut self, send: &mut impl FnMut(Crossing)) -> bool {
+        use interweave_human_ui_model::ShareState;
+        let Some(owed) = self.replaced_owed.as_mut() else {
+            return false;
+        };
+        let share = self.model.share_state();
+        if share.shown_running() {
+            owed.behind_share = true;
+            return true;
+        }
+        // The sheet that showed it is still up: its ending is drawn, and
+        // the model lets go of it once the sheet has closed.
+        if owed.behind_share
+            && !owed.carried
+            && owed.released.is_none()
+            && matches!(
+                share,
+                ShareState::Made { .. } | ShareState::NotSent { .. } | ShareState::Lost { .. }
+            )
+        {
+            return true;
+        }
+        let Some(mut owed) = self.replaced_owed.take() else {
+            return false;
+        };
+        // The opening due with the switch: the one that released it, or
+        // the one held behind the same Share.
+        let dropped = owed
+            .released
+            .take()
+            .or_else(|| self.model.take_opening_after_share());
+        let not_carried = |side: &mut Self, dropped: Option<NotificationOpened>| {
+            if let Some(opened) = dropped {
+                side.model.owe_opening(opened);
+            }
+            false
         };
         if self
             .held_endpoint(&IdentityKey::new(owed.new.as_str()))
             .is_none()
         {
-            return;
+            return not_carried(self, dropped);
         }
         let carried = self.model.identities().clone();
         let old_front = self.identity.clone();
         if old_front.as_ref() != Some(&owed.new) && !self.switch(&owed.new, &mut *send) {
-            return;
+            return not_carried(self, dropped);
         }
         *self.model.identities_mut() = carried;
-        let ids = self.model.identities_mut();
-        ids.replaced(
-            &IdentityKey::new(owed.new.as_str()),
-            &IdentityKey::new(owed.old.as_str()),
-            owed.name.clone(),
-        );
-        if owed.rows_left {
-            ids.replace_remove_unfinished(&IdentityKey::new(owed.old.as_str()), &owed.name);
+        self.show_replaced(&owed);
+        // Carried over a stop, at whose start the identity the window had
+        // in front was gone and the start put the new identity in front
+        // itself (the condition of design 5.3's sub-bullet on the identity
+        // in front leaving): `ConfirmIdentityRemoved` names it after
+        // `KeyReplaced`. Where the start put another identity in front,
+        // the switch was a switch as any other, and no snackbar names the
+        // identity that left
+        // (`a_switch_carried_over_a_stop_whose_front_left_names_it_only_where_the_start_met_the_condition`).
+        if let Some((left, name)) = &owed.left_front
+            && old_front.as_ref() == Some(&owed.new)
+            && *left != owed.new
+            && self
+                .held_endpoint(&IdentityKey::new(left.as_str()))
+                .is_none()
+        {
+            self.model
+                .identities_mut()
+                .removed_beside_replaced(&IdentityKey::new(left.as_str()), name);
         }
         // The model left behind names its own identity again, as after a
         // choice in the switcher.
@@ -1220,6 +1396,67 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 .identities_mut()
                 .start(Some(IdentityKey::new(old.as_str())));
         }
+        false
+    }
+
+    /// Identity-key §5.4's result on the front's identities, the new
+    /// identity in front: `KeyReplaced` focused on its page, and Remove's
+    /// unfinished snackbar after it where step 5 stopped after the rows'
+    /// delete.
+    fn show_replaced(&mut self, owed: &ReplacedOwed) {
+        let ids = self.model.identities_mut();
+        ids.replaced(
+            &IdentityKey::new(owed.new.as_str()),
+            &IdentityKey::new(owed.old.as_str()),
+            owed.name.clone(),
+        );
+        if owed.rows_left {
+            ids.replace_remove_unfinished(&IdentityKey::new(owed.old.as_str()), &owed.name);
+        }
+    }
+
+    /// The replacement's switch that waits, taken by a root that puts
+    /// this model side away -- a stop of the service, a window made
+    /// again -- to hand it to the model side it shows next
+    /// ([`Self::owe_replaced`]): never lost by the wait (contact-cards
+    /// design 5.3, "A replacement that finishes while Share runs"). Taken
+    /// with the identity in front now and the name it is shown by, and
+    /// with the opening held behind the same Share, which the switch
+    /// drops once carried out ("An opening held with the switch";
+    /// `a_switch_carried_over_a_stop_is_carried_out_once_the_identities_are_known`).
+    pub fn take_replaced_owed(&mut self) -> Option<ReplacedOwed> {
+        let mut owed = self.replaced_owed.take()?;
+        owed.carried = true;
+        if owed.left_front.is_none()
+            && let Some(front) = self.identity.clone()
+        {
+            let name = self
+                .model
+                .identities()
+                .shown_name(&IdentityKey::new(front.as_str()))
+                .unwrap_or_default();
+            owed.left_front = Some((front, name));
+        }
+        if owed.released.is_none() {
+            owed.released = self.model.take_opening_after_share();
+        }
+        Some(owed)
+    }
+
+    /// A replacement's switch carried from a model side put away
+    /// ([`Self::take_replaced_owed`]), owed to this one: carried out at
+    /// the next [`Self::take_identity_acts`], where its new identity is
+    /// held, unless a share sheet here shows a Share running. A root
+    /// hands it over once this side knows the identities held, or the
+    /// switch would find its identity not held and be dropped.
+    pub fn owe_replaced(&mut self, owed: ReplacedOwed) {
+        self.replaced_owed = Some(owed);
+    }
+
+    /// The replacement's switch that waits, if one does.
+    #[must_use]
+    pub const fn replaced_waiting(&self) -> Option<&ReplacedOwed> {
+        self.replaced_owed.as_ref()
     }
 
     /// `identity`'s model made new, told what every model is told, its
@@ -1534,6 +1771,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             in_flight,
             hidden_unread,
             hidden_other,
+            set_aside,
             kept,
             reads_owed,
         } = behind;
@@ -1541,6 +1779,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         std::mem::swap(&mut self.in_flight, in_flight);
         std::mem::swap(&mut self.hidden_unread, hidden_unread);
         std::mem::swap(&mut self.hidden_other, hidden_other);
+        std::mem::swap(&mut self.set_aside, set_aside);
         std::mem::swap(&mut self.kept, kept);
         std::mem::swap(&mut self.reads_owed, reads_owed);
     }
@@ -1601,10 +1840,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 command,
             });
         }
+        // Closed by the switch, which asks focus of its own: not a going
+        // of the snackbar (`Identities::switch_went`).
         if let Some(id) = self.model.identities().switch_snackbar().map(|s| s.id) {
             self.model
                 .identities_mut()
-                .act(IdentityIntent::SnackbarClosed(id), false);
+                .act(IdentityIntent::SnackbarLeft(id), false);
         }
         // The pages the surface closes for the switch close in the old
         // front's model too, as any other way off them closes them, and
@@ -1632,15 +1873,26 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// (identities §9): the model decides what it is
     /// ([`interweave_human_ui_model::Identities::open_notification`]) on
     /// a copy of the front's identities, as an act on the switch is
-    /// decided, and this carries it out. The notification of another
+    /// decided, and this carries it out. Over an unsaved card edit every
+    /// notification is held and asked first, so none of what follows is
+    /// carried out until Close without saving answers it
+    /// (`a_notification_that_switches_nothing_is_held_over_an_unsaved_edit`).
+    /// While the share sheet's Share runs every notification is held too,
+    /// with nothing asked, until the Share ends: carried out then if its
+    /// row was made or the sheet closed before it answered, dropped if
+    /// nothing was sent (contact-cards design 5.3).
+    /// The notification of another
     /// identity brings that identity in front through [`Self::switch`]
     /// with the transition under way, so the old front's drain, the
     /// surface's call and the crossing are the switch's own; one with no
     /// one identity and news in two or more opens the switcher over the
-    /// identity in front, switching nothing; the rest, and that one, show
-    /// the identity in front's Chats through [`Surface::show_chats`],
-    /// whatever page the person was on. False, and nothing done, while the model side
-    /// has no identity named (the caller keeps the open until it has).
+    /// identity in front, switching nothing, through
+    /// [`Surface::show_chats`]; the rest show the identity in front's
+    /// Chats through [`Surface::show_front_chats`]: a page the person was
+    /// on closes, and a conversation beside the list stays, with a share
+    /// sheet over it that a card page it opened goes back to. False, and
+    /// nothing done, while the model side has no identity named (the
+    /// caller keeps the open until it has).
     ///
     /// The transition ends in [`Self::opening_turn`].
     pub fn open_notification(
@@ -1652,6 +1904,32 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         let Some(old) = self.identity.clone() else {
             return false;
         };
+        // While the share sheet's Share runs the opening waits for its
+        // ending, with nothing asked and nothing changed: carried out by
+        // `take_identity_acts` once the row is made or the answer lost,
+        // dropped once nothing was sent (contact-cards design 5.3, "A
+        // notification opened while Share runs";
+        // `a_notification_opened_while_a_share_runs_waits_for_its_ending`).
+        let opened = match self.model.hold_opening_while_sharing(opened) {
+            Ok(()) => return true,
+            Err(opened) => opened,
+        };
+        // A replacement's switch that waits for the sheet of a Share that
+        // sent nothing to close: this opening would close the sheet, and
+        // the close releases the switch at the same moment, so the opening
+        // is dropped and the switch carried out at the next take, which
+        // closes the sheet (design 5.3, "An opening held with the switch";
+        // `an_opening_while_the_switch_waits_for_the_sheet_is_dropped_for_it`).
+        // One carried over a stop or from a window before this one waited
+        // behind a Share too, or it would not have waited to be carried,
+        // and it waits now for the service or for this side to know its
+        // identities: an opening made meanwhile is dropped for it in the
+        // same way
+        // (`a_switch_carried_over_a_stop_is_carried_out_once_the_identities_are_known`).
+        if let Some(owed) = self.replaced_owed.as_mut().filter(|o| o.behind_share) {
+            owed.released = Some(opened);
+            return true;
+        }
         let mut decided = self.model.identities().clone();
         let outcome = decided.open_notification(opened, self.surface.unsaved_edit(), now);
         self.carry_opening(outcome, decided, &old, &mut send);
@@ -1698,7 +1976,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
             FrontOutcome::ShowChats => {
                 *self.model.identities_mut() = decided;
-                self.surface.show_chats();
+                self.surface.show_front_chats();
             }
             _ => *self.model.identities_mut() = decided,
         }
@@ -1757,11 +2035,28 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// Ready, and hold a command in flight no facade will answer. So in
     /// every identity held, in front or behind (the service is the
     /// profile's, not one identity's), every command in flight fails as
-    /// [`Failure::ServiceStopped`], and the session reads as a fresh
+    /// [`Self::fail_in_flight`] fails it -- a Share as
+    /// [`Failure::AnswerLost`], any other as [`Failure::ServiceStopped`]
+    /// -- and the session reads as a fresh
     /// model's with no service: not running. Counts and kept state are
     /// left as they are, as the front's always were
     /// (`a_stop_reaches_the_identity_behind_as_it_does_the_front`).
     pub fn stopped(&mut self) {
+        self.fail_in_flight();
+        self.sessions_not_running();
+        self.daemon_seen(Some(false));
+    }
+
+    /// What [`Self::stopped`] does to commands alone: in every identity
+    /// held, in front or behind, each command in flight fails -- a Share
+    /// as [`Failure::AnswerLost`], since a facade took it and its row may
+    /// be made (`stop_front`), any other as
+    /// [`Failure::ServiceStopped`] -- and each Leave sent and not told ends
+    /// failed. No session notice and no daemon flag changes: a root whose
+    /// facade is gone for a reason that says nothing of the daemon (the
+    /// desktop's thread ended) frees what waits, and claims nothing about
+    /// the daemon (`fail_in_flight_ends_commands_and_leaves_the_session_as_it_was`).
+    pub fn fail_in_flight(&mut self) {
         self.stop_front();
         // Each identity behind is brought in front of its own fields for
         // the stop, as `apply_as` does, so one routine serves both.
@@ -1773,16 +2068,51 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
         self.behind = behind;
         self.leaves_failed();
-        self.daemon_seen(Some(false));
     }
 
-    /// The stop of [`Self::stopped`] for the model held in the front's
-    /// fields: its commands in flight failed and its session reading
-    /// "not running".
+    /// Draw the model now. For a root that changed it after its turn's
+    /// render (a command it failed) and has no further turn to draw it.
+    pub fn redraw(&mut self) {
+        self.surface.render(&self.model);
+    }
+
+    /// Every identity's session read as a fresh model's with no service:
+    /// re-opening, said as "not running" while nothing serves the profile.
+    fn sessions_not_running(&mut self) {
+        self.model
+            .client_event(ClientEvent::Session(SessionState::Reconnecting {
+                attempt: 0,
+                next_at: 0,
+            }));
+        let mut behind = std::mem::take(&mut self.behind);
+        for (_, held) in &mut behind {
+            held.model
+                .client_event(ClientEvent::Session(SessionState::Reconnecting {
+                    attempt: 0,
+                    next_at: 0,
+                }));
+        }
+        self.behind = behind;
+    }
+
+    /// The failing of [`Self::fail_in_flight`] for the model held in the
+    /// front's fields: its commands in flight failed. A command in flight
+    /// was handed to the root, which fails one no facade took before this
+    /// runs (desktop's `end_what_waits`, Android's `ViewSide::refused`), so
+    /// what is left was taken and its answer lost: a Share among them may
+    /// have made its row, which is written in one transaction, and is told
+    /// [`Failure::AnswerLost`], never as a Share that sent nothing
+    /// (`a_share_in_flight_at_a_stop_closes_the_sheet_and_says_nothing`).
     fn stop_front(&mut self) {
         let in_flight: Vec<InFlight> = self.in_flight.drain().collect();
         for waiting in in_flight {
             match waiting {
+                InFlight::Other(
+                    command @ (Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_)),
+                ) => self.apply(Update::Failed {
+                    command,
+                    why: Failure::AnswerLost,
+                }),
                 InFlight::Other(command) => self.apply(Update::Failed {
                     command,
                     why: Failure::ServiceStopped,
@@ -1798,13 +2128,6 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 }),
             }
         }
-        // The session a model made with no service reads: re-opening, said
-        // as "not running" while nothing serves the profile.
-        self.model
-            .client_event(ClientEvent::Session(SessionState::Reconnecting {
-                attempt: 0,
-                next_at: 0,
-            }));
     }
 
     /// Every draft holding text ([`UiModel::drafts`]) of every identity
@@ -1886,6 +2209,52 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
     }
 
+    /// The notification's opening held behind a Share whose sheet has gone
+    /// -- its row made, its answer lost at a stop, or the identity in
+    /// front leaving the held list before it answered -- once, to be
+    /// carried out as if opened now. A root that puts this model side
+    /// away at a stop takes it here, so the opening waits where every
+    /// opening of a stopped window waits (android-platform's `ViewSide`).
+    pub fn take_opening_owed(&mut self) -> Option<NotificationOpened> {
+        self.model.take_opening_after_share()
+    }
+
+    /// `identity`'s Share, `command`, runs in a facade that took it from
+    /// a window before this one: told to that identity's model, in front
+    /// or behind, which runs it unshown until a sheet over its
+    /// conversation shows it (`UiModel::share_carried`; contact-cards
+    /// design 5.3, "One Share at a time in an identity": the model of the
+    /// new window knows each identity's running Share). It is counted in
+    /// flight as a Share this model sent is, so its answer ends it and a
+    /// stop ends it as one whose answer was lost. False, and nothing
+    /// changed, for a command that is no Share, or an identity not held
+    /// (`a_share_told_running_is_the_models_one_share_and_its_answer_ends_it`).
+    pub fn share_running_told(&mut self, identity: &EndpointId, command: &Command) -> bool {
+        let (Command::ShareCard(key) | Command::ShareCardWithoutPhoto(key)) = command else {
+            return false;
+        };
+        let without_photo = matches!(command, Command::ShareCardWithoutPhoto(_));
+        let tell = |side: &mut Self| {
+            side.model.share_carried(key, without_photo);
+            if side.model.share_state().running_in(key) {
+                side.in_flight.insert(InFlight::of(command));
+            }
+        };
+        if self.identity.as_ref() == Some(identity) {
+            tell(self);
+            return true;
+        }
+        let Some(i) = self.behind.iter().position(|(e, _)| e == identity) else {
+            return false;
+        };
+        let (named, mut behind) = self.behind.remove(i);
+        self.exchange(&mut behind);
+        tell(self);
+        self.exchange(&mut behind);
+        self.behind.insert(i, (named, behind));
+        true
+    }
+
     /// This model is shown again over its surface, after another was:
     /// what the surface reported to that one is reported again, as to a
     /// model made new ([`Surface::model_made`]).
@@ -1964,11 +2333,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.problems_dropped
     }
 
-    /// How many stored rows the last listings could not decode for
-    /// display: held in the store, never shown. The root says so.
+    /// How many stored rows are held in the store and never shown: those
+    /// the last listings could not decode for display, and the unread cards
+    /// a page set aside as corrupt this process
+    /// (`a_card_set_aside_moves_once_out_of_the_count_and_into_the_hidden_rows`,
+    /// `tests/window.rs`). The root says so.
     #[must_use]
     pub const fn hidden_rows(&self) -> usize {
-        self.hidden_unread + self.hidden_other
+        self.hidden_unread + self.hidden_other + self.set_aside.len()
     }
 
     /// How many kept rows of a kind this build shows the store held at
@@ -1987,12 +2359,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             counted_through,
             undecodable_unread,
             undecodable_other,
+            set_aside,
             kept,
             contacts,
             identity,
             migrated,
             migrated_unread,
             channels,
+            cards_shared,
         } = start;
         if let Some(why) = migrated_unread
             && !self.migrated_unread_said
@@ -2008,10 +2382,18 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.model.channels_refused(channels.refused);
         self.hidden_unread = undecodable_unread;
         self.hidden_other = undecodable_other;
+        // What the facade holds as set aside is the session's, however
+        // many models were made over it.
+        self.set_aside = set_aside;
+        self.set_aside.truncate(crate::facade::TOLD_SET_ASIDE_CAP);
+        self.reapply_set_aside();
         self.kept = kept;
         self.model.contacts_directory(contacts.map_err(|_| ()));
         if let Some(identity) = identity {
             self.model.identity_shown(identity);
+        }
+        for (key, at) in cards_shared {
+            self.model.card_shared(key, at);
         }
     }
 
@@ -2038,6 +2420,18 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// The surface, to drive the platform's half of it (window focus).
     pub const fn surface_mut(&mut self) -> &mut S {
         &mut self.surface
+    }
+
+    /// Take the session's set-aside cards off the counts again: a start or
+    /// a relist has just replaced the counts with the store's, which holds
+    /// each of them as a card, and `hidden_unread` with the store's
+    /// undecodable rows. A conversation not listed has no count to lower
+    /// ([`UiModel::card_set_aside`]); the row is counted among the rows not
+    /// shown through [`Self::hidden_rows`] either way.
+    fn reapply_set_aside(&mut self) {
+        for (conversation, row) in &self.set_aside {
+            self.model.card_set_aside(conversation, *row);
+        }
     }
 
     /// Apply what the facade side did.
@@ -2086,11 +2480,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
     }
 
-    fn apply_update(&mut self, update: Update) {
+    /// The store's answer to one of the model's own reads
+    /// ([`WindowCommand`]): a page, a reply's target, a conversation's
+    /// newest row, the contacts or a photo.
+    fn window_answer(&mut self, update: Update) {
         match update {
-            Update::Started(start) => self.started(*start),
             Update::Page(rows) => self.model.page_arrived(*rows),
             Update::ReplyTarget { ask, stored } => self.model.reply_target_answered(&ask, stored),
+            Update::Newest { ask, newest } => self.model.newest_read(&ask, newest),
             Update::ContactDirectory(answer) => {
                 self.model.contacts_directory(answer.map_err(|_| ()));
             }
@@ -2099,6 +2496,61 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 photo_at,
                 photo,
             } => self.model.photo_arrived(&contact_id, photo_at, photo),
+            _ => {}
+        }
+    }
+
+    /// A Save of the own card ended: `Done` (`why` `None`) only once the
+    /// store wrote it (`FacadeSide`'s `own_saves_due`), what the editor
+    /// closes on; `Failed`, the editor keeps what it held and the line
+    /// above Save says why (contact-cards design 5.2). Any other command
+    /// changes nothing here.
+    fn own_save_told(&mut self, command: &Command, why: Option<Failure>) {
+        if !matches!(command, Command::SetOwnCard { .. }) {
+            return;
+        }
+        self.model.own_save_ended(match why {
+            None => OwnSaveEnd::Written,
+            Some(Failure::PhotoUnusable) => OwnSaveEnd::PhotoUnusable,
+            Some(Failure::PhotoNotReady) => OwnSaveEnd::PhotoNotReady,
+            Some(_) => OwnSaveEnd::NotWritten,
+        });
+    }
+
+    /// A Share ended: `Done` (`why` `None`) only once its row is made
+    /// (`FacadeSide`'s `share_asks_due`), what the sheet closes on;
+    /// [`Failure::AnswerLost`], a stop took its answer and the store says
+    /// whether its row was made, so the sheet says neither; any other
+    /// `Failed`, nothing was sent -- [`Failure::ServiceStopped`] included,
+    /// which a root tells of a Share no facade ever took -- and the sheet
+    /// says so (contact-cards design 5.3). Any other command changes
+    /// nothing here, and neither does the answer to a Share of a
+    /// conversation other than the one whose Share runs: the identity's
+    /// one Share is ended only by its own answer (design 5.3, "the running
+    /// Share ends as it would have ended without this sheet";
+    /// `an_answer_ends_only_the_share_of_its_own_conversation`).
+    fn share_told(&mut self, command: &Command, why: Option<Failure>) {
+        let (Command::ShareCard(key) | Command::ShareCardWithoutPhoto(key)) = command else {
+            return;
+        };
+        if !self.model.share_state().running_in(key) {
+            return;
+        }
+        match why {
+            None => self.model.share_ended(true),
+            Some(Failure::AnswerLost) => self.model.share_lost(),
+            Some(_) => self.model.share_ended(false),
+        }
+    }
+
+    fn apply_update(&mut self, update: Update) {
+        match update {
+            Update::Started(start) => self.started(*start),
+            update @ (Update::Page(_)
+            | Update::ReplyTarget { .. }
+            | Update::Newest { .. }
+            | Update::ContactDirectory(_)
+            | Update::ContactPhoto { .. }) => self.window_answer(update),
             Update::SummariesListed {
                 summaries,
                 counted_through,
@@ -2106,12 +2558,20 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 kept,
             } => {
                 self.model.summaries_listed(summaries, counted_through);
+                self.reapply_set_aside();
                 // A relist counts the unread rows it cannot show: their
                 // count is replaced, the start's count of the others stands.
                 self.hidden_unread = undecodable;
                 self.kept = kept;
             }
             Update::UnreadNotListed(why) => self.problem(Problem::UnreadNotListed(why)),
+            Update::CardSetAside { conversation, row } => {
+                let held = self.set_aside.iter().any(|(_, r)| *r == row);
+                if !held && self.set_aside.len() < crate::facade::TOLD_SET_ASIDE_CAP {
+                    self.model.card_set_aside(&conversation, row);
+                    self.set_aside.push((conversation, row));
+                }
+            }
             Update::Received(received) => self.model.received(received),
             // Committed by the drain: new to the counts unless they hold
             // it already.
@@ -2130,6 +2590,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             | Update::ContactUndoWithdrawn(_)) => self.contact_update(update),
             Update::CardUndosWithdrawn => self.model.card_undos_withdrawn(),
             Update::IdentityShown(identity) => self.model.identity_shown(identity),
+            Update::CardFit(fit) => self.model.card_fit_told(fit),
             Update::OwnPhotoPrepared { seq, photo } => self.model.own_photo_prepared(seq, photo),
             Update::KeyRetried(identity) => self.model.key_retried(identity),
             Update::CardShared { key, at } => self.model.card_shared(key, at),
@@ -2223,9 +2684,13 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             Update::Done(Command::JoinChannel(_) | Command::JoinAgain(_)) => {}
             Update::Done(command) => {
                 self.in_flight.remove(&InFlight::of(&command));
+                self.own_save_told(&command, None);
+                self.share_told(&command, None);
             }
             Update::Failed { command, why } => {
                 self.in_flight.remove(&InFlight::of(&command));
+                self.own_save_told(&command, Some(why));
+                self.share_told(&command, Some(why));
                 // A Join that ends failed -- the store unread, or no
                 // service to carry it -- ends on the Join page too; one
                 // already ended is not running, and this changes nothing.
@@ -2303,6 +2768,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     Command::Window(WindowCommand::FetchPage(ask)) => self.model.page_failed(ask),
                     Command::Window(WindowCommand::ReadReplyTarget(ask)) => {
                         self.model.reply_target_failed(ask);
+                    }
+                    Command::Window(WindowCommand::ReadNewest(ask)) => {
+                        self.model.newest_failed(ask);
                     }
                     Command::Window(WindowCommand::ReadPhoto(ask)) => {
                         self.model
@@ -2634,10 +3102,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         for ask in self.model.take_reply_asks() {
             commands.push(Command::Window(WindowCommand::ReadReplyTarget(ask)));
         }
+        for ask in self.model.take_newest_asks() {
+            commands.push(Command::Window(WindowCommand::ReadNewest(ask)));
+        }
     }
 
-    /// TEST BUILDS ONLY: hold the model to bounds below the published caps
-    /// (ui-model's `set_bounds_for_test`).
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): hold
+    /// the model to bounds below the published caps (ui-model's
+    /// `set_bounds_for_test`).
     #[cfg(feature = "test-hooks")]
     pub fn set_bounds_for_test(
         &mut self,
@@ -2796,7 +3268,39 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 self.model.key_step_closed();
                 return None;
             }
-            Intent::ShareCard(key) => Command::ShareCard(key),
+            // The sheet is held until the Share's ending says how it went
+            // (`share_told`); a second Share while one runs asks nothing,
+            // in its conversation or another of the identity's, where it
+            // ends at once with its line (contact-cards design 5.3, "While
+            // Share runs", "One Share at a time in an identity").
+            Intent::ShareCard(key) => {
+                if !self.model.share_started(&key, false) {
+                    return None;
+                }
+                Command::ShareCard(key)
+            }
+            Intent::ShareCardWithoutPhoto(key) => {
+                if !self.model.share_started(&key, true) {
+                    return None;
+                }
+                Command::ShareCardWithoutPhoto(key)
+            }
+            Intent::ShareSheetLeft => {
+                self.model.share_sheet_left();
+                return None;
+            }
+            Intent::ShareSheetOpened(key) => {
+                self.model.share_sheet_opened(&key);
+                return None;
+            }
+            // While a Save runs the photo's buttons are not operable, so
+            // what is written is what the person saw when they chose Save
+            // (contact-cards design 5.2, "While Save runs").
+            Intent::ChooseOwnPhoto(_) | Intent::RemoveOwnPhoto
+                if self.model.own_save() == OwnSaveState::Saving =>
+            {
+                return None;
+            }
             Intent::ChooseOwnPhoto(chosen) => {
                 let seq = self.model.own_photo_chosen();
                 let basis = self.model.own_photo_basis();
@@ -2817,8 +3321,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 surname,
                 photo,
             } => {
-                // Saved, or saved without it: the editor's choice is done.
-                self.model.own_photo_forgotten();
+                // The editor keeps its photo until the Save's ending says
+                // it was written (`own_save_ended`); a second Save while
+                // one runs asks nothing (design 5.2, "While Save runs").
+                if !self.model.own_save_started() {
+                    return None;
+                }
                 Command::SetOwnCard {
                     name,
                     surname,
@@ -2886,8 +3394,6 @@ mod tests {
     use super::*;
     use interweave_test_support::endpoint_keys::endpoint_id;
 
-    use interweave_human_store::RowId;
-
     struct Nothing;
 
     impl Surface for Nothing {
@@ -2901,6 +3407,102 @@ mod tests {
         fn open(&mut self, _destination: &str) {}
         fn ask_network_access(&mut self) {}
         fn authenticate(&mut self) {}
+    }
+
+    /// A direct conversation with a fixed peer on the `human` route.
+    fn shared_with() -> ConversationKey {
+        ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(
+                "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+            )
+            .expect("a PeerId"),
+            endpoint: Some(endpoint_id("human")),
+        }
+    }
+
+    /// Contact-cards design 5.3: a Share's command starts it in the model,
+    /// a second asks nothing while it runs, and its `Done` or `Failed` ends
+    /// it. Mutations (as run): `command_for` not asking `share_started`
+    /// -- fails on "a second Share asks nothing"; `share_told` dropped from
+    /// `Failed` -- fails on "not sent".
+    #[test]
+    fn a_shares_command_starts_it_and_its_ending_ends_it() {
+        let mut side = ModelSide::new(Nothing, Nothing);
+        let key = shared_with();
+        let share = side
+            .command_for(Intent::ShareCard(key.clone()))
+            .expect("issued");
+        assert!(side.model().share_state().running_in(&key));
+        assert!(
+            side.command_for(Intent::ShareCardWithoutPhoto(key.clone()))
+                .is_none(),
+            "a second Share asks nothing"
+        );
+        side.apply(Update::Failed {
+            command: share,
+            why: Failure::CardNotSent,
+        });
+        assert!(
+            matches!(
+                side.model().share_state(),
+                interweave_human_ui_model::ShareState::NotSent { .. }
+            ),
+            "not sent"
+        );
+        let share = side
+            .command_for(Intent::ShareCard(key.clone()))
+            .expect("again");
+        side.apply(Update::Done(share));
+        assert_eq!(
+            side.model().share_state(),
+            &interweave_human_ui_model::ShareState::Made { key }
+        );
+    }
+
+    /// The coordinator's correction to j343: a Share a facade took and
+    /// whose answer a stop took away may have made its row, so it is told
+    /// `AnswerLost` and the sheet says neither (`Lost`); a Share no facade
+    /// ever took, which a root fails as `ServiceStopped` before the sweep
+    /// (desktop's `end_what_waits`, Android's `ViewSide::refused`), sent
+    /// nothing and leaves `ShareCardNotSent`. Mutations (as run): the share
+    /// arm dropped from `stop_front` -- fails on "lost at the stop: no
+    /// line"; `share_told` taking `ServiceStopped` as lost -- fails on
+    /// "never taken: not sent".
+    #[test]
+    fn a_share_in_flight_at_a_stop_closes_the_sheet_and_says_nothing() {
+        let key = shared_with();
+        let mut side = ModelSide::new(Nothing, Nothing);
+        let _ = side
+            .command_for(Intent::ShareCard(key.clone()))
+            .expect("issued");
+        side.stopped();
+        assert_eq!(
+            side.model().share_state(),
+            &interweave_human_ui_model::ShareState::Lost { key: key.clone() },
+            "lost at the stop: no line"
+        );
+        assert!(side.take_problems().contains(&Problem::Command {
+            command: Command::ShareCard(key.clone()),
+            why: Failure::AnswerLost,
+        }));
+
+        let mut side = ModelSide::new(Nothing, Nothing);
+        let share = side
+            .command_for(Intent::ShareCard(key.clone()))
+            .expect("issued");
+        // As a root fails one it could not hand over, then the sweep.
+        side.apply(Update::Failed {
+            command: share,
+            why: Failure::ServiceStopped,
+        });
+        side.fail_in_flight();
+        assert!(
+            matches!(
+                side.model().share_state(),
+                interweave_human_ui_model::ShareState::NotSent { .. }
+            ),
+            "never taken: not sent"
+        );
     }
 
     /// Each model side made tells its surface, once, that a fresh model
@@ -3193,6 +3795,59 @@ mod tests {
         assert!(side.command_for(sent).is_some(), "its send no longer waits");
     }
 
+    /// `fail_in_flight` ends the commands in flight of the front and of the
+    /// identity behind as failed, and leaves what the person is told of the
+    /// session -- the notice and the daemon flag -- as it was. Mutations
+    /// run: it calling `stopped` -- the notice reads `NoDaemon`; it
+    /// stopping only the front -- the one behind's command stays in
+    /// flight.
+    #[test]
+    fn fail_in_flight_ends_commands_and_leaves_the_session_as_it_was() {
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.hold(&[first(), second()], &first());
+        let ready = || Update::Client(ClientEvent::Session(SessionState::Ready { endpoint: None }));
+        side.apply_as(&first(), ready());
+        side.apply_as(&second(), ready());
+        side.daemon_seen(Some(true));
+        assert!(side.switch(&second(), |_| {}));
+        let read = side
+            .command_for(Intent::MarkRead(RowId::from_stored(7)))
+            .expect("issued");
+        assert!(side.switch(&first(), |_| {}));
+        let first_read = side
+            .command_for(Intent::MarkRead(RowId::from_stored(8)))
+            .expect("issued");
+        let notice = side.model().session_notice();
+        assert_eq!(notice, None, "control: Ready");
+        side.take_problems();
+
+        side.fail_in_flight();
+
+        let problems = side.take_problems();
+        let failed = |command| Problem::Command {
+            command,
+            why: Failure::ServiceStopped,
+        };
+        assert!(
+            problems.contains(&failed(first_read.clone())),
+            "the front's"
+        );
+        assert!(problems.contains(&failed(read.clone())), "the one behind's");
+        assert!(
+            side.command_for(Intent::MarkRead(RowId::from_stored(8)))
+                .is_some(),
+            "the front's is freed"
+        );
+        assert_eq!(side.model().session_notice(), notice, "the front's notice");
+        assert!(side.switch(&second(), |_| {}));
+        assert_eq!(side.model().session_notice(), None, "the one behind's");
+        assert!(
+            side.command_for(Intent::MarkRead(RowId::from_stored(7)))
+                .is_some(),
+            "the one behind's is freed"
+        );
+    }
+
     /// The drafts of every held identity, the front's and the one behind
     /// it, carry into a new side made with the same held list, each into
     /// its own identity's model; a draft of an identity the new side does
@@ -3278,10 +3933,12 @@ mod tests {
             counted_through: None,
             undecodable_unread,
             undecodable_other,
+            set_aside: Vec::new(),
             kept: 0,
             contacts: Ok(Vec::new()),
             identity: None,
             migrated: None,
+            cards_shared: Vec::new(),
             migrated_unread: None,
             channels: crate::protocol::ChannelsStart::default(),
         }))
@@ -3431,6 +4088,71 @@ mod tests {
         assert_eq!(side.hidden_rows(), 5, "replaced, not added");
     }
 
+    /// A card set aside is moved once and the move survives a relist, which
+    /// counts it as a card again: the conversation's count is the store's
+    /// less the moved rows, the rows not shown the store's and the moved
+    /// ones. The move announces nothing, a card above the mark the counts
+    /// were read at takes nothing off them, and past the cap a new row is
+    /// not moved. Mutations: the re-apply after a relist removed -- the
+    /// count returns; the held-row check removed -- a row is moved twice;
+    /// the mark ignored -- the card above it lowers the count; the cap
+    /// check removed -- the rows grow past it.
+    #[test]
+    fn a_set_aside_card_is_moved_once_and_a_relist_keeps_the_move() {
+        let listing = |unread, mark| Update::SummariesListed {
+            summaries: vec![interweave_human_ui_model::StoredSummary {
+                conversation: general(),
+                unread,
+                kept: 0,
+                newest: Some(interweave_human_ui_model::NewestRow::message(
+                    interweave_human_ui_model::Table::Unread,
+                    RowId::from_stored(9),
+                    5,
+                    "hello",
+                )),
+            }],
+            counted_through: Some(RowId::from_stored(mark)),
+            undecodable: 0,
+            kept: 0,
+        };
+        let count = |side: &ModelSide<Nothing, Nothing>| {
+            side.model()
+                .conversations()
+                .into_iter()
+                .find(|c| c.key == general())
+                .map(|c| c.unread)
+        };
+        let moves = |row| Update::CardSetAside {
+            conversation: general(),
+            row: RowId::from_stored(row),
+        };
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.apply(started(0, 0));
+        side.apply(listing(3, 9));
+        side.apply(moves(1));
+        side.apply(moves(1));
+        assert_eq!(count(&side), Some(2), "moved once");
+        assert_eq!(side.hidden_rows(), 1);
+        assert!(side.take_problems().is_empty(), "announces nothing");
+        side.apply(listing(3, 9));
+        assert_eq!(count(&side), Some(2), "the relist kept the move");
+        assert_eq!(side.hidden_rows(), 1);
+        // A damaged card committed after the counts were read was never in
+        // them: it is a row not shown, and the count stands.
+        side.apply(moves(50));
+        assert_eq!(count(&side), Some(2), "above the mark: nothing to move");
+        assert_eq!(side.hidden_rows(), 2);
+        // A relist read after it counts it, as a card: moved off again.
+        side.apply(listing(4, 50));
+        assert_eq!(count(&side), Some(2), "the relist that counts it moves it");
+
+        let cap = i64::try_from(crate::facade::TOLD_SET_ASIDE_CAP).unwrap();
+        for row in 2..=cap + 5 {
+            side.apply(moves(row));
+        }
+        assert_eq!(side.hidden_rows(), crate::facade::TOLD_SET_ASIDE_CAP);
+    }
+
     /// The kept count is the start's, then each relist's, replaced.
     /// Mutation: the relist's count not applied.
     #[test]
@@ -3442,10 +4164,12 @@ mod tests {
             counted_through: None,
             undecodable_unread: 0,
             undecodable_other: 0,
+            set_aside: Vec::new(),
             kept: 3,
             contacts: Ok(Vec::new()),
             identity: None,
             migrated: None,
+            cards_shared: Vec::new(),
             migrated_unread: None,
             channels: crate::protocol::ChannelsStart::default(),
         })));
@@ -3518,6 +4242,7 @@ mod tests {
             row,
             outcome: CardOutcome::Accepted {
                 contact_id: "c1".to_owned(),
+                name: "Ada".to_owned(),
                 created: false,
                 photo_dropped: false,
                 photo_removed: false,
@@ -3925,6 +4650,7 @@ mod tests {
         interweave_human_ui_model::HeldIdentity {
             key: interweave_human_ui_model::IdentityKey::new(key),
             card_name: None,
+            card_saved: false,
             alias: key.to_owned(),
             state: interweave_human_ui_model::IdentityState::Ready,
             is_first,
@@ -4125,6 +4851,9 @@ mod tests {
         fn show_chats(&mut self) {
             self.log.borrow_mut().push("show chats".to_owned());
         }
+        fn show_front_chats(&mut self) {
+            self.log.borrow_mut().push("show front chats".to_owned());
+        }
     }
 
     fn key_name(k: &IdentityKey) -> &'static str {
@@ -4190,7 +4919,7 @@ mod tests {
         ));
         assert_eq!(
             *log.borrow(),
-            ["show chats"],
+            ["show front chats"],
             "the front's own: its Chats, nothing crossed"
         );
         assert!(!side.model().identities().is_opening(), "no transition");
@@ -4255,8 +4984,9 @@ mod tests {
     /// asks the surface for Chats, which closes the page the person was
     /// on; one that begins a transition does not, its Chats being what
     /// the transition ends in. Mutations: the `ShowChats` arm dropping
-    /// `show_chats` -- the first two asserts fail; the `Opening` arm
-    /// calling it -- the last fails.
+    /// `show_front_chats`, or calling `show_chats` in its place -- the
+    /// first two asserts fail; the `Opening` arm calling it -- the last
+    /// fails.
     #[test]
     fn a_notification_that_switches_nothing_shows_chats() {
         let log: Log = std::rc::Rc::default();
@@ -4267,7 +4997,7 @@ mod tests {
             NotificationOpened::NoOneIdentity(Vec::new()),
         ] {
             assert!(open(&mut side, opened, 0));
-            assert_eq!(*log.borrow(), ["show chats"]);
+            assert_eq!(*log.borrow(), ["show front chats"]);
             log.borrow_mut().clear();
         }
         assert!(open(
@@ -4275,7 +5005,11 @@ mod tests {
             NotificationOpened::Identity(key_of(&second())),
             1
         ));
-        assert!(!log.borrow().iter().any(|l| l == "show chats"));
+        assert!(
+            !log.borrow()
+                .iter()
+                .any(|l| l == "show chats" || l == "show front chats")
+        );
     }
 
     /// Nothing is opened before the identities are named: the caller
@@ -4518,6 +5252,205 @@ mod tests {
         assert_eq!(kept.front(), Some(&first()), "no switch");
         assert!(!kept.model().identities().discard_asked(), "dialog gone");
         assert!(log2.borrow().iter().all(|l| !l.starts_with("front")));
+    }
+
+    /// A notification that would switch nothing -- the front's own, one
+    /// of no one identity with news in two -- opened over an unsaved card
+    /// edit is held and asked first: the surface is not told to close
+    /// anything. Close without saving then shows what the notification
+    /// decides, once; Keep editing shows nothing. Mutations: the early
+    /// hold in `open_notification` dropped -- the first assert fails
+    /// (`show front chats` logged at once); `discard_confirmed` not
+    /// re-deciding the held notification -- the answer's log is empty.
+    #[test]
+    fn a_notification_that_switches_nothing_is_held_over_an_unsaved_edit() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        side.held_changed(&[
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ])
+        .expect("three held");
+        side.surface_mut().unsaved = true;
+        for (opened, shown) in [
+            (
+                NotificationOpened::Identity(key_of(&first())),
+                "show front chats",
+            ),
+            (
+                NotificationOpened::NoOneIdentity(vec![key_of(&second()), key_of(&third())]),
+                "show chats",
+            ),
+        ] {
+            assert!(open(&mut side, opened.clone(), 5));
+            assert!(side.model().identities().discard_asked(), "asked");
+            assert!(log.borrow().is_empty(), "nothing shown: {:?}", log.borrow());
+
+            act_at(&mut side, 9, vec![IdentityIntent::KeepEditing]);
+            assert!(!side.model().identities().discard_asked(), "dropped");
+            assert!(log.borrow().is_empty(), "kept: {:?}", log.borrow());
+
+            assert!(open(&mut side, opened, 5));
+            act_at(&mut side, 9, vec![IdentityIntent::DiscardChanges]);
+            assert!(!side.model().identities().discard_asked(), "dialog gone");
+            assert_eq!(*log.borrow(), [shown]);
+            log.borrow_mut().clear();
+        }
+    }
+
+    /// Contact-cards design 5.3, "A notification opened while Share runs",
+    /// and section 9 item 31 (g): a notification of another identity, or
+    /// of the identity in front, opened while the share sheet's Share runs
+    /// waits with nothing asked, nothing shown and nothing crossed; once
+    /// the row is made it is carried out at the next take, as if opened
+    /// at that moment (the transition timed from then); once nothing was
+    /// sent it is dropped, the identity in front staying. Opened while the
+    /// line shows, it goes at once. Mutations (as run): the hold dropped
+    /// from `open_notification` -- fails on "held: nothing crossed";
+    /// `share_ended` keeping the opening whatever the ending -- fails on
+    /// "not sent: dropped"; the take not carrying it -- fails on "made:
+    /// carried".
+    #[test]
+    fn a_notification_opened_while_a_share_runs_waits_for_its_ending() {
+        let shared = || ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(
+                "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+            )
+            .expect("a PeerId"),
+            endpoint: Some(first()),
+        };
+        for (notice, carried) in [(second(), "front second"), (first(), "show front chats")] {
+            for made in [true, false] {
+                let log: Log = std::rc::Rc::default();
+                let mut side = person_side(&log);
+                let share = side
+                    .command_for(Intent::ShareCard(shared()))
+                    .expect("issued");
+                assert!(open(
+                    &mut side,
+                    NotificationOpened::Identity(key_of(&notice)),
+                    5
+                ));
+                act_at(&mut side, 9, Vec::new());
+                assert!(log.borrow().is_empty(), "held: nothing crossed");
+                assert!(!side.model().identities().discard_asked(), "nothing asked");
+                assert!(!side.model().identities().is_opening(), "no transition");
+                side.apply(if made {
+                    Update::Done(share)
+                } else {
+                    Update::Failed {
+                        command: share,
+                        why: Failure::CardNotSent,
+                    }
+                });
+                act_at(&mut side, 1_000, Vec::new());
+                if made {
+                    assert!(
+                        log.borrow().iter().any(|l| l == carried),
+                        "made: carried: {:?}",
+                        log.borrow()
+                    );
+                    if notice == second() {
+                        assert_eq!(side.front(), Some(&second()));
+                        assert_eq!(
+                            side.opening_turn(1_000),
+                            Some(1_000 + interweave_human_ui_model::SWITCHING_HOLD_MS),
+                            "timed from the moment it was carried"
+                        );
+                    }
+                } else {
+                    assert!(
+                        log.borrow().is_empty(),
+                        "not sent: dropped: {:?}",
+                        log.borrow()
+                    );
+                    assert_eq!(side.front(), Some(&first()), "the front stays");
+                    assert!(!side.model().identities().is_opening());
+                }
+                act_at(&mut side, 2_000, Vec::new());
+                let crossed = log.borrow().iter().filter(|l| *l == carried).count();
+                assert_eq!(crossed, usize::from(made), "once");
+            }
+        }
+
+        // The line shows: an opening goes at once.
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        let share = side
+            .command_for(Intent::ShareCard(shared()))
+            .expect("issued");
+        side.apply(Update::Failed {
+            command: share,
+            why: Failure::CardNotSent,
+        });
+        assert!(open(
+            &mut side,
+            NotificationOpened::Identity(key_of(&second())),
+            5
+        ));
+        assert!(
+            log.borrow().iter().any(|l| l == "front second"),
+            "at once: {:?}",
+            log.borrow()
+        );
+    }
+
+    /// Contact-cards design 5.3, "When something other than the person's
+    /// action on the sheet closes the sheet": an opening held behind a
+    /// Share is not dropped when the sheet closes before Share answers --
+    /// its answer lost at a stop (`AnswerLost`) or the identity in front
+    /// leaving the held list, its model dropped -- but carried out at the
+    /// next take as if opened then, once. Mutations (as run):
+    /// `UiModel::share_lost` dropping the opening -- fails on "carried"
+    /// for both; `drop_departed` not keeping it -- fails on "carried" for
+    /// the leaving front alone.
+    #[test]
+    fn an_opening_held_behind_a_share_outlives_its_front_leaving() {
+        let shared = || ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(
+                "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+            )
+            .expect("a PeerId"),
+            endpoint: Some(first()),
+        };
+        for leaving in [false, true] {
+            let log: Log = std::rc::Rc::default();
+            let mut side = person_side(&log);
+            let share = side
+                .command_for(Intent::ShareCard(shared()))
+                .expect("issued");
+            assert!(open(
+                &mut side,
+                NotificationOpened::Identity(key_of(&second())),
+                5
+            ));
+            act_at(&mut side, 9, Vec::new());
+            assert!(log.borrow().is_empty(), "held: {:?}", log.borrow());
+            let carried = if leaving {
+                side.held_changed(&[held(second().as_str(), true)])
+                    .expect("one held");
+                assert_eq!(side.front(), Some(&second()), "control: it left");
+                // The identity in front now is the notification's.
+                "show front chats"
+            } else {
+                side.apply(Update::Failed {
+                    command: share,
+                    why: Failure::AnswerLost,
+                });
+                "front second"
+            };
+            log.borrow_mut().clear();
+            act_at(&mut side, 1_000, Vec::new());
+            assert!(
+                log.borrow().iter().any(|l| l == carried),
+                "leaving {leaving}: carried: {:?}",
+                log.borrow()
+            );
+            act_at(&mut side, 2_000, Vec::new());
+            let crossed = log.borrow().iter().filter(|l| *l == carried).count();
+            assert_eq!(crossed, 1, "leaving {leaving}: once");
+        }
     }
 
     /// The acts that switch nothing change what the front's model shows
@@ -5299,6 +6232,7 @@ mod tests {
                 fingerprint: "0123456789abcdef".to_owned(),
             },
             peer: None,
+            person_saved: true,
         }
     }
 
@@ -5499,6 +6433,7 @@ mod tests {
 
         // Its Save landed: the facade side reads the card's name.
         list[2].card_name = Some("Anna".to_owned());
+        list[2].card_saved = true;
         side.held_changed(&list).expect("three held");
         assert_eq!(row(&side).card_not_saved, None);
         assert!(
@@ -5699,8 +6634,10 @@ mod tests {
             held(third().as_str(), false),
         ];
         list[1].card_name = Some("Bea".to_owned());
+        list[1].card_saved = true;
         list[1].key_problem = Some(interweave_human_ui_model::KeyProblem::Missing);
         list[2].card_name = Some("Cy".to_owned());
+        list[2].card_saved = true;
         side.held_changed(&list).expect("three held");
         side
     }
@@ -5809,6 +6746,7 @@ mod tests {
         ];
         list[0].key_problem = Some(KeyProblem::Missing);
         list[0].card_name = Some("Ann".to_owned());
+        list[0].card_saved = true;
         side.held_changed(&list).expect("three held");
         let offered = model_of_key(&side, &first())
             .identities()
@@ -5879,6 +6817,7 @@ mod tests {
         ];
         list[0].key_problem = Some(KeyProblem::Missing);
         list[0].card_name = Some("Ann".to_owned());
+        list[0].card_saved = true;
         side.held_changed(&list).expect("three held");
         for front in [first(), third()] {
             if front != first() {
@@ -5958,6 +6897,7 @@ mod tests {
         ];
         list[1].state = interweave_human_ui_model::IdentityState::PartlyRemoved;
         list[2].card_name = Some(new_name.unwrap_or("Bea").to_owned());
+        list[2].card_saved = true;
         side.held_changed(&list).expect("three held");
         side.change_told(IdentityTold::Replaced {
             new: third(),
@@ -6011,6 +6951,769 @@ mod tests {
         assert!(log.borrow().is_empty(), "{:?}", log.borrow());
     }
 
+    /// A direct conversation of the identity in front (`first`) with the
+    /// peer `peer`.
+    fn conversation_with(peer: &str) -> ConversationKey {
+        ConversationKey::Direct {
+            peer: interweave_transport_api::TransportIdentity::parse(peer).expect("a PeerId"),
+            endpoint: Some(first()),
+        }
+    }
+
+    /// The conversations of j326's cases: P's and Q's.
+    fn p_q() -> (ConversationKey, ConversationKey) {
+        (
+            conversation_with("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN"),
+            conversation_with("12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e"),
+        )
+    }
+
+    /// `replacing_side` with `second`'s replacement by `third` told done,
+    /// as `a_replacement_done_names` tells it.
+    fn replaced(side: &mut ModelSide<Person, Nothing>) {
+        side.change_told(IdentityTold::Replaced {
+            new: third(),
+            old: second(),
+        });
+    }
+
+    /// Whether the switch to `third` with `KeyReplaced` was carried out.
+    fn key_replaced(side: &ModelSide<Person, Nothing>) -> bool {
+        side.front() == Some(&third())
+            && side.model().identities().focus_request().map(|(_, f)| f)
+                == Some(interweave_human_ui_model::IdentityFocus::KeyReplaced)
+    }
+
+    /// Item 31 (m), the model side's part: contact-cards design 5.3, "A
+    /// replacement that finishes while Share runs" (identity-key §5.4).
+    /// A replacement told done while the sheet shows its Share running
+    /// switches nothing while the Share runs. After a Share that made the
+    /// row it waits until the sheet has closed on it, then switches to the
+    /// new identity with `KeyReplaced`. After a Share that sent nothing
+    /// the identity in front stays, with the line, until the sheet closes
+    /// (here by Cancel, the model's `ShareSheetLeft`), and a later Share
+    /// on that sheet holds it again until it is answered and the sheet
+    /// closes. A Share that no sheet shows holds nothing: the switch is
+    /// carried out at once.
+    ///
+    /// Mutations (as run): `replaced_now`'s wait while the Share runs
+    /// removed -- fails on "no switch while the Share runs"; its wait for
+    /// the sheet after the ending removed -- fails on "made: not before the
+    /// sheet closed" and "not sent: the front stays with the line"; the
+    /// wait held by any running Share, unshown included -- fails on "no
+    /// sheet shows it: at once".
+    #[test]
+    fn a_replacement_waits_behind_a_share_the_sheet_shows() {
+        let (p, _) = p_q();
+        for made in [true, false] {
+            let log = Log::default();
+            let mut side = replacing_side(&log);
+            let share = side
+                .command_for(Intent::ShareCard(p.clone()))
+                .expect("issued");
+            replaced(&mut side);
+            act(&mut side, Vec::new());
+            assert_eq!(
+                side.front(),
+                Some(&first()),
+                "no switch while the Share runs"
+            );
+            act(&mut side, Vec::new());
+            assert_eq!(side.front(), Some(&first()), "nor at a later take");
+            if made {
+                side.apply(Update::Done(share));
+                act(&mut side, Vec::new());
+                assert_eq!(
+                    side.front(),
+                    Some(&first()),
+                    "made: not before the sheet closed"
+                );
+            } else {
+                side.apply(Update::Failed {
+                    command: share,
+                    why: Failure::CardNotSent,
+                });
+                act(&mut side, Vec::new());
+                assert_eq!(
+                    side.front(),
+                    Some(&first()),
+                    "not sent: the front stays with the line"
+                );
+                assert!(side.model().share_not_sent_line(&p).is_some());
+                // Share again on the sheet: held again until it answers.
+                let again = side
+                    .command_for(Intent::ShareCard(p.clone()))
+                    .expect("Share again");
+                act(&mut side, Vec::new());
+                assert_eq!(side.front(), Some(&first()), "held by the next Share");
+                side.apply(Update::Done(again));
+                act(&mut side, Vec::new());
+                assert_eq!(side.front(), Some(&first()), "until its sheet closed");
+            }
+            assert_eq!(side.command_for(Intent::ShareSheetLeft), None);
+            act(&mut side, Vec::new());
+            assert!(
+                key_replaced(&side),
+                "made {made}: switched with KeyReplaced"
+            );
+        }
+
+        // A Share that no sheet shows (a window made again) holds nothing.
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        assert!(side.share_running_told(&first(), &Command::ShareCard(p)));
+        replaced(&mut side);
+        act(&mut side, Vec::new());
+        assert!(key_replaced(&side), "no sheet shows it: at once");
+    }
+
+    /// Item 31 (m), the model side's part: design 5.3, "An opening held
+    /// with the switch". A notification's opening held behind the Share
+    /// the switch waits behind is due once the row is made, and is dropped
+    /// when the switch is carried out at the sheet's close: `KeyReplaced`
+    /// shows and no opening is carried out, then or later. Where the
+    /// switch is not carried out, its new identity no longer held, the
+    /// opening goes on as after any Share that made its row.
+    ///
+    /// Mutations (as run): `take_identity_acts` taking the opening while
+    /// the switch waits -- fails on "the switch waits for the sheet's
+    /// close" (the opening taken releases the switch before the sheet
+    /// closed); `replaced_now` not dropping the opening -- fails on
+    /// "dropped with the switch, not kept for later"; `replaced_now`
+    /// dropping it when the switch is not carried out -- fails on "carried
+    /// where the switch is not".
+    #[test]
+    fn an_opening_due_with_the_switch_is_dropped_and_the_switch_carried_out() {
+        let (p, _) = p_q();
+        let opened = || NotificationOpened::Identity(key_of(&first()));
+        for kept in [true, false] {
+            let log = Log::default();
+            let mut side = replacing_side(&log);
+            let share = side
+                .command_for(Intent::ShareCard(p.clone()))
+                .expect("issued");
+            assert!(open(&mut side, opened(), 5));
+            replaced(&mut side);
+            side.apply(Update::Done(share));
+            act_at(&mut side, 10, Vec::new());
+            act_at(&mut side, 15, Vec::new());
+            assert!(
+                !log.borrow().iter().any(|l| l == "show front chats"),
+                "the opening waits with the switch: {:?}",
+                log.borrow()
+            );
+            assert_eq!(
+                side.front(),
+                Some(&first()),
+                "the switch waits for the sheet's close"
+            );
+            if !kept {
+                // The new identity is gone before the sheet closes.
+                side.held_changed(&[held(first().as_str(), true), held(second().as_str(), false)])
+                    .expect("two held");
+            }
+            assert_eq!(side.command_for(Intent::ShareSheetLeft), None);
+            act_at(&mut side, 20, Vec::new());
+            act_at(&mut side, 30, Vec::new());
+            let carried = log
+                .borrow()
+                .iter()
+                .filter(|l| *l == "show front chats")
+                .count();
+            if kept {
+                assert!(key_replaced(&side), "switched");
+                assert_eq!(carried, 0, "dropped with the switch: {:?}", log.borrow());
+                // Nor later: the old front's model, back in front, owes
+                // no opening.
+                assert!(side.switch(&first(), |_| {}));
+                act_at(&mut side, 40, Vec::new());
+                assert!(
+                    !log.borrow().iter().any(|l| l == "show front chats"),
+                    "dropped with the switch, not kept for later: {:?}",
+                    log.borrow()
+                );
+            } else {
+                assert_eq!(side.front(), Some(&first()));
+                assert_eq!(carried, 1, "carried where the switch is not");
+            }
+        }
+    }
+
+    /// Item 31 (m), the model side's part: design 5.3, "An opening held
+    /// with the switch", an opening made while the line shows and the
+    /// switch waits for the sheet to close. The opening would close the
+    /// sheet, which releases the switch at the same moment: the opening is
+    /// dropped, and the switch is carried out at the next take, the sheet
+    /// still up. Without a waiting switch the same opening goes at once
+    /// (`a_notification_opened_while_a_share_runs_waits_for_its_ending`).
+    ///
+    /// Mutations (as run): `open_notification`'s release removed -- fails
+    /// on "dropped for the switch" (the opening shows `first`'s Chats);
+    /// the release not marking the switch -- fails on "the switch carried
+    /// out".
+    #[test]
+    fn an_opening_while_the_switch_waits_for_the_sheet_is_dropped_for_it() {
+        let (p, _) = p_q();
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        let share = side
+            .command_for(Intent::ShareCard(p.clone()))
+            .expect("issued");
+        replaced(&mut side);
+        act(&mut side, Vec::new());
+        side.apply(Update::Failed {
+            command: share,
+            why: Failure::CardNotSent,
+        });
+        act(&mut side, Vec::new());
+        assert_eq!(side.front(), Some(&first()), "control: the switch waits");
+        log.borrow_mut().clear();
+        assert!(open(
+            &mut side,
+            NotificationOpened::Identity(key_of(&first())),
+            5
+        ));
+        act_at(&mut side, 10, Vec::new());
+        assert!(
+            !log.borrow().iter().any(|l| l == "show front chats"),
+            "dropped for the switch: {:?}",
+            log.borrow()
+        );
+        assert!(key_replaced(&side), "the switch carried out");
+        act_at(&mut side, 20, Vec::new());
+        assert!(!log.borrow().iter().any(|l| l == "show front chats"));
+    }
+
+    /// Item 31 (l), the model side's part: design 5.3, "One Share at a
+    /// time in an identity". A Share chosen on a sheet over Q while P's
+    /// runs sends no command, and the answer to a Share of Q, which the
+    /// model never started, does not end P's: the running Share ends only
+    /// by its own answer.
+    ///
+    /// Mutations (as run): `share_told` not comparing the conversation --
+    /// fails on "P's Share goes on"; `command_for` sending the Share on Q
+    /// (its `share_started` refusal ignored) -- fails on "no second
+    /// Share's command".
+    #[test]
+    fn an_answer_ends_only_the_share_of_its_own_conversation() {
+        let (p, q) = p_q();
+        let log = Log::default();
+        let mut side = person_side(&log);
+        let share = side
+            .command_for(Intent::ShareCard(p.clone()))
+            .expect("issued");
+        assert_eq!(
+            side.command_for(Intent::ShareCard(q.clone())),
+            None,
+            "no second Share's command"
+        );
+        assert!(side.model().share_not_sent_line(&q).is_some(), "Q's line");
+        side.apply(Update::Failed {
+            command: Command::ShareCard(q.clone()),
+            why: Failure::CardNotSent,
+        });
+        assert!(
+            side.model().share_state().running_in(&p),
+            "P's Share goes on"
+        );
+        side.apply(Update::Done(share));
+        assert!(
+            !side.model().share_state().running_in(&p),
+            "ended by its own"
+        );
+    }
+
+    /// Item 31 (l), the model side's part: design 5.3, "One Share at a
+    /// time in an identity" -- the model of a window made again knows each
+    /// identity's running Share. A Share told running is its identity's
+    /// model's one Share, in front or behind: no second Share of that
+    /// identity is sent, in its own conversation or another; it holds no
+    /// opening while no sheet shows it; its answer ends it; and a stop
+    /// ends it as a Share whose answer was lost, so no kept model holds it
+    /// running. What is no Share, or names no identity held, is refused.
+    ///
+    /// Mutations (as run): `share_running_told` not telling the model --
+    /// fails on "the front's model knows it"; not counting it in flight --
+    /// fails on "a stop ends it"; telling the front's model for an identity
+    /// behind -- fails on "behind: its own model".
+    #[test]
+    fn a_share_told_running_is_the_models_one_share_and_its_answer_ends_it() {
+        let (p, q) = p_q();
+        let log = Log::default();
+        let mut side = person_side(&log);
+        let command = Command::ShareCardWithoutPhoto(p.clone());
+        assert!(
+            !side.share_running_told(&first(), &Command::Reopen),
+            "no Share"
+        );
+        assert!(!side.share_running_told(&third(), &command), "not held");
+        assert!(side.share_running_told(&first(), &command));
+        assert!(
+            side.model().share_state().running_in(&p),
+            "the front's model knows it"
+        );
+        assert_eq!(side.command_for(Intent::ShareCard(p.clone())), None);
+        assert_eq!(side.command_for(Intent::ShareCard(q.clone())), None);
+        assert!(open(
+            &mut side,
+            NotificationOpened::Identity(key_of(&second())),
+            5
+        ));
+        assert!(
+            log.borrow().iter().any(|l| l == "front second"),
+            "no sheet shows it: the opening goes at once: {:?}",
+            log.borrow()
+        );
+        // `second` is in front now; `first`'s model is behind.
+        side.apply_as(&first(), Update::Done(command.clone()));
+        assert!(
+            !side
+                .model_of(&first())
+                .expect("held")
+                .share_state()
+                .running_in(&p),
+            "its answer ends it"
+        );
+
+        let log = Log::default();
+        let mut side = person_side(&log);
+        let behind = Command::ShareCard(conversation_with(
+            "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e",
+        ));
+        assert!(side.share_running_told(&second(), &behind));
+        assert!(
+            side.model_of(&second())
+                .expect("held")
+                .share_state()
+                .running_in(&conversation_with(
+                    "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e"
+                )),
+            "behind: its own model"
+        );
+        assert!(
+            !side.model().share_state().running_in(&p),
+            "and not the front's"
+        );
+        side.stopped();
+        assert_eq!(
+            side.model_of(&second()).expect("held").share_state(),
+            &interweave_human_ui_model::ShareState::Idle,
+            "a stop ends it"
+        );
+    }
+
+    /// The list of `replacing_side` without `first`, and without `third`
+    /// as well when `new_gone`: `first` left the device's list.
+    fn without_first(new_gone: bool) -> Vec<interweave_human_ui_model::HeldIdentity> {
+        let mut list = vec![held(second().as_str(), false)];
+        if !new_gone {
+            let mut new = held(third().as_str(), false);
+            new.card_name = Some("Cy".to_owned());
+            new.card_saved = true;
+            list.push(new);
+        }
+        list
+    }
+
+    /// The change snackbar shown, as its text and values.
+    fn change_said(
+        side: &ModelSide<Person, Nothing>,
+    ) -> Option<(
+        interweave_human_ui_model::UiText,
+        Vec<(&'static str, String)>,
+    )> {
+        side.model()
+            .identities()
+            .change_snackbar()
+            .map(|(_, said)| (said.text, said.values.clone()))
+    }
+
+    /// Item 31 (m)'s runs on the identity in front leaving while the
+    /// switch waits, the model side's part: contact-cards design 5.3, the
+    /// sub-bullet on that event, and STATE.md, A 2026-12-20. Whether the
+    /// Share still runs or its line shows, the leaving brings the
+    /// replacement's new identity in front in that one change -- the
+    /// default (`second` here, the identity the leaving would otherwise
+    /// bring) never in front, no switch crossing sent, which would write a
+    /// row -- with `KeyReplaced` focused on its page and
+    /// `ConfirmIdentityRemoved` naming the identity that left, taking no
+    /// focus; the `Left` told after lands nothing more; the switch is
+    /// spent, and an opening held behind the same Share is dropped with
+    /// it. Where the new identity left too, the leaving is as identities
+    /// §7 says: the default in front, no `KeyReplaced`.
+    ///
+    /// Mutations (as run): `held_changed` not finding the taking -- fails
+    /// on "the new identity in front"; `drop_departed` keeping the opening --
+    /// fails on "the opening dropped with it"; `removed_beside_replaced`
+    /// not called -- fails on "`ConfirmIdentityRemoved` naming it";
+    /// `removed_beside_replaced` leaving the departed record -- fails on
+    /// "`Left` lands nothing more" (its `ConfirmIdentityRemovedSwitched`).
+    /// The switch not spent (cloned, not taken) fails on "spent".
+    #[test]
+    fn the_front_leaving_while_the_switch_waits_brings_the_new_identity_in_front_at_once() {
+        use interweave_human_ui_model::{IdentityFocus, isolated};
+        let (p, _) = p_q();
+        for line in [false, true] {
+            let log = Log::default();
+            let mut side = replacing_side(&log);
+            let share = side
+                .command_for(Intent::ShareCard(p.clone()))
+                .expect("issued");
+            assert!(open(
+                &mut side,
+                NotificationOpened::Identity(key_of(&second())),
+                5
+            ));
+            replaced(&mut side);
+            act(&mut side, Vec::new());
+            if line {
+                side.apply(Update::Failed {
+                    command: share,
+                    why: Failure::CardNotSent,
+                });
+                act(&mut side, Vec::new());
+            }
+            assert_eq!(
+                side.front(),
+                Some(&first()),
+                "line {line}: control: it waits"
+            );
+            log.borrow_mut().clear();
+            let change = side.held_changed(&without_first(false)).expect("two held");
+            assert!(side.replaced_waiting().is_none(), "line {line}: spent");
+            assert_eq!(
+                change.came_in_front,
+                Some(key_of(&third())),
+                "line {line}: the new identity in front"
+            );
+            assert_eq!(side.front(), Some(&third()));
+            assert!(
+                !log.borrow().iter().any(|l| l.starts_with("front")),
+                "line {line}: no switch crossing: {:?}",
+                log.borrow()
+            );
+            let ids = side.model().identities();
+            assert_eq!(
+                ids.focus_request().map(|(_, f)| f),
+                Some(IdentityFocus::KeyReplaced)
+            );
+            assert!(ids.replaced_line(&key_of(&third())).is_some());
+            let said = Some((
+                interweave_human_ui_model::UiText::ConfirmIdentityRemoved,
+                vec![("identity", isolated(first().as_str()))],
+            ));
+            assert_eq!(
+                change_said(&side),
+                said,
+                "line {line}: `ConfirmIdentityRemoved` naming it"
+            );
+            side.change_told(IdentityTold::Left(first()));
+            assert_eq!(
+                change_said(&side),
+                said,
+                "line {line}: `Left` lands nothing more"
+            );
+            assert_eq!(
+                side.model().identities().focus_request().map(|(_, f)| f),
+                Some(IdentityFocus::KeyReplaced),
+                "line {line}: no focus taken"
+            );
+            log.borrow_mut().clear();
+            act(&mut side, Vec::new());
+            act(&mut side, Vec::new());
+            assert!(
+                !log.borrow()
+                    .iter()
+                    .any(|l| l == "front second" || l == "show front chats"),
+                "line {line}: the opening dropped with it: {:?}",
+                log.borrow()
+            );
+            assert!(
+                !log.borrow().iter().any(|l| l.starts_with("front")),
+                "line {line}: no later switch: {:?}",
+                log.borrow()
+            );
+        }
+
+        // The new identity left as well: identities §7's leaving.
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        let _ = side.command_for(Intent::ShareCard(p)).expect("issued");
+        replaced(&mut side);
+        act(&mut side, Vec::new());
+        side.held_changed(&without_first(true)).expect("one held");
+        assert_eq!(side.front(), Some(&second()), "the default, else the first");
+        assert!(
+            side.model()
+                .identities()
+                .replaced_line(&key_of(&third()))
+                .is_none()
+        );
+    }
+
+    /// Item 31 (m)'s runs over a stop, the model side's part: contact-cards
+    /// design 5.3, the sub-bullet on a stop while the switch waits. The
+    /// switch taken from a model side put away
+    /// (`ModelSide::take_replaced_owed`) and owed to the one shown next is
+    /// carried out at its next take, with `KeyReplaced`, waiting for no
+    /// sheet; a notification opened on that side before the take -- made
+    /// while it waited for the service -- is dropped for it, and so is the
+    /// opening held behind the Share it waited for, taken with it. Where
+    /// its new identity is not held, the switch is not carried out and that
+    /// opening goes on.
+    ///
+    /// Mutations (as run): `take_replaced_owed` not taking the held
+    /// opening -- fails on "the held opening goes with the switch";
+    /// `open_notification` releasing no switch at all -- fails on "an
+    /// opening made while it waited is dropped". The wait for the sheet's
+    /// ending kept for a carried switch (`!owed.carried` removed) passes
+    /// here, the side shown holding no Share's ending: it fails
+    /// android-platform's `a_switch_waiting_at_a_stop_is_carried_out_after_it`
+    /// on "lock: carried over the stop, at once", whose set-aside model
+    /// holds its Share lost.
+    #[test]
+    fn a_switch_carried_over_a_stop_is_carried_out_once_the_identities_are_known() {
+        let (p, _) = p_q();
+        for (held_new, opened_after) in [(true, false), (true, true), (false, false)] {
+            let log = Log::default();
+            let mut put_away = replacing_side(&log);
+            let share = put_away
+                .command_for(Intent::ShareCard(p.clone()))
+                .expect("issued");
+            assert!(open(
+                &mut put_away,
+                NotificationOpened::Identity(key_of(&first())),
+                5
+            ));
+            replaced(&mut put_away);
+            act(&mut put_away, Vec::new());
+            // The stop: the Share's answer lost, the switch taken.
+            put_away.apply(Update::Failed {
+                command: share,
+                why: Failure::AnswerLost,
+            });
+            let owed = put_away.take_replaced_owed().expect("it waits");
+            assert!(put_away.replaced_waiting().is_none());
+            assert_eq!(
+                put_away.take_opening_owed(),
+                None,
+                "the held opening goes with the switch"
+            );
+
+            let log = Log::default();
+            let mut shown = replacing_side(&log);
+            if !held_new {
+                shown
+                    .held_changed(&[held(first().as_str(), true), held(second().as_str(), false)])
+                    .expect("two held");
+            }
+            shown.owe_replaced(owed);
+            if opened_after {
+                assert!(open(
+                    &mut shown,
+                    NotificationOpened::Identity(key_of(&second())),
+                    7
+                ));
+            }
+            act_at(&mut shown, 10, Vec::new());
+            act_at(&mut shown, 20, Vec::new());
+            let openings: Vec<String> = log
+                .borrow()
+                .iter()
+                .filter(|l| *l == "show front chats" || *l == "front second")
+                .cloned()
+                .collect();
+            if held_new {
+                assert!(key_replaced(&shown), "waits for no sheet");
+                assert!(
+                    openings.is_empty(),
+                    "an opening made while it waited is dropped: {openings:?}"
+                );
+            } else {
+                assert_eq!(shown.front(), Some(&first()), "not carried out");
+                assert_eq!(openings, ["show front chats"], "the opening goes on");
+            }
+        }
+    }
+
+    /// Contact-cards design 5.3, the end of the sub-bullet on the identity
+    /// in front leaving while the switch waits: a switch carried over a
+    /// stop whose identity in front left meanwhile. Where the start put
+    /// the new identity in front itself (it met the condition: the row
+    /// named it, and it is held), the switch only shows its result, and
+    /// `ConfirmIdentityRemoved` names the identity the window had in front
+    /// before the stop. Where the start put another identity in front,
+    /// the switch is carried out as any switch, and no snackbar names the
+    /// identity that left.
+    ///
+    /// Mutations (as run): the snackbar dropped from `replaced_now` -- fails
+    /// on "the condition met: named"; its `old_front == new` test removed
+    /// -- fails on "the condition not met: no snackbar".
+    #[test]
+    fn a_switch_carried_over_a_stop_whose_front_left_names_it_only_where_the_start_met_the_condition()
+     {
+        use interweave_human_ui_model::isolated;
+        for met in [true, false] {
+            let log = Log::default();
+            let mut put_away = replacing_side(&log);
+            replaced(&mut put_away);
+            // Nothing holds it: taken at once, as at a stop.
+            let mut owed = put_away.take_replaced_owed().expect("owed");
+            // `first` in front when put away, and gone at the start.
+            owed.left_front = Some((first(), "Ada".to_owned()));
+            let log = Log::default();
+            let mut shown = ModelSide::new(
+                Person {
+                    log: log.clone(),
+                    events: Vec::new(),
+                    intents: Vec::new(),
+                    add_intents: Vec::new(),
+                    unsaved: false,
+                },
+                Nothing,
+            );
+            let front = if met { third() } else { second() };
+            shown.hold(&[second(), third()], &front);
+            shown.held_changed(&without_first(false)).expect("two held");
+            shown.owe_replaced(owed);
+            act(&mut shown, Vec::new());
+            assert!(key_replaced(&shown), "met {met}: KeyReplaced");
+            let said = change_said(&shown);
+            if met {
+                assert_eq!(
+                    said,
+                    Some((
+                        interweave_human_ui_model::UiText::ConfirmIdentityRemoved,
+                        vec![("identity", isolated("Ada"))]
+                    )),
+                    "the condition met: named"
+                );
+            } else {
+                assert_eq!(said, None, "the condition not met: no snackbar");
+            }
+        }
+    }
+
+    /// Identity-key §5.4: a replacement of an identity that is not in
+    /// front (`second`, with `first` in front) switches to its new
+    /// identity all the same, with `KeyReplaced`; the identity that was in
+    /// front is left behind naming itself, as after a choice in the
+    /// switcher, and is still held.
+    ///
+    /// Mutation (as run): `replaced_now` carrying nothing out unless the
+    /// old identity is in front (`old_front != Some(old)` in place of its
+    /// switch) -- fails on "switched".
+    #[test]
+    fn a_replacement_of_an_identity_not_in_front_switches_to_its_new_identity() {
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        assert_eq!(side.front(), Some(&first()), "control: not in front");
+        replaced(&mut side);
+        act(&mut side, Vec::new());
+        assert!(key_replaced(&side), "switched");
+        assert_eq!(
+            side.model_of(&first())
+                .expect("still held")
+                .identities()
+                .front(),
+            Some(&key_of(&first())),
+            "the old front names itself"
+        );
+    }
+
+    /// ux's ruling REPLY 01a296e3 (2), written into cards 5.3 at
+    /// 3bc58afee ("A line holds no change by itself"): a line beside a
+    /// running Share holds nothing. With P's Share running and no sheet showing it, and Q's
+    /// sheet showing the line of a Share chosen there, a replacement that
+    /// finishes is carried out at once (contact-cards design 5.3: "A change waits only while
+    /// the sheet that shows the running Share is up").
+    ///
+    /// Mutation (as run): `replaced_now` waiting while a sheet holds
+    /// anything (`share_sheet_holds()` added to its first wait) -- fails
+    /// on "carried out at once".
+    #[test]
+    fn a_line_beside_a_running_share_holds_no_switch() {
+        let (p, q) = p_q();
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        assert!(side.share_running_told(&first(), &Command::ShareCard(p)));
+        assert_eq!(side.command_for(Intent::ShareCard(q.clone())), None);
+        assert!(
+            side.model().share_not_sent_line(&q).is_some(),
+            "control: Q's line"
+        );
+        replaced(&mut side);
+        act(&mut side, Vec::new());
+        assert!(key_replaced(&side), "carried out at once");
+    }
+
+    /// Item 31 (l)'s runs of contact-cards design 5.3 at 32b71d390 ("A
+    /// line holds no change by itself"), the model side's part: with P's
+    /// Share running and no sheet showing it, and Q's sheet showing the
+    /// line of a Share chosen there, a notification opened goes at once --
+    /// of another identity, the switch to it, whose transition ui-slint
+    /// draws and which closes Q's sheet with its line as any switch does
+    /// (`the_sheet_closes_with_its_line_when_another_identity_or_chats_shows`);
+    /// of the identity in front, its Chats, which close Q's sheet only
+    /// where they take its conversation away (ui-slint's
+    /// `a_beside_sheet_closes_at_an_opening_only_when_its_conversation_goes`).
+    ///
+    /// Mutation (as run): `hold_opening_while_sharing` holding behind any
+    /// running Share -- fails on "the opening at once".
+    #[test]
+    fn a_notification_opened_while_a_beside_line_shows_goes_at_once() {
+        for (notice, carried) in [(second(), "front second"), (first(), "show front chats")] {
+            let (p, q) = p_q();
+            let log = Log::default();
+            let mut side = replacing_side(&log);
+            assert!(side.share_running_told(&first(), &Command::ShareCard(p)));
+            assert_eq!(side.command_for(Intent::ShareCard(q)), None);
+            assert!(open(
+                &mut side,
+                NotificationOpened::Identity(key_of(&notice)),
+                5
+            ));
+            assert!(
+                log.borrow().iter().any(|l| l == carried),
+                "the opening at once: {:?}",
+                log.borrow()
+            );
+        }
+    }
+
+    /// Item 31 (m)'s run with the line of an ended Share and no switch
+    /// waiting (both platforms), the model side's part: contact-cards
+    /// design 5.3 at 32b71d390, "A line holds no change by itself". A
+    /// Share that sent nothing shows its line; a replacement that finishes
+    /// after that, no switch having waited behind the Share, is carried
+    /// out at once, with `KeyReplaced` -- the switch closes the sheet with
+    /// its line, as any switch does.
+    ///
+    /// Mutations (as run): `IdentityTold::Replaced` setting `behind_share`
+    /// whatever the share state -- fails on "at once"; `replaced_now`
+    /// waiting while a sheet holds anything (`share_sheet_holds()` added
+    /// to its first wait) -- fails on "at once".
+    #[test]
+    fn a_replacement_after_a_shares_line_with_no_switch_waiting_is_carried_out_at_once() {
+        let (p, _) = p_q();
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        let share = side
+            .command_for(Intent::ShareCard(p.clone()))
+            .expect("issued");
+        side.apply(Update::Failed {
+            command: share,
+            why: Failure::CardNotSent,
+        });
+        assert!(
+            side.model().share_not_sent_line(&p).is_some(),
+            "control: the line"
+        );
+        replaced(&mut side);
+        act(&mut side, Vec::new());
+        assert!(key_replaced(&side), "at once");
+    }
+
     /// Identity-key §5.3 through the model side: step 5 stopped after the
     /// old identity's rows were deleted leaves it held, partly removed,
     /// and no replace state is told for it after the run's Running (ruling
@@ -6037,6 +7740,7 @@ mod tests {
         ];
         list[1].state = interweave_human_ui_model::IdentityState::PartlyRemoved;
         list[2].card_name = Some("Cy".to_owned());
+        list[2].card_saved = true;
         side.held_changed(&list).expect("three held");
         let items = |side: &ModelSide<Person, Nothing>, of: &EndpointId, e: &EndpointId| {
             model_of_key(side, of)

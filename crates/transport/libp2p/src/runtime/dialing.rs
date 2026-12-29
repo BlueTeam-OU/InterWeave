@@ -34,21 +34,170 @@ use super::messages::{
 };
 use super::to_transport_identity;
 
+/// What [`attempt_dial`] came to when it refused nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub(super) enum Dialled {
+    /// Admitted and handed to the Swarm: its ticket waits in the
+    /// in-flight table for the outcome that settles it.
+    Started,
+    /// A circuit dial joined to the circuit that stands or is under way
+    /// ([`joins_a_circuit`]): admitted, then nothing dialled and the
+    /// ticket dropped unsettled -- the open relayed connection, or the
+    /// dial in flight's outcome, is this one's answer.
+    Joined,
+}
+
+/// Where a dial's address came from, which decides what a circuit dial
+/// joins ([`joins_a_circuit`]). Not an origin: the gate pairs a circuit
+/// address with `RelayCircuit` alone, whoever asked, and this leaves that
+/// pairing as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Route {
+    /// From the address book: the reconnect scheduler, `DialPeer` and the
+    /// discovery round, a held send, the head-start race, an adapter's
+    /// configured targets. Nobody chose the relay, so a circuit dial
+    /// joins any circuit dial in flight to the peer.
+    Book,
+    /// From the address book, for the reconnect SCHEDULER: a [`Self::Book`]
+    /// route whose ticket carries the scheduler's retry claim whatever its
+    /// origin (`DialTicket::carry_scheduler_claim`), since a circuit route
+    /// is admitted under `RelayCircuit`, not the scheduler's own origin.
+    Retry,
+    /// Named by the caller: the `Dial` command. A circuit through another
+    /// relay than every one in flight is the caller's own route and is
+    /// dialled; through the same relay it joins.
+    Named,
+}
+
+/// The relay a circuit address goes through: the `/p2p` component just
+/// before its `/p2p-circuit`. `None` for an address that does not parse,
+/// carries no circuit, or names no relay there.
+pub(super) fn circuit_relay(address: &str) -> Option<TransportIdentity> {
+    let address: Multiaddr = address.parse().ok()?;
+    let parts: Vec<Protocol<'_>> = address.iter().collect();
+    let at = parts
+        .iter()
+        .position(|p| matches!(p, Protocol::P2pCircuit))?;
+    let Some(Protocol::P2p(relay)) = at.checked_sub(1).and_then(|i| parts.get(i)) else {
+        return None;
+    };
+    to_transport_identity(relay).ok()
+}
+
+/// Whether a relayed connection to `peer` is open, in either direction.
+pub(super) fn relayed_path_open(
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
+    peer: &TransportIdentity,
+) -> bool {
+    open.values()
+        .any(|c| c.peer == *peer && c.path == PeerPath::Relayed)
+}
+
+/// Whether an admitted dial to `peer` at `address` joins a circuit rather
+/// than being made (`CONNECTIVITY.md` §12, "One circuit dial to a peer in
+/// flight"): a circuit dial ([`joins`]) and
+///
+/// - for a [`Route::Book`] dial, a relayed connection to the peer OPEN
+///   ([`relayed_path_open`]): the path its circuit leg exists to get, so it
+///   dials none beside it (ruled 2026-12-18); or a circuit dial in flight
+///   to the peer, through whichever relay -- per PEER;
+/// - for a [`Route::Named`] dial, a circuit dial in flight through the
+///   relay it names, or with either relay unreadable, since "another
+///   relay" is then not known -- per RELAY; beside an open relayed
+///   connection it is dialled, a second path being `Dial`'s alone.
+///
+/// Pinned by `one_circuit_per_peer.rs`'s
+/// `a_dial_through_another_relay_is_dialled_while_a_circuit_dial_is_in_flight`,
+/// `the_scheduler_dials_no_circuit_while_another_origins_circuit_is_in_flight`,
+/// `a_dial_peer_beside_an_open_relayed_connection_with_no_direct_route_dials_nothing`
+/// and `a_retry_due_beside_an_open_relayed_connection_dials_no_circuit`.
+pub(super) fn joins_a_circuit(
+    origin: DialOrigin,
+    route: Route,
+    address: &str,
+    peer: &TransportIdentity,
+    in_flight: &InFlightTickets,
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
+) -> bool {
+    if !joins(origin) {
+        return false;
+    }
+    if route != Route::Named && relayed_path_open(open, peer) {
+        return true;
+    }
+    let dials = in_flight.circuit_dials_to(peer);
+    if dials.is_empty() {
+        return false;
+    }
+    match route {
+        Route::Book | Route::Retry => true,
+        Route::Named => {
+            let own = circuit_relay(address);
+            own.is_none()
+                || dials.iter().any(|a| {
+                    let theirs = circuit_relay(a);
+                    theirs.is_none() || theirs == own
+                })
+        }
+    }
+}
+
+/// Whether a dial under `origin` may join a circuit dial in flight to its
+/// peer ([`attempt_dial`]): a circuit dial, which the gate pairs with
+/// `RelayCircuit` and no other origin. So a dial under any other origin
+/// is never answered [`Dialled::Joined`]; `only_a_circuit_dial_joins`
+/// holds it for every origin.
+pub(super) const fn joins(origin: DialOrigin) -> bool {
+    matches!(origin, DialOrigin::RelayCircuit)
+}
+
 /// Admit one dial, bind it to its ticket, and hand it to the Swarm.
 ///
 /// The single place a dial happens, whoever asked: the command path,
 /// the address-book path, and the retry scheduler all arrive here. A
 /// second copy of this sequence is how one of them would end up
 /// skipping the ticket, the binding, or the settlement.
+///
+/// ONE CIRCUIT DIAL TO A PEER IN FLIGHT AT A TIME, and here for the same
+/// reason: every origin that dials a circuit -- the reconnect scheduler,
+/// `Dial`, `DialPeer` and the discovery round, a held send, the
+/// head-start race -- dials on its own cadence, and each one's guard saw
+/// only its own kind. A circuit dial to a peer another circuit dial is
+/// already in flight to JOINS it ([`joins_a_circuit`]: per peer for a
+/// [`Route::Book`] dial, per relay for the `Dial` command's
+/// [`Route::Named`] one): nothing is dialled, and the answer is
+/// [`Dialled::Joined`] (`transport/libp2p/CONNECTIVITY.md` §12, "One
+/// circuit dial to a peer in flight"). ONLY AN ADMITTED DIAL JOINS: the join is asked after the
+/// gate, so a dial it refuses -- a held route, a quarantine, a backoff, a
+/// trust change, the drain -- is answered with that refusal as any dial
+/// is, and the head-start race still reports one (#938 review F1). The
+/// admitted ticket is then dropped unsettled, which returns every
+/// reservation it took and records nothing (`DialTicket`'s `Drop`), so the
+/// gate's decision is the join's and no copy of its rules stands here.
+/// Pinned by `one_circuit_per_peer.rs`'s
+/// `a_circuit_dial_the_gate_refuses_is_refused_not_joined`. Found by the
+/// desktop case
+/// `hole_punch_nats.rs`, whose relay accepted two circuits from one daemon
+/// to one peer: a command's circuit dial and the scheduler's retry, made
+/// due by the relay's first connection, in one turn of the loop. BESIDE
+/// AN OPEN RELAYED CONNECTION a book-route circuit dial joins it too, and
+/// the `Dial` command's is made: a second path through another relay is
+/// `CONNECTIVITY.md` §25 item 2's and `Dial`'s alone, pinned by
+/// `relay_failover.rs`. Pinned by
+/// `tests/connectivity/tests/one_circuit_per_peer.rs`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn attempt_dial(
     swarm: &mut GatedSwarm,
     manager: &mut ConnectionManager,
     in_flight: &InFlightTickets,
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
     peer: &TransportIdentity,
     address: &str,
     origin: DialOrigin,
+    route: Route,
     now_ms: u64,
-) -> Result<(), DialRefusal> {
+) -> Result<Dialled, DialRefusal> {
     let request = DialRequest {
         peer: Some(peer.clone()),
         // CANONICAL BEFORE ADMISSION, so one physical route cannot hold
@@ -70,10 +219,29 @@ pub(super) fn attempt_dial(
     // The gate classifies from the trust sources it publishes, and
     // there is no longer an argument through which a call site could
     // say otherwise.
-    let ticket = manager
+    let mut ticket = manager
         .handle()
         .admit(&request, now_ms)
         .map_err(DialRefusal::Policy)?;
+    if route == Route::Retry {
+        ticket.carry_scheduler_claim();
+    }
+    if joins_a_circuit(origin, route, address, peer, in_flight, open) {
+        drop(ticket);
+        // A NAMED ROUTE THAT JOINS IS BOOKED NOW. It is never dialled,
+        // so no settlement books it (`record_failure` and
+        // `record_relay_hop_unreached` learn the route they settle): the
+        // route the caller named would be lost, and if the dial in flight
+        // fails the retry walks a book without it (#938 review of
+        // 68031f96, F1). Through [`learn_route`], the canonicalizing door
+        // to the book's bounded, authorization-checked learn, as the
+        // `AddAddress` command uses. Pinned by `one_circuit_per_peer.rs`'s
+        // `a_joined_dial_books_the_route_it_named`.
+        if route == Route::Named {
+            let _ = learn_route(manager, peer, address, now_ms);
+        }
+        return Ok(Dialled::Joined);
+    }
 
     // DERIVED FROM THE ADMISSION, not paired with it. The destination
     // is read back out of the ticket rather than rebuilt from the
@@ -96,7 +264,7 @@ pub(super) fn attempt_dial(
             // began, and the ceiling would bound nothing but the rate
             // of the loop.
             in_flight.deposit(id, ticket);
-            Ok(())
+            Ok(Dialled::Started)
         }
         Err(boxed) => {
             let (e, ticket) = *boxed;
@@ -659,15 +827,7 @@ pub(super) fn unreached_relay(
     if ticket.origin() != DialOrigin::RelayCircuit || !matches!(error, DialError::Transport(_)) {
         return None;
     }
-    let address: Multiaddr = ticket.address().parse().ok()?;
-    let parts: Vec<Protocol<'_>> = address.iter().collect();
-    let at = parts
-        .iter()
-        .position(|p| matches!(p, Protocol::P2pCircuit))?;
-    let Some(Protocol::P2p(relay)) = at.checked_sub(1).and_then(|i| parts.get(i)) else {
-        return None;
-    };
-    let relay = to_transport_identity(relay).ok()?;
+    let relay = circuit_relay(ticket.address())?;
     let direct = || {
         open.values()
             .filter(|c| c.peer == relay && c.path == PeerPath::Direct)
@@ -1696,6 +1856,48 @@ pub(super) fn book_origin(address: &str, otherwise: DialOrigin) -> DialOrigin {
         .map_or(otherwise, |a| origin_for(&a, otherwise))
 }
 
+/// The origin the reconnect scheduler dials a book `address` under:
+/// `RelayCircuit` for a circuit route, its own otherwise. One function for
+/// the scheduler's walk and for its question whether a retry would only
+/// join ([`retry_would_only_join`]), so the two cannot read a route
+/// differently.
+pub(super) fn retry_origin(address: &str) -> DialOrigin {
+    book_origin(address, DialOrigin::ConnectionManager)
+}
+
+/// Whether the reconnect scheduler's retry for `peer` would only join:
+/// it holds at least one dial candidate, and EVERY candidate the walk
+/// would try, read as the walk reads them
+/// (`ConnectionManager::dial_candidates`, [`retry_origin`]), joins by the
+/// one rule a dial joins by ([`joins_a_circuit`] under [`Route::Retry`]) --
+/// a circuit with a circuit dial in flight to the peer or a relayed
+/// connection to it open. Such a retry, taken, dials nothing and is
+/// released at the front of every later take of the tick (review of
+/// 66a15a51, F1). A peer with NO candidate is not such a peer: the walk
+/// clears its claim, which passing it over would leave due forever.
+/// A direct candidate never joins, so a peer holding one is taken and its
+/// walk dials it (#938 review F2).
+pub(super) fn retry_would_only_join(
+    manager: &ConnectionManager,
+    peer: &TransportIdentity,
+    in_flight: &InFlightTickets,
+    open: &HashMap<libp2p::swarm::ConnectionId, OpenConnection>,
+    now_ms: u64,
+) -> bool {
+    let candidates = manager.dial_candidates(peer, now_ms);
+    !candidates.is_empty()
+        && candidates.iter().all(|address| {
+            joins_a_circuit(
+                retry_origin(address),
+                Route::Retry,
+                address,
+                peer,
+                in_flight,
+                open,
+            )
+        })
+}
+
 /// The origin a connection's retention is asked under: `RelayCircuit`
 /// for one that runs over a circuit, whatever dialled it or answered
 /// it -- the far end of a circuit is an application destination and
@@ -2254,6 +2456,25 @@ impl ActiveListeners {
 
 #[cfg(test)]
 mod tests {
+    /// ONLY A CIRCUIT DIAL JOINS (`joins`), every origin asked: what lets
+    /// the AutoNAT driver read `Dialled::Joined` as unreachable for its
+    /// probes, and the scheduler and commands read it as a circuit's.
+    #[test]
+    fn only_a_circuit_dial_joins() {
+        use interweave_transport_runtime::DialOrigin as O;
+        for origin in [
+            O::Manual,
+            O::ConnectionManager,
+            O::DiscoveryReconnect,
+            O::KademliaQuery,
+            O::RelayReservation,
+            O::AutonatProbe,
+            O::DcutrHolePunch,
+        ] {
+            assert!(!super::joins(origin), "{origin:?} joins nothing");
+        }
+        assert!(super::joins(O::RelayCircuit));
+    }
 
     /// Bind order survives every write the runtime makes: a listener's
     /// later address goes after its first, a later listener after an
@@ -2547,6 +2768,69 @@ mod tests {
             local_ip: None,
             dialer: false,
         }
+    }
+
+    /// A RETRY WOULD ONLY JOIN exactly when it holds a candidate and every
+    /// one joins (`retry_would_only_join`), read from the open set the
+    /// task holds: beside an open relayed connection a peer with only a
+    /// circuit route would only join, one with a direct route too would
+    /// dial it, and one with NO candidate is not passed over -- the walk
+    /// clears its claim, which passing it over would leave due forever
+    /// (review of 66a15a51). The control: with no relayed connection open
+    /// and no circuit dial in flight, a circuit joins nothing.
+    #[test]
+    fn a_retry_would_only_join_when_it_holds_routes_that_all_join() {
+        let far = ident(FAR);
+        let circuit = format!("/ip4/10.0.0.1/tcp/4001/p2p/{RELAY}/p2p-circuit");
+        let in_flight = crate::outbound_gate::InFlightTickets::default();
+        let mut m = joining_manager();
+        let mut open = HashMap::new();
+        let mut relayed = open_to(&far, &mut m);
+        relayed.path = PeerPath::Relayed;
+
+        assert!(
+            !super::retry_would_only_join(&m, &far, &in_flight, &open, 0),
+            "no candidate: not passed over"
+        );
+        open.insert(ConnectionId::new_unchecked(1), relayed);
+        assert!(
+            !super::retry_would_only_join(&m, &far, &in_flight, &open, 0),
+            "no candidate beside an open relayed connection: not passed over"
+        );
+        assert!(m.learn_address(&far, &circuit, 0));
+        assert!(
+            super::retry_would_only_join(&m, &far, &in_flight, &open, 0),
+            "a circuit alone beside the relayed connection would only join"
+        );
+        assert!(m.learn_address(&far, "/ip4/10.0.0.2/tcp/4001", 0));
+        assert!(
+            !super::retry_would_only_join(&m, &far, &in_flight, &open, 0),
+            "a direct route would be dialled"
+        );
+        let closed = HashMap::new();
+        assert!(
+            !super::retry_would_only_join(
+                &manager_with(&far, &circuit),
+                &far,
+                &in_flight,
+                &closed,
+                0
+            ),
+            "the control: nothing open, nothing in flight, a circuit joins nothing"
+        );
+    }
+
+    /// A manager with room for a connection, trusting `FAR` and the relay.
+    fn joining_manager() -> ConnectionManager {
+        let mut m = ConnectionManager::new(ConnectionPolicy::new(8, 8), 8);
+        m.set_trust(trust(&[FAR], &[RELAY]), &[]);
+        m
+    }
+
+    fn manager_with(peer: &TransportIdentity, address: &str) -> ConnectionManager {
+        let mut m = joining_manager();
+        assert!(m.learn_address(peer, address, 0));
+        m
     }
 
     /// A hole punch's connection is `ConnectedPoint::Dialer` at both
@@ -3664,7 +3948,7 @@ mod tests {
         // and `a_later_candidate_starting_takes_the_claim_back` -- both
         // in `crates/transport/runtime/src/connection_manager.rs`,
         // which is a different crate from this one -- because both read
-        // the retry back through `take_due_retries(30_000, 8)`, and a
+        // the retry back through `take_due_retries(30_000, 8, |_| false)`, and a
         // later due time makes the peer not due.
         //
         // A move EARLIER, or a change to `attempts`, dies in no CALLER

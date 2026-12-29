@@ -2,7 +2,7 @@
  "crates": [
   {
    "name": "accesskit",
-   "version": "0.24.1",
+   "version": "0.25.2",
    "license": "MIT OR Apache-2.0",
    "case": "header+text",
    "file": "src/lib.rs",
@@ -17,7 +17,7 @@
   },
   {
    "name": "accesskit_atspi_common",
-   "version": "0.19.1",
+   "version": "0.21.2",
    "license": "MIT OR Apache-2.0",
    "case": "header+text",
    "file": "src/lib.rs",
@@ -35,7 +35,7 @@
   },
   {
    "name": "accesskit_consumer",
-   "version": "0.38.0",
+   "version": "0.39.3",
    "license": "MIT OR Apache-2.0",
    "case": "header+text",
    "file": "src/lib.rs",
@@ -53,7 +53,7 @@
   },
   {
    "name": "accesskit_unix",
-   "version": "0.22.1",
+   "version": "0.24.2",
    "license": "MIT OR Apache-2.0",
    "case": "header+text",
    "file": "src/lib.rs",
@@ -70,7 +70,7 @@
   },
   {
    "name": "accesskit_winit",
-   "version": "0.33.2",
+   "version": "0.34.3",
    "license": "Apache-2.0",
    "case": "header+text",
    "file": "src/lib.rs",
@@ -434,19 +434,19 @@
   },
   {
    "name": "skia-bindings",
-   "version": "0.153.3",
+   "version": "0.157.0",
    "license": "MIT",
    "case": "standard"
   },
   {
    "name": "skia-safe",
-   "version": "0.153.3",
+   "version": "0.157.0",
    "license": "MIT",
    "case": "standard"
   },
   {
    "name": "taffy",
-   "version": "0.10.1",
+   "version": "0.15.1",
    "license": "MIT",
    "case": "standard"
   },

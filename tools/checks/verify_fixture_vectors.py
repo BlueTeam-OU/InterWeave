@@ -108,6 +108,28 @@ TEST_ONLY_ENDPOINT_KEY_DOMAIN = b"interweave/test-only/endpoint-key/v1\x00"
 DIRECT_ENDPOINT_FIELD_BYTES = 52
 
 
+# The preimage of each `derive-seed-sha256-of-…` vector's seed in
+# fixtures/endpoints/endpoint-id-derivation-v2.json, which the vector's name
+# only paraphrases.
+ENDPOINT_ID_SEED_PREIMAGES = {
+    "derive-seed-sha256-of-interweave-endpoint-id-vector-1": b"interweave endpoint-id vector 1",
+}
+
+
+def _ed25519_public_key(seed: bytes) -> bytes:
+    """The Ed25519 public key of a 32-byte seed."""
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    except ImportError as e:  # pragma: no cover - environment problem, not drift
+        raise RuntimeError(f"python3 cryptography is required to verify this vector: {e}") from e
+    if len(seed) != 32:
+        raise ValueError(f"seed is {len(seed)} bytes; an Ed25519 seed is exactly 32")
+    return Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+
+
 def _test_only_endpoint_id(name: str) -> str:
     try:
         from cryptography.hazmat.primitives import serialization
@@ -273,9 +295,9 @@ def endpoint_directory_v1_frame(vector: dict) -> str:
         out += bytes([len(endpoints)])
         for n, endpoint in enumerate(endpoints):
             field = f"endpoints[{n}]"
+            # 52 bytes, a 2.0.0 entry's length, is the direct field's
+            # rule, refused inside `_direct_endpoint`.
             b = _direct_endpoint({field: endpoint, f"{field}_test_key": keys[n]}, field)
-            if len(b) != 52:
-                raise ValueError(f"{field} is {len(b)} bytes; a 2.0.0 entry is exactly 52")
             out += bytes([len(b)]) + b
     else:
         raise ValueError(f"unknown frame kind {kind!r}")
@@ -505,12 +527,29 @@ def endpoint_id_derivation_v2(vector: dict) -> dict:
     which is what one canonical form means. Both fields are returned, the
     one a vector does not carry as None, so the stored absence is compared
     too.
+
+    A vector that states the TEST-ONLY seed its key came from (`seed_hex`)
+    has that seed's key recomputed and compared, as `ed25519-bip39-entropy-v1`
+    does, so neither half of the pair can drift alone; a vector whose name
+    says its seed is a hash (`derive-seed-sha256-of-…`) has the seed
+    recomputed from the preimage `ENDPOINT_ID_SEED_PREIMAGES` states.
     """
     out: dict = {"expected_endpoint_id": None, "valid": None}
     if "public_key_hex" in vector:
         key = bytes.fromhex(vector["public_key_hex"])
         if len(key) != 32:
             raise ValueError(f"public key is {len(key)} bytes; Ed25519 is exactly 32")
+        if "seed_hex" in vector:
+            seed = bytes.fromhex(vector["seed_hex"])
+            name = vector.get("name", "")
+            if name.startswith("derive-seed-sha256-of-"):
+                preimage = ENDPOINT_ID_SEED_PREIMAGES.get(name)
+                if preimage is None:
+                    raise ValueError(f"{name} names a hashed seed whose preimage the verifier does not state")
+                if hashlib.sha256(preimage).digest() != seed:
+                    raise ValueError(f"seed is not SHA-256 of {preimage!r}")
+            if _ed25519_public_key(seed) != key:
+                raise ValueError("public key is not the stated TEST-ONLY seed's")
         out["expected_endpoint_id"] = _base58btc(ENDPOINT_ID_DERIVED_PREFIX + key)
     if "text" in vector:
         text = vector["text"]

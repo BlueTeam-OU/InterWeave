@@ -87,11 +87,14 @@ pub struct CompositionOptions {
     /// lasts until the runtime stops.
     pub bootstrap_overlay_file: Option<PathBuf>,
     /// The profile's paths, where `admin.endpoints.add` reads the header
-    /// of the key file it names (`<state_dir>/endpoint-keys/`). Every
-    /// production binding supplies them; without them -- a test
-    /// construction -- no key file is read, so an add that passes the
-    /// checks before the key's is refused `key_missing`, in the same order
-    /// (`without_a_state_directory_the_order_is_the_same`).
+    /// of the key file it names (`<state_dir>/endpoint-keys/`), and where
+    /// the start reads the overlay's added entries' headers for the
+    /// key-missing line (`endpoint_key_missing.rs`). Every production
+    /// binding supplies them; without them -- a test construction -- no
+    /// key file is read, so an add that passes the checks before the
+    /// key's is refused `key_missing`, in the same order
+    /// (`without_a_state_directory_the_order_is_the_same`), and an added
+    /// entry starts `NotRead`.
     pub profile_paths: Option<ProfilePaths>,
     /// Where the overlay files' directory walk stops (ADR-0028 A
     /// 2026-10-08): the profile paths' boundary -- `/` on the desktop,
@@ -351,6 +354,11 @@ pub(crate) enum Request {
     /// tick runs after it. Test builds only.
     #[cfg(feature = "test-hooks")]
     DiscoveryRound(oneshot::Sender<()>),
+    /// Whether the event-driven connectivity announce is skipped, as if
+    /// the substrate had dropped every event that runs it. Test builds
+    /// only.
+    #[cfg(feature = "test-hooks")]
+    WithholdConnectivityAnnouncements(bool, oneshot::Sender<()>),
     /// End the driver as if its substrate had gone: how a test reaches
     /// a runtime that ends on its own. Test builds only.
     #[cfg(feature = "test-hooks")]
@@ -556,10 +564,10 @@ impl ComposedRuntime {
         // overlay, never as a `config.yaml` the operator cannot find fault
         // with. The Android rule that some identity is enabled is the
         // start's (`require_android_identity`), which the embedded host
-        // asks on the composed set before it composes.
+        // asks of `config.yaml`'s set and the overlay before it composes.
         let authored = profile.clone();
         let mut profile = profile.clone();
-        profile.endpoints = endpoint_overlay.apply(&endpoints_configured);
+        profile.endpoints = warn_key_missing(endpoint_overlay.apply(&endpoints_configured));
         let conflicts = profile.validate();
         if !conflicts.is_empty() && authored.validate().is_empty() {
             return Err(CompositionError::EndpointOverlayConflicts(conflicts));
@@ -608,22 +616,7 @@ impl ComposedRuntime {
             .with_added(endpoint_overlay.added().map(|e| &e.id));
         // Discovery offers the admission set: who may connect (ADR-0067 d.6).
         let admitted = composition.peer_trust.allowed_peers().cloned().collect();
-        // The operator inputs besides the bootstrap entries: a removed
-        // bootstrap address keeps its place in the operator set while one
-        // of these names the same route (ADR-0052 rule 9).
-        let operator_inputs: Vec<String> = composition
-            .substrate
-            .relay_client
-            .iter()
-            .flat_map(|c| c.static_relays.iter().map(|r| r.address.clone()))
-            .chain(
-                composition
-                    .substrate
-                    .autonat_client
-                    .iter()
-                    .flat_map(|c| c.static_servers.iter().map(|s| s.address.clone())),
-            )
-            .collect();
+        let operator_inputs = operator_inputs(&composition.substrate);
         // A WALL-CLOCK ANCHOR ADVANCED BY THE MONOTONIC CLOCK. The peer
         // cache persists these timestamps and compares them against its
         // TTL after a restart, so the origin must survive the process:
@@ -728,6 +721,8 @@ impl ComposedRuntime {
             paths: BTreeMap::new(),
             last_summary: None,
             clock: Box::new(clock),
+            // Refreshed from the sources below before the driver runs.
+            admitted: trust.clone(),
             trust,
             infrastructure,
             configured: configured_peers,
@@ -752,10 +747,13 @@ impl ComposedRuntime {
             endpoint_publish_hold: None,
             #[cfg(feature = "test-hooks")]
             kept_forgets: 0,
+            #[cfg(feature = "test-hooks")]
+            withhold_announcements: false,
             outcomes: LastOutcomes::default(),
             refusals: ReconnectRefusals::default(),
             writes: LastWrites::new(order),
         };
+        driver.refresh_admitted();
         // THE FIRST ROUND RUNS HERE, BEFORE START RETURNS, not in the
         // driver: a session's send reads the substrate's book directly
         // (`swarm.commander()` above), not through the driver, so a
@@ -1010,6 +1008,26 @@ impl ComposedRuntime {
         self.ask(Request::DiscoveryRound).await
     }
 
+    /// Skip the driver's event-driven connectivity announce from now on
+    /// -- the summary it emits, Kademlia's evidence it feeds and the state
+    /// publish it ends with, on every event that runs it (a connectivity
+    /// edge, a connect, a disconnect, a path change) -- or stop skipping
+    /// it: how a test reaches a driver that no event told of a summary
+    /// change, as when the substrate dropped an informational edge under
+    /// a full outbox. The discovery round's state publish still runs.
+    /// TEST BUILDS ONLY.
+    ///
+    /// # Errors
+    /// `BackendUnavailable` once the runtime has stopped.
+    #[cfg(feature = "test-hooks")]
+    pub async fn withhold_connectivity_announcements(
+        &self,
+        withhold: bool,
+    ) -> Result<(), TransportError> {
+        self.ask(|reply| Request::WithholdConnectivityAnnouncements(withhold, reply))
+            .await
+    }
+
     /// Make the next `count` trust or endpoint publishes fail as if the
     /// substrate were gone, after their overlay was written: how a test reaches the
     /// restore after a failed publish. TEST BUILDS ONLY.
@@ -1118,7 +1136,8 @@ struct Driver {
     /// the operator form of `admin.trust.set` is made to (ADR-0032). Who
     /// may connect is the admission set, this list united with every
     /// endpoint's own sets (ADR-0067 decision 6): read it through
-    /// [`Driver::admitted`], never from this field.
+    /// [`Driver::admitted`], never from this field, and replace it only
+    /// through [`Driver::put_trust`], which refreshes that cache.
     trust: PeerTrustPolicy,
     /// The infrastructure set the profile configured, republished
     /// unchanged with every trust change: `admin.trust` does not reach it.
@@ -1136,8 +1155,21 @@ struct Driver {
     /// profile is what a moved overlay is composed over and validated.
     authored: ProfileConfig,
     /// The endpoint overlay as last written, normalised: the substrate's
-    /// endpoints are `authored`'s with it composed over them.
+    /// endpoints are `authored`'s with it composed over them. Replaced
+    /// only through [`Driver::put_endpoint_overlay`], which refreshes
+    /// [`Driver::admitted`].
     endpoint_overlay: EndpointOverlay,
+    /// The admission set as a policy, the ONE reader of who the gate has
+    /// state for (`CONNECTIVITY.md` section 19): the peer rows, the
+    /// recorded outcomes, the refusals' de-duplication and the class a
+    /// connectivity line names a peer by all read it. CACHED, since it is
+    /// read on every swarm event and every refused reconnect target and
+    /// derived from `trust`, `endpoint_overlay` and `authored`; set at
+    /// the start and by [`Driver::refresh_admitted`] wherever `trust` or
+    /// `endpoint_overlay` is replaced (`authored` never is), so it is
+    /// never older than its sources
+    /// (`tests/endpoint_set.rs`, `every_trust_write_is_in_the_next_peer_list`).
+    admitted: PeerTrustPolicy,
     /// Where the endpoint overlay is kept; `None` in a test construction.
     endpoint_overlay_file: Option<PathBuf>,
     /// The profile's paths, where an add reads its key file's header;
@@ -1159,6 +1191,10 @@ struct Driver {
     /// How many of the next book removals answer "kept" (test builds).
     #[cfg(feature = "test-hooks")]
     kept_forgets: usize,
+    /// Whether the event-driven connectivity announce is skipped (test
+    /// builds).
+    #[cfg(feature = "test-hooks")]
+    withhold_announcements: bool,
     /// The bootstrap-peers overlay as it is in force (ADR-0062).
     bootstrap: BootstrapOverlay,
     bootstrap_file: Option<PathBuf>,
@@ -1191,6 +1227,13 @@ impl Driver {
     /// the profile configures offered to the book, then the round a tick
     /// runs (`a_configured_peer_is_not_unknown_before_the_first_tick`).
     async fn first_round(&mut self) {
+        // The summary the substrate starts with reaches Kademlia before
+        // any edge does, so its evidence is the substrate's word from the
+        // first round and not only the provider's default. Nothing is
+        // announced: an edge is a change, and none has happened.
+        if let Ok(status) = self.swarm.status(None).await {
+            self.discovery.set_connectivity(&status.connectivity);
+        }
         let now = (self.clock)();
         self.discovery.pump_configured_whole(now);
         self.discovery_round().await;
@@ -1296,13 +1339,10 @@ impl Driver {
         let observed_at = wall_ms();
         match event {
             SwarmEvent::Connected { peer, path } => {
-                crate::gate::connected(
-                    Who::of(&peer, &self.admitted(), &self.infrastructure),
-                    path,
-                );
+                crate::gate::connected(Who::of(&peer, &self.admitted, &self.infrastructure), path);
                 self.refusals.forget(&peer);
                 self.outcomes
-                    .record(&self.admitted(), &peer, LastOutcome::Connected);
+                    .record(&self.admitted, &peer, LastOutcome::Connected);
                 self.paths.insert(peer.clone(), path);
                 self.notices.connected(&peer, path, observed_at);
                 self.emit(TransportEvent::PeerConnected {
@@ -1324,7 +1364,7 @@ impl Driver {
             } => self.post_path_change(peer, previous, current, reason).await,
             SwarmEvent::Disconnected { peer, reason } => {
                 crate::gate::disconnected(
-                    Who::of(&peer, &self.admitted(), &self.infrastructure),
+                    Who::of(&peer, &self.admitted, &self.infrastructure),
                     reason,
                 );
                 self.paths.remove(&peer);
@@ -1348,11 +1388,11 @@ impl Driver {
                 ..
             } => {
                 crate::gate::dial_failed(
-                    Who::of(&peer, &self.admitted(), &self.infrastructure),
+                    Who::of(&peer, &self.admitted, &self.infrastructure),
                     class,
                 );
                 self.outcomes
-                    .record(&self.admitted(), &peer, LastOutcome::of_class(class));
+                    .record(&self.admitted, &peer, LastOutcome::of_class(class));
             }
             SwarmEvent::DialFailed {
                 peer: None, class, ..
@@ -1364,7 +1404,7 @@ impl Driver {
                 delay_ms,
                 peer_backoff,
             } => crate::gate::retry_scheduled(
-                Who::of(&peer, &self.admitted(), &self.infrastructure),
+                Who::of(&peer, &self.admitted, &self.infrastructure),
                 origin,
                 attempt,
                 delay_ms,
@@ -1372,11 +1412,11 @@ impl Driver {
             ),
             SwarmEvent::AddressQuarantined { peer, for_ms } => {
                 crate::gate::quarantined(
-                    Who::of(&peer, &self.admitted(), &self.infrastructure),
+                    Who::of(&peer, &self.admitted, &self.infrastructure),
                     for_ms,
                 );
                 self.outcomes
-                    .record(&self.admitted(), &peer, LastOutcome::IdentityMismatch);
+                    .record(&self.admitted, &peer, LastOutcome::IdentityMismatch);
             }
             SwarmEvent::ConnectivityChanged { .. }
             | SwarmEvent::RelayReservationChanged { .. }
@@ -1419,10 +1459,15 @@ impl Driver {
     /// notification, not a history (`CONNECTIVITY.md` §5), so a summary
     /// equal to the last one but for its timestamp is not announced.
     async fn announce_connectivity(&mut self) {
+        if self.announcements_withheld() {
+            return;
+        }
         let Ok(status) = self.swarm.status(None).await else {
             return;
         };
         let summary = status.connectivity;
+        // Kademlia's reachability evidence is fed by the `publish_state`
+        // this announce ends with, from its own status read, not here.
         let unchanged = self.last_summary.as_ref().is_some_and(|last| {
             ConnectivitySummary {
                 updated_at: summary.updated_at,
@@ -1460,6 +1505,24 @@ impl Driver {
     /// an admin port reads and the summary, normalized.
     async fn publish_state(&mut self) {
         let status = self.swarm.status(None).await.ok();
+        // KADEMLIA'S REACHABILITY EVIDENCE IS FED HERE, from this status
+        // read, and the provider takes each summary whole
+        // (`a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`).
+        // Its callers are the driver's loop as it opens, the end of every
+        // connectivity announce, and every round the tick runs (a round
+        // asked for through the test hook `ComposedRuntime::discovery_round`
+        // publishes nothing, and `first_round` feeds from its own read
+        // before its round); the tick's round is what moves the
+        // provider when the libp2p runtime dropped a relay event under its
+        // base-capacity rule (`buffer_informational`) and no announce ran
+        // (`a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`).
+        // The health read just below is the manager's, which learns the
+        // provider's change from a later round's drain, so the published
+        // aggregate trails the provider's own health rather than moving
+        // with it.
+        if let Some(status) = status.as_ref() {
+            self.discovery.set_connectivity(&status.connectivity);
+        }
         let health = self.health_report(status.is_some()).aggregate;
         self.notices
             .server_state(health, status.map(|status| status.connectivity));
@@ -1648,6 +1711,11 @@ impl Driver {
                 self.discovery_round().await;
                 let _ = reply.send(());
             }
+            #[cfg(feature = "test-hooks")]
+            Request::WithholdConnectivityAnnouncements(withhold, reply) => {
+                self.withhold_announcements = withhold;
+                let _ = reply.send(());
+            }
         }
     }
 
@@ -1698,6 +1766,25 @@ impl Driver {
         #[cfg(feature = "test-hooks")]
         if self.publish_faults > 0 {
             self.publish_faults -= 1;
+            return true;
+        }
+        false
+    }
+
+    /// Whether the event-driven announce is to be skipped (test builds
+    /// only): the driver then holds what it holds when the substrate
+    /// dropped every event that would have run it.
+    #[cfg_attr(
+        not(feature = "test-hooks"),
+        expect(
+            clippy::unused_self,
+            clippy::missing_const_for_fn,
+            reason = "the test-hooks build reads self.withhold_announcements"
+        )
+    )]
+    fn announcements_withheld(&self) -> bool {
+        #[cfg(feature = "test-hooks")]
+        if self.withhold_announcements {
             return true;
         }
         false
@@ -1810,11 +1897,13 @@ impl Driver {
             composed.endpoints = moved.apply(&self.authored.endpoints);
             // The Android rule that some identity is enabled is the
             // start's, not `validate`'s (`ENDPOINTS.md`, A 2026-11-21), so
-            // it is asked here too: a set leaving none enabled is refused.
+            // it is asked here too, of the same predicate: a set leaving
+            // no identity enabled -- only an authored route that is
+            // neither the named entry nor an added one -- is refused.
             if !composed.validate().is_empty()
                 || composed
                     .runtime
-                    .require_android_identity(&composed.endpoints)
+                    .require_android_identity(&self.authored.endpoints, moved)
                     .is_err()
             {
                 return (Err(TransportError::InvalidArgument), false);
@@ -1862,7 +1951,7 @@ impl Driver {
                     "admin.endpoints.{what}: the endpoint overlay is ahead of the runtime; \
                      the set takes effect at the next start"
                 );
-                self.endpoint_overlay = new.clone();
+                self.put_endpoint_overlay(new.clone());
                 return (Err(TransportError::Internal), false);
             }
         }
@@ -1871,7 +1960,7 @@ impl Driver {
             Err(e) => return (Err(e), unwritten),
         };
         if let Some(overlay) = overlay {
-            self.endpoint_overlay = overlay;
+            self.put_endpoint_overlay(overlay);
         }
         (Ok(answer), false)
     }
@@ -2245,14 +2334,24 @@ impl Driver {
             .map(|sources| sources.peers)
     }
 
-    /// The admission set as a policy, the ONE reader of who the gate has
-    /// state for (`CONNECTIVITY.md` section 19): the peer rows, the
-    /// recorded outcomes, the refusals' de-duplication and the class a
-    /// connectivity line names a peer by all ask it. The operator's list
-    /// alone past the set's bound, which every write refuses before it
-    /// publishes, so only a start can be there and it refuses first.
-    fn admitted(&self) -> PeerTrustPolicy {
-        self.admission().unwrap_or_else(|| self.trust.clone())
+    /// Recompute [`Self::admitted`] from its sources: the admission set,
+    /// or the operator's list alone past the set's bound, which every
+    /// write refuses before it publishes, so only a start can be there and
+    /// it refuses first.
+    fn refresh_admitted(&mut self) {
+        self.admitted = self.admission().unwrap_or_else(|| self.trust.clone());
+    }
+
+    /// Replace the endpoint overlay, and the admission set cached from it.
+    fn put_endpoint_overlay(&mut self, overlay: EndpointOverlay) {
+        self.endpoint_overlay = overlay;
+        self.refresh_admitted();
+    }
+
+    /// Replace the operator's list, and the admission set cached from it.
+    fn put_trust(&mut self, trust: PeerTrustPolicy) {
+        self.trust = trust;
+        self.refresh_admitted();
     }
 
     /// After a change from `before`: discovery offers the admission set,
@@ -2402,8 +2501,12 @@ impl Driver {
     /// `admin.trust.set {endpoint, peer, allowed}`: the peer into or out of
     /// BOTH members of the endpoint's own set, the first write creating it
     /// from what the endpoint admitted. Refused as the operator form is --
-    /// the local peer, the admission set's bound -- and past the sets' row
-    /// bound; superseded per (endpoint, peer); written before published.
+    /// an allow of the local peer, the admission set's bound -- and past
+    /// the sets' row bound; superseded per (endpoint, peer); written before
+    /// published. A REVOKE of the local peer is answered as any revoke, as
+    /// the operator form's is: a row for it that reached an own set (a
+    /// hand edit, an identity replaced) is removable through the API
+    /// (`a_revoke_of_the_local_peer_removes_its_row`).
     async fn set_endpoint_trust(
         &mut self,
         by: &Admission,
@@ -2412,7 +2515,7 @@ impl Driver {
         allowed: bool,
     ) -> Result<TrustChange, TransportError> {
         let entry = self.configured_endpoint(&endpoint)?;
-        if self.trust.local_peer() == Some(&peer) {
+        if allowed && self.trust.local_peer() == Some(&peer) {
             Self::audit_endpoint_set(&endpoint, &peer, allowed, "refused");
             return Err(TransportError::InvalidArgument);
         }
@@ -2691,7 +2794,7 @@ impl Driver {
         }
         if changed {
             let before = self.admission();
-            self.trust = next;
+            self.put_trust(next);
             // What a revoke takes away is decided by the admission set:
             // a peer an endpoint's own set still holds stays connected
             // and is forgotten by nothing (ADR-0067 decision 6).
@@ -2705,7 +2808,7 @@ impl Driver {
     /// unknown, never shown as an empty set or a row of unknowns, which
     /// would read as "no peer" or "nothing holds this peer".
     async fn peer_rows(&mut self) -> Option<Vec<PeerGateRow>> {
-        let peers: Vec<TransportIdentity> = self.admitted().allowed_peers().cloned().collect();
+        let peers: Vec<TransportIdentity> = self.admitted.allowed_peers().cloned().collect();
         let gates = self.swarm.peer_gates(peers).await.ok()?;
         let rows = gates
             .into_iter()
@@ -2771,8 +2874,8 @@ impl Driver {
             };
             if let Some(refusal) = refusal {
                 let class = interweave_transport_libp2p::DialFailureClass::of_refusal(&refusal);
-                if self.refusals.changed(&self.admitted(), &peer, class) {
-                    let who = Who::of(&peer, &self.admitted(), &self.infrastructure);
+                if self.refusals.changed(&self.admitted, &peer, class) {
+                    let who = Who::of(&peer, &self.admitted, &self.infrastructure);
                     // A HELD ROUTE IS NAMED WITH ITS END, read from the
                     // gate that holds it; asked only when the refusal
                     // changes, as the line itself is.
@@ -2795,12 +2898,29 @@ impl Driver {
                     }
                 }
                 if let Some(outcome) = LastOutcome::of_refusal(&refusal) {
-                    self.outcomes.record(&self.admitted(), &peer, outcome);
+                    self.outcomes.record(&self.admitted, &peer, outcome);
                 }
             }
         }
         self.discovery.flush(now);
     }
+}
+
+/// The operator inputs besides the bootstrap entries: a removed
+/// bootstrap address keeps its place in the operator set while one of
+/// these names the same route (ADR-0052 rule 9).
+fn operator_inputs(substrate: &interweave_transport_libp2p::SubstrateConfig) -> Vec<String> {
+    substrate
+        .relay_client
+        .iter()
+        .flat_map(|c| c.static_relays.iter().map(|r| r.address.clone()))
+        .chain(
+            substrate
+                .autonat_client
+                .iter()
+                .flat_map(|c| c.static_servers.iter().map(|s| s.address.clone())),
+        )
+        .collect()
 }
 
 /// The endpoint overlay over `configured`, normalised, what normalising
@@ -2814,13 +2934,50 @@ fn load_endpoint_overlay(
     let Some(path) = &options.endpoint_overlay_file else {
         return Ok(EndpointOverlay::default());
     };
-    let (overlay, changes) =
+    let (mut overlay, changes) =
         EndpointOverlay::load_within(path, configured, &options.trust_boundary)
             .map_err(CompositionError::EndpointOverlay)?;
     for change in &changes {
         tracing::warn!("the endpoint overlay was normalised at load: {change}");
     }
+    // The added entries' keys read as `ProfileConfig::load` reads the
+    // authored entries', so the key-missing line covers both (ADR-0067 A
+    // 2026-12-13). A header that derives another id, or names one its own
+    // key does not derive, loads key-missing, cause `mismatch`, and
+    // refuses nothing (`read_added_keys`).
+    if let Some(paths) = &options.profile_paths {
+        overlay.read_added_keys(paths);
+    }
     Ok(overlay)
+}
+
+/// The key-missing line, written where the start composes the endpoint
+/// set, `config.yaml`'s entries with the overlay's applied (`ENDPOINTS.md`
+/// §Configured endpoint set, ADR-0067 A 2026-12-13): one `warn` per
+/// composed entry in the key-missing state, `config.yaml`'s and the
+/// overlay's added alike,
+/// with its `EndpointId`, its alias and the cause's class. Nothing read
+/// from the file and no path: the cause is [`interweave_profile_config::KeyMissing::cause`]'s
+/// closed set. It refuses nothing; the entry keeps its lease and routes.
+/// An entry no load read (`NotRead`, a profile built in code) is not
+/// named: unknown is not missing. Returns `endpoints`, so the start
+/// composes and warns in one step.
+fn warn_key_missing(
+    endpoints: interweave_profile_config::EndpointsConfig,
+) -> interweave_profile_config::EndpointsConfig {
+    use interweave_profile_config::EndpointKeyState;
+    for entry in &endpoints.entries {
+        if let EndpointKeyState::Missing(why) = &entry.key_state {
+            tracing::warn!(
+                endpoint = %entry.id.as_str(),
+                alias = entry.alias.as_ref().map_or("(none)", |a| a.as_str()),
+                cause = why.cause(),
+                "an endpoint loaded in the key-missing state: it keeps its lease and routes, \
+                 and nothing signs for it"
+            );
+        }
+    }
+    endpoints
 }
 
 #[cfg(test)]

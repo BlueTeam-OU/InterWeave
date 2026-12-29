@@ -149,8 +149,13 @@ pub(crate) const fn classify_open(error: TransportError) -> OpenFailure {
 /// re-open on a timer, as a lease the runtime cannot be asked for is:
 /// the next acquisition asserts again. A daemon that ANSWERED, with
 /// anything but success, refuses the lease as `NotHidden`, whatever the
-/// error: a permission it withheld, a method it does not speak, a write
-/// it could not make. Only Try again leaves that, and it asserts again.
+/// error but one: a permission it withheld, a method it does not speak,
+/// a write it could not make. Only Try again leaves that, and it asserts
+/// again. The one is `EndpointUnknown`, the daemon holding no such
+/// endpoint: it is refused `NotAvailableToThisClient`, as `classify_open`
+/// refuses a lease so answered, because no endpoint is left to keep
+/// unlisted, so `NotHidden`'s words would be false and its Try again
+/// could not succeed.
 /// `Overloaded` is the one answer that is not a refusal: the daemon has
 /// no room now, as for the data connection's open (`classify_open`), so
 /// it is retried at the same pace with no Try again (architect-cto's
@@ -170,7 +175,6 @@ pub(crate) const fn classify_assertion(error: TransportError) -> OpenFailure {
         | TransportError::PayloadTooLarge
         | TransportError::ChannelNotJoined
         | TransportError::EndpointNotRegistered
-        | TransportError::EndpointUnknown
         | TransportError::EndpointInUse
         | TransportError::EndpointDisabled
         | TransportError::EndpointClientKindDenied
@@ -185,6 +189,7 @@ pub(crate) const fn classify_assertion(error: TransportError) -> OpenFailure {
         | TransportError::ProtocolViolation
         | TransportError::VersionIncompatible
         | TransportError::Internal => Refused(SessionProblem::NotHidden),
+        TransportError::EndpointUnknown => Refused(SessionProblem::NotAvailableToThisClient),
     }
 }
 
@@ -468,7 +473,10 @@ mod tests {
 
     /// Only a daemon that is not there, did not answer, or has no room
     /// now is retried on a timer; every other answer but success refuses
-    /// the lease.
+    /// the lease, as `NotHidden` but for `EndpointUnknown`, which no
+    /// endpoint is left to keep unlisted for and so reads as not available
+    /// to this client (its words would else be false and its Try again
+    /// could not succeed).
     #[test]
     fn an_assertion_is_retried_only_when_no_daemon_answered() {
         let retried = [
@@ -480,6 +488,8 @@ mod tests {
         for error in ALL {
             let expected = if retried.contains(&error) {
                 OpenFailure::Retry
+            } else if error == TransportError::EndpointUnknown {
+                OpenFailure::Refused(SessionProblem::NotAvailableToThisClient)
             } else {
                 OpenFailure::Refused(SessionProblem::NotHidden)
             };

@@ -37,12 +37,14 @@ def table():
     print("| Build | Runs | Never registered | First init's status, those | Connect ms, registered | "
           "Connect ms, never registered |")
     print("|---|---|---|---|---|---|")
+    skipped = []
     for series in builds:
         runs, lost, status, ok_ms, lost_ms = 0, [], [], [], []
         for path in sorted((s33_reply.HERE / "runs").glob(f"{series}-reply-*/evidence.md")):
             text = path.read_text()
             m = re.search(r"## Run\n\n```json\n(.*?)\n```", text, re.S)
             if not m or not s33_reply.json.loads(m.group(1)).get("passed"):
+                skipped.append({"run": path.parent.name, "unrecorded": not m})
                 continue
             r = s33_reply.json.loads(m.group(1))
             runs += 1
@@ -57,6 +59,7 @@ def table():
         span = lambda v: f"{min(v)} to {max(v)}" if v else "-"
         print(f"| {series[4:]} | {runs} | {len(lost)} ({', '.join(f'`{n}`' for n in lost)}) | "
               f"{', '.join(map(str, status)) or '-'} | {span(ok_ms)} | {', '.join(map(str, lost_ms)) or '-'} |")
+    print(f"\n{s33_reply.s32_reply.left_out(skipped)}")
 
 
 if __name__ == "__main__":

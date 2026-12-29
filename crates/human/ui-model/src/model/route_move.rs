@@ -129,12 +129,12 @@ impl MoveDialog {
     }
 }
 
-/// The dialog the model holds, and the last id given.
+/// The dialog the model holds; its id is a mark of the process-wide
+/// sequence ([`crate::mark::next_mark`]).
 #[derive(Debug, Clone, Default)]
 pub(super) struct Moving {
     // Boxed: a root holds the model inline in every future it awaits.
     dialog: Option<Box<MoveDialog>>,
-    seq: u64,
 }
 
 impl UiModel {
@@ -267,9 +267,8 @@ impl UiModel {
                 contact: c.clone(),
             });
         }
-        self.moving.seq += 1;
         self.moving.dialog = Some(Box::new(MoveDialog {
-            id: self.moving.seq,
+            id: crate::mark::next_mark(),
             source,
             peer,
             endpoint,

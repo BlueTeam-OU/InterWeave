@@ -77,16 +77,15 @@ def spec_of(name):
 
 
 def committed_runs(series):
-    for path in sorted((HERE / "runs").glob(f"{series}-reply-*/evidence.md")):
-        m = re.search(r"## Run\n\n```json\n(.*?)\n```", path.read_text(), re.S)
-        if m:
-            yield json.loads(m.group(1))
+    return s32_reply.committed_runs(series)
 
 
 def table(series):
     cells = {}
+    skipped = []
     for r in committed_runs(series):
         if not r.get("passed"):
+            skipped.append(r)
             continue
         c = cells.setdefault(r["cell"], {"runs": 0, "replies": 0, "after": [], "joined": 0, "tokens": 0})
         c["runs"] += 1
@@ -108,6 +107,7 @@ def table(series):
         print(f"| `{cell}` | {c['runs']} | {c['joined']} | {c['replies']} | "
               f"{'-' if median is None else f'{median:.1f}'} | {c['tokens']:,} |")
     print(f"\ntokens: {sum(c['tokens'] for c in cells.values()):,}")
+    print(s32_reply.left_out(skipped))
 
 
 def main(series="s33") -> int:

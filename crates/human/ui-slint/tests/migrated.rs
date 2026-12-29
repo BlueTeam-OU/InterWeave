@@ -748,6 +748,7 @@ fn held(tags: &[&str]) -> Vec<HeldIdentity> {
         .map(|(i, tag)| HeldIdentity {
             key: IdentityKey::new(endpoint_id(tag).as_str()),
             card_name: Some(format!("Name {tag}")),
+            card_saved: true,
             alias: format!("alias-{tag}"),
             state: IdentityState::Ready,
             is_first: i == 0,

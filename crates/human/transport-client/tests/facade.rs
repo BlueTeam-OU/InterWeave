@@ -1438,6 +1438,46 @@ async fn a_degrade_returns_to_refused_and_never_leaves_closed() {
     assert_eq!(closed.session_state(), &SessionState::Closed);
 }
 
+/// A degrade from a refusal the daemon answered `EndpointUnknown` returns
+/// to it still reading as that refusal, so a later endpoint list naming
+/// the id enabled acquires the identity again (ADR-0061 decision 5, A
+/// 2026-12-26): the node configures no `stranger` endpoint. Mutation:
+/// the cause not kept across the degrade -- it reads false at the
+/// recovery.
+#[tokio::test]
+async fn a_degrade_from_endpoint_unknown_returns_to_that_refusal() {
+    let (_a, b) = FakeNetwork::pair(node_config(), node_config());
+    let dir = common::private_tempdir();
+    let stranger = interweave_test_support::endpoint_keys::endpoint_id("stranger");
+    let mut refused = client(&b, stranger, store_with_room_for_one(dir.path()));
+    refused.tick(0).await;
+    assert!(
+        refused.refused_endpoint_unknown(),
+        "{:?}",
+        refused.session_state()
+    );
+    let kept = refused
+        .send(Destination::Broadcast(room()), &body("one"), 1)
+        .await
+        .expect("the first fits");
+    refused.tick(1).await;
+    assert_eq!(
+        refused
+            .send(Destination::Broadcast(room()), &body("two"), 1)
+            .await,
+        Err(SendError::StorageUnavailable)
+    );
+    assert_eq!(refused.session_state(), &SessionState::StorageDegraded);
+    assert!(!refused.refused_endpoint_unknown(), "degraded");
+    refused.cancel(kept).expect("frees its pages");
+    refused.recheck(2);
+    assert!(
+        refused.refused_endpoint_unknown(),
+        "{:?}",
+        refused.session_state()
+    );
+}
+
 /// A re-open asked while the store is degraded from `Refused` -- an
 /// identity turned on while its store was full -- is not lost: the
 /// recovery re-opens and leases, where without the ask it returns to
@@ -3701,6 +3741,146 @@ async fn a_shared_card_arrives_verified_as_a_card_and_is_held_unread() {
         [interweave_human_store::InboundKind::Card],
         "inbound content under RETENTION.md until the person acts, as a card"
     );
+}
+
+/// The share sheet's fit (contact-cards design section 5.3, "Too large
+/// for this profile") asks `card_fits`, and Share sends through
+/// `send_card`: at every limit around a card's raw and compressed sizes
+/// the two answer alike -- the free function, the client's own at its
+/// configured limit, and the send itself, which at a limit it does not
+/// fit leaves no row. The card's photo is all zero bytes, so it fits a
+/// limit under its raw size only compressed: an answer from the raw
+/// length alone would be wrong there. Mutations (as run): `card_fits`
+/// answering `card.len() <= max_payload_bytes` -- the raw-size-minus-one
+/// limit answers false while the send goes; `send_card` encoding at its
+/// limit plus 16 bytes -- the send at the compressed size less 8 goes
+/// while `card_fits` says it does not.
+#[tokio::test]
+async fn card_fits_answers_as_send_card_does_at_every_limit() {
+    use ed25519_dalek::Signer as _;
+    let photo = vec![0_u8; 20_000];
+    let card = |peer: &TransportIdentity| {
+        let key = signing_key("agent");
+        interweave_human_chat_protocol::build_card(
+            &format!("{:032x}", rand_id()),
+            interweave_human_chat_protocol::CardDraft {
+                name: "Ada",
+                surname: None,
+                photo: Some(("image/jpeg", &photo)),
+            },
+            key.verifying_key().to_bytes(),
+            interweave_human_chat_protocol::CardRoute {
+                source_peer: peer,
+                source_endpoint: &agent(),
+            },
+            None,
+            |m| key.sign(m).to_bytes(),
+        )
+        .expect("a card within bounds")
+    };
+    let sized = card(
+        &ProfileIdentity::generate()
+            .transport_identity()
+            .expect("peer id"),
+    );
+    let raw = sized.len();
+    let compressed =
+        interweave_human_chat_protocol::encode_raw_envelope(sized.into_bytes(), raw - 1)
+            .expect("fits compressed")
+            .bytes
+            .len();
+    assert!(compressed < raw / 2, "the zero photo compresses");
+    // A margin of 8 bytes either side of the compressed size: the ids
+    // in each card differ, and brotli's output with them.
+    for (limit, fits) in [
+        (raw, true),
+        (raw - 1, true),
+        (compressed + 8, true),
+        (compressed - 8, false),
+        (200, false),
+    ] {
+        let (a, b) = FakeNetwork::pair(node_config(), node_config());
+        let mut sender = TransportClient::new(
+            a.clone(),
+            a.clone(),
+            memory().speaking_as(agent()),
+            ClientConfig {
+                client_kind: "human-client".to_owned(),
+                endpoints: vec![agent()],
+                channels: vec![],
+                max_payload_bytes: limit,
+            },
+            wall(),
+            0,
+        )
+        .expect("pending rows read");
+        ready(&mut sender, 0).await;
+        let text = card(a.peer());
+        assert_eq!(
+            interweave_human_transport_client::card_fits(&text, limit),
+            fits,
+            "at {limit}"
+        );
+        assert_eq!(sender.card_fits(&text), fits, "at {limit}");
+        let sent = sender.send_card(b.peer().clone(), human(), &text, 0).await;
+        assert_eq!(sent.is_ok(), fits, "at {limit}: {sent:?}");
+        if !fits {
+            assert_eq!(sent, Err(SendError::TooLarge));
+            assert!(
+                sender
+                    .store_mut()
+                    .pending_outbound()
+                    .expect("read")
+                    .is_empty(),
+                "nothing committed at {limit}"
+            );
+        }
+    }
+}
+
+/// TEST/DEBUG BUILDS ONLY: the payload limit a test lowers
+/// (`limit_payload_for_test`, app-core's
+/// `INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE`, contact-cards acceptance 31
+/// (d)) is the one `card_fits` and `send_card` both answer by, lifted by
+/// `None`, and never raises the configured one. Mutations (as run):
+/// `payload_limit` taking the test's limit whole (no `min`) -- fails on
+/// "never raised"; `card_fits` left on the configured limit -- fails on
+/// "lowered: does not fit".
+#[cfg(feature = "test-hooks")]
+#[tokio::test]
+async fn a_test_limit_lowers_what_fits_and_never_raises_it() {
+    for (configured, lowered, fits) in [
+        (49_152, Some(200), false),
+        (49_152, None, true),
+        (200, Some(1_000_000), false),
+    ] {
+        let (a, b) = FakeNetwork::pair(node_config(), node_config());
+        let mut sender = TransportClient::new(
+            a.clone(),
+            a.clone(),
+            memory().speaking_as(agent()),
+            ClientConfig {
+                client_kind: "human-client".to_owned(),
+                endpoints: vec![agent()],
+                channels: vec![],
+                max_payload_bytes: configured,
+            },
+            wall(),
+            0,
+        )
+        .expect("pending rows read");
+        ready(&mut sender, 0).await;
+        let text = card_text(a.peer(), "agent", "Ada");
+        sender.limit_payload_for_test(Some(200));
+        sender.limit_payload_for_test(lowered);
+        let case = format!("{configured} lowered to {lowered:?}");
+        assert_eq!(sender.card_fits(&text), fits, "{case}");
+        let sent = sender.send_card(b.peer().clone(), human(), &text, 0).await;
+        assert_eq!(sent.is_ok(), fits, "{case}: {sent:?}");
+        if !fits {
+            assert_eq!(sent, Err(SendError::TooLarge), "{case}");
+        }
+    }
 }
 
 #[tokio::test]

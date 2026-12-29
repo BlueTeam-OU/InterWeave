@@ -1138,7 +1138,18 @@ async fn the_peer_rows_say_what_holds_a_peer_that_went_away() {
     let gone = loop {
         let rows = subject.diagnostics().await.expect("answered").peers;
         let now = row(&rows, &b);
-        if !now.connected && now.backoff_until_ms.is_some() && now.last_outcome.is_some() {
+        // The wait asks for the outcome the assertion below names, not
+        // any outcome: the backoff is the swarm's, set as the dial fails,
+        // and the outcome the runtime's, recorded when it takes the
+        // `DialFailed` after, so a read between the two holds the backoff
+        // beside the `Connected` from before the shutdown.
+        if !now.connected
+            && now.backoff_until_ms.is_some()
+            && matches!(
+                now.last_outcome,
+                Some(LastOutcome::DialFailed | LastOutcome::Denied)
+            )
+        {
             break now;
         }
         assert!(

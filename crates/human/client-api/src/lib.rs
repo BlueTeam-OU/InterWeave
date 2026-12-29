@@ -75,9 +75,11 @@ pub enum SessionProblem {
     NotAvailableToThisClient,
     /// The daemon answered the advertise assertion made before the lease
     /// (`admin.endpoints.set_advertise` to false, ADR-0061 decision 5)
-    /// with anything but success, so no lease was taken: the identity
-    /// could be listed in the endpoint directory (`identities` design
-    /// §5.2, `IdentityNotHidden`). Try again asserts again.
+    /// with anything but success or `EndpointUnknown` (which is
+    /// `NotAvailableToThisClient`: no endpoint is left to keep unlisted),
+    /// so no lease was taken: the identity could be listed in the
+    /// endpoint directory (`identities` design §5.2,
+    /// `IdentityNotHidden`). Try again asserts again.
     NotHidden,
     /// Anything else.
     Internal,

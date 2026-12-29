@@ -28,6 +28,9 @@ rand = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+# TEST-ONLY: the fake binding's Kademlia status block, a neutral contract
+# crate (no crates/transport/*, no libp2p).
+interweave-kademlia-control-api = { path = "../../api/kademlia-control-api" }
 # TEST-ONLY derived EndpointIds for the fake binding; default features
 # only, which name no IPC crate.
 interweave-test-support = { path = "../../../tests/support" }

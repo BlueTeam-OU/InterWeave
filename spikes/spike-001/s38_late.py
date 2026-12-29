@@ -56,6 +56,7 @@ import sys
 import tempfile
 import time
 
+import s32_reply
 from s28_era import tree_stamp
 from spike_common import CLAUDE, REPO, child_env, claude_version, raw_dir
 from s19_channels import long_term_token, seed_config
@@ -312,14 +313,13 @@ def outcome(record, conversation):
 
 
 def table():
-    rows = {}
+    rows, skipped = {}, []
     for path in sorted((HERE / "runs").glob("s38-late-*/evidence.md")):
         text = path.read_text()
         m = re.search(r"## Run\n\n```json\n(.*?)\n```", text, re.S)
-        if not m:
-            continue
-        r = json.loads(m.group(1))
+        r = json.loads(m.group(1)) if m else {"run": path.parent.name, "unrecorded": True}
         if not r.get("passed"):
+            skipped.append(dict(r, run=path.parent.name))
             continue
         cell = (r["claude_version"], f"{r['site']}-{r['when']}")
         c = rows.setdefault(cell, {"runs": 0, "status": {}, "reg1": 0, "e1": 0, "reg2": 0, "e2": 0})
@@ -336,6 +336,7 @@ def table():
     for (build, cell), c in sorted(rows.items()):
         status = ", ".join(f"{k} {v}" for k, v in sorted(c["status"].items(), key=str))
         print(f"| {build} | `{cell}` | {c['runs']} | {status} | {c['reg1']} | {c['e1']} | {c['reg2']} | {c['e2']} |")
+    print(f"\n{s32_reply.left_out(skipped)}")
     return 0
 
 

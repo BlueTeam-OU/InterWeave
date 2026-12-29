@@ -90,10 +90,15 @@ impl Surface for AndroidSurface {
         self.0.borrow_mut().front_changed(left)
     }
 
-    // A notification of the identity in front: its Chats, whatever page
-    // the person was on (`ModelSide::open_notification`).
     fn show_chats(&mut self) {
         self.0.borrow().show_chats();
+    }
+
+    // A notification of the identity in front: its Chats; a page closes,
+    // and a conversation beside the list stays
+    // (`ModelSide::open_notification`).
+    fn show_front_chats(&mut self) {
+        self.0.borrow().show_front_chats();
     }
 
     // The add form's presses, which the model side turns into the acts
@@ -739,7 +744,9 @@ impl Root {
     /// (`Notices::opened`) -- and the transition it began, timed. The
     /// Activity's `onNewIntent` or `onCreate` hands it over after the
     /// unlock: the lock screen's entry is handed over once the keyguard is
-    /// past (the Activity's own ordering, checked on a device).
+    /// past (the Activity's own ordering, checked on a device). An opening
+    /// a stop took from under the share sheet's Share waits the same way,
+    /// and one opened since replaces it (`ViewSide::open_owed`).
     fn open_notice(&mut self) {
         let hub = ServiceHost::global().hub();
         let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -749,6 +756,8 @@ impl Root {
         {
             self.side
                 .open_notification(&opened, now, |crossing| hub.cross(crossing));
+        } else {
+            self.side.open_owed(now, |crossing| hub.cross(crossing));
         }
         if let Some(ends) = self.side.opening_turn(now) {
             after(Duration::from_millis(ends.saturating_sub(now)), turn);
@@ -765,6 +774,11 @@ impl Root {
             if self.side.apply(message).is_err() {
                 log("the message store could not be listed");
             }
+        }
+        // The share sheet closes at every stop, the lock's included, as
+        // Cancel closes it (contact-cards design 5.3; ViewSide::take_stopped).
+        if self.side.take_stopped() {
+            self.view.borrow_mut().close_share_at_stop();
         }
         if let Some(problem) = self.side.take_held_refused() {
             log(&format!("the identities held were not taken: {problem:?}"));
@@ -812,13 +826,28 @@ impl Root {
         // desktop: a switch sends the old front's acts as its own ahead of
         // its crossing, and the turn below then asks as the new front.
         let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
+        // A replacement's switch carried over a stop or from the window
+        // before: a notification opened while it waited for the service is
+        // opened first, so the switch drops it as it is carried out, rather
+        // than carrying it out after the switch (contact-cards design 5.3,
+        // "An opening held with the switch"; ViewSide::switch_owed).
+        let switch_owed = self.side.switch_owed();
+        if switch_owed {
+            self.open_notice();
+        }
         if self
             .side
             .take_identity_acts(now, |crossing| hub.cross(crossing))
         {
             log("a command found no running network service");
         }
-        self.open_notice();
+        if !switch_owed {
+            self.open_notice();
+        }
+        // What switch waits here, for a window made again (Hub::replaced_waits).
+        if let Some(waits) = self.side.take_replaced_report() {
+            hub.replaced_waits(waits);
+        }
         #[cfg(feature = "ui-trace")]
         self.trace_front();
         // The front's commands, by name once the hub said what the facade

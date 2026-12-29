@@ -254,6 +254,7 @@ mod tests {
             .map(|(i, t)| HeldIdentity {
                 key: key(t),
                 card_name: Some(format!("Name {t}")),
+                card_saved: true,
                 alias: format!("alias-{t}"),
                 state: IdentityState::Ready,
                 is_first: i == 0,
@@ -610,6 +611,56 @@ mod tests {
         assert_eq!(snackbar(&m), None);
     }
 
+    /// Cards §6.2 beside "Where it lands": a Remove's end shown on the
+    /// identity's page closes when the page is left, and a Remove done,
+    /// whose snackbar is shown as it lands, lives where it lands -- also
+    /// where the page shown as it ended was another than the list it
+    /// lands on. Shown on the list, on no identity's page, it is not
+    /// §6.2's rule's: opening a row's page then leaves it up. Mutations:
+    /// `keep_change_snackbar_on_its_page` returning at once -- the
+    /// refusal kept on the list; `land` without its record of where it
+    /// landed -- the snackbar of a Remove done ended while another page
+    /// showed dropped on the list.
+    #[test]
+    fn a_removes_snackbar_lives_on_its_page_and_a_done_where_it_lands() {
+        // Refused, on b's page: Back closes it.
+        let mut m = model(&["a", "b"]);
+        run_remove(&mut m, "b");
+        m.remove_ended(&key("b"), RemoveEnding::Refused);
+        assert!(snackbar(&m).is_some(), "control: on its page");
+        act(&mut m, IdentityIntent::ClosePage);
+        assert_eq!(snackbar(&m), None, "the page left: closed");
+
+        // Done: on the list it lands on, kept while acts open no page.
+        let mut m = model(&["a", "b", "c"]);
+        run_remove(&mut m, "b");
+        m.held_changed(without(&["a", "b", "c"], "b")).unwrap();
+        m.remove_ended(&key("b"), RemoveEnding::Done);
+        assert!(m.identities_open() && m.identity_page().is_none());
+        assert_eq!(snackbar(&m), Some(format!("{} removed", name("b"))));
+        act(&mut m, IdentityIntent::OpenSwitcher);
+        act(&mut m, IdentityIntent::CloseSwitcher);
+        assert!(snackbar(&m).is_some(), "kept on the list");
+        act(&mut m, IdentityIntent::OpenRow(key("c")));
+        assert!(snackbar(&m).is_some(), "shown on no page: not this rule's");
+
+        // Done while another page showed: the model lets c's page open
+        // over the dialog's; the landing moves to the list and its
+        // snackbar is the list's.
+        let mut m = model(&["a", "b", "c"]);
+        run_remove(&mut m, "b");
+        act(&mut m, IdentityIntent::OpenRow(key("c")));
+        assert_eq!(m.identity_page().map(|p| p.key), Some(key("c")));
+        m.held_changed(without(&["a", "b", "c"], "b")).unwrap();
+        m.remove_ended(&key("b"), RemoveEnding::Done);
+        assert!(m.identities_open() && m.identity_page().is_none());
+        assert_eq!(
+            snackbar(&m),
+            Some(format!("{} removed", name("b"))),
+            "where it landed"
+        );
+    }
+
     /// `tags` held, `twins` all named "Ada".
     fn named_ada(tags: &[&str], twins: &[&str]) -> Vec<HeldIdentity> {
         let mut held = holding(tags);
@@ -769,9 +820,11 @@ mod tests {
         // The switcher open, a row after it: the next, if focus was on it.
         let mut m = model(&abc);
         act(&mut m, IdentityIntent::OpenSwitcher);
+        let (asked, marked) = (m.focus_request(), m.row_left());
         m.held_changed(without(&abc, "b")).unwrap();
         m.left(&key("b"));
-        assert_eq!(focus(&m), Some(IdentityFocus::RowIfOnLeft));
+        assert!(m.row_left() > marked, "the leaving's mark");
+        assert_eq!(m.focus_request(), asked, "no request of the slot");
         assert_eq!(m.focus_row(), Some(&key("c")));
         assert_eq!(m.focus_from(), Some(&key("b")));
         assert!(m.switcher_open(), "the switcher stays");
@@ -780,9 +833,10 @@ mod tests {
         // Its row the switcher's last: the previous.
         let mut m = model(&abc);
         act(&mut m, IdentityIntent::OpenSwitcher);
+        let marked = m.row_left();
         m.held_changed(without(&abc, "c")).unwrap();
         m.left(&key("c"));
-        assert_eq!(focus(&m), Some(IdentityFocus::RowIfOnLeft));
+        assert!(m.row_left() > marked, "the leaving's mark");
         assert_eq!(m.focus_row(), Some(&key("b")));
 
         // Two held, one left, the switcher open: Chats, its title.
@@ -798,7 +852,7 @@ mod tests {
         let mut m = model(&abc);
         act(&mut m, IdentityIntent::OpenSwitcher);
         act(&mut m, IdentityIntent::Choose(key("c")));
-        let asked = m.focus_request();
+        let (asked, marked) = (m.focus_request(), m.row_left());
         m.held_changed(without(&abc, "c")).unwrap();
         m.left(&key("c"));
         assert_eq!(
@@ -810,6 +864,7 @@ mod tests {
             ))
         );
         assert_eq!(m.focus_request(), asked, "nothing shown of it: focus stays");
+        assert_eq!(m.row_left(), marked, "nor its rows");
     }
 
     #[test]

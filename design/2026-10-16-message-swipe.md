@@ -125,7 +125,35 @@ committed swipe except Retry shows the snackbar (§6).
 | A left, Dismiss | removes the row from this session's list (new; §8) | slides out, then the space closes (150 ms) | "Dismissed" | puts the row back in the same place |
 | B left, Unkeep | `Intent::Unkeep(row)`, at once | slides back to rest. Its status reads "Read, not kept", and it becomes kind A | "No longer kept" | the Keep `actions` now offers on it (`from` is the kept row the Unkeep released, whose content this session holds). The row reads Kept again |
 | C right, Retry now | `Intent::Retry(row)` | slides back to rest. Its status is what the facade reports, shown as its waiting status (`waiting_text`): "Still sending, started {age}" while Sending, or "May have reached the peer. Still sending, started {age}" while Unconfirmed, for a row an earlier attempt may have reached (`may_have_reached`). Either text adds the last attempt's problem when one is known, and a post in a channel's conversation shows the channel form of its waiting status (§9, a waiting post). This is the same status as after Retry from the menu | none (nothing to undo) | — |
-| C left, Cancel send | `Intent::Cancel(row)`, at once | slides out, then the space closes | "Sending canceled", or §8's may-have-reached text when `may_have_reached` is true | restores the cancelled pending record itself: everything §8 lists unchanged (both ids, destination, media type, stored payload bytes, attempt count), never a re-serialised copy. It is shown in its old place and sent as a retry of that record (§8) |
+| C left, Cancel send | `Intent::Cancel(row)`, at once | slides out at once and holds its space; the space closes when the Cancel succeeds, and the row springs back to rest if the hold ends before the Cancel succeeds (§8, a Cancel's answer) | "Sending canceled", or §8's may-have-reached text when `may_have_reached` is true | restores the cancelled pending record itself: everything §8 lists unchanged (both ids, destination, media type, stored payload bytes, attempt count), never a re-serialised copy. It is shown in its old place and sent as a retry of that record (§8) |
+
+**How a row that leaves is drawn.** A message row or a conversation
+row leaves the page at one moment: when Dismiss or Hide is committed
+(once its slide has ended, for a swipe), or when a Cancel succeeds (§8,
+a Cancel's answer). From that moment its content is no longer drawn
+and a screen reader no longer finds it, so what the screen shows and
+what is read change together. Only its space stays, empty, with the
+list's background showing, and that space closes over 150 ms, at once
+under reduced motion. Nothing of the row is drawn in the closing
+space. When the row is the first row of its day, the day separator
+above the row is not part of the row. If the next row becomes the
+first row of that day, the separator stays drawn and read, and the
+space closes up to the separator. If no row becomes the first row of
+that day, the separator stays drawn but is no longer read, and it
+closes with the space. A swiped row has already slid out when it
+leaves, so only its empty space is seen closing. A row removed without a slide (Dismiss or Cancel from
+the menu, or a conversation hidden from its header, §10) loses its
+content at once, and then its space closes. "When the row leaves"
+means this moment wherever it is used: an anchor leaving the page
+(§6), and focus inside the row moving (§7, §10). Why: the rows below
+moving up still shows a sighted person where the row was, and the
+content and the reading order leave together, as channel-join-leave
+acceptance 9e asks ("gone from the conversation at once"). The
+alternative built until #958, clipping the content away as its space
+shrank, left the row readable for as long as the close ran: a
+cancelled post was still read as "Not sent" for 2.3 to 3.5 s on a
+loaded host (j263, #894). Undo puts the row back in
+its place, as the table says.
 
 **The rule: after any interruption, the state is what the person last
 saw confirmed.** Every action runs on commit. Undo is the reverse
@@ -138,7 +166,8 @@ with nothing saying so (found by rust-ui-dev-01, 2026-10-16).
 
 **What closes the snackbar:**
 
-- its timeout;
+- its timeout, which waits while the person is on their way to its
+  action, never past 2 minutes (§6);
 - the person swiping it away;
 - another snackbar replacing it;
 - leaving the conversation;
@@ -152,24 +181,155 @@ happened.
 - At the bottom of the conversation, above the composer, never
   covering the composer. While network access is withheld no
   composer is drawn (look spec §6), and the snackbar sits where look
-  spec §7 puts it then: 12 dp above the bottom of the safe area. One at a time. A new swipe's snackbar replaces
-  the old one, and the old one's Undo goes with it. A Cancel's snackbar
+  spec §7 puts it then: 12 dp above the bottom of the safe area. Tab
+  and the screen reader reach it where it is drawn: after the last row,
+  and before the composer, or before the line a channel shows in its
+  place (channel-join-leave §6.4, §7.3, §8). One at a time. A new
+  swipe's snackbar replaces the old one, and the old one's Undo goes
+  with it. A Cancel's snackbar
   waits for the facade's answer (§8), and until then the old snackbar
-  stays, with its Undo. The old snackbar is replaced only when the
-  Cancel succeeds, and stays if the Cancel is refused. If the Cancel's
-  success arrives while a newer snackbar is shown (the person took another
-  action after the Cancel), that newer snackbar stays, with its Undo.
-  The Cancel's success is then only announced, with §8's words, and
-  has no snackbar and so no Undo. If the newer snackbar has already
-  closed when the success arrives and the person is still in the
-  conversation, the Cancel's snackbar shows as usual. If they have left
-  the conversation, the success is only announced, with no snackbar and
-  no Undo. A late answer never takes away the Undo of an action taken
-  after the Cancel.
+  stays, with its Undo. The old snackbar is replaced when the Cancel
+  succeeds. It stays if the Cancel is refused, with one exception: a
+  Cancel the client refuses because too many are waiting has a
+  snackbar of its own, with no action, and that snackbar replaces an
+  old snackbar without an action (§8). If the Cancel's
+  success arrives while a newer snackbar with an action is shown (the
+  person took another action after the Cancel), that newer snackbar
+  stays, with its action. That action is either an Undo or a channel's
+  Try again (channel-join-leave §7.3): when a Leave fails after the
+  Cancel was issued, its "Leave failed" snackbar stays, with its Try
+  again. With either action, the Cancel's success is only announced,
+  with §8's words, and has no snackbar and so no Undo. A newer snackbar
+  without an action, such as the refusal's, has no Undo to lose, so
+  the Cancel's snackbar, with its Undo, replaces that newer
+  snackbar. If the newer snackbar, with an action or without one, has
+  already closed when the success arrives and the person is still in
+  the conversation, the Cancel's snackbar shows as usual. If they have
+  left the conversation, the success is only announced, with no
+  snackbar and no Undo. A late answer never takes away the action of
+  a snackbar opened by something the person did later.
 - Shown for 6 s, or for `AccessibilityManager.getRecommendedTimeoutMillis(6000,
   FLAG_CONTENT_TEXT | FLAG_CONTENT_CONTROLS)` if that is longer (TalkBack
   users get the time their setting asks for). It is never shown for more
   than 2 minutes, the longest the platform setting offers.
+- **Its time waits while the person is on their way to its action.**
+  This holds for every snackbar with an action (an Undo, or
+  channel-join-leave §7.3's Try again), on every page and platform
+  that shows one; it is how a person who moves by keyboard or a screen
+  reader gets more than 6 s on the desktop, which has no recommended
+  timeout to read (rust-ui-dev-01's OBSERVATION 01a27180):
+  - its **anchor** is the control the action put focus on (§7), or,
+    where the action moved none, the control holding focus as the
+    snackbar appears. A touch that swiped a row moves focus only when
+    focus was in that row
+    (§7), so a touch swipe's anchor is wherever focus is after it (the
+    composer, for example);
+  - **an anchor that leaves the page** while the snackbar shows is
+    replaced at once. An anchor leaves the page when it is removed
+    from the page. For example, the person cancels a pending row, then
+    takes another action before the Cancel is answered, and that
+    action's snackbar has its anchor on the pending row. The row leaves
+    when the Cancel succeeds, and that newer snackbar stays (§6's first
+    bullet; §8, a Cancel's answer). A row has not left before its
+    Cancel succeeds, even when the Cancel slid it out: it holds its
+    space and stays in the reading order (§8). A control scrolled out
+    of view
+    has not left the page, and stays the anchor. The new anchor is:
+    - where focus was on a control that leaves with the anchor (the
+      anchor itself, or another control of its row, such as a link),
+      or in a menu opened from such a control: the control that the
+      page's focus rule then moves focus to (§7 for a row);
+    - where focus was anywhere else, or nowhere: the control that is
+      still on the page, on the action's side of where the anchor
+      stood, and nearest to the anchor's old position in the reading
+      order (the bullet on the span, below, defines the reading
+      order). The span then keeps its place, without the controls
+      that left. Where the new anchor is the action itself, the span
+      is the snackbar and its action.
+      In this case the anchor's leaving, with nothing else, never
+      starts or stops the time: focus outside the span stays outside,
+      and focus inside stays inside;
+  - **an anchor that comes back** where it was while the same
+    snackbar shows is the anchor again. No flow in this spec brings a
+    removed anchor back while its snackbar shows: a refused Cancel
+    never removed its row (§8). The rule applies to any later flow
+    that brings an anchor back, and only a unit test checks the rule
+    (§11 item 24);
+  - its **span** is the snackbar, its action, its anchor and every
+    control between the anchor and the action in the reading order,
+    from whichever of the two comes first to the other. The reading
+    order is the order in which Tab and the screen reader reach the
+    controls, not where they are drawn. In most cases the anchor comes
+    first, and the span runs from the anchor to the action. Where the
+    anchor comes after the action, the span runs from the action to
+    the anchor. For example, an identity's page draws its overflow
+    button in the app bar, but Tab reaches the button last on the page,
+    after the snackbar's Undo (identities §11). Turn off, chosen from that
+    overflow, leaves focus on the button (contact-cards §9, item 1),
+    so the span of Turn off's snackbar is the snackbar, its Undo and
+    the button. Where nothing
+    holds focus as the snackbar appears, the span is the snackbar
+    alone;
+  - the time runs only while focus is outside the span (on a control
+    before the span, one after it, or off the page) and the
+    pointer is off the snackbar; each time both become true, the time
+    starts from its full length, and it stops as soon as either is no
+    longer true.
+    An action shown disabled that still takes focus (contact-cards
+    §5.2, "While a change runs") is in the span. Focus on an item of an
+    open menu counts as focus on the control that opened the menu, as
+    §7 says of a row's menu: a menu opened from a control in the span
+    is in the span, and one opened from a control outside it is
+    outside;
+  - the desktop window losing the system's focus changes nothing: the
+    focus inside the window is what counts;
+  - whatever focus and the pointer do, it closes 2 minutes after it
+    appeared, as by its timeout; on Peers, neither time runs while its
+    action is held by an awaited change (add-a-peer §5.2);
+  - the wait holds back only the timeout: every other closer (§5)
+    closes it as before.
+
+  For example, on the desktop, Dismiss from a row's menu puts focus on
+  the next row (§7); that row, the rows after it, the snackbar and its
+  Undo are the span. So the person can Tab to the Undo, or let Orca
+  read on, at their own pace for up to 2 minutes. Shift+Tab to a
+  control above that row starts the 6 s. Tab on from the Undo to the
+  composer, or to the line a channel shows in its place, also starts
+  the 6 s.
+  On an identity's page after Turn off, Shift+Tab from the overflow
+  button reaches the Undo, which is still in the span. Tab on from the
+  button to the next control that Tab reaches starts the 6 s.
+  Shift+Tab from the Undo to the control before it also starts the
+  6 s.
+  In a conversation, Tab reaches the app bar before the rows, and so
+  before the snackbar. In the app bar it reaches the back arrow (in
+  the narrow layout), the title, then the overflow button, "More
+  options" (look spec §6). A channel's "Leave failed" snackbar
+  (channel-join-leave §7.3) leaves focus on that overflow button
+  (channel-join-leave F13). The span therefore runs from that button
+  to the snackbar's Try again, with every control that Tab reaches
+  between them: any notice under the app bar, start-window's rows at
+  the top of the conversation, and all the other rows. The snackbar
+  waits while focus is on any of them. Its time runs with focus on
+  the back arrow, on the title, or on the control after the snackbar
+  (the composer, or the line a channel shows in its place).
+  contact-cards §5.4.2's Accept follows this rule; its span starts at
+  the confirmation row, where Accept puts focus. A snackbar with no
+  action is outside this rule: add-a-peer §5.7, android-identity §5's
+  copy snackbar and §8's refused Cancel (too many waiting) say how long
+  those stay.
+
+  Why: a keyboard walkthrough of the desktop conversation (by its
+  focus rules, not a run) gives at least one Tab stop for each row
+  after the action's row, all before the Undo: in any long
+  conversation, a fixed 6 s ends before the person reaches the Undo.
+  WCAG 2.2.1
+  (Timing Adjustable) asks that a limit can be turned off, adjusted or
+  extended; the wait extends it while the person heads for the action,
+  without asking them anything, up to 20 times the 6 s. A person who
+  needs more than 2 minutes still loses the snackbar's Undo: the
+  row's menu stays their way back where the action has a reverse there
+  (Keep and Unkeep). The cap and that residual are §9's.
 - Its Undo is a button with a touch target of at least 48 × 48 dp,
   reachable by TalkBack and by a hardware keyboard.
 - An Undo restores exactly the state before the swipe. Two undos in a
@@ -225,11 +385,18 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   counts as focus inside that row. Whenever a rule below moves
   focus, the control that takes it is scrolled into view. When focus
   stays where it was, nothing scrolls.
-  - After Dismiss or Cancel removes a row, focus moves only if it was
-    inside that row (keyboard, switch access or TalkBack focus). It goes
+  - A Cancel removes its row only when it succeeds (§8, a Cancel's
+    answer). Until then the row stays in the reading order, slid out
+    or not, and focus stays where it was. After a Cancel chosen from
+    the menu, focus is on the row's first control.
+  - After Dismiss or Cancel removes a row, focus moves only if it is
+    inside that row when the row leaves (keyboard, switch access or
+    TalkBack focus). It goes
     to the next row's first control, or the previous row's if it was
-    the last. A touch that swiped the row leaves focus where it was, so
-    the list does not jump to bring a control into view.
+    the last. A touch that swiped the row does not by itself move
+    focus: focus moves only when it is inside that row as the row
+    leaves. When focus is anywhere else, it stays where it was, and the
+    list does not jump to bring a control into view.
   - When the last row of a conversation goes and focus was inside it,
     focus goes to the conversation's header title (the conversation's
     name, at the top of its screen). It never goes
@@ -261,7 +428,8 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     closes and focus goes to that row's first remaining control
     (above).
   - **When the snackbar closes while its Undo holds focus**, the focused
-    control is gone, whatever closed it: the timeout, a swipe-away, a
+    control is gone, whatever closed it: its 2 minutes (§6: the
+    timeout itself waits while the Undo has focus), a swipe-away, a
     newer snackbar, an arrival (§8, §10), or the app going to the
     background (§5). Focus goes to the row that the closing snackbar's
     action was about: to its first control if the row is still in the
@@ -270,7 +438,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     else the previous one, else the conversation's header title. On the
     Chats list it goes to the conversation's row, or its place in the
     same way. Leaving the conversation closes the snackbar too, and
-    focus then goes to that conversation's row on the Chats list.
+    focus then goes where leaving the conversation puts it from any
+    control (look spec §5, "Back to Chats"): that conversation's row on
+    the Chats list, or the "Conversations" heading when the
+    conversation has no row there.
   - **Two headings become focusable.** The conversation's header title
     and the Chats screen's "Conversations" heading
     (`UiText::Conversations`) are plain text today, which keyboard focus
@@ -278,9 +449,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     keyboard and TalkBack focus and reads its text. Nothing happens when
     it is activated.
   - **Every focus target here draws a visible focus indicator** when it
-    holds keyboard focus: every bubble, every item of a row's menu,
-    every button, every link in a message's text, each conversation
-    row, and the two headings. Today a conversation row and the headings draw nothing
+    holds focus while the person uses the keyboard (look spec §7 says
+    when the ring shows, and that a touch or a pointer press hides
+    it): every bubble, every item of a row's menu, every button,
+    every link in a message's text, each conversation row, and the
+    two headings. Today a conversation row and the headings draw nothing
     for focus, and a button only thickens its border by 1 px in the same
     colour, so a person cannot see where focus is (seen on the Pixel 9a,
     2026-10-16). The indicator is a ring with a contrast of at least 3:1
@@ -293,6 +466,11 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     animation;
   - spring-back, slide-out, space-closing and icon scaling are instant;
   - the haptic tick still plays.
+
+  The scroll that brings a newly focused row into view is not a motion
+  of the swipe. The look spec owns that scroll
+  (`design/2026-10-16-android-look.md` §7, Motion), and under "Remove
+  animations" it is instant as well.
 - **Colour is never the only signal.** The armed state is shown by the
   colour **and** the icon's scale **and** the haptic tick. Before
   arming, the icon has a label beside it, so the direction's meaning
@@ -399,23 +577,201 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   never an Undo that fails. A missing Undo is honest. A failing one
   breaks the promise the Undo button makes (ruled 2026-10-16 on
   rust-ui-dev-01's question).
-- **Cancel refused by the store** (storage degraded or full;
-  `TransportClient::cancel` answers `StorageUnavailable`, and the row
-  stays pending):
-  - the slide-out does not wait for the facade's answer, so the
-    release feels immediate. If the refusal comes after the row has
-    slid out and its space closed, the space opens again (150 ms,
-    instant under reduced motion) and the row returns to its place in
-    the state the facade reports by then. It stayed pending in the
-    transport, so it may already be Sending or accepted by the remote
-    transport;
-  - the Cancel's snackbar (either text, above) is shown only once the
-    facade has answered that the Cancel succeeded. A refused Cancel shows none;
-  - the existing storage notice and refusal announcement apply;
-  - if focus had moved off the row when it slid out, it returns to the
-    row's first control; otherwise it stays where it was. If the person
-    has left the conversation by the time the refusal arrives, focus
-    stays where it is, and the refusal is only announced.
+- **A Cancel's answer.** (Revised 2026-12-14. Before this revision,
+  this point said that the row's space closed before the answer and
+  opened again on a refusal. The client never built that: it holds the
+  space (rust-ui-dev-01's QUESTION 01a27377), and the hold is now the
+  rule.)
+  - A row swiped to Cancel slides out at once, so the release feels
+    immediate, and it holds its space: the space stays open. The row
+    stays in the list
+    and in the reading order until the Cancel succeeds. A Cancel
+    chosen from the menu does not slide the row.
+  - **Success**: the row leaves the page, and its space closes, as
+    §5 says (how a row that leaves is drawn). The Cancel's snackbar (either
+    text of the point "Cancel of an attempt already in flight", above)
+    is shown only now, as §6's first bullet says.
+  - **The hold ends** at the first of three events: the Cancel is
+    refused (by the store, or by the client because too many Cancels
+    are waiting, below), another result shows, or no answer has come by the time
+    given below. "Another result" means any new result, whatever caused
+    it. That includes another action's result or refusal, and also a
+    result no person asked for, such as one of the person's own card
+    rows being withdrawn when its identity is replaced (identity-key
+    §5.3, step 3). The row then
+    springs back to rest, in its true state. A refusal or another
+    result springs it back at once. With no answer, the row
+    starts to spring back no sooner than 1.5 s and no later than 2 s
+    after the commit. The row is drawn in whatever state the facade
+    reports by then. It is still pending in the transport, so it may
+    already be Sending, or accepted by the remote transport. No mark is
+    added.
+    The spring-back itself is not announced: nothing has been done
+    yet, and the answer is announced when it comes. Only a person who
+    swiped by touch sees the slide, and §8's first point (the row's
+    state changes under the finger) also springs a row back without
+    announcing it. This is a heuristic
+    judgement (visibility of system status: the row says what is
+    true), read from the code, not tested with people.
+  - **A success after the spring-back** removes the row at the moment
+    of the success, as above.
+  - **Refused** (storage degraded or full; `TransportClient::cancel`
+    answers `StorageUnavailable`, and the row stays pending): the row
+    is at rest, or springs back to it, in the state the facade reports.
+    No snackbar is shown. The existing storage notice and refusal
+    announcement apply.
+  - **Focus** through the wait and through a refusal is as §7 gives:
+    after a swipe it stays where it was, and after a Cancel chosen from
+    the menu it is on the row's first control. The row never left, so
+    nothing has to give focus back.
+    On a success, focus moves as §7 says, judged at the moment the
+    Cancel removes the row. If the person has left the conversation by
+    the time the answer arrives, focus stays where it is, and a success
+    or a refusal is only announced (§6's first bullet).
+  - **A second Cancel while the first waits.** (Decided 2026-12-22.
+    Until then this point was left open, because what the facade
+    answered to a second Cancel had not been read. rust-ui-dev-01
+    reported it in INFO 01a29e95: the second Cancel never reaches the
+    facade, so the facade gives no answer to it.)
+    - While its first Cancel waits, the row still offers Cancel, by
+      swipe and from its menu, whether it slid out and sprang back or
+      never slid because its first Cancel was chosen from the menu.
+      This was read from the code at commit 508eb7c69: the model's
+      `offers` check lets a second Cancel through from any source. At
+      508eb7c69 the count of Cancels in flight was checked before the
+      duplicate. Starting with commit 884f3e61f on rust-ui-dev-01's
+      branch, the row's own waiting Cancel is checked first: the second
+      Cancel is dropped as a duplicate before the count is looked at,
+      and nothing is logged for that Cancel. With the count at its
+      limit, the app-core test
+      `a_second_cancel_at_the_limit_sends_nothing_and_shows_nothing`
+      checks that the second Cancel is not sent and brings no result
+      and no snackbar, and that nothing is logged. The person sees
+      nothing sent and no result. A first Cancel refused as too many
+      tells the person (the point "A first Cancel
+      refused because too many are waiting", below); a second never
+      does. No view test checks the menu. A second Cancel is the
+      same Cancel as the first, not a new one: nothing more is sent, and it brings no snackbar,
+      announcement or result of its own. The first Cancel's answer is
+      the one answer for both.
+    - By swipe, the row slides out again and holds its space, as for a
+      first Cancel. This hold ends as the first hold does: at the
+      first Cancel's answer, at another result, or at the bound,
+      counted from this second commit. From the menu, nothing changes
+      until the answer comes, as for a first Cancel chosen from the menu.
+    - Why Cancel stays offered: a second Cancel gives the same feedback
+      as a first, and a Cancel of the row really is still waiting, so
+      the hold tells the truth. Removing Cancel would take an action off
+      the row with nothing to say why, and a left swipe would then do
+      nothing. This is not like Dismiss while a Keep is on its way
+      (the point "Dismiss is session-only", below): that Dismiss would
+      undo what the person just asked for, but a second Cancel asks for
+      the same thing again. This is a heuristic judgement (consistency,
+      and visibility of system status), not tested with people.
+  - **Retry while a Cancel of the same row waits.** Retry stays offered
+    and is sent. Commands are carried out in the order they were sent,
+    so the Cancel is answered first. If the Cancel succeeds, the row
+    is cancelled, and the Cancel's result is shown as for any Cancel.
+    The Retry then finds no row and shows nothing. The Cancel was
+    asked first, so the Cancel stands. The Cancel snackbar's Undo puts
+    the message back and sends it again, so the Undo is the way back.
+    If the Cancel is refused (storage), the row stays pending, and the
+    Retry acts as any Retry does (read from the code, not run). This is
+    a hypothesis: a person who chose Retry after a Cancel accepts the
+    Cancel's result, with its Undo, as the answer. It is disproved if a
+    person is seen to expect the message to be sent.
+  - **A commit that brings no answer** of its own is held until the
+    bound, unless another result ends the hold first, or, for a second
+    Cancel, the first Cancel's answer. Two cases are known: a second
+    Cancel (above), and a row that stopped offering Cancel between
+    being drawn and the commit. (Until 2026-12-24 a third case was
+    listed here: a first Cancel the client refused because too many
+    Cancels were already waiting, which showed nothing. The next point
+    replaces it.)
+  - **A first Cancel refused because too many are waiting.** (Decided
+    2026-12-24, from rust-ui-dev-01's REPLY 01a2a76a, which read the
+    case as built: the Cancel was never sent, only logged, and the row
+    slid out, held to the bound and sprang back, so it looked like a
+    Cancel still waiting.)
+    - **When.** The person chooses Cancel on a row, by swipe or from its
+      menu, while no Cancel of that row is waiting, and the client
+      already has as many Cancels waiting for an answer as it can hold
+      Undo records for. The limit is app-core's, and its test
+      `cancels_in_flight_stay_within_what_can_be_held` pins it; this
+      file does not repeat the number. Only answers that stop coming
+      (a stalled service) can reach it.
+    - **What happens.** Nothing is sent, and the row stays pending in
+      the state the facade reports. This is a refusal, so it ends the
+      hold at once, as a refusal by the store does (the point "The hold
+      ends", above): by swipe, the row slides out at release and springs
+      back at once, never held to the bound. From the menu, the row does
+      not change.
+    - **What the person is told.** A snackbar with no action, and the
+      same words announced politely. What it must say: the message was
+      not canceled; it is still waiting to be sent, as its status says;
+      Cancel can be chosen again later, once earlier cancels have been
+      answered. The English: "Not canceled, still waiting to be
+      sent. Too many other Cancels have not finished yet. Choose
+      Cancel again after one of them has finished." (key
+      `CancelRefusedTooMany`, §9). The words name no peer, so a post
+      in a channel's conversation uses the same words.
+    - **How long it stays.** It is timed as add-a-peer §5.7 times a
+      snackbar without an action: at least 10 s, longer where the
+      platform's accessibility timeout asks for it, and it does not
+      close while focus or the pointer is on it. Whatever focus and the
+      pointer do, it closes 2 minutes after it appeared, as §6 caps a
+      snackbar. Every other closer of §5 closes it.
+    - **Another snackbar already shown.** If a snackbar with an action
+      (an Undo, or channel-join-leave §7.3's Try again, as §6 counts
+      them) is shown when the refusal comes, that snackbar stays, with
+      its action, and the refusal is only announced. A refusal never
+      takes away an earlier snackbar's action, just as a late answer
+      never takes away the action of a snackbar opened by something the
+      person did later (§6's first bullet). A snackbar without an action
+      is replaced by the refusal's. When the action stays, a
+      sighted person who does not use a screen reader sees no words
+      about the refusal. After a swipe by touch they see only the row
+      springing back at once, unlike the delayed spring-back of a Cancel
+      still waiting. After a Cancel chosen from the menu they see
+      nothing at all: the row does not change, as for a Cancel still
+      waiting. This residual is accepted, for every kind of Undo and for
+      a channel's Try again. The Undo of a Dismiss or of a Cancel is the
+      only way back for that message. Keep and Unkeep have their reverse
+      in the row's menu, and after a failed Leave, Leave channel can be
+      chosen again from the conversation's overflow. Even so, a single
+      rule for every snackbar action makes the snackbar predictable: a
+      refusal never takes the action away. For Try again the rule also
+      leaves the snackbar's words on screen: after
+      `LeaveFailedMorePending` those words tell the person why the Leave
+      dialog opens again with new counts. These reasons outweigh showing
+      the refusal's words in a case that only a stalled service reaches.
+    - **A Cancel that succeeds while the refusal's snackbar shows.** An
+      earlier Cancel still waiting may succeed while the refusal's
+      snackbar is shown. That Cancel's own snackbar then replaces the
+      refusal's, with its Undo, as it replaces any newer snackbar
+      without an action (§6's first bullet).
+    - **Each refusal tells the person again.** A second refused Cancel,
+      of the same row or another, shows the refusal again: its snackbar
+      replaces a refusal snackbar still shown, with its time from the
+      start, and the words are announced again.
+    - **Focus** is as for any refused Cancel (§7): after a swipe it
+      stays where it was, and after a Cancel chosen from the menu it is
+      on the row's first control. The snackbar takes no focus.
+    - **A row whose own Cancel is waiting never shows this refusal.** A
+      second Cancel of that row is the same Cancel as the first (the
+      point "A second Cancel while the first waits", above), even when
+      the count is at its limit. Its row holds again, and nothing is
+      shown, because that row's Cancel really is still waiting and "Not
+      canceled" would be untrue. Starting with 884f3e61f, the code
+      checks the duplicate before the count (at 508eb7c69 it checked
+      the count first); which check comes first is rust-ui-dev's, as
+      long as the person sees this.
+    - Why: the row's spring-back alone cannot tell a refused Cancel
+      from one still waiting, and the person would believe the message
+      is being canceled. Telling them keeps the rule that the state is
+      what the person last saw confirmed (§5). This is a heuristic
+      judgement (visibility of system status; help users recognise,
+      diagnose and recover from errors), not tested with people.
 - **Undo of Cancel when the store refuses the restore** (storage
   degraded or full, RETENTION.md §4):
   - the row stays cancelled, and nothing is sent: a send never goes out
@@ -487,7 +843,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     for a trust change (`human-client-ui.md` §4, §8, §10).
 - **Desktop.** The row's menu (§7) and the snackbar live in the shared
   views and appear on desktop, where the menu opens by keyboard or a
-  secondary click. This spec is reviewed on Android only.
+  secondary click. This spec is reviewed on Android only, except §6's
+  wait, which the desktop needs most and is reviewed there too
+  (acceptance 24).
 - **The words.** language-culture finalised them (below).
   The keys below were added to `labels.rs` (rust-ui-dev's file) in
   InterWeave#289; those marked "existed" were there before. A swipe's
@@ -518,7 +876,27 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   | snackbar and announcement after a conversation hide | Conversation hidden | `ConfirmConversationHidden` |
   | announcement after any Undo | Action undone | `ActionUndone` |
 
-  These are final. "Action undone", not "Restored": the Undo of Keep
+  These are final. One more text is final from language-culture's pass
+  of 2026-12-24; its key is still proposed.
+
+  | where it is shown | text | `UiText` key (proposed) |
+  |---|---|---|
+  | snackbar without an action, and announcement, after a first Cancel the client refused because too many are waiting (§8) | Not canceled, still waiting to be sent. Too many other Cancels have not finished yet. Choose Cancel again after one of them has finished. | `CancelRefusedTooMany` |
+
+  It must say that the message was not canceled, that it is still
+  waiting to be sent, and that Cancel can be chosen again later. It
+  names no peer and no message, so a channel's conversation uses it
+  unchanged. It says "after one of them has finished" because a Cancel
+  counts as waiting only until its answer, done or failed, reaches
+  app-core's model side, and the model side then drops that Cancel
+  from the count (`model_side.rs`, `Update::Done` and
+  `Update::Failed`; read at 492a2c627). The app-core test
+  `one_cancel_answered_at_the_limit_lets_the_next_one_go`, at
+  65ce0daee on rust-ui-dev-01's branch (not yet on main), lets one
+  of the waiting Cancels get its answer while their count is at the
+  limit, and then checks that the refused row's next Cancel is sent
+  and not refused. The text names no time, because only a stalled
+  service reaches this case, and then no time is known. "Action undone", not "Restored": the Undo of Keep
   leaves a message not kept, and nothing is restored. The snackbar texts are new
   `UiText` keys even where a status label has the same words: a status
   label names a state, and a snackbar names what just happened.
@@ -576,6 +954,17 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   Sending, or the Unconfirmed form when it is Unconfirmed. The clause
   that names the peer is dropped. A direct conversation keeps
   every waiting text as it is.
+- **A snackbar held past 2 minutes, and a setting for its time.** §6's
+  wait ends at 2 minutes, the longest Android's own setting offers, so
+  a snackbar never lingers on a screen the person left in mind long
+  ago. A person who needs longer loses the snackbar's Undo; a
+  setting in the app that turns the timeout off or lengthens it would
+  remove that, and is a new capability, so it is architect-cto's to
+  decide, not this spec's. Reading a desktop system's own notification
+  or accessibility timeout, as Android's is read, is not specified: the
+  desktop build reads none today, and the wait does not depend on one. A key that undoes the last action from
+  anywhere (Ctrl+Z) is left out too: the composer's field already
+  gives it a meaning.
 - **The colour values and icon shapes.** rust-ui-dev chooses them,
   against the roles and contrasts named in §7, until a brand-comms
   holder is placed here.
@@ -590,10 +979,16 @@ snackbar Undo; right = nothing."
   unkept inbound message (kind A) or an accepted outbound one (kind D).
   If any row is unread, kept or pending, the row does not move either
   way. A right swipe never moves the row.
+- **Never offered on the row of a joined or configured channel**, as
+  channel-join-leave §5.3 defines those channels, whether or not its
+  posts are read. Channel-join-leave §5.3's rule (2026-12-13) narrows
+  the "Offered" rule above for such a row, and gives the reasons. For
+  every other row the owner's ruling is unchanged.
 - **Gesture** as §4: the same slop, angle rule, threshold, fling, haptic
   tick and edge-inset rule. The revealed label reads "Hide", beside
   Dismiss's icon.
-- **On commit** the conversation leaves the list and the space closes.
+- **On commit** the conversation leaves the list and the space closes,
+  drawn as §5 says (how a row that leaves is drawn).
   Its messages are dropped from the session as Dismiss drops one
   (§8): nothing is written to the store, and none of them can be kept
   any more. The snackbar reads "Conversation hidden", with Undo.
@@ -619,8 +1014,9 @@ snackbar Undo; right = nothing."
   row, as for a message (§7). It goes to the next conversation row, or
   the previous one if it was the last, or the Chats screen's
   "Conversations" heading (§7) if the hidden conversation was the only
-  row. A touch that
-  swiped the row leaves focus where it was. After Undo, it goes to the
+  row. A touch that swiped the row does not by itself move focus: focus
+  moves only when it is inside that row as the row leaves. When focus
+  is anywhere else, it stays where it was. After Undo, it goes to the
   restored row.
 - **Focus after the header's "Hide conversation"**, which returns to
   the list (the way a TalkBack user hides a conversation): focus goes
@@ -761,8 +1157,11 @@ passed.
     - a drag right does not move it.
 
     A conversation holding an unread, kept or pending message moves in
-    neither direction. Its screen's "Hide conversation" control does
-    the same as the swipe and is shown only when the swipe is offered.
+    neither direction. The row of a joined or configured channel does
+    not move either, whether or not its posts are read (§10;
+    channel-join-leave acceptance 2b checks it). On the conversation's
+    screen, the "Hide conversation" control does the same as the swipe
+    and is shown only when the swipe is offered.
 
     With TalkBack on (under the precondition above), "Conversation
     hidden" is announced and Undo is reachable. Where focus lands is
@@ -784,12 +1183,57 @@ passed.
     dismissing another row keeps the "Dismissed" snackbar and its Undo.
     The Cancel's success, arriving while that snackbar is shown, is
     announced and shows no snackbar. When the "Dismissed" snackbar has
-    already closed before the success arrives, the Cancel's own
-    snackbar shows, with its Undo.
+    already closed before the success arrives, the Cancel's own snackbar
+    shows, with its Undo. The same holds for a channel's "Leave failed"
+    snackbar with its Try again (channel-join-leave §7.3). In the
+    ui-model tests, with a channel post's Cancel issued and its answer
+    not yet given, a Leave that fails opens that snackbar. The Cancel's
+    success, arriving while that snackbar is shown, leaves it shown
+    with its Try again, is announced, and shows no snackbar. When the
+    "Leave failed" snackbar has already closed before the success
+    arrives, the Cancel's own snackbar shows, with its Undo. The ui-model
+    test
+    `a_cancels_success_leaves_a_newer_leave_failed_snackbar_its_try_again`,
+    at 45301e1fe on rust-ui-dev-01's branch (not yet on main), checks
+    both "Leave failed" cases: the snackbar still shown when the success
+    arrives, and the snackbar closed before the success arrives. The
+    build before that test, at 65ce0daee, replaced the "Leave failed"
+    snackbar, while it was still shown, with the Cancel's own. In the
+    ui-slint view tests, which delay the Cancel's answer (as the tests
+    of item 24 do), a Cancel swiped by
+    touch slides the row out, and its space stays open: the rows below
+    do not move. With no answer, the row starts to spring back between
+    1.5 s and 2 s after the commit (§8). It is drawn in the state the
+    facade reports, with no mark, and nothing is announced. The success
+    that follows closes the space, and the Cancel's success is
+    announced. In a second run, the success arrives within the 1.5 s:
+    the space closes at the success, and the row does not spring back
+    first. In a third run, Dismiss is chosen from another row's menu
+    before the Cancel's answer comes. The Cancel's row springs back at
+    once, before 1.5 s. (The view test
+    `another_rows_dismiss_springs_a_waiting_cancels_row_back_at_once`,
+    in `crates/human/ui-slint/tests/snack_wait.rs`, checks this. It is
+    commit 508eb7c69 on rust-ui-dev-01's branch and is not on main yet.)
+    In the app-core tests, with the first Cancel's answer held back:
+    - a second Cancel of the same row sends nothing more, and shows no
+      snackbar, announcement or result of its own. The first Cancel's
+      success then shows its one snackbar, with its Undo (§8, "A
+      second Cancel while the first waits");
+    - a Retry of that row is sent. The Cancel is answered first and
+      shows its snackbar, and the Retry shows nothing (§8, "Retry
+      while a Cancel of the same row waits").
+    `a_second_cancel_while_the_first_waits_sends_nothing_and_shows_nothing`
+    and `a_retry_while_a_cancel_waits_is_sent_and_finds_the_row_cancelled`,
+    in `crates/human/app-core/tests/root.rs`, check these two. They are
+    in commit 508eb7c69 too, and are not on main yet. Not checked yet:
+    what a second Cancel by touch swipe looks like (the row slides out
+    and holds again), which needs a view test or a device run.
 20. With a store that refuses writes (in the app-core or ui-model tests,
     and on a device if a test build can make storage refuse):
-    - a refused Cancel shows no snackbar. Its row returns in the state
-      the facade reports, and the storage notice shows;
+    - a Cancel the store refuses shows no snackbar, and the storage notice shows.
+      In the ui-slint view tests, with the Cancel refused, its row
+      springs back, or is already at rest, in the state the facade
+      reports, and its space never closed;
     - a refused Unkeep leaves the row kept, with no snackbar, and the
       storage notice shows;
     - a refused Undo of Keep leaves the row kept and closes the
@@ -798,25 +1242,41 @@ passed.
       nothing.
 21. **Focus, every case.** "Keyboard" means focus placed with a hardware
     keyboard or `adb shell input keyevent` (Tab, arrows) and read from
-    the drawn focus indicator in a screenshot. `uiautomator dump` cannot
-    read it: on main 761d72b3 the Android build exposes the Slint window
-    as one `View` with no children, and nothing in the repository
-    bridges Slint's accessibility tree to Android's (seen on the Pixel
-    9a, 2026-10-16). Once the bridge that item 12 needs exists,
+    the drawn focus indicator in a screenshot. A case that ends with a
+    touch, such as a touch swipe, leaves no indicator to read: a touch
+    hides the focus ring, so no ring is drawn after it
+    (`design/2026-10-16-android-look.md` §7, Android review F5). The
+    touch itself does not move keyboard focus, and the ring shows again
+    at the next Tab. The keyboard check of such a case is one Tab after
+    the case's result shows (for a Cancel, after the snackbar of the
+    successful Cancel shows), and the ring then shows on the next
+    control in Tab order after the one named in the "focus goes to"
+    column. A result about scrolling is read before that Tab, because
+    the Tab scrolls the view to the newly focused control.
+    `uiautomator dump` cannot read keyboard focus: on main 761d72b3 the Android build exposes the
+    Slint window as one `View` with no children, and nothing in the
+    repository bridges Slint's accessibility tree to Android's (seen on
+    the Pixel 9a, 2026-10-16). Once the bridge that item 12 needs exists,
     `focused="true"` in the dump is the stronger check. "TalkBack"
     means the same
     with TalkBack's focus, a person's check (item 12). "Tests" means the
     ui-model or app-core tests, with a store that refuses writes where
-    the case is a refusal.
+    the case is a refusal. "The ui-slint view tests" means the tests of
+    the built Slint view in `crates/human/ui-slint/tests/`. They read
+    the focused control from the view itself, with no device. "With a
+    slowed store" means that the ui-slint view tests delay the Cancel's
+    answer, as item 19 says.
 
     | case | focus goes to | checked by |
     |---|---|---|
-    | Dismiss or Cancel from the menu, focus in the row | next row's first control | keyboard, TalkBack |
+    | Dismiss or Cancel from the menu, focus in the row (for Cancel, when it succeeds) | next row's first control | keyboard, TalkBack |
     | the same, and the row was the last in the list | previous row's first control | keyboard, TalkBack |
     | the same, and it was the conversation's only row | the conversation's header title; the keyboard does not open | keyboard, TalkBack |
-    | a touch swipe Dismiss or Cancel, TalkBack off, focus elsewhere | stays where it was; the list does not scroll | keyboard (focus a control in another row first) |
-    | a touch swipe on the row that holds keyboard focus | as the three menu rows above | keyboard |
+    | a touch swipe Dismiss or Cancel, TalkBack off, focus elsewhere (for Cancel, when it succeeds) | stays where it was; the list does not scroll | keyboard (focus a control in another row first) |
+    | a touch swipe on the row that holds keyboard focus (for Cancel, when it succeeds) | as the three menu rows above | keyboard |
     | a swipe with TalkBack on | cannot occur: TalkBack takes one-finger swipes, so the person uses the menu | — |
+    | Cancel from the menu, until its answer | that row's first control | the ui-slint view tests with a slowed store |
+    | a touch swipe Cancel, focus inside that row, until its answer | stays where it was, in the row slid out or sprung back | the ui-slint view tests with a slowed store |
     | Undo of Dismiss or Cancel | the restored row's first control | keyboard, TalkBack |
     | Keep or Unkeep from the menu | that row's first control | keyboard, TalkBack |
     | Keep or Unkeep by a touch swipe, focus inside that row | that row's first control | keyboard |
@@ -830,9 +1290,11 @@ passed.
     | Keep refused (storage degraded) | stays where it was | tests |
     | Keep refused because the copy is gone (`CopyGone`), Keep chosen from that row's menu | that row's first remaining control | tests |
     | the same, focus elsewhere | stays where it was | tests |
-    | Cancel refused, focus had moved off the row | back to the row's first control | tests |
-    | Cancel refused, focus had not moved | stays where it was | tests |
+    | Cancel refused | by swipe, stays where it was; from the menu, that row's first control: the row never left | tests |
+    | a first Cancel refused because too many are waiting (§8) | by swipe, stays where it was; from the menu, that row's first control; the refusal's snackbar takes no focus | tests; the ui-slint view tests (item 25); the focus target from the menu, checked by `a_cancel_refused_for_too_many_from_the_menu_leaves_the_row_and_shows_the_snackbar`, at 0ae54de74 on rust-ui-dev-01's branch (not yet on main) |
     | Cancel refused after the person left the conversation | stays where it is; the refusal is only announced | tests |
+    | Cancel succeeds after the person left the conversation | stays where it is; the success is only announced | the ui-slint view tests with a slowed store |
+    | a Cancel, from the menu or by a touch swipe, and focus moved out of or into the row before the success | as §7 judges it when the row leaves: the next row's first control (else the previous, else the header title) if focus is in the row then, else it stays where it is | the ui-slint view tests with a slowed store |
     | Unkeep refused | stays where it was | tests |
     | Undo of Keep refused | that row's first control | tests |
     | Undo of Unkeep refused | that row's first control | tests |
@@ -848,11 +1310,11 @@ passed.
     | Chats: the same, focus elsewhere | stays where it was | keyboard |
     | a dismissed message gains a stored row (§8), focus on the Dismiss's Undo | the returned row's first control | tests |
     | the same, focus elsewhere | stays where it was | tests |
-    | the snackbar times out, focus on its Undo | the first control of the action's row, or, for a removed row, as after a removal (§7) | keyboard |
-    | the snackbar is swiped away or replaced, focus on its Undo | as for the timeout | keyboard |
-    | any case above whose target is scrolled off screen (an Undo's restored row, a refused Cancel's row, the snackbar closing) | that target, scrolled into view | keyboard; the ui-slint view tests |
-    | leaving the conversation with focus on the snackbar's Undo | the conversation's row on the Chats list | keyboard |
-    | the app goes to the background with focus on the snackbar's Undo, then returns | as for the timeout | keyboard |
+    | the snackbar reaches its 2 minutes (§6), focus on its Undo | the first control of the action's row, or, for a removed row, as after a removal (§7) | keyboard |
+    | the snackbar is swiped away or replaced, focus on its Undo | as at its 2 minutes | keyboard |
+    | any case above whose target is scrolled off screen (an Undo's restored row, the snackbar closing) | that target, scrolled into view | keyboard; the ui-slint view tests |
+    | leaving the conversation with focus on the snackbar's Undo | the conversation's row on the Chats list, else the "Conversations" heading (look spec §5, "Back to Chats") | keyboard |
+    | the app goes to the background with focus on the snackbar's Undo, then returns | as at its 2 minutes | keyboard |
     | Chats: a swipe with TalkBack on | cannot occur, as above | — |
 
     The two headings take focus (§7), and every case where the focused
@@ -884,3 +1346,140 @@ passed.
       past the swipe threshold moves no row and commits nothing;
     - on the desktop, a secondary click on a bubble opens the same
       menu.
+24. **The snackbar's wait** (§6), on the desktop, by keyboard and by
+    the ui-slint view tests, in a conversation of at least ten rows,
+    with Dismiss chosen from the third row's menu by keyboard:
+    - with focus left where the Dismiss put it, the snackbar is still
+      shown 10 s later, and 2 minutes after it appeared it closes, and
+      focus stays on that row;
+    - Tab from there to the Undo, taking longer than 6 s, then Enter:
+      the message is back, as Undo always restores it;
+    - Tab on from the Undo to the composer's field (in a channel that
+      was left, to the line that stands in its place): the snackbar
+      closes 6 s later;
+    - Shift+Tab above the row focus landed on: the snackbar closes 6 s
+      later; and Tab back into the span before those 6 s end keeps it
+      shown, the 6 s starting again in full when focus next leaves;
+    - with the pointer resting on the snackbar and focus outside the
+      span, it stays shown past 6 s and closes 6 s after the pointer
+      leaves; with the pointer still on it, it closes at 2 minutes;
+    - another window raised over the app, focus still in the span
+      inside it, does not start the 6 s;
+    - with two identities held, both on, the added one the default: on
+      the first identity's page, Turn off; while `ConfirmIdentityOff`
+      shows, Turn on with its answer held (contact-cards §5.2, "While a
+      change runs"), and Shift+Tab from the overflow button, where
+      focus stays (contact-cards §9, item 1), to the Undo, shown
+      disabled: the snackbar is still shown 10 s later, as with focus
+      on an enabled Undo;
+    - the same on a contact's page (Remove photo), a channel's "Leave
+      failed" snackbar (focus on Try again), and Peers (Remove): each
+      waits while focus is between where its action left focus and its
+      action;
+    - an anchor after the action, with two identities held, both on,
+      the added one the default: on the first identity's page, Turn off
+      chosen from the overflow by keyboard, focus staying on the
+      overflow button (contact-cards §9, item 1), which Tab reaches
+      after the Undo (identities §11): the snackbar is still shown 10 s
+      later; Shift+Tab to the Undo, then 10 s more: still shown; Tab
+      from the Undo to the overflow button again, then Tab on to the
+      next control that Tab reaches, outside the span: it closes 6 s
+      later. In a second
+      run, after the same Turn off, Shift+Tab to the Undo, then
+      Shift+Tab again to the control before it: it closes 6 s later;
+    - a menu takes its opener's place: on the identity's page, after
+      the same Turn off, Enter on the overflow button opens its menu
+      with focus on its first item, and the snackbar is still shown
+      10 s later; Escape puts focus back on the button, and it is still
+      shown. In the ten-row conversation, after the Dismiss, Shift+Tab
+      up to the app bar's overflow button and Enter: with its menu
+      open, the snackbar closes 6 s after focus first left the span;
+    - an anchor that leaves the page, by the ui-slint view tests, which
+      delay the Cancel's answer (and on a device where a test build can
+      slow the store, as item 19 says). In the ten-row conversation, the
+      row after the third is a pending one whose message contains a
+      link. The view test cancels that row as an Android touch swipe
+      would. While the Cancel waits, Dismiss from the third row's menu
+      puts focus on the pending row (§7), and the "Dismissed" snackbar
+      is the one under test, its anchor the pending row. Then each run
+      puts focus in its own place, given below, and the Cancel succeeds.
+      Its success is announced, the "Dismissed" snackbar stays (§6's
+      first bullet), and the pending row leaves. With focus on the
+      composer, the snackbar closes 6 s after focus reached the
+      composer: the row's leaving neither restarts nor stops the time.
+      With focus on a row further down, the snackbar is still shown 10 s
+      after the success. With focus on the pending row's link, focus
+      stays on the link until the success, then goes to the next row
+      (§7), and the snackbar is still shown 10 s later. An anchor that
+      comes back (§6) has no flow to drive, since a refused Cancel never
+      removes its row (§8). A ui-slint unit test, to be written with the
+      build (rust-ui-dev-01's, on #909), checks the rule instead. Its
+      setup is a snackbar's span whose anchor is removed and then
+      restored at the same place while the snackbar shows. Its result is
+      that the restored control is the anchor again: with focus on it,
+      the time does not run. No view test or device run checks it;
+    - a scrolled-out anchor has not left: on the desktop, after the
+      Dismiss, the mouse wheel scrolls the row that focus landed on
+      out of view. After 10 s, the snackbar is still shown, the list
+      has not been scrolled back by the app, and focus is still on
+      that row (its focus ring is drawn when it is scrolled back into
+      view);
+    - on Android, with the accessibility timeout at its default and a
+      hardware keyboard, Tab to the composer, then
+      swipe Keep on a row above it by touch: focus stays in the
+      composer, and the snackbar is still shown 10 s later. Where the
+      check needs the screen reader's focus, it is blocked until the
+      app has an accessibility tree on Android (the release gate), not
+      passed.
+25. **A first Cancel refused because too many are waiting** (§8). The
+    case needs the limit's count of Cancels unanswered, so it is
+    checked where answers can be held back:
+    - in the app-core tests, with every Cancel's answer held back
+      and the limit reached (as `cancels_in_flight_stay_within_what_can_be_held`
+      reaches it): a Cancel of another row sends nothing, the row stays
+      pending, and the outcome carries `CancelRefusedTooMany` as a
+      snackbar without an action and as a polite announcement. With a
+      "Dismissed" snackbar shown first, that snackbar stays with its
+      Undo and the refusal is only announced; with a channel's "Leave
+      failed" snackbar shown first (channel-join-leave §7.3), that
+      snackbar stays with its Try again and the refusal is only
+      announced. The app-core test
+      `a_cancel_refused_for_too_many_leaves_leave_failed_its_try_again`,
+      at cef710365 on rust-ui-dev-01's branch (not yet on main), checks
+      the "Leave failed" case. Another row's first Cancel, at the limit,
+      gives the refusal again. A second Cancel of a row whose own
+      Cancel is waiting, at the limit, sends nothing and shows nothing. With
+      the refusal's snackbar shown, the success of a Cancel sent before
+      the refused one shows that Cancel's snackbar, with its Undo, in
+      place of the refusal's. The app-core test
+      `a_cancels_success_replaces_the_refusals_snackbar_with_its_undo`
+      and the ui-model test
+      `a_cancels_success_replaces_a_newer_snackbar_without_an_action`,
+      both at 65ce0daee on rust-ui-dev-01's branch (not yet on main),
+      check this last case; the build at 884f3e61f only announced that
+      success;
+    - in the ui-slint view tests, with the same held answers: a Cancel
+      swiped by touch slides the row out and springs it back at once,
+      well before 1.5 s; the refusal's snackbar shows with no action
+      and has not closed before 10 s have passed (checked just before
+      10 s); while the pointer stays on it, it stays past its time and
+      closes at 2 minutes; focus stays where it was. The same
+      Cancel from the row's menu leaves the row unchanged, puts focus on
+      the row's first control, and shows the same snackbar. The view
+      test
+      `a_cancel_refused_for_too_many_from_the_menu_leaves_the_row_and_shows_the_snackbar`,
+      at 0ae54de74 on rust-ui-dev-01's branch (not yet on main),
+      checks that focus is then on the row's bubble, its first
+      control; at 884f3e61f it checked only that the refusal left
+      focus where it was once the menu had closed;
+    - on a device or the desktop window: blocked, not passed, until a
+      test build can hold back the service's answers to Cancels. No
+      test hook holds back those answers (found by rust-ui-dev-01,
+      2026-12-24): the service answers each Cancel in the same step in
+      which it receives the Cancel, and the send-hold hook
+      (`INTERWEAVE_TEST_SEND_HOLD_FILE`) holds back sends, not Cancels.
+      A hook that holds back a Cancel's answer would be a new app-core
+      test hook, and none has been asked for;
+    - the announcement as a screen reader speaks it: blocked on Android
+      until the app has an accessibility tree (the release gate); on the
+      desktop, blocked with the window check above.

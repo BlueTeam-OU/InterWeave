@@ -23,7 +23,7 @@ use interweave_human_core::RowId;
 use interweave_human_ui_model::{
     ChannelAct, ChannelsInput, ConversationKey, HeldIdentity, IdentityKey, IdentityState,
     JoinOutcome, LeaveCounts, LeaveEnding, LeaveTold, RuntimeHost, UiModel, UiText, drawn_channel,
-    placeholder_en,
+    fill, placeholder_en,
 };
 use interweave_human_ui_slint::{View, ViewEvent};
 use interweave_profile_identity::ProfileIdentity;
@@ -66,6 +66,7 @@ fn held(tag: &str, first: bool) -> HeldIdentity {
     HeldIdentity {
         key: IdentityKey::new(tag),
         card_name: Some(format!("Ann {tag}")),
+        card_saved: true,
         alias: String::new(),
         state: IdentityState::Ready,
         is_first: first,
@@ -624,7 +625,18 @@ fn an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation() {
     let (preview, tag, description) = row_of(&view, "news");
     assert_eq!(preview, en(UiText::ChannelNoPostsYet));
     assert!(tag.is_empty());
-    assert!(description.contains(en(UiText::ChannelNoPostsYet)));
+    // No time, so no slot for one: never "Channel, No posts yet, ".
+    assert_eq!(
+        description,
+        fill(
+            en(UiText::ConversationDescriptionNoTime),
+            &[
+                ("kind", en(UiText::ChannelConversation)),
+                ("preview", en(UiText::ChannelNoPostsYet)),
+            ],
+        )
+    );
+    assert!(!description.trim_end().ends_with(','), "{description:?}");
     assert!(
         labelled(&view, en(UiText::ChannelNoPostsYet)).is_empty(),
         "no empty state before it is open"
@@ -636,6 +648,34 @@ fn an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation() {
     turn(&mut view, &mut model);
     assert!(labelled(&view, en(UiText::ChannelNoPostsYet)).is_empty());
     assert_eq!(row_of(&view, "news").0, "post 1");
+}
+
+/// Look spec acceptance 19 (a), the second row: a channel whose stored
+/// join the session refused, with no post, is described by
+/// `ConversationDescriptionNoTime` with `ChannelNotJoinedNow` in the
+/// preview's place, and nothing after it: "Channel, Not joined now".
+/// Mutation: the no-time branch taken out -- the description ends ", ".
+#[test]
+fn a_refused_channel_with_no_post_reads_not_joined_now_and_no_time() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.channels_listed(vec![(ch("x"), 1)], Vec::new());
+    model.channels_refused(vec![ch("x")]);
+    turn(&mut view, &mut model);
+    let (preview, tag, description) = row_of(&view, "x");
+    assert_eq!(preview, en(UiText::ChannelNotJoinedNow));
+    assert!(tag.is_empty());
+    assert_eq!(
+        description,
+        fill(
+            en(UiText::ConversationDescriptionNoTime),
+            &[
+                ("kind", en(UiText::ChannelConversation)),
+                ("preview", en(UiText::ChannelNotJoinedNow)),
+            ],
+        )
+    );
+    assert_eq!(description, "Channel, Not joined now");
 }
 
 /// Design §8, F8 and F9: a stored join the session refused reads
@@ -936,6 +976,166 @@ fn leave_failed_offers_try_again_on_its_snackbar() {
     assert_eq!(focus_id(&view), "channel-line-button", "F7");
 }
 
+type Clock = std::rc::Rc<std::cell::Cell<std::time::Instant>>;
+
+/// Step the view's monotonic clock by `ms`, fire the poll, and turn.
+fn advance_ms(view: &mut View, model: &mut UiModel, clock: &Clock, ms: u64) {
+    clock.set(clock.get() + Duration::from_millis(ms));
+    elapse(150);
+    turn(view, model);
+}
+
+fn advance(view: &mut View, model: &mut UiModel, clock: &Clock, secs: u64) {
+    for _ in 0..secs {
+        advance_ms(view, model, clock, 1_000);
+    }
+}
+
+/// A Leave the store refused: `LeaveFailed` with Try again, focus on the
+/// overflow button, the clock's first look taken.
+fn leave_failed() -> (View, UiModel, Clock) {
+    let clock: Clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let mut view = view();
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = one();
+    model.channels_listed(vec![(ch("x"), 1)], Vec::new());
+    open(&mut view, &mut model, "x");
+    open_leave(&mut view, &mut model, "x", LeaveCounts::default());
+    one_labelled(&view, en(UiText::LeaveAction)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    model.leave_ended(&ch("x"), &LeaveEnding::Failed);
+    turn(&mut view, &mut model);
+    assert!(view.window().get_chan_snack_shown(), "control: it shows");
+    assert_eq!(focus_id(&view), "more-options", "control: F13");
+    advance_ms(&mut view, &mut model, &clock, 100);
+    (view, model, clock)
+}
+
+/// Channel join-leave acceptance 9f: the Leave failed snackbar waits while
+/// focus is between the overflow button the failure left it on and Try
+/// again, closes 6 s after focus leaves that span with the pointer off,
+/// and at two minutes whatever focus and the pointer do. Mutations: the
+/// single-shot timer kept; the pointer ignored; the cap dropped; every
+/// control in the span.
+#[test]
+fn the_leave_failed_snackbar_waits_on_the_way_to_try_again() {
+    let (mut view, mut model, clock) = leave_failed();
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.channel_snackbar().is_some(), "focus on the overflow");
+    view.window().set_focus_id("channel-snack-action".into());
+    advance(&mut view, &mut model, &clock, 10);
+    assert!(model.channel_snackbar().is_some(), "on Try again");
+    // The line and the composer are declared after the snackbar: past
+    // the span, so focus on one runs the time (design ruling on #915).
+    view.window().set_focus_id("composer".into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some(), "5 s of 6 on composer");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "past the span");
+
+    let (mut view, mut model, clock) = leave_failed();
+    view.window().set_focus_id("header-title".into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some(), "5 s above the overflow");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "6 s after leaving");
+    assert!(!view.channel_snack_clock_running(), "its poll stops");
+
+    let (mut view, mut model, clock) = leave_failed();
+    view.window().set_focus_id("header-title".into());
+    view.window().set_chan_snack_pointer_on(true);
+    advance(&mut view, &mut model, &clock, 30);
+    assert!(model.channel_snackbar().is_some(), "held by the pointer");
+    view.window().set_chan_snack_pointer_on(false);
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some());
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "6 s after it left");
+
+    let (mut view, mut model, clock) = leave_failed();
+    advance(&mut view, &mut model, &clock, 119);
+    assert!(
+        model.channel_snackbar().is_some(),
+        "waiting on the overflow"
+    );
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "two minutes");
+}
+
+/// The channel snackbar has no instance over the reader, so focus in the
+/// reader does not hold it: 6 s after focus goes there it closes.
+/// Mutation: the channel's clock ranked with the reader's action.
+#[test]
+fn focus_in_the_reader_does_not_hold_the_leave_failed_snackbar() {
+    let (mut view, mut model, clock) = leave_failed();
+    view.window().set_reader_open(true);
+    advance_ms(&mut view, &mut model, &clock, 100);
+    view.window().set_focus_id("reader-back".into());
+    advance(&mut view, &mut model, &clock, 5);
+    assert!(model.channel_snackbar().is_some(), "5 s of 6 in the reader");
+    advance(&mut view, &mut model, &clock, 2);
+    assert!(model.channel_snackbar().is_none(), "closed 6 s after");
+}
+
+/// A channel snackbar does not outlive a page over its pane: opening Trust
+/// closes it, even under a pointer resting on it, so none comes back as a
+/// new Slint instance with its pointer report off (`snacks_drawn`'s key
+/// leaves the pane's condition out for that). Mutation: the take's
+/// on-screen check for the channel snackbar left out.
+#[test]
+fn a_channel_snackbar_does_not_outlive_a_page_over_its_pane() {
+    let (mut view, mut model, clock) = leave_failed();
+    let bar = ElementHandle::find_by_element_type_name(view.window(), "Snackbar")
+        .next()
+        .expect("the channel snackbar is drawn");
+    let (at, size) = (bar.absolute_position(), bar.size());
+    let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    view.window()
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    view.set_pointer(Some(position));
+    view.window().set_focus_id("header-title".into());
+    advance_ms(&mut view, &mut model, &clock, 100);
+    assert!(view.window().get_chan_snack_pointer_on(), "control: held");
+
+    one_labelled(&view, en(UiText::AppOptions)).invoke_accessible_default_action();
+    one_labelled(&view, en(UiText::TrustHeading)).invoke_accessible_default_action();
+    advance_ms(&mut view, &mut model, &clock, 100);
+    assert!(view.window().get_trust_page(), "control: Trust is open");
+    assert!(
+        model.channel_snackbar().is_none(),
+        "closed in the model, though the pointer rested on it"
+    );
+    assert!(!view.window().get_chan_snack_shown());
+    one_labelled(&view, en(UiText::BackToConversations)).invoke_accessible_default_action();
+    advance_ms(&mut view, &mut model, &clock, 100);
+    assert!(!view.window().get_trust_page(), "back from Trust");
+    assert!(
+        !view.window().get_chan_snack_shown(),
+        "none comes back with the page gone"
+    );
+}
+
+/// A channel snackbar with no action (Joined) keeps its fixed time with the
+/// view's clock never stepped. Mutation: the clock used for it.
+#[test]
+fn a_channel_snackbar_without_try_again_closes_at_its_fixed_time() {
+    let (mut view, mut model, _) = leave_failed();
+    model.leave_ended(
+        &ch("x"),
+        &LeaveEnding::Done {
+            cancelled: Vec::new(),
+        },
+    );
+    turn(&mut view, &mut model);
+    assert!(view.window().get_chan_snack_action().is_empty());
+    assert!(!view.channel_snack_clock_running());
+    elapse(7_000);
+    turn(&mut view, &mut model);
+    assert!(model.channel_snackbar().is_none(), "closed at its time");
+}
+
 /// Whether `said` is in either of the window's two polite live regions.
 fn announced(view: &View, said: &str) -> bool {
     let w = view.window();
@@ -1014,4 +1214,111 @@ fn the_overflow_offers_no_leave_while_a_try_again_leave_runs() {
     turn(&mut view, &mut model);
     open_overflow(&view);
     one_labelled(&view, en(UiText::LeaveChannel));
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. The Join
+/// page's bar is the arrow then the title in both directions, the arrow
+/// standing at the right right to left. Mutation: the arrow declared after
+/// the title under `root.rtl` again.
+#[test]
+fn bar_tab_order_join_page_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = two("b");
+        view.window().set_rtl(rtl);
+        open_join(&mut view, &mut model);
+        settle();
+        let page = view.window().get_join_page();
+        let x = |label: &str| {
+            labelled(&view, label)
+                .last()
+                .expect("a control")
+                .absolute_position()
+                .x
+        };
+        assert_eq!(
+            x(page.close.as_str()) > x(page.title.as_str()),
+            rtl,
+            "placed mirrored"
+        );
+        common::tab_walk(view.window().window(), || focus_id(&view), settle, 8)
+    };
+    let (ltr, rtl) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(
+        &ltr,
+        &rtl,
+        &["join-back", "join-title", "join-as", "join-field"],
+    );
+}
+
+/// A fresh model -- Android makes one at each change of the service's
+/// running state, here with the Join page open -- numbers its channel
+/// requests from the process-wide sequence, so Join opened from the app
+/// options under it asks the field's focus by a number above the one the
+/// model before asked by, and the field takes focus (F1; identities'
+/// `a_fresh_models_first_focus_request_is_carried_out`, j378).
+/// Mutation: the channels' `next` counting per model from one.
+#[test]
+fn join_under_a_fresh_model_takes_focus_on_its_field() {
+    let mut before = one();
+    let mut view = view();
+    open_join(&mut view, &mut before);
+    assert_eq!(focus_id(&view), "join-field", "control: the first model");
+    let asked = before.channel_focus().map(|ask| ask.id);
+
+    let mut model = one();
+    view.render(&model);
+    view.forget_window_reports();
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_join_page().open, "control: no page held");
+    open_join(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "join-field");
+    assert!(
+        model.channel_focus().map(|ask| ask.id) > asked,
+        "the fresh model's request is newer"
+    );
+}
+
+/// The two announcement slots as they stand. Each announcement swaps
+/// them, so a render that said nothing leaves them as they were.
+fn slots(view: &View) -> (String, String) {
+    (
+        view.window().get_announcement_a().to_string(),
+        view.window().get_announcement_b().to_string(),
+    )
+}
+
+/// `name` joined from the Join page, its `Joined` snackbar up.
+fn joined(view: &mut View, model: &mut UiModel, name: &str) {
+    open_join(view, model);
+    type_and_enter(view, model, name);
+    model.join_ended(&ch(name), JoinOutcome::Joined { at: 5 });
+    turn(view, model);
+    turn(view, model);
+    assert!(view.window().get_chan_snack_shown(), "control: {name}");
+}
+
+/// A kept model shown again after a newer one -- its channel snackbar
+/// still held, announced under it already -- is not announced again: its
+/// mark is below the newer model's.
+/// Mutation: the view's comparison back to `==` (`snack_announced` in
+/// `channels.rs`).
+#[test]
+fn a_kept_models_older_channel_snackbar_is_not_announced_again() {
+    let mut view = view();
+    let mut kept = one();
+    joined(&mut view, &mut kept, "aaa");
+    let mut newer = one();
+    view.render(&newer);
+    joined(&mut view, &mut newer, "bbb");
+    let (older, newest) = (kept.channel_snackbar(), newer.channel_snackbar());
+    assert!(
+        older.as_ref().map(|s| s.id) < newest.as_ref().map(|s| s.id),
+        "control: the kept model's snackbar is older"
+    );
+    let heard = slots(&view);
+
+    view.render(&kept);
+    assert_eq!(slots(&view), heard, "the kept snackbar is not said again");
 }

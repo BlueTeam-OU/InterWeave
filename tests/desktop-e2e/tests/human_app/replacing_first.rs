@@ -130,6 +130,7 @@ pub(crate) fn write_card(home: &Home) {
                 name: NAME.to_owned(),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             crate::world::wall_ms(),
         )

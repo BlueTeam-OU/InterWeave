@@ -55,7 +55,7 @@ The authenticated principal is the PeerId. EndpointId is subordinate routing met
 
 ```text
 Noise proves:        remote PeerId controls this connection
-Direct v2 claims:    source_endpoint = "human"
+Direct v2 claims:    source_endpoint = "12D3KooWK26ch85cLfzj6U4MegkVaGjpTcecHrnDX1zeFV3DCycr"
 Transport does NOT prove: a particular human/application/role owns that endpoint
 ```
 

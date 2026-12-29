@@ -871,12 +871,12 @@ fn temp_beside(path: &Path) -> std::path::PathBuf {
 /// [`OWNER_ONLY_DIR`] -- an owner-only file passed as one, and the open
 /// under it failed later as `ENOTDIR`
 /// (`a_file_is_not_a_private_directory`). Ownership of the directory itself is a separate
-/// question, answered by [`require_same_owner`] for a writer (which
+/// question, answered by `require_same_owner` for a writer (which
 /// compares against a file it just made) and by
 /// [`resolve_owned_private_dir_as`] for a caller holding none.
 ///
 /// ITS ANCESTORS AND THE LINKS ON ITS PATH (ADR-0028 A 2026-10-08):
-/// see [`resolve_judged_as`]. A directory with a sound mode under an
+/// see `resolve_judged_as`. A directory with a sound mode under an
 /// ancestor another account can write is a directory that account can
 /// rename away and replace, so the mode alone promised nothing.
 ///
@@ -995,7 +995,7 @@ pub fn require_private_dir(dir: &Path) -> Result<(), PersistError> {
 /// # Errors
 /// [`PersistError::DirectoryNotPrivate`] for a link, a mode wider than
 /// [`OWNER_ONLY_DIR`], another owner, or an ancestor or link breaking
-/// [`resolve_judged_as`]'s rule; [`PersistError::Io`] if it cannot be
+/// `resolve_judged_as`'s rule; [`PersistError::Io`] if it cannot be
 /// inspected; [`PersistError::UnsupportedPlatform`] where the uid cannot
 /// be read.
 pub fn resolve_owned_private_dir(dir: &Path) -> Result<PathBuf, PersistError> {
@@ -1085,7 +1085,7 @@ pub fn require_owned_private_dir_as(dir: &Path, uid: u32) -> Result<(), PersistE
 /// the configuration directory, whose `config.yaml` names the key path
 /// and the allowlist -- judged for who can change it, not for who can
 /// read it: the directory itself, its ancestors and the links on its
-/// path meet [`resolve_judged_as`]'s rule, with no owner-only mode asked
+/// path meet `resolve_judged_as`'s rule, with no owner-only mode asked
 /// (ADR-0028 A 2026-10-08). Answers where it is on disk, to open under.
 ///
 /// # Errors

@@ -319,6 +319,8 @@ where
                     name: card.name,
                     surname: card.surname,
                     photo: card.photo,
+                    // The name is the command's argument: the person's.
+                    person_saved: true,
                 },
                 wall_ms,
             )

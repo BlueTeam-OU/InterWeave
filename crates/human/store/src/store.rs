@@ -696,12 +696,13 @@ impl HumanStore {
     /// nothing else. The row is the client's, not an identity's, so every
     /// handle of one open reads the same one
     /// (`the_last_front_row_is_one_for_every_handle`). `None` with no row:
-    /// a store never switched, one recreated after a discard, which
-    /// takes the row with it, or one whose row named an identity since
-    /// removed ([`Self::remove_identity_rows`] deletes it with that
-    /// identity's rows). Whether the id is still held is not the
-    /// store's to say: the root resolves a missing row, or one naming an
-    /// identity it does not hold, to the default or the first.
+    /// a store no graphical client has started on, one recreated after a
+    /// discard, which takes the row with it, or one whose row named an
+    /// identity since removed ([`Self::remove_identity_rows`] deletes it
+    /// with that identity's rows) and no write followed. Whether the id
+    /// is still held is not the store's to say: the root resolves a
+    /// missing row, or one naming an identity it does not hold, to the
+    /// default or the first, and writes the one it resolved.
     ///
     /// # Errors
     /// A storage error, or [`StoreError::Corrupt`] for a row that is not a
@@ -711,8 +712,11 @@ impl HumanStore {
         self.lock().last_front()
     }
 
-    /// Write `identity` as the one last in front: at the switch, in place
-    /// of the row before it.
+    /// Write `identity` as the one last in front, in place of the row
+    /// before it. When is the root's (STATE.md, one client process,
+    /// several identities, A 2026-12-18): at each act that brings an
+    /// identity in front, and at a start that read no row or one naming
+    /// no identity it holds.
     ///
     /// # Errors
     /// A storage error.

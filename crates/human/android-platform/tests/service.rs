@@ -2061,11 +2061,15 @@ fn a_start_without_network_finishes_m3_beside_one_sealed_key() {
 /// identity alone (plan section 30 step 3), which behaves as `main`'s lone facade
 /// did: a command naming no identity runs as the one in front and is
 /// answered under it; one naming an identity not held is not run, and
-/// answers nothing; a switch to the identity in front changes nothing,
-/// writes no last-front row and says nothing for the log. Mutations: an
-/// unheld command run as the front fails the `stranger` assert; a switch
-/// to the front writing the row (app-core `Roster::set_front` without its
-/// unchanged check) fails the last-front assert.
+/// answers nothing; a switch to the identity in front changes nothing and
+/// says nothing for the log. The last-front row names the first identity,
+/// written by the start that read none (STATE.md, A 2026-12-18); that a
+/// switch to the front writes nothing is not observable here, the row
+/// naming the front already, and is pinned at app-core's
+/// `set_front_swaps_and_writes_the_row_and_an_unchanged_front_writes_nothing`.
+/// Mutations: an unheld command run as the front fails the `stranger`
+/// assert; app-core `Roster::new` without its start's write fails the
+/// last-front assert.
 #[test]
 fn the_first_identity_alone_runs_as_the_front_and_a_switch_to_it_writes_nothing() {
     use interweave_human_app_core::Crossing;
@@ -2143,7 +2147,11 @@ fn the_first_identity_alone_runs_as_the_front_and_a_switch_to_it_writes_nothing(
         interweave_human_store::StoreOptions::default(),
     )
     .expect("the store");
-    assert_eq!(store.last_front().expect("read"), None, "no row written");
+    assert_eq!(
+        store.last_front().expect("read"),
+        Some(front),
+        "the start's row, naming the first"
+    );
 }
 
 /// The trust tests' view of the profile on disk, from the embedded

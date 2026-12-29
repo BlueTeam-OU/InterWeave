@@ -14,7 +14,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use interweave_human_app_core::KeyProblem;
 use interweave_human_app_core::{
-    AddFactory, HeldEntry, HeldList, KeySource, Roster, RosterConfig, RosterError, held_list,
+    AddFactory, ClosedIdentities, HeldEntry, HeldList, KeySource, Roster, RosterConfig,
+    RosterError, held_list,
 };
 use interweave_human_store::at_rest;
 use interweave_human_store::key_custody::{CipherFailure, Custody, KeyCipher};
@@ -183,6 +184,17 @@ struct Running {
 pub struct ServiceHost {
     hub: Arc<Hub>,
     running: Mutex<Option<Running>>,
+    /// The identities a Remove left partly removed in this process
+    /// (ADR-0061 decision 7, A 2026-11-28: closed until its Remove
+    /// completes, a list that answered lacks its id, or the process ends;
+    /// "nor, on Android, a stop and a start of the service within one
+    /// process"). Each start's roster, with network or without, is built
+    /// over this one set ([`Roster::new_carrying`]) and fills and empties
+    /// it itself; the host only hands it on. It lives here, not in a
+    /// roster, because a stop ends the roster and the process goes on, and
+    /// here, not in a file, because the process's end is what ends it
+    /// (`tests/partly_removed_restart.rs`).
+    closed: ClosedIdentities,
     /// The platform's networks and the runtime that hears them: a lock of
     /// their own, so the callback never waits on a start
     /// (`tests/service.rs`: `a_network_report_never_waits_on_a_start`).
@@ -270,6 +282,7 @@ impl ServiceHost {
         Self {
             hub: Arc::new(Hub::new()),
             running: Mutex::new(None),
+            closed: ClosedIdentities::new(),
             network: Mutex::new(NetworkSlot::default()),
             key_refused: Arc::new(Mutex::new(None)),
             others_key_refused: Arc::new(Mutex::new(Vec::new())),
@@ -969,7 +982,8 @@ impl ServiceHost {
             }
         };
         // The endpoint the Android profile names for its service
-        // (`runtime.android.endpoint`, `human` by default), which must be
+        // (`runtime.android.endpoint`, which has no default: absent, there is
+        // none, and the start is refused with `NoHumanEndpoint`), which must be
         // an enabled entry open to this client's kind.
         let Some(endpoint) = human_endpoint(&config) else {
             return refuse(host, StartRefused::NoHumanEndpoint);
@@ -1007,14 +1021,16 @@ impl ServiceHost {
             cipher: Arc::new(cipher.clone()),
         };
         let roster_config = roster_config(&config, &held);
+        let closed = self.closed.clone();
         let make = self.with_key_sources(
             move || {
-                Ok(Roster::new(
+                Ok(Roster::new_carrying(
                     roster_config,
                     store,
                     move |_| (data.clone(), admin.clone()),
                     wall_ms,
                     0,
+                    closed,
                 )?
                 .adding(factory)
                 // Android handles an identity leaving (Q-N5): the roster
@@ -1127,14 +1143,16 @@ impl ServiceHost {
             paths: paths.clone(),
             cipher: Arc::clone(&cipher),
         };
+        let closed = self.closed.clone();
         let make = self.with_key_sources(
             move || {
-                Ok(Roster::new(
+                Ok(Roster::new_carrying(
                     roster_config,
                     store,
                     |_| (offline_embedded(), offline_embedded()),
                     wall_ms,
                     0,
+                    closed,
                 )?
                 .adding(factory)
                 // The offline admin answers BackendUnavailable, so the
@@ -1378,7 +1396,8 @@ pub fn profile_log_level(app_data_dir: &std::path::Path, profile: &str) -> Optio
 }
 
 /// The endpoint the Android profile names for its service
-/// (`runtime.android.endpoint`, `human` by default), if it is an enabled
+/// (`runtime.android.endpoint`, which has no default: absent, this is
+/// `None`), if it is an enabled
 /// entry open to this client's kind.
 fn human_endpoint(config: &ProfileConfig) -> Option<interweave_transport_api::EndpointId> {
     config.runtime.android.endpoint().filter(|id| {

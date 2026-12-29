@@ -37,6 +37,20 @@ pub trait Facade {
         command: Command,
         now: u64,
     ) -> impl Future<Output = Option<Routed>>;
+    /// [`Self::execute`] for a command pressed at `asked_at` and taken up
+    /// at `now`, on the caller's clock: the own card's Save and a Share are bound to
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] from the press. A facade that
+    /// bounds no command by its press takes `asked_at` as `now`.
+    fn execute_asked(
+        &mut self,
+        identity: &EndpointId,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> impl Future<Output = Option<Routed>> {
+        let _ = asked_at;
+        self.execute(identity, command, now)
+    }
     /// Bring `to` in front.
     fn set_front(&mut self, to: &EndpointId) -> SwitchOutcome;
     /// Close every session.
@@ -114,10 +128,10 @@ pub trait Facade {
     fn take_change_told(&mut self) -> Vec<IdentityTold> {
         Vec::new()
     }
-    /// TEST BUILDS ONLY: what races Move's dialog of `identity` at
-    /// `moment` ([`FacadeSide::race_move`]): its updates, routed, and the
-    /// line to say; `None` when nothing races then, and from a facade
-    /// with no store.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): what
+    /// races Move's dialog of `identity` at `moment`
+    /// ([`FacadeSide::race_move`]): its updates, routed, and the line to say;
+    /// `None` when nothing races then, and from a facade with no store.
     #[cfg(feature = "test-hooks")]
     fn race_move(
         &mut self,
@@ -126,6 +140,14 @@ pub trait Facade {
     ) -> Option<(Routed, String)> {
         let _ = (identity, moment);
         None
+    }
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): every held
+    /// identity does what a real `ClientEvent::UnreadInStore` does
+    /// ([`Roster::relist_as_unread_in_store`]), its updates routed to it;
+    /// none from a facade with no store.
+    #[cfg(feature = "test-hooks")]
+    fn relist_as_unread_in_store(&mut self) -> Routed {
+        Vec::new()
     }
 }
 
@@ -149,6 +171,15 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
         now: u64,
     ) -> Option<Routed> {
         Roster::execute(self, identity, command, now).await
+    }
+    async fn execute_asked(
+        &mut self,
+        identity: &EndpointId,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> Option<Routed> {
+        Roster::execute_asked(self, identity, command, asked_at, now).await
     }
     fn set_front(&mut self, to: &EndpointId) -> SwitchOutcome {
         Roster::set_front(self, to)
@@ -203,6 +234,10 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
     ) -> Option<(Routed, String)> {
         Roster::race_move(self, identity, moment)
     }
+    #[cfg(feature = "test-hooks")]
+    fn relist_as_unread_in_store(&mut self) -> Routed {
+        Roster::relist_as_unread_in_store(self)
+    }
 }
 
 /// One facade side alone: one identity, the one its store speaks as,
@@ -233,6 +268,19 @@ impl<B: SessionBinding, A: AdminBinding> Facade for FacadeSide<B, A> {
         let updates = FacadeSide::execute(self, command, now).await;
         Some(vec![(identity.clone(), updates)])
     }
+    async fn execute_asked(
+        &mut self,
+        identity: &EndpointId,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> Option<Routed> {
+        if identity != self.speaks_as() {
+            return None;
+        }
+        let updates = FacadeSide::execute_asked(self, command, asked_at, now).await;
+        Some(vec![(identity.clone(), updates)])
+    }
     fn set_front(&mut self, _to: &EndpointId) -> SwitchOutcome {
         SwitchOutcome::Unchanged
     }
@@ -259,5 +307,10 @@ impl<B: SessionBinding, A: AdminBinding> Facade for FacadeSide<B, A> {
         }
         let (updates, line) = FacadeSide::race_move(self, moment)?;
         Some((vec![(identity.clone(), updates)], line))
+    }
+    #[cfg(feature = "test-hooks")]
+    fn relist_as_unread_in_store(&mut self) -> Routed {
+        let updates = FacadeSide::relist_as_unread_in_store(self);
+        vec![(self.speaks_as().clone(), updates)]
     }
 }

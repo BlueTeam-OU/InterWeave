@@ -96,6 +96,10 @@ impl AppClient for HubClient {
                 | ToView::StartRefused(_)
                 // The migration notice's OK: the case presses none.
                 | ToView::MigratedAcknowledged
+                // The Shares running: the case shares no card.
+                | ToView::SharesRunning(_)
+                // Nor a replacement: none runs in a case.
+                | ToView::ReplacedWaits(_)
                 // An answer that calls for no store screen: a start refused
                 // elsewhere leaves the service not running, which the case waits on.
                 | ToView::Store(

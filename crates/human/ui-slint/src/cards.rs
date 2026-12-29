@@ -21,9 +21,9 @@ use std::rc::Rc;
 use interweave_human_ui_model::{
     AcceptLine, AddFrom, AddIntent, AddValues, Avatar, AvatarHue, CardAnswer, ContactView,
     ContactsState, ConversationKey, FocusTarget, IdentityIntent, IdentityKey, Intent, KeyProblem,
-    KeyStep, MoveInput, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem,
-    ProposalNote, RowId, UiModel, UiText, ViewEvent, fill, isolated, name_problem, placeholder_en,
-    short_peer,
+    KeyStep, MoveInput, NotSavedText, OwnPhotoStep, OwnSaveState, Photo, PhotoChange, PhotoEdit,
+    PhotoState, ProposalItem, ProposalNote, RowId, ShareForm, ShareState, UiModel, UiText,
+    ViewEvent, fill, isolated, name_problem, placeholder_en, short_peer,
 };
 
 use interweave_transport_api::EndpointId;
@@ -80,8 +80,10 @@ pub(crate) enum CardsInput {
     SaveOwn(String, String),
     /// The own card's photo removed.
     RemoveOwnPhoto,
-    /// The share sheet's Share, for the conversation it was opened on.
-    Share(ConversationKey),
+    /// The share sheet's primary that sends, for the conversation it was
+    /// opened on: Share, or, `true`, Share without the photo -- the form
+    /// the sheet showed when it was pressed.
+    Share(ConversationKey, bool),
     /// The identity's key block: Try again.
     KeyTryAgain,
     /// The key block's replacement action: Replace with a new identity,
@@ -91,8 +93,18 @@ pub(crate) enum CardsInput {
     ShareAgainRow(i32),
     /// Done under the share-again list.
     ShareAgainDone,
-    /// The share sheet's Open your card, while the key cannot be used.
-    OpenCardFromShare,
+    /// The share sheet's way to the identity's card page -- Open your
+    /// card while the key cannot be used, Edit your card, Add your name --
+    /// and whether the empty conversation's offer opened that sheet
+    /// (app.slint `share-from-offer`).
+    OpenCardFromShare {
+        /// The sheet's origin, which the sheet shown again on the way
+        /// back takes up.
+        from_offer: bool,
+        /// The focus key of the control that opened the page, where
+        /// focus returns with the sheet.
+        opener: String,
+    },
     /// An identity's page's Copy beside its alias.
     CopyAlias,
     /// A contact page's route row's Open conversation, by the row's place
@@ -149,6 +161,9 @@ pub(crate) struct Drawn {
     contact: Option<String>,
     /// The conversation the share sheet can share for.
     shareable: Option<ConversationKey>,
+    /// Whether the sheet as last drawn offers Share without the photo:
+    /// what its primary, pressed, confirms.
+    share_without_photo: bool,
     /// The saved own card as the editor's Back judges it: its name and
     /// surname, and whether the editor's photo differs from it.
     own_saved: Option<(String, Option<String>, bool)>,
@@ -340,15 +355,57 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     window.on_own_share_done_pressed(on(shared, CardsInput::ShareAgainDone));
     let s = Rc::clone(shared);
     window.on_own_share_row(move |at| enqueue(&s, Input::Cards(CardsInput::ShareAgainRow(at))));
-    window.on_share_open_card(on(shared, CardsInput::OpenCardFromShare));
     let s = Rc::clone(shared);
+    window.on_share_open_card(move |from_offer, opener| {
+        enqueue(
+            &s,
+            Input::Cards(CardsInput::OpenCardFromShare {
+                from_offer,
+                opener: opener.into(),
+            }),
+        );
+    });
+    let s = Rc::clone(shared);
+    let w = window.as_weak();
     window.on_share_confirmed(move || {
-        let key = s.borrow().cards.shareable.clone();
+        let (key, without_photo) = {
+            let shared = s.borrow();
+            (
+                shared.cards.shareable.clone(),
+                shared.cards.share_without_photo,
+            )
+        };
         if let Some(key) = key {
-            enqueue(&s, Input::Cards(CardsInput::Share(key)));
+            enqueue(&s, Input::Cards(CardsInput::Share(key, without_photo)));
+        } else if let Some(window) = w.upgrade() {
+            // Nothing queued: no take will let go of the press's hold.
+            window.set_share_pressed(false);
         }
     });
 }
+
+/// The empty conversation offer's Share a card (app.slint's
+/// `share-offer`), as it reports focus.
+const OFFER_FOCUS: &str = "share-offer";
+
+/// The share sheet's Add your name and Cancel (app.slint's `share-create`,
+/// `share-cancel`), as they report focus.
+const SHARE_CREATE_FOCUS: &str = "share-create";
+const SHARE_CANCEL_FOCUS: &str = "share-cancel";
+
+/// The line above the sheet's actions after a Share that sent nothing
+/// (app.slint's `share-not-sent`), as it reports focus.
+const SHARE_NOT_SENT_FOCUS: &str = "share-not-sent";
+/// The share sheet's primary that sends, Share or Share without the
+/// photo: focused only on a sheet opened over a Share already running,
+/// which it cannot activate again (design 5.3, "One Share at a time in
+/// an identity").
+const SHARE_CONFIRM_FOCUS: &str = "share-confirm";
+
+/// How long a Share runs before its primary shows its progress
+/// (contact-cards design 5.3, "While Share runs": 400 ms, a hypothesis
+/// the design names, and no minimum time on screen).
+pub(crate) const SHARE_PROGRESS_AFTER_MS: i32 = 400;
 
 /// Where focus goes once the share-again list leaves Your card
 /// (identity-key §8): the fingerprint row where the page draws it, else
@@ -647,7 +704,7 @@ enum Entry {
 }
 
 /// The message each drawn card row follows, by its handle, for the reading
-/// order an Accept's snackbar's span is judged in.
+/// order a snackbar's span is judged in (`snack_wait`).
 fn shared_after(shared: &RefCell<crate::Shared>, places: &[(i32, String)]) {
     shared.borrow_mut().order.card_after = places.iter().map(|(after, _)| *after).collect();
 }
@@ -675,6 +732,10 @@ pub(crate) struct CardScreens {
     /// Where each drawn card row sits among the messages: the message it
     /// follows and its day separator, as last drawn.
     proposal_places: Vec<(i32, String)>,
+    /// The platform's 12- or 24-hour setting the rows were drawn in: each
+    /// row's `CardReceivedAt` time is in it, so a change draws them again
+    /// (`a_cards_received_time_follows_the_hour_setting`).
+    proposals_hour24: Option<bool>,
     proposals: Option<Rc<VecModel<ProposalRow>>>,
     /// Each drawn row's card and whether it is a confirmation row, in the
     /// order drawn: the rows are updated in place by it, so a touch on a
@@ -725,15 +786,35 @@ pub(crate) struct CardScreens {
     share_asked: Option<IdentityKey>,
     /// A row's conversation to open the share sheet on, once it is shown.
     share_after_select: Option<ConversationKey>,
+    /// The conversation the empty conversation's offer was last drawn in
+    /// (section 5.3): the offer going there while its button holds focus
+    /// sends focus to the header title.
+    offer_on: Option<ConversationKey>,
+    /// The conversation whose offer this render took away from under its
+    /// focused button, sending focus to the header title: the render's
+    /// outcome places no focus of its own.
+    pub(crate) offer_left_focused: Option<ConversationKey>,
     /// The row that opened a conversation, by place, with the list's
     /// length then: where focus returns on the card page (section 8).
     share_opened: Option<(usize, interweave_human_ui_model::ShareAgainEntry)>,
     /// The row focus was put on as the page showed again, by place.
     share_focused: Option<usize>,
-    /// The conversation whose share sheet opened the card page: Back
-    /// returns to its sheet (design/2026-10-24-identity-key.md section
-    /// 4.3).
-    return_to_share: Option<ConversationKey>,
+    /// The conversation whose share sheet opened the card page, whether
+    /// the offer had opened that sheet, and the focus key of the sheet's
+    /// control that opened the page: Back and a valid Save return to its
+    /// sheet (design/2026-10-24-identity-key.md section 4.3, contact-cards
+    /// sections 5.2 and 5.3), which then closes where its first showing
+    /// would have (contact-cards section 5.3).
+    return_to_share: Option<(ConversationKey, bool, String)>,
+    /// The conversation the open share sheet was opened for, as the last
+    /// render found it: shown another, the sheet closes as Cancel closes
+    /// it, so its Share never sends to a conversation the sheet did not
+    /// name (`View::render_share`).
+    share_key: Option<ConversationKey>,
+    /// The open sheet follows a Share: from its press, or a render that
+    /// finds one under way, until a render after the model applied it
+    /// finds it ended (contact-cards design 5.3, "While Share runs").
+    share_following: SheetShare,
     /// The proposal link that opened the contact page: its conversation,
     /// its card and the note's place (contact-cards design section 9's
     /// focus table: Back returns to the control that opened it).
@@ -743,8 +824,18 @@ pub(crate) struct CardScreens {
     /// The platform's photo picker, when the root gives one (Android's
     /// Photo Picker); the desktop build has its file dialog.
     pub(crate) photo_picker: Option<Rc<dyn Fn(PhotoPick)>>,
-    /// The editor's photo step as last drawn: what a change of it says.
-    own_step_drawn: Option<OwnPhotoStep>,
+    /// The last announcement the editor's photo or Save owed (the model's
+    /// `own_said`) that this view has taken, by the identity whose model
+    /// numbered it: a number above it is announced once, while the editor
+    /// is shown (design 5.2, "Focus and speech in the photo step").
+    own_said_taken: HashMap<String, u64>,
+    /// Where the shown editor stands with a Save of its card
+    /// (`View::render_own_save`).
+    own_save_view: EditorSave,
+    /// A written Save closed the editor and owes its model the editor's
+    /// letting go: `true` for the model of a page behind the front
+    /// (`View::take_own_save_owed`).
+    own_save_owed: Option<bool>,
     /// The photo the editor's circle was last given, once it was given
     /// one: redrawn whenever what it should show changes, a saved card's
     /// photo included, not only when the step does (#449 F1).
@@ -806,11 +897,43 @@ pub(crate) struct CardScreens {
     /// goes to the Contacts list, since the page it came from may be gone
     /// (contact-cards design section 6.3).
     landed: Option<Landed>,
-    /// The last outcome a Move's landing or its Undo was followed for.
+    /// The highest outcome a Move's landing or its Undo was followed for,
+    /// by its mark: an outcome is followed when it is above this, so a kept
+    /// model's older one, shown again after a newer model's, is not
+    /// followed again (test `a_kept_models_older_move_is_not_followed_again`).
     move_followed: Option<u64>,
     /// Move's dialog as last drawn: its id and whether it was the
     /// confirmation, so its first focus is asked once per stage.
     move_shown: Option<(u64, bool)>,
+}
+
+/// Whether the open share sheet follows a Share (`View::render_share`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum SheetShare {
+    /// No Share followed.
+    #[default]
+    Idle,
+    /// One is under way: the sheet is held until its ending is drawn.
+    Following,
+    /// One found under way by a render, not pressed on this sheet: held
+    /// as [`Self::Following`] is, its progress shown at once.
+    Found,
+}
+
+/// Where the shown own card editor stands with a Save of its card
+/// (`View::render_own_save`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum EditorSave {
+    /// No Save followed.
+    #[default]
+    Idle,
+    /// It follows a Save: from its press, or from a render that finds one
+    /// under way, until a render after the model applied it finds it
+    /// ended.
+    Following,
+    /// The Save it followed wrote nothing: the next render asks focus on
+    /// this control, which the render that drew the ending made.
+    FocusOwed(&'static str),
 }
 
 /// Which page a Move or its Undo opened.
@@ -963,6 +1086,19 @@ impl CardScreens {
         self.focus_link = None;
         self.return_to_share = None;
     }
+
+    /// The conversation whose share sheet opened the card page shown, held
+    /// as its way back: the page is over that conversation, and the sheet
+    /// stands behind it.
+    pub(crate) fn sheet_under(&self) -> Option<&ConversationKey> {
+        self.return_to_share.as_ref().map(|(key, ..)| key)
+    }
+
+    /// The conversation whose proposal link opened the contact page shown,
+    /// held as its way back: the page is over that conversation.
+    pub(crate) fn link_under(&self) -> Option<&ConversationKey> {
+        self.return_to_link.as_ref().map(|(key, ..)| key)
+    }
 }
 
 impl View {
@@ -1081,10 +1217,11 @@ impl View {
             // (`View::route_move_event`).
             CardsInput::RouteMove(_) => {}
             CardsInput::CopyAlias => self.copy_alias(),
-            CardsInput::OpenCardFromShare => {
+            CardsInput::OpenCardFromShare { from_offer, opener } => {
                 let raised = self.take_cards(model, CardsInput::Open(Opened::OwnCard));
                 // After the open, which forgets every earlier way back.
-                self.cards.return_to_share = self.shown.clone();
+                self.cards.return_to_share =
+                    self.shown.clone().map(|key| (key, from_offer, opener));
                 return raised;
             }
             // Your card while its editor is open leaves nothing: the
@@ -1098,6 +1235,9 @@ impl View {
                 self.focus_key_after_draw(CARDS_TITLE_FOCUS.to_owned());
             }
             CardsInput::Open(opened) => {
+                // Opened from outside the cards, the page's title is a
+                // control this render makes.
+                let from_outside = self.page != crate::Page::Cards;
                 self.forget_page();
                 let page = match opened {
                     Opened::Contacts => CardsPage::Contacts,
@@ -1110,9 +1250,10 @@ impl View {
                 self.cards.own_drawn = None;
                 self.cards.own_errors = (String::new(), String::new());
                 window.set_cards_page(page);
-                self.focus_key_after_draw(CARDS_TITLE_FOCUS.to_owned());
-                // The editor opens on the card as saved.
-                if page == CardsPage::OwnCard && model.own_photo().is_some() {
+                self.focus_new_control(CARDS_TITLE_FOCUS.to_owned(), from_outside);
+                // The editor opens on the card as saved, with no line a
+                // Save of an earlier editor left.
+                if page == CardsPage::OwnCard && editor_held(model) {
                     return vec![Intent::ForgetOwnPhoto];
                 }
             }
@@ -1137,11 +1278,11 @@ impl View {
                 }
                 let own = self.cards.page == Some(CardsPage::OwnCard);
                 self.close_cards(&window);
-                self.return_from_cards(&window);
+                self.return_from_cards(&window, false);
                 if own {
                     // A photo chosen or removed and not saved goes with
-                    // the editor.
-                    let forget = model.own_photo().map(|_| Intent::ForgetOwnPhoto);
+                    // the editor, and the line its last Save left.
+                    let forget = editor_held(model).then_some(Intent::ForgetOwnPhoto);
                     return std::iter::once(Intent::CloseKeyStep)
                         .chain(forget)
                         .collect();
@@ -1204,12 +1345,31 @@ impl View {
             photo @ (CardsInput::RemoveOwnPhoto
             | CardsInput::ChoosePhoto
             | CardsInput::PhotoPicked(..)) => return self.take_own_photo(model, photo),
-            CardsInput::Share(key) => {
-                // Shared only for the conversation still shown, by the
-                // model's own offer: never a channel, never on its own.
-                if self.shown.as_ref() == Some(&key) {
-                    return model.share_card(&key).into_iter().collect();
+            CardsInput::Share(key, without_photo) => {
+                // Shared for the conversation still shown, by the
+                // model's own offer, in the form the sheet showed; a
+                // second while one runs asks nothing, and the sheet is
+                // held from the press until the Share's ending
+                // (`render_share`). A sheet a render closed between the
+                // press and this take sends nothing: its Share would go
+                // from a sheet no longer up.
+                if self.shown.as_ref() == Some(&key)
+                    && self.cards.share_following == SheetShare::Idle
+                    && window.get_share_open()
+                {
+                    let intent = if without_photo {
+                        model.share_card_without_photo(&key)
+                    } else {
+                        model.share_card(&key)
+                    };
+                    if let Some(intent) = intent {
+                        self.cards.share_following = SheetShare::Following;
+                        return vec![intent];
+                    }
                 }
+                // Refused: the press's hold goes with it, as no render
+                // may follow a take that asks nothing.
+                window.set_share_pressed(false);
             }
         }
         Vec::new()
@@ -1259,6 +1419,14 @@ impl View {
             return Vec::new();
         }
         if self.cards.page != Some(CardsPage::OwnCard) {
+            return Vec::new();
+        }
+        // While a Save runs the photo's buttons are not operable, and a
+        // picker's answer that comes meanwhile is dropped, focus staying on
+        // Save: what is written is what the person saw when they chose it
+        // (design 5.2, "While Save runs";
+        // `a_save_keeps_the_editor_open_until_it_is_written`).
+        if self.cards.own_save_view == EditorSave::Following {
             return Vec::new();
         }
         match input {
@@ -1322,7 +1490,7 @@ impl View {
             page => {
                 if page == Some(CardsPage::OwnCard) {
                     leaving.push(ViewEvent::Intent(Intent::CloseKeyStep));
-                    if left.own_photo().is_some() {
+                    if editor_held(left) {
                         leaving.push(ViewEvent::Intent(Intent::ForgetOwnPhoto));
                     }
                 }
@@ -1343,11 +1511,13 @@ impl View {
     }
 
     /// The editor's Save: the card's input rules first, whose problems
-    /// show under their fields when the editor is `shown`; then the
-    /// editor, if `shown`, closes back to where it was opened from, as
-    /// Back closes it (design 5.2). Not shown -- a Save held for a page
-    /// the person has since left -- the save goes on and nothing the
-    /// person sees now is closed.
+    /// show under their fields when the editor is `shown`; then, if
+    /// `shown`, the editor stays open showing the Save under way, focus on
+    /// Save, until the model says how it ended ([`Self::render_own_save`];
+    /// design 5.2, "While Save runs"). A Save while one runs asks nothing.
+    /// Not shown -- a Save held for a page the person has since left --
+    /// the save goes on, its key step closed with the page, and nothing
+    /// the person sees now changes.
     fn save_own(
         &mut self,
         model: &UiModel,
@@ -1355,7 +1525,15 @@ impl View {
         surname: &str,
         shown: bool,
     ) -> Vec<Intent> {
-        let window = self.window.clone_strong();
+        // A second activation does nothing: not even the input rules,
+        // whose lines would change what the person saw when they chose it
+        // (`a_save_keeps_the_editor_open_until_it_is_written`).
+        if shown
+            && (self.cards.own_save_view == EditorSave::Following
+                || model.own_save() == OwnSaveState::Saving)
+        {
+            return Vec::new();
+        }
         let given = given.trim().to_owned();
         let surname = surname.trim().to_owned();
         let given_problem = name_problem(&given);
@@ -1383,24 +1561,123 @@ impl View {
         if model.identity().is_none() {
             return Vec::new();
         }
+        let save = Intent::SetOwnCard {
+            name: given,
+            surname: (!surname.is_empty()).then_some(surname),
+            photo: model.own_photo_edit(),
+        };
         if shown {
-            // A back way: an identity's page returns to Your identities on
-            // its row, as its Back does
-            // (`a_valid_save_on_a_page_behind_returns_to_its_row`).
-            self.leave_model_page(false);
-            window.invoke_cards_left();
-            self.close_cards(&window);
-            self.return_from_cards(&window);
+            // Followed until it ends; focus on Save, which keeps it while
+            // the controls around it go inert -- a Save chosen by Enter in
+            // a field would otherwise lose it with the field.
+            self.cards.own_save_view = EditorSave::Following;
+            self.focus_key("own-save".to_owned());
+            return vec![save];
         }
-        // Its key step closes with the page, as on Back; the photo chosen
-        // goes with the save itself.
+        vec![save, Intent::CloseKeyStep]
+    }
+
+    /// The editor's Save as the model holds it (design 5.2, "While Save
+    /// runs, and a Save that writes nothing"), drawn from `model`, the
+    /// editor's own -- the front's, or that of the identity whose page is
+    /// behind it ([`View::render_page`]). A Save this editor follows ends
+    /// once: written, the editor closes as a valid Save closed it before
+    /// its write was waited for -- or the way of leaving chosen meanwhile
+    /// acts in its place -- and the model is owed its letting go
+    /// ([`Self::take_own_save_owed`]); not written, focus goes to the line
+    /// above Save, or the photo's button after a photo that cannot be
+    /// used, unless a way of leaving was held, which asks first. Not
+    /// followed in a render the take makes before the model has the Save
+    /// ([`CardScreens::rendering_in_take`]).
+    fn render_own_save(&mut self, model: &UiModel, window: &AppWindow) {
+        let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
+        let state = model.own_save();
+        // Where the last ending put focus, asked one render after the one
+        // that set the line: a Save refused at once ends while Save's own
+        // focus request is still pending, which the ending's would only
+        // replace -- one bump, which a control made in the same render
+        // does not see (desktop-e2e's card_save.rs,
+        // `a_save_the_store_refuses_leaves_the_editor_open_with_its_line`).
+        // The line exists only once the window has drawn it, and an ending
+        // the facade's clock decides (5 s held, 30 s for a photo) comes to
+        // an idle window, where both of `focus_key_after_draw`'s bumps
+        // passed before that frame in about half of CI's runs: asked again
+        // until focus moves (`View::focus_new_control`; card_save.rs'
+        // `a_save_held_from_its_write_ends_at_5_seconds_and_is_never_written`
+        // and `a_save_whose_photo_is_slow_ends_at_30_seconds_and_not_before`).
+        if let EditorSave::FocusOwed(to) = self.cards.own_save_view {
+            self.cards.own_save_view = EditorSave::Idle;
+            if shown {
+                self.focus_new_control(to.to_owned(), true);
+            }
+        }
+        let following = self.cards.own_save_view == EditorSave::Following;
+        if !shown {
+            self.cards.own_save_view = EditorSave::Idle;
+        } else if state == OwnSaveState::Saving {
+            // One the editor did not start -- a Save held for a page left,
+            // the editor opened again -- is followed as its own.
+            self.cards.own_save_view = EditorSave::Following;
+        } else if following && !self.cards.rendering_in_take {
+            self.cards.own_save_view = EditorSave::Idle;
+            match state {
+                OwnSaveState::Saved => self.own_save_written(window),
+                OwnSaveState::NotSaved(line) => {
+                    let to = if line.text == NotSavedText::Photo && self.photo_choosable() {
+                        "own-choose-photo"
+                    } else {
+                        "own-not-saved"
+                    };
+                    if !window.invoke_own_save_ended(false, to.into()) {
+                        self.cards.own_save_view = EditorSave::FocusOwed(to);
+                        self.wake_after(std::time::Duration::ZERO);
+                    }
+                }
+                // Refused before it ran: nothing to end.
+                OwnSaveState::Idle | OwnSaveState::Saving => {}
+            }
+        }
+        let saving = shown && self.cards.own_save_view == EditorSave::Following;
+        window.set_own_saving(saving);
+        window.set_own_saving_label(text(UiText::CardSaving).into());
+        let line = match state {
+            OwnSaveState::NotSaved(line) if shown && !saving => text(line.text.text()),
+            _ => "",
+        };
+        window.set_own_not_saved(line.into());
+    }
+
+    /// A Save the editor followed was written: the model is owed the
+    /// editor's letting go, and the way of leaving held while it ran acts,
+    /// else the editor closes back to where it was opened from, as Back
+    /// closes it, focus as "On a valid Save" says (design 5.2).
+    fn own_save_written(&mut self, window: &AppWindow) {
+        self.cards.own_save_owed = Some(self.cards.behind);
+        if window.invoke_own_save_ended(true, SharedString::new()) {
+            return;
+        }
+        // A back way: an identity's page returns to Your identities on its
+        // row, as its Back does
+        // (`a_valid_save_on_a_page_behind_returns_to_its_row`).
+        self.leave_model_page(false);
+        window.invoke_cards_left();
+        self.close_cards(window);
+        self.return_from_cards(window, true);
+    }
+
+    /// What a written Save owes the editor's model once it closed --
+    /// its key step closed with the page, as on Back, and its Save state
+    /// let go, so no editor opened later starts from it -- taken by the
+    /// take of the model it was drawn from: the front's
+    /// (`behind` false, [`View::take_events`]) or the page's behind it.
+    pub(crate) fn take_own_save_owed(&mut self, behind: bool) -> Vec<ViewEvent> {
+        if self.cards.own_save_owed != Some(behind) {
+            return Vec::new();
+        }
+        self.cards.own_save_owed = None;
         vec![
-            Intent::SetOwnCard {
-                name: given,
-                surname: (!surname.is_empty()).then_some(surname),
-                photo: model.own_photo_edit(),
-            },
-            Intent::CloseKeyStep,
+            ViewEvent::Intent(Intent::CloseKeyStep),
+            ViewEvent::Intent(Intent::ForgetOwnPhoto),
         ]
     }
 
@@ -1501,22 +1778,38 @@ impl View {
         window.set_route_menu(-1);
         self.cards.contact_error.clear();
         window.set_cards_page(CardsPage::Contact);
-        self.focus_key_after_draw("close-cards".to_owned());
+        // A contact's link in a conversation opens the cards over it: the
+        // back arrow is then a control this render makes
+        // ([`View::focus_new_control`]).
+        self.focus_new_control("close-cards".to_owned(), true);
     }
 
-    /// Where the card pages return to once closed: a contact a proposal's
-    /// link opened goes back to that link, in its conversation, and a card
-    /// page the share sheet opened to that sheet (design sections 5.3, 9).
-    fn return_from_cards(&mut self, window: &AppWindow) {
+    /// Where the card pages return to once closed -- by Back, or by a
+    /// valid Save when `saved`: a contact a proposal's link opened goes
+    /// back to that link, in its conversation, and a card page the share
+    /// sheet opened to that sheet (design sections 5.2, 5.3, 9), focus on
+    /// the sheet's control that opened it (section 9: "a card saved"),
+    /// except after Add your name's Save: the card is named then, Add
+    /// your name goes, and the sheet's opening rule puts focus on Cancel
+    /// ahead of the Share the name brings, never on it
+    /// (tests/cards.rs `add_your_name_returns_to_the_sheet_on_back_and_on_save`).
+    fn return_from_cards(&mut self, window: &AppWindow, saved: bool) {
         if let Some((key, row, note)) = self.cards.return_to_link.take()
             && self.shown.as_ref() == Some(&key)
         {
             window.set_list_shown(false);
             self.cards.focus_link = Some((row, note));
         }
-        if let Some(key) = self.cards.return_to_share.take()
+        if let Some((key, from_offer, opener)) = self.cards.return_to_share.take()
             && self.shown.as_ref() == Some(&key)
         {
+            let back = if saved && opener == SHARE_CREATE_FOCUS {
+                SHARE_CANCEL_FOCUS.to_owned()
+            } else {
+                opener
+            };
+            window.set_share_focus_back(back.into());
+            window.set_share_from_offer(from_offer);
             window.set_share_open(true);
         }
     }
@@ -1528,9 +1821,11 @@ impl View {
         self.cards.contact = None;
         self.cards.landed = None;
         window.set_cards_page(CardsPage::None);
-        window.set_contact_confirming_delete(false);
+        window.set_contact_menu_open(false);
         window.set_route_menu(-1);
         window.set_own_discard_open(false);
+        // A way of leaving held while a Save ran goes with the editor.
+        window.set_own_held_then(-1);
     }
 
     /// The focus key a contact's focus target names on the card page
@@ -1549,10 +1844,19 @@ impl View {
                     .min()
                     .map_or_else(|| "contacts-empty".to_owned(), |h| format!("contact:{h}"))
             }),
-            FocusTarget::Contact(id) => (page == Some(CardsPage::Contacts))
-                .then(|| drawn.contacts.iter().find(|(_, c)| *c == id))
-                .flatten()
-                .map(|(h, _)| format!("contact:{h}")),
+            // The restored row on the Contacts list; where the list is not
+            // the page shown (the snackbar lives on a contact page too),
+            // the title of the page shown, which does not change
+            // (contact-cards section 9, "Undo of Delete contact").
+            FocusTarget::Contact(id) => match page {
+                Some(CardsPage::Contacts) => drawn
+                    .contacts
+                    .iter()
+                    .find(|(_, c)| *c == id)
+                    .map(|(h, _)| format!("contact:{h}")),
+                Some(CardsPage::Contact) => Some(CARDS_TITLE_FOCUS.to_owned()),
+                _ => None,
+            },
             // The page a Move landed on: its title (F20).
             FocusTarget::ContactPage(id) => (page == Some(CardsPage::Contact)
                 && self.cards.contact.as_ref() == Some(id))
@@ -1728,7 +2032,9 @@ impl View {
                             } else {
                                 CARDS_TITLE_FOCUS
                             };
-                        self.focus_key_after_draw(to.to_owned());
+                        // The editor's page is made by this render, and so
+                        // may be the overflow ([`View::focus_new_control`]).
+                        self.focus_new_control(to.to_owned(), true);
                     }
                     Some(page) if showing(self, page) => {
                         window.invoke_cards_left();
@@ -1766,7 +2072,9 @@ impl View {
                 if self.cards.model_shown == Some(ModelPage::AddForm(AddFrom::Identities))
                     && page == ModelPage::Identities
                 {
-                    self.focus_key_after_draw("identities-add".to_owned());
+                    // The list, and its Add, are made by this render
+                    // ([`View::focus_new_control`]).
+                    self.focus_new_control("identities-add".to_owned(), true);
                 }
                 self.forget_page();
                 self.page = crate::Page::Cards;
@@ -1785,7 +2093,7 @@ impl View {
                     self.cards.own_errors = (String::new(), String::new());
                     self.cards.page_unsaved =
                         model.identities().identity_page().and_then(|p| p.unsaved);
-                    self.focus_key_after_draw(CARDS_TITLE_FOCUS.to_owned());
+                    self.focus_page_control(CARDS_TITLE_FOCUS.to_owned());
                 }
             }
         }
@@ -1985,6 +2293,7 @@ impl View {
             return;
         }
         let window = self.window.clone_strong();
+        self.render_own_save(model, &window);
         self.render_own(model, &window);
         let said = self.render_own_photo(model, &window);
         self.render_key(model, &window);
@@ -2004,7 +2313,7 @@ impl View {
     /// and nothing closes the page the person went to
     /// (`a_save_held_then_contacts_saves_and_keeps_contacts`).
     pub fn take_page_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
-        let mut out = Vec::new();
+        let mut out = self.take_own_save_owed(true);
         let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
         while let Some(input) = self.cards.page_inputs.queue.pop_front() {
             if !shown {
@@ -2043,8 +2352,16 @@ impl View {
             self.cards.page = None;
             self.cards.contact = None;
             window.set_cards_page(CardsPage::None);
-            window.set_contact_confirming_delete(false);
+            window.set_contact_menu_open(false);
             window.set_own_discard_open(false);
+            window.set_own_held_then(-1);
+        }
+        // Before the page is drawn: a Save written closes it. The page of
+        // an identity behind the front follows its own model's Save
+        // (`render_page`).
+        let editor = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
+        if !(editor && self.cards.behind) {
+            self.render_own_save(model, &window);
         }
         self.tell_own_card(model);
         // A pick is waited on only while its editor is shown: whichever way
@@ -2190,10 +2507,12 @@ impl View {
         // After every line of the key block: where focus goes once the
         // list leaves is read from what the block draws.
         self.render_share_again(model, window, owner.as_ref());
-        // Focus, once per change of step (section 8).
+        // Focus, once per change of step (section 8), on a line this
+        // render makes: asked until it lands (`View::focus_new_control`).
         let before = std::mem::replace(&mut self.cards.key_step_drawn, step.clone());
         if before != step && matches!(step, Some(KeyStep::StillNotNow)) {
-            self.focus_key_after_draw("own-key-failure".to_owned());
+            // The line is made by this render ([`View::focus_new_control`]).
+            self.focus_new_control("own-key-failure".to_owned(), true);
         }
         // Try again's answer: opened, focus on the fingerprint row.
         if let Some(tried) = self.cards.retrying.clone()
@@ -2201,7 +2520,9 @@ impl View {
         {
             self.cards.retrying = None;
             if problem.is_none() {
-                self.focus_key_after_draw("own-key-fingerprint".to_owned());
+                // The key block is made by this render
+                // ([`View::focus_new_control`]).
+                self.focus_new_control("own-key-fingerprint".to_owned(), true);
             }
         } else if matches!(step, Some(KeyStep::StillNotNow)) {
             self.cards.retrying = None;
@@ -2315,7 +2636,9 @@ impl View {
             if let Some(i) = rows.iter().position(|r| *r == entry) {
                 if self.cards.share_focused != Some(i) {
                     self.cards.share_focused = Some(i);
-                    self.focus_key_after_draw(format!("own-share-row:{i}"));
+                    // Rows replaced whole by this render
+                    // ([`View::focus_new_control`]).
+                    self.focus_new_control(format!("own-share-row:{i}"), true);
                 }
                 self.cards.share_opened = Some((at, entry));
             } else {
@@ -2327,7 +2650,7 @@ impl View {
                 } else {
                     "own-share-done".to_owned()
                 };
-                self.focus_key_after_draw(to);
+                self.focus_new_control(to, true);
             }
         }
     }
@@ -2394,8 +2717,12 @@ impl View {
         fill(
             text(UiText::CardReceivedAt),
             &[
-                ("date", &self.clock.date_text(at_ms)),
-                ("time", &self.clock.time_text(at_ms)),
+                ("date", &self.clock.full_date(at_ms)),
+                // One unit where the line wraps (look note section 9).
+                (
+                    "time",
+                    &crate::clock::unbroken(&self.clock.time_text(at_ms)),
+                ),
             ],
         )
     }
@@ -2416,8 +2743,7 @@ impl View {
                 .chain(model.card_answers(key).into_iter().map(|a| {
                     let name = model
                         .contact(&a.contact_id)
-                        .map(|c| c.name.clone())
-                        .unwrap_or_default();
+                        .map_or_else(|| a.name.clone(), |c| c.name.clone());
                     let hinted = undo_open_for == Some(a.row);
                     Entry::Answer(a, name, hinted)
                 }))
@@ -2455,7 +2781,7 @@ impl View {
             let day = self.clock.local(at).day;
             let separator = match before {
                 Some(time) if self.clock.local(time).day == day => String::new(),
-                _ => crate::clock::day_text(day),
+                _ => self.clock.separator(at),
             };
             previous = Some((after, at));
             out.push((after, separator));
@@ -2471,7 +2797,10 @@ impl View {
                 .proposals
                 .get_or_insert_with(|| Rc::new(VecModel::default())),
         );
-        if shown != self.cards.proposals_shown || places != self.cards.proposal_places {
+        if shown != self.cards.proposals_shown
+            || places != self.cards.proposal_places
+            || self.cards.proposals_hour24 != Some(self.clock.hour24)
+        {
             let mut answers = HashMap::new();
             let mut swipes = HashMap::new();
             let mut handles = HashMap::new();
@@ -2564,10 +2893,15 @@ impl View {
                     let found = row
                         .and_then(|row| shown.iter().enumerate().find(|(_, e)| e.place().1 == row));
                     if let Some((at, entry)) = found {
-                        self.focus_key_after_draw(match entry {
-                            Entry::Proposal(_) => format!("proposal-copy:{at}"),
-                            Entry::Answer(..) => format!("answer:{at}"),
-                        });
+                        // The row may be made by this render
+                        // ([`View::focus_new_control`]).
+                        self.focus_new_control(
+                            match entry {
+                                Entry::Proposal(_) => format!("proposal-copy:{at}"),
+                                Entry::Answer(..) => format!("answer:{at}"),
+                            },
+                            true,
+                        );
                     }
                 }
             }
@@ -2587,6 +2921,7 @@ impl View {
             self.cards.proposals_shown = shown;
             shared_after(&self.shared, &places);
             self.cards.proposal_places = places;
+            self.cards.proposals_hour24 = Some(self.clock.hour24);
         }
         window.set_proposals(ModelRc::from(rows));
         // Back from the contact a link opened: the link, drawn again; its
@@ -2601,11 +2936,16 @@ impl View {
                 .cards
                 .links
                 .contains_key(&(handle, note));
-            self.focus_key_after_draw(if linked {
-                format!("proposal-contact:{handle}:{note}")
-            } else {
-                format!("proposal-copy:{handle}")
-            });
+            // The conversation's rows are made again by this render, as
+            // the cards close over them ([`View::focus_new_control`]).
+            self.focus_new_control(
+                if linked {
+                    format!("proposal-contact:{handle}:{note}")
+                } else {
+                    format!("proposal-copy:{handle}")
+                },
+                true,
+            );
         }
     }
 
@@ -2691,7 +3031,9 @@ impl View {
             if self.cards.contacts_shown.iter().any(|c| c.contact_id == id) {
                 self.cards.deleted = Some(id);
             } else if let Some(key) = self.contact_focus(&FocusTarget::Contacts) {
-                self.focus_key_after_draw(key);
+                // A row or the empty text, made by this render
+                // ([`View::focus_new_control`]).
+                self.focus_new_control(key, true);
             }
         }
         window.set_contact_rows(ModelRc::from(rows));
@@ -2707,7 +3049,7 @@ impl View {
                 Some("contacts-try-again".to_owned())
             };
             if let Some(key) = key {
-                self.focus_key_after_draw(key);
+                self.focus_new_control(key, true);
             }
         }
         said
@@ -2782,6 +3124,7 @@ impl View {
         window.set_save_label(text(UiText::Save).into());
         window.set_remove_photo_label(text(UiText::RemovePhoto).into());
         window.set_delete_contact_label(text(UiText::DeleteContact).into());
+        window.set_contact_options_label(text(UiText::ContactOptions).into());
         window.set_cards_cancel_label(text(UiText::Cancel).into());
         window.set_routes_heading(text(UiText::Conversations).into());
         window.set_peer_id_label(text(UiText::DetailsPeerId).into());
@@ -2834,30 +3177,32 @@ impl View {
                     .into(),
             );
         }
-        let name = isolated(&contact.name);
-        window.set_delete_contact_confirm(
-            fill(text(UiText::ContactDeleteConfirm), &[("name", &name)]).into(),
-        );
         window.set_contact_letters(initials(&contact.name).into());
         window.set_contact_hue(contact_hue(&contact));
-        let when = |at: Option<u64>| at.map_or_else(String::new, |at| self.clock.date_text(at));
+        // A provenance line whose time the store does not hold is not
+        // drawn, never drawn ending in ", " (cards section 6.3; tests/cards.rs
+        // `a_provenance_line_with_no_time_or_source_is_not_drawn`).
+        let provenance = |template: UiText, at: Option<u64>| {
+            at.map(|at| fill(text(template), &[("date", &self.clock.full_date(at))]))
+                .unwrap_or_default()
+        };
         let name_source = if contact.name_from_card {
             UiText::ContactNameFromCard
         } else {
             UiText::ContactNameTyped
         };
-        window.set_contact_name_source(
-            fill(text(name_source), &[("date", &when(contact.name_at))]).into(),
-        );
+        window.set_contact_name_source(provenance(name_source, contact.name_at).into());
+        // A photo whose source the store did not record is neither the
+        // person's choice nor known to be a card's, so it has no line.
         let photo_source = match (stored, contact.photo_from_card) {
             (true, Some(true)) => Some(UiText::ContactPhotoFromCard),
-            (true, _) => Some(UiText::ContactPhotoChosen),
+            (true, Some(false)) => Some(UiText::ContactPhotoChosen),
             (false, Some(false)) => Some(UiText::ContactPhotoRemoved),
-            (false, _) => None,
+            (true, None) | (false, _) => None,
         };
         window.set_contact_photo_source(
             photo_source
-                .map(|t| fill(text(t), &[("date", &when(contact.photo_at))]))
+                .map(|t| provenance(t, contact.photo_at))
                 .unwrap_or_default()
                 .into(),
         );
@@ -2976,9 +3321,10 @@ impl View {
     }
 
     /// The editor's photo (design 5.2): the circle, its label, the
-    /// progress while a chosen photo is prepared, and what a change of step
-    /// announces -- `PhotoAdded` when one is ready, `PhotoUnusable` when
-    /// it cannot be used, each once.
+    /// progress while a chosen photo is prepared, and what the model owes
+    /// the live region -- `PhotoAdded` when one is ready, `PhotoUnusable`
+    /// when it cannot be used, or `CardNotSavedPhoto` in its place -- each
+    /// once.
     fn render_own_photo(&mut self, model: &UiModel, window: &AppWindow) -> Option<String> {
         window.set_discard_title(text(UiText::CardDiscardChanges).into());
         window.set_keep_editing_label(text(UiText::KeepEditing).into());
@@ -3026,20 +3372,25 @@ impl View {
             window.set_own_edit_photo(shown.map(image).unwrap_or_default());
             self.cards.own_photo_drawn = Some(DrawnPhoto(shown.cloned()));
         }
-        if self.cards.own_step_drawn == step {
-            return None;
-        }
-        let was = std::mem::replace(&mut self.cards.own_step_drawn, step.clone());
-        let from_preparing = matches!(was, Some(OwnPhotoStep::Preparing));
-        match step {
-            Some(OwnPhotoStep::Prepared(_)) if from_preparing => {
-                Some(text(UiText::PhotoAdded).to_owned())
-            }
-            Some(OwnPhotoStep::Unusable) if from_preparing => {
-                Some(text(UiText::PhotoUnusable).to_owned())
-            }
-            _ => None,
-        }
+        // What to say is the model's alone (`own_said`): `PhotoAdded`,
+        // `PhotoUnusable`, or `CardNotSavedPhoto` in its place, each once,
+        // so nothing is read twice. What the model owed before this view
+        // first drew that identity's model is taken unsaid: it was owed to
+        // no editor this view showed.
+        let owner = model.identity()?.endpoint.as_str().to_owned();
+        let seq = model.own_said().map_or(0, |said| said.seq);
+        let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
+        // The mark only rises: said under a model made after the one
+        // that last spoke, not under one older than it shown again
+        // (`a_kept_models_older_own_card_line_does_not_lower_what_the_view_has_said`).
+        let taken = self.cards.own_said_taken.get(&owner).copied();
+        self.cards
+            .own_said_taken
+            .insert(owner, taken.map_or(seq, |t| t.max(seq)));
+        let said = model
+            .own_said()
+            .filter(|_| shown && taken.is_some_and(|t| seq > t))?;
+        Some(text(said.text).to_owned())
     }
 
     fn render_own(&mut self, model: &UiModel, window: &AppWindow) {
@@ -3079,6 +3430,225 @@ impl View {
         self.cards.own_drawn = Some(drawn);
     }
 
+    /// The network service stopped (Android's `ViewSide::take_stopped`):
+    /// the share sheet closes as Cancel closes it, whether a Share runs or
+    /// not, focus going where Cancel sends it, never the composer, and its
+    /// line goes with it. At every stop, the lock's included -- after which
+    /// the set-aside conversation shows again without the sheet -- since
+    /// which kind a stop is is known only after the stopped window was
+    /// drawn (contact-cards design 5.3, "The network service stopping or
+    /// starting under the sheet";
+    /// `the_sheet_closes_at_every_stop_and_the_kept_model_shows_none`).
+    /// What the model still holds of the sheet's last Share is let go of
+    /// at the next take ([`Self::take_share_left_owed`]), so no model shown
+    /// after the stop opens the sheet or draws its line again.
+    ///
+    /// A sheet behind the card page its own control opened closes too: the
+    /// way back to it goes, and so does the way back of an opening still
+    /// queued, whose page then opens as the app options open it. Leaving
+    /// the page shows what the window then shows, without the sheet, focus
+    /// where the window puts it (contact-cards design 5.3, ux-designer's
+    /// ruling of 2026-12-20 on "closes at every stop";
+    /// `a_stop_behind_the_card_page_lets_the_sheet_go`).
+    pub fn close_share_at_stop(&mut self) {
+        if self.window.get_share_open() {
+            self.window.invoke_close_share_unasked();
+        }
+        self.cards.return_to_share = None;
+        for input in &mut self.shared.borrow_mut().inputs {
+            if matches!(input, Input::Cards(CardsInput::OpenCardFromShare { .. })) {
+                *input = Input::Cards(CardsInput::Open(Opened::OwnCard));
+            }
+        }
+    }
+
+    /// What a sheet left owes the model: [`Intent::ShareSheetLeft`] while
+    /// the sheet is closed with no way back to it held and the model still
+    /// holds what its last Share left, so the line goes with the sheet
+    /// (design 5.3, "The line above the actions"). A Share under way is
+    /// let go of once it ended, with no sheet up: a sheet closed by
+    /// anything but the person -- another conversation or identity shown,
+    /// a stop of the service ([`Self::close_share_at_stop`]) -- tells
+    /// nothing of its Share once it is gone
+    /// (design 5.3, "When something other than the person's action on the
+    /// sheet closes the sheet"). Asked at each take, so a close by Cancel
+    /// in the window is seen at the take after it. A sheet that closed
+    /// while its Share ran lets that Share go unshown, so it holds nothing
+    /// more of what the app changes on its own (design 5.3: "A change
+    /// waits only while the sheet that shows the running Share is up").
+    ///
+    /// An open sheet over the conversation whose Share runs unshown -- one
+    /// a window made again was told of -- owes
+    /// [`Intent::ShareSheetOpened`]: from then on that Share holds what
+    /// the app changes on its own, and its ending is told on this sheet
+    /// (design 5.3, "One Share at a time in an identity"). So does a sheet
+    /// that found that Share running at a render and whose Share was
+    /// answered before this take told the model: it showed the Share
+    /// running, and the model tells it its ending
+    /// ([`UiModel::share_ended_unshown_in`]; tests/cards.rs
+    /// `a_share_answered_before_the_sheet_over_it_is_told_is_told_its_ending`).
+    pub(crate) fn take_share_left_owed(&self, model: &UiModel) -> Vec<ViewEvent> {
+        if self.window.get_share_open() {
+            return match (model.share_state(), self.cards.share_key.as_ref()) {
+                (
+                    ShareState::Running {
+                        key, shown: false, ..
+                    },
+                    Some(sheet),
+                ) if key == sheet => {
+                    vec![ViewEvent::Intent(Intent::ShareSheetOpened(key.clone()))]
+                }
+                (_, Some(sheet))
+                    if self.cards.share_following == SheetShare::Found
+                        && model.share_ended_unshown_in(sheet) =>
+                {
+                    vec![ViewEvent::Intent(Intent::ShareSheetOpened(sheet.clone()))]
+                }
+                _ => Vec::new(),
+            };
+        }
+        // A card page the sheet's own control opened is a way back, held
+        // once its input is taken: one still queued counts as held.
+        let opening = self
+            .shared
+            .borrow()
+            .inputs
+            .iter()
+            .any(|input| matches!(input, Input::Cards(CardsInput::OpenCardFromShare { .. })));
+        let left = self.cards.return_to_share.is_none() && !opening && model.share_sheet_holds();
+        if !left {
+            return Vec::new();
+        }
+        vec![ViewEvent::Intent(Intent::ShareSheetLeft)]
+    }
+
+    /// The share sheet's Share (contact-cards design 5.3, "While Share
+    /// runs, and a Share that sends nothing"): followed from its press
+    /// until a render after the model applied it finds it ended -- made,
+    /// the sheet closes to its opener; its answer lost at a stop, it
+    /// closes as Cancel closes it, the store deciding what the
+    /// conversation shows; nothing sent, focus moves to the line above
+    /// the actions. A model that no longer holds the Share at all -- one
+    /// made again under the view with no stop told, as Android's reattach
+    /// to its hub makes one -- closes the sheet as Cancel closes it too,
+    /// telling nothing, as a stop does ([`Self::close_share_at_stop`];
+    /// section 5.3, "The network service stopping or starting under the
+    /// sheet"; `a_model_made_again_without_the_running_share_closes_the_sheet`).
+    /// Not judged in a render the take makes before the model has the
+    /// Share ([`CardScreens::rendering_in_take`]). Returns whether the
+    /// sheet is held for it.
+    ///
+    /// A sheet opened over the conversation whose Share still runs -- the
+    /// identity's one Share, which its model holds while no sheet shows it
+    /// -- shows that Share as "While Share runs" says, held, with focus on
+    /// Share, which cannot be activated again (design 5.3, "One Share at a
+    /// time in an identity"; tests/cards.rs
+    /// `a_sheet_opened_over_a_running_share_shows_it_held_with_focus_on_share`).
+    /// A Share chosen on a sheet over another conversation while it runs
+    /// sends nothing: the line shows, focused, and the sheet stays
+    /// (`a_share_chosen_over_another_conversation_while_one_runs_shows_the_line`).
+    fn render_share_run(&mut self, model: &UiModel, window: &AppWindow) -> bool {
+        let state = model.share_state();
+        let sheet = self.cards.share_key.clone();
+        if sheet.as_ref().is_some_and(|k| state.running_in(k)) {
+            // Found under way, not pressed here: a press follows it from
+            // its take (`take_cards`).
+            if self.cards.share_following == SheetShare::Idle {
+                self.cards.share_following = SheetShare::Found;
+                self.focus_new_control(SHARE_CONFIRM_FOCUS.to_owned(), true);
+                // The take that tells the model this sheet shows it
+                // (`take_share_left_owed`) runs at the wake.
+                self.wake_after(std::time::Duration::ZERO);
+            }
+        } else if self.cards.share_following == SheetShare::Found
+            && sheet
+                .as_ref()
+                .is_some_and(|k| model.share_ended_unshown_in(k))
+        {
+            // Found running, and answered before the take told the model
+            // this sheet shows it: held as it was until that take, which
+            // has the model tell its ending here
+            // (`take_share_left_owed`), rather than closed as Cancel
+            // closes it. The wake asked at the finding runs that take.
+        } else if self.cards.share_following != SheetShare::Idle && !self.cards.rendering_in_take {
+            self.cards.share_following = SheetShare::Idle;
+            match state {
+                // Closed by this render: the take that lets the model go
+                // of the ending runs at the wake (`take_share_left_owed`).
+                ShareState::Made { key } if sheet.as_ref() == Some(key) => {
+                    window.invoke_share_made();
+                    self.wake_after(std::time::Duration::ZERO);
+                }
+                ShareState::Lost { key } if sheet.as_ref() == Some(key) => {
+                    window.invoke_close_share_unasked();
+                    self.wake_after(std::time::Duration::ZERO);
+                }
+                // The line is made by this render: its request is asked
+                // again until it lands (`View::focus_new_control`, as for
+                // the editor's line, d8106b709).
+                ShareState::NotSent { key, .. } if sheet.as_ref() == Some(key) => {
+                    self.focus_new_control(SHARE_NOT_SENT_FOCUS.to_owned(), true);
+                }
+                // Chosen while the identity's Share of another conversation
+                // runs: this one sent nothing, and its line, kept beside
+                // that Share, is focused as any such line is.
+                _ if sheet
+                    .as_ref()
+                    .is_some_and(|k| model.share_not_sent_line(k).is_some()) =>
+                {
+                    self.focus_new_control(SHARE_NOT_SENT_FOCUS.to_owned(), true);
+                }
+                // A model made again holding no Share: closed as Cancel
+                // closes it, with no line.
+                _ if window.get_share_open() => {
+                    window.invoke_close_share_unasked();
+                    self.wake_after(std::time::Duration::ZERO);
+                }
+                // For a sheet since closed.
+                _ => {}
+            }
+        }
+        if !window.get_share_open() {
+            self.cards.share_following = SheetShare::Idle;
+            self.cards.share_key = None;
+        }
+        let running = self.cards.share_following != SheetShare::Idle;
+        window.set_share_running(running);
+        // A Share found running shows its progress, and is named
+        // `ShareCardSending`, from the sheet's first render: Share's label
+        // there would read as an offer of a second Share. The 400 ms wait
+        // is a press's on this sheet alone (contact-cards design 5.3, ux's
+        // ruling REPLY 01a296e3;
+        // `a_sheet_opened_over_a_running_share_shows_its_progress_at_once`).
+        window.set_share_found(self.cards.share_following == SheetShare::Found);
+        // The press's hold (app.slint `share-pressed`) passes to `running`
+        // once the take has the Share; while its input still waits in the
+        // queue -- a root renders before it takes -- it stays, and with
+        // none queued (taken, or never queued) it goes. A sheet closed
+        // before the take drops its hold in app.slint's `close-share-to`
+        // and a take that refuses drops it in `take_cards`; this line ends
+        // the hold of a Share that was taken, and
+        // `the_sheet_is_held_from_the_press_before_the_take` fails on its
+        // "closable once it ended" if it stops doing so.
+        let queued = self
+            .shared
+            .borrow()
+            .inputs
+            .iter()
+            .any(|i| matches!(i, Input::Cards(CardsInput::Share(..))));
+        if !queued {
+            window.set_share_pressed(false);
+        }
+        window.set_share_sending_label(text(UiText::ShareCardSending).into());
+        window.set_share_progress_after(SHARE_PROGRESS_AFTER_MS);
+        let line = sheet
+            .as_ref()
+            .filter(|_| !running)
+            .and_then(|k| model.share_not_sent_line(k));
+        window.set_share_not_sent(line.map_or("", text).into());
+        running
+    }
+
     fn render_share(&mut self, model: &UiModel, window: &AppWindow) {
         let key = match self.page {
             crate::Page::Conversation => self.shown.clone(),
@@ -3087,26 +3657,109 @@ impl View {
         let offered = key.as_ref().and_then(|k| model.share_card(k)).is_some();
         window.set_share_offered(offered);
         window.set_share_label(text(UiText::ShareCard).into());
+        // Closed here, the sheet's origin goes with it, as every close in
+        // app.slint clears it: a sheet shown later from Rust is not the
+        // offer's unless it says so (tests/cards.rs
+        // `a_sheet_closed_from_rust_leaves_no_origin_to_the_next`).
         if !offered {
             window.set_share_open(false);
+            window.set_share_from_offer(false);
         }
+        // Another conversation shown under the sheet -- one that offers a
+        // card too, as a notification opens one: the sheet closes as
+        // Cancel closes it, so its Share never goes to a conversation it
+        // did not name (`the_sheet_closes_when_another_conversation_is_shown`).
+        if window.get_share_open()
+            && self
+                .cards
+                .share_key
+                .as_ref()
+                .is_some_and(|was| key.as_ref() != Some(was))
+        {
+            window.invoke_close_share_unasked();
+        }
+        self.cards.share_key = if window.get_share_open() {
+            self.cards.share_key.clone().or_else(|| key.clone())
+        } else {
+            None
+        };
         // A share-again row's conversation, now shown: its share sheet
-        // opens (design/2026-10-24-identity-key.md section 5.4).
+        // opens (design/2026-10-24-identity-key.md section 5.4), not the
+        // offer's.
         if offered && key.is_some() && self.cards.share_after_select == key {
             self.cards.share_after_select = None;
+            window.set_share_from_offer(false);
             window.set_share_open(true);
         }
+        if window.get_share_open() && self.cards.share_key.is_none() {
+            self.cards.share_key.clone_from(&key);
+        }
         self.shared.borrow_mut().cards.shareable = key.clone().filter(|_| offered);
+        let running = self.render_share_run(model, window);
         let title = key
             .as_ref()
             .map(|k| model.drawn_title(k))
             .unwrap_or_default();
-        window.set_share_title(fill(text(UiText::ShareCardTitle), &[("title", &title)]).into());
-        window.set_share_preview_heading(
-            fill(text(UiText::ShareCardPreview), &[("title", &title)]).into(),
+        // The offer in an empty direct conversation (section 5.3): gone
+        // because the conversation starts to show an item -- one arrived,
+        // or an Undo brought one back -- while its button held focus,
+        // focus goes to the conversation's header title, never the
+        // composer and never the item, over the Undo's own focus on its
+        // restored row, which `render_swipe` then leaves alone
+        // (`focus_on_the_offer_goes_to_the_title_when_an_item_comes`,
+        // `focus_on_the_offer_goes_to_the_title_when_an_undo_brings_an_item_back`).
+        let offer_on = key.clone().filter(|k| model.share_card_offered(k));
+        self.cards.offer_left_focused = self
+            .cards
+            .offer_on
+            .clone()
+            .filter(|_| offer_on.is_none() && window.get_focus_id() == OFFER_FOCUS)
+            .filter(|was| key.as_ref() == Some(was));
+        if self.cards.offer_left_focused.is_some() {
+            self.focus_new_control(crate::channels::HEADER_FOCUS.to_owned(), false);
+        }
+        self.cards.offer_on.clone_from(&offer_on);
+        window.set_share_offer(
+            offer_on
+                .map(|_| fill(text(UiText::ShareCardOffer), &[("title", &title)]))
+                .unwrap_or_default()
+                .into(),
         );
-        window.set_share_note(text(UiText::ShareCardNote).into());
-        window.set_share_action(text(UiText::ShareCardAction).into());
+        if !running {
+            self.render_share_form(model, window, &title);
+        }
+        // Details: whether this identity's card was shared here, and when.
+        let details = match &key {
+            Some(
+                k @ ConversationKey::Direct {
+                    endpoint: Some(_), ..
+                },
+            ) => model.card_shared_at(k).map_or_else(
+                || text(UiText::DetailsNoCard).to_owned(),
+                |at| {
+                    fill(
+                        text(UiText::DetailsCardShared),
+                        &[("date", &self.clock.full_date(at))],
+                    )
+                },
+            ),
+            _ => String::new(),
+        };
+        window.set_details_card(details.into());
+    }
+
+    /// The sheet's form as the model holds it now (section 5.3): never
+    /// drawn while a Share runs, so the sheet stays as it was when Share
+    /// was chosen -- a fit told meanwhile is drawn with the ending, the
+    /// line and the form from one answer
+    /// (`a_running_share_holds_the_sheet`).
+    fn render_share_form(&mut self, model: &UiModel, window: &AppWindow, title: &str) {
+        window.set_share_title(fill(text(UiText::ShareCardTitle), &[("title", title)]).into());
+        window.set_share_preview_heading(
+            fill(text(UiText::ShareCardPreview), &[("title", title)]).into(),
+        );
+        window.set_share_edit_label(text(UiText::EditCard).into());
+        window.set_share_create_label(text(UiText::CreateCard).into());
         // The key cannot be used: the sheet says why and leads to the card
         // page, over "no name yet" (design/2026-10-24-identity-key.md 4.3).
         let problem = model.key_problem();
@@ -3120,36 +3773,56 @@ impl View {
         );
         window.set_share_key_blocked(text(UiText::KeyCannotShareHere).into());
         window.set_share_open_card_label(text(UiText::KeyOpenCard).into());
-        match model.identity() {
-            Some(own) => {
-                window.set_share_no_name(SharedString::new());
-                window.set_share_preview_name(isolated(&own.name).into());
-                window.set_share_preview_photo(if own.has_photo {
-                    text(UiText::ShareCardWithPhoto).into()
-                } else {
-                    SharedString::new()
-                });
-            }
-            None => window.set_share_no_name(text(UiText::ShareCardNoName).into()),
-        }
-        // Details: whether this identity's card was shared here, and when.
-        let details = match &key {
-            Some(
-                k @ ConversationKey::Direct {
-                    endpoint: Some(_), ..
-                },
-            ) => model.card_shared_at(k).map_or_else(
-                || text(UiText::DetailsNoCard).to_owned(),
-                |at| {
-                    fill(
-                        text(UiText::DetailsCardShared),
-                        &[("date", &self.clock.date_text(at))],
-                    )
-                },
+        // The form by the card's name and its fit (section 5.3): what the
+        // preview shows, the line over the limit, and the primary that
+        // sends -- none when nothing fits.
+        // The model's one reading of it, which a Share's ending compares
+        // with the form it was chosen in (`UiModel::share_shown`).
+        let shown = model.share_shown();
+        let (form, photo_goes) = (shown.form, shown.photo_goes);
+        let (action, limit) = match form {
+            ShareForm::NoName => (None, None),
+            ShareForm::Share => (Some(UiText::ShareCardAction), None),
+            ShareForm::WithoutPhoto => (
+                Some(UiText::ShareCardWithoutPhoto),
+                Some(UiText::ShareCardNoPhoto),
             ),
-            _ => String::new(),
+            ShareForm::TooLarge => (None, Some(UiText::ShareCardTooLarge)),
         };
-        window.set_details_card(details.into());
+        window.set_share_no_name(if form == ShareForm::NoName {
+            text(UiText::ShareCardNoName).into()
+        } else {
+            SharedString::new()
+        });
+        window.set_share_preview_name(
+            model
+                .identity()
+                .map(|own| isolated(&own.name))
+                .unwrap_or_default()
+                .into(),
+        );
+        window.set_share_photo_goes(photo_goes);
+        window.set_share_preview_photo(if photo_goes {
+            text(UiText::ShareCardWithPhoto).into()
+        } else {
+            SharedString::new()
+        });
+        window.set_share_limit(limit.map_or("", text).into());
+        // The note says what the primary sends, and stands only while
+        // there is one that sends (section 5.3): with the photo, or of
+        // the name alone; none in "no name yet" or when nothing fits
+        // (tests/cards.rs
+        // `every_share_sheet_form_draws_its_controls_and_opens_its_focus`).
+        let note = action.map(|_| {
+            if photo_goes {
+                UiText::ShareCardNote
+            } else {
+                UiText::ShareCardNoteNoPhoto
+            }
+        });
+        window.set_share_note(note.map_or("", text).into());
+        window.set_share_action(action.map_or("", text).into());
+        self.shared.borrow_mut().cards.share_without_photo = form == ShareForm::WithoutPhoto;
     }
 }
 
@@ -3182,7 +3855,12 @@ impl View {
         let Some(outcome) = model.outcome() else {
             return;
         };
-        if self.cards.move_followed == Some(outcome.id) || self.page != crate::Page::Cards {
+        if self
+            .cards
+            .move_followed
+            .is_some_and(|seen| outcome.id <= seen)
+            || self.page != crate::Page::Cards
+        {
             return;
         }
         self.cards.move_followed = Some(outcome.id);
@@ -3355,6 +4033,20 @@ fn route_title(
             ("route", endpoint.as_str()),
         ],
     )
+}
+
+/// Whether the model holds something of an editor that its closing or a
+/// new editor's opening lets go ([`Intent::ForgetOwnPhoto`]): a photo
+/// chosen or removed and not saved, or what the last Save left -- its
+/// line, or its written state -- so no editor opens on another's
+/// (`an_editor_opened_again_starts_with_no_save_ending`). A Save under
+/// way is not let go by it: it ends as the facade side tells it.
+fn editor_held(model: &UiModel) -> bool {
+    model.own_photo().is_some()
+        || matches!(
+            model.own_save(),
+            OwnSaveState::Saved | OwnSaveState::NotSaved(_)
+        )
 }
 
 /// The photo the own card's editor shows: the chosen one once prepared,

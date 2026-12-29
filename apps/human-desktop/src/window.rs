@@ -115,6 +115,13 @@ pub(crate) fn run(
         |line| eprintln!("human-desktop: {line}"),
     )
     .map_err(|e| e.to_string())?;
+    // TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh;
+    // desktop-e2e's `the_client_this_suite_starts_has_no_relist_hook`):
+    // SIGUSR2 lists the summaries again (src/relist.rs), watched before
+    // the window runs, so a tester who waits for what the window shows
+    // sends it to a process watching it.
+    #[cfg(feature = "test-hooks")]
+    crate::relist::on_sigusr2(facade.relister());
     ROOT.with(|root| {
         *root.borrow_mut() = Some(App::new(SlintSurface(view), DesktopOpener::new(), facade));
     });

@@ -12,9 +12,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use interweave_ipc_protocol::{
     AddressList, AddressResult, AddressesResult, AdminStatusResult, DirectoryResult, EmptyResult,
-    EndpointAddResult, EndpointList, EndpointRemoveResult, OwnAddressList, PeerList, Request,
-    RequestId, ResponseFrame, SendResult, SessionLossesResult, SetAliasResult, SetEnabledResult,
-    TrustList, TrustSeedResult, TrustSetResult,
+    EndpointAddResult, EndpointList, EndpointRemoveResult, IpcVersion, OwnAddressList, PeerList,
+    Request, RequestId, ResponseFrame, SendResult, SessionLossesResult, SetAliasResult,
+    SetEnabledResult, TrustList, TrustSeedResult, TrustSetResult,
 };
 use interweave_local_client_api::{
     AddressChange, AdminPort, DataSessionPort, EndpointSetKind, TrustSource,
@@ -98,13 +98,15 @@ pub(crate) async fn data<S: DataSessionPort>(
     }
 }
 
-/// Answer an admin-socket request through its port, in the one shape
-/// each result has on major 3 (`LOCAL-IPC.md` §Version negotiation and
-/// phases: "One shape per document on 3.0").
+/// Answer an admin-socket request through its port, in the shape its
+/// result has at the connection's `version` (`LOCAL-IPC.md` §Version
+/// negotiation and phases): one shape per document on major 3, but for
+/// `admin-status`, which widens at 3.1 by its `kademlia` block.
 pub(crate) async fn admin<A: AdminPort>(
     port: &A,
     counters: &Counters,
     default_grace: Duration,
+    version: IpcVersion,
     id: RequestId,
     request: Request,
 ) -> ResponseFrame {
@@ -115,7 +117,9 @@ pub(crate) async fn admin<A: AdminPort>(
     match request {
         Request::AdminStatus => match port.status().await {
             Ok(status) => {
-                let result = AdminStatusResult::new(status, counters.snapshot());
+                // The connection's version decides the 3.1 block
+                // (`a_status_carries_the_kademlia_block_at_three_one_only`).
+                let result = AdminStatusResult::new(status, counters.snapshot(), version);
                 ResponseFrame::success(id, &result)
             }
             Err(code) => ResponseFrame::failure(id, code),
@@ -326,6 +330,12 @@ mod tests {
         RequestId::new("r").expect("id")
     }
 
+    /// The newest version this build negotiates.
+    const HEAD: IpcVersion = IpcVersion {
+        major: interweave_ipc_protocol::IPC_MAJOR,
+        minor: interweave_ipc_protocol::IPC_MAX_MINOR,
+    };
+
     fn body(response: ResponseFrame) -> String {
         Frame::Response(response).to_body()
     }
@@ -454,7 +464,7 @@ mod tests {
         let port = fake.admin([].into()).await.expect("port");
         let counters = Counters::default();
         let grace = Duration::from_millis(1234);
-        let status = body(admin(&port, &counters, grace, id(), Request::AdminStatus).await);
+        let status = body(admin(&port, &counters, grace, HEAD, id(), Request::AdminStatus).await);
         assert!(status.contains(r#""data_connections":0"#), "{status}");
         let cases = [
             (Method::AdminEndpointsList, serde_json::json!({}), "leases"),
@@ -539,7 +549,17 @@ mod tests {
         ];
         for (method, params, call) in cases {
             let before = fake.script().calls.len();
-            let answer = body(admin(&port, &counters, grace, id(), request(method, &params)).await);
+            let answer = body(
+                admin(
+                    &port,
+                    &counters,
+                    grace,
+                    HEAD,
+                    id(),
+                    request(method, &params),
+                )
+                .await,
+            );
             assert!(
                 answer.contains(r#""ok":true"#),
                 "{}: {answer}",
@@ -579,7 +599,7 @@ mod tests {
         let run = |method, params: serde_json::Value| {
             let request = request(method, &params);
             let (port, counters) = (&port, &counters);
-            async move { admin(port, counters, Duration::from_secs(1), id(), request).await }
+            async move { admin(port, counters, Duration::from_secs(1), HEAD, id(), request).await }
         };
         let human = crate::fake::ep("human");
         let peer = crate::fake::peer();
@@ -709,6 +729,7 @@ mod tests {
                     &port,
                     &counters,
                     Duration::from_secs(1),
+                    HEAD,
                     id(),
                     request(Method::AdminTrustList, &params),
                 )
@@ -736,7 +757,17 @@ mod tests {
         let answer = body(data(&session, id(), Request::AdminStatus).await);
         assert!(answer.contains("CapabilityDenied"), "{answer}");
         let join = request(Method::ChannelJoin, &serde_json::json!({"channel": "ops"}));
-        let answer = body(admin(&port, &Counters::default(), Duration::ZERO, id(), join).await);
+        let answer = body(
+            admin(
+                &port,
+                &Counters::default(),
+                Duration::ZERO,
+                HEAD,
+                id(),
+                join,
+            )
+            .await,
+        );
         assert!(answer.contains("CapabilityDenied"), "{answer}");
         assert_eq!(fake.script().calls.len(), before);
     }
@@ -754,7 +785,7 @@ mod tests {
             let request = request(method, &params);
             let port = &port;
             let counters = &counters;
-            async move { body(admin(port, counters, grace, id(), request).await) }
+            async move { body(admin(port, counters, grace, HEAD, id(), request).await) }
         };
         let added = answer(
             Method::AdminEndpointsAdd,
@@ -793,6 +824,7 @@ mod tests {
                 &port,
                 &Counters::default(),
                 Duration::ZERO,
+                HEAD,
                 id(),
                 request(
                     Method::AdminPeersRemoveAddress,
@@ -840,7 +872,7 @@ mod tests {
         let page = move |params: serde_json::Value| {
             let request = request(Method::AdminPeersList, &params);
             async move {
-                let frame = admin(port, counters, grace, id(), request).await;
+                let frame = admin(port, counters, grace, HEAD, id(), request).await;
                 frame.outcome::<PeerList>().expect("a page")
             }
         };
@@ -875,6 +907,7 @@ mod tests {
                 &port,
                 &Counters::default(),
                 Duration::from_secs(1),
+                HEAD,
                 id(),
                 request(
                     Method::AdminTrustSet,
@@ -897,6 +930,7 @@ mod tests {
             &port,
             &Counters::default(),
             Duration::from_secs(1),
+            HEAD,
             id(),
             request(
                 Method::AdminPeersAddAddress,
@@ -924,6 +958,7 @@ mod tests {
             &port,
             &Counters::default(),
             Duration::from_secs(1),
+            HEAD,
             id(),
             Request::AdminStatus,
         )
@@ -947,6 +982,7 @@ mod tests {
                 &port,
                 &Counters::default(),
                 Duration::from_secs(1),
+                HEAD,
                 id(),
                 request(
                     Method::AdminPeersAddAddress,
@@ -982,6 +1018,7 @@ mod tests {
                 &port,
                 &Counters::default(),
                 Duration::from_secs(1),
+                HEAD,
                 id(),
                 request(Method::AdminTrustList, &serde_json::json!({})),
             )
@@ -1028,6 +1065,7 @@ mod tests {
                 &port,
                 &Counters::default(),
                 Duration::from_secs(1),
+                HEAD,
                 id(),
                 request(Method::AdminEndpointsList, &serde_json::json!({})),
             )
@@ -1069,7 +1107,7 @@ mod tests {
         let page = |params: serde_json::Value| {
             let request = request(Method::AdminTrustList, &params);
             async {
-                let frame = admin(&port, &counters, grace, id(), request).await;
+                let frame = admin(&port, &counters, grace, HEAD, id(), request).await;
                 frame.outcome::<TrustList>().expect("a page")
             }
         };

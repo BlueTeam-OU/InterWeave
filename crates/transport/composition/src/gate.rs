@@ -14,8 +14,8 @@
 //! the gate's transitions under [`CONNECTIVITY_TARGET`], connect,
 //! disconnect, a failed dial and a scheduled retry at `debug`, a
 //! quarantine and a refused reconnect at `info`. A line names the remote
-//! `PeerId` only for a peer on the allowlist ([`Who::Listed`]); any other
-//! is its class alone ([`Who::Class`]), and no line has an address
+//! `PeerId` only for a peer on the allowlist (`Who::Listed`); any other
+//! is its class alone (`Who::Class`), and no line has an address
 //! field: every value here is a label, a number or a `PeerId`.
 
 use std::collections::BTreeMap;

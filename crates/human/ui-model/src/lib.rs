@@ -19,6 +19,7 @@ mod channels;
 pub mod cluster;
 mod connect;
 pub mod cut;
+pub mod direction;
 mod identities;
 mod identity_add;
 mod identity_default;
@@ -28,6 +29,7 @@ mod identity_remove;
 mod identity_replace;
 mod labels;
 mod look;
+mod mark;
 mod migrated;
 mod model;
 mod order;
@@ -81,16 +83,17 @@ pub use labels::{
 pub use look::{Avatar, AvatarHue, Day, LocalTime, Weekday, local_time};
 pub use migrated::{MigratedCounts, MigratedLine, MigratedNotice};
 pub use model::cards::{
-    AcceptLine, CardAnswer, CardOutcome, CardSwipe, ContactRef, ContactRowTitle, ContactTrustLine,
-    ContactView, IdentityView, KeyProblem, KeyStep, KeyView, MoveRefusal, NameProblem, OwnKey,
-    OwnPhotoStep, Photo, PhotoBasis, PhotoChange, PhotoEdit, Proposal, ProposalContext,
-    ProposalItem, ProposalNote, READ_PROPOSAL_CAP, RouteActions, RouteView, SentCard, ValueChanges,
-    name_problem,
+    AcceptLine, CardAnswer, CardFit, CardOutcome, CardSwipe, ContactRef, ContactRowTitle,
+    ContactTrustLine, ContactView, IdentityView, KeyProblem, KeyStep, KeyView, MoveRefusal,
+    NameProblem, NotSavedLine, NotSavedText, OwnKey, OwnPhotoStep, OwnSaid, OwnSaveEnd,
+    OwnSaveState, Photo, PhotoBasis, PhotoChange, PhotoEdit, Proposal, ProposalContext,
+    ProposalItem, ProposalNote, READ_PROPOSAL_CAP, RouteActions, RouteView, SentCard, ShareForm,
+    ShareShown, ShareState, ValueChanges, name_problem,
 };
 pub use model::directory::{ContactsState, DirectoryContact, PHOTO_CAP, PhotoAsk, PhotoState};
 pub use model::replies::ReplyAsk;
 pub use model::route_move::{MoveConfirmation, MoveDialog, MoveInput, MoveRow};
-pub use model::summaries::{NewestRow, StoredSummary};
+pub use model::summaries::{NewestAsk, NewestRow, StoredSummary};
 pub use model::window::{
     Anchor, DrawnAt, Edge, GapSpan, HELD_ROW_CAP, MarkKind, MarkPlace, PageAsk, PageEnd, PageMark,
     PageOrder, PageRows, WindowEvent, WindowInput, WindowMark,
@@ -100,14 +103,14 @@ pub use model::{
     DEDUP_CAP, Direction, FocusTarget, HELD_UPDATE_CAP, Intent, ItemDiagnostics, ItemKey,
     ItemStatus, LastMessage, ListedInbound, ListedOutbound, MessageItem, Outcome, Released, Reply,
     Retention, RouteLabel, RowAction, SESSION_ITEM_CAP, SessionNotice, Snackbar, StartBusy,
-    SwipeOffer, Table, Trust, UiModel, UndoClosed, ViewEvent,
+    SwipeOffer, Table, TitleShows, Trust, UiModel, UndoClosed, ViewEvent,
 };
 pub use order::{compare_names, contact_order};
 pub use peers::{
     ADDRESS_BOUND, AddNote, AddResult, Barred, BlockHeld, BlockProblem, BlockState, BlockView,
     CODE_LINES, ConnectAdd, LineSelection, LineSource, ListProblem, PeerRow, Peers, PeersFocus,
     PeersInput, PeersSnack, Refusal, RowReadBack, RowState, ScanControl, ScanVerdict, ShowProblem,
-    ShowState, TYPED_LINES, TrustLine, is_address_list, lines_of,
+    ShowState, SnackHold, TYPED_LINES, TrustLine, is_address_list, lines_of,
 };
 pub use picker::{MAX_CHIPS, PHRASE_WORDS, PhraseEntry, Suggestions, WordPicker};
 pub use presence::{PresenceGate, Prompted};

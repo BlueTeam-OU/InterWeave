@@ -65,8 +65,10 @@ host's constraints stand (`cargo -j 2`, two test threads, one
 invocation at a time, no target dir on tmpfs). Two open pull requests
 never change the same crate, nor both the workspace `Cargo.toml` or
 `Cargo.lock`. The merge queue is on; the review is the review class's
-blind review of the finished head, posted on the PR. The project's
-`AGENTS.md` §9 and `pr-lifecycle` skill carry the procedure.
+blind review of the finished head, posted on the PR. The repository's git
+rules (`fabric-git-rules`, given at session start), the fleet's
+`pull-requests` skill and this repository's `pr-lifecycle` skill carry
+the procedure.
 
 **More than one holder.** The role has two holders here
 (rust-services-dev-01 and rust-services-dev-02), each with its own
@@ -75,7 +77,8 @@ open pull requests never change the same crate. Each blind-reviews its
 own; the other may be asked for a second reading, never as the review.
 
 **Where the work is.** `workspace.metadata.interweave.status` in
-`Cargo.toml` says which stage is open; the stage, its carries and the
-lane each is in are its section of
+`Cargo.toml` says which stage is open, or that none is (`AGENTS.md`
+§3 says what work goes on then); a stage, its carries and the lane
+each is in are its section of
 `architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md`. Read it
 against the tree before each step.

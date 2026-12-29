@@ -409,6 +409,7 @@ impl Desk {
                     name: CARD_NAME.to_owned(),
                     surname: Some(CARD_SURNAME.to_owned()),
                     photo: None,
+                    person_saved: true,
                 },
                 1_000,
             )

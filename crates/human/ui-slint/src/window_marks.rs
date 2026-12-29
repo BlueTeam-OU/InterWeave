@@ -307,8 +307,8 @@ impl View {
         let marks = self.marks.now.clone();
         let rows: Vec<MarkRow> = marks.iter().map(|mark| self.mark_row(mark)).collect();
         self.focus_below_a_mark_gone(&rows);
-        // Where each focusable mark stands, for the Accept snackbar's span
-        // (`swipe::in_accept_span`).
+        // Where each focusable mark stands, for a snackbar's span
+        // (`snack_wait::ConversationPage`).
         self.shared.borrow_mut().order.marks = rows
             .iter()
             .filter(|r| !r.focus_key.is_empty())
@@ -348,13 +348,29 @@ impl View {
     /// edge; past that too, if it went in the same render. A limit row
     /// becoming the failure row keeps its button's focus key, and so its
     /// focus.
+    ///
+    /// Focus handed on and not yet landed is where it is going, not where
+    /// it was: renders can follow one another before a draw lands the
+    /// request, and the mark it went to can go in the next of them, by
+    /// which time the mark focus left is no longer in `below`
+    /// (`focus_on_a_pressed_try_again_goes_below_once_the_page_arrives`:
+    /// the progress row replaces the button in one render, the page the
+    /// line in the next).
     fn focus_below_a_mark_gone(&mut self, rows: &[MarkRow]) {
         let drawn: HashSet<String> = rows
             .iter()
             .map(|r| r.focus_key.to_string())
             .filter(|k| !k.is_empty())
             .collect();
-        let focus = self.window.get_focus_id().to_string();
+        let pending = self.window.get_focus_pending().to_string();
+        // Live as app.slint's `pending` counts it: no focus move since.
+        let focus = if !pending.is_empty()
+            && self.window.get_focus_moves() == self.window.get_focus_pending_at()
+        {
+            pending
+        } else {
+            self.window.get_focus_id().to_string()
+        };
         if !drawn.contains(&focus)
             && let Some(mut target) = self.marks.below.get(&focus).cloned()
         {
@@ -364,7 +380,9 @@ impl View {
                     _ => break,
                 }
             }
-            self.focus_key_after_draw(target);
+            // The rows are replaced whole when one went, so the target is a
+            // control this render makes ([`View::focus_new_control`]).
+            self.focus_new_control(target, true);
         }
         let mut below = HashMap::new();
         for (i, row) in rows.iter().enumerate() {

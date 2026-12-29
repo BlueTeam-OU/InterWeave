@@ -102,6 +102,7 @@
 pub mod attribution;
 pub mod behaviour;
 pub mod candidate_scope;
+pub mod circuit_hold;
 mod class_gate;
 pub mod direct_codec;
 pub mod endpoints_codec;

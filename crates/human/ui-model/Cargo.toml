@@ -35,7 +35,8 @@ icu_collator = { workspace = true }
 icu_normalizer = { workspace = true }
 icu_provider = { workspace = true }
 # A wide or emoji character counts two in the long-message figures
-# (`cluster::weight`).
+# (`cluster::weight`); and a text's first strong character, which side
+# it stands at (`direction::first_strong`).
 icu_properties = { workspace = true }
 
 [features]

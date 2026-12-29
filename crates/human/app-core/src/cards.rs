@@ -210,12 +210,15 @@ pub(crate) fn contact_directory(store: &HumanStore) -> Result<Vec<DirectoryConta
     }
 }
 
-/// Whether an own card carries a name the person chose. A card the store
-/// made for an identity that had none is named by its own `EndpointId`
-/// string with no surname (`HumanStore::ensure_own_card`), and that is a
-/// placeholder, not a name: a view that names the identity from its card
-/// reads `None` here and falls to the alias (identities §6.1)
+/// The name to DISPLAY an identity by from its own card, `None` where the
+/// card's text is the route label -- its own `EndpointId` string, with no
+/// surname, as `HumanStore::ensure_own_card` makes it -- so the view falls
+/// to the alias (identities §6.1)
 /// (`an_added_identity_is_named_by_its_alias_after_its_card_page_was_read`).
+/// It answers what to show. Whether the person named the identity is the
+/// card's saved mark (`OwnCard::person_saved`), which the share sheet's
+/// "No name yet" and Replace's `NeedsName` read: this reads the text
+/// alone, so a label the person saved as the name shows the alias here.
 pub(crate) fn chosen_card_name(card: &OwnCard) -> Option<String> {
     if card.surname.is_none() && card.name == card.endpoint.as_str() {
         return None;
@@ -248,6 +251,7 @@ pub(crate) fn identity_view(
         photo: card.photo.as_deref().and_then(shown),
         key,
         peer: peer.cloned(),
+        person_saved: card.person_saved,
     })
 }
 

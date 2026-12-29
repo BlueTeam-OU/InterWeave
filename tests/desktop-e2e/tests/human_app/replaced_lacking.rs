@@ -49,7 +49,7 @@ use interweave_local_client_api::{
 };
 use interweave_transport_api::EndpointId;
 
-use crate::a11y::{Bus, Element, Window, describe};
+use crate::a11y::{Bus, Element, SNACKBAR_UP, Window, describe};
 use crate::common::{Daemon, Home, PATIENCE, human};
 use crate::display;
 use crate::harness::AdminOpen as _;
@@ -69,10 +69,6 @@ const THIRD: &str = "carla";
 /// for about half a second, focus lost about 1.4 s after the press), so
 /// the window is read while the settle runs for longer than either.
 const HELD: Duration = Duration::from_secs(3);
-
-/// How long a snackbar stays up at the least (ui-slint's
-/// `SNACKBAR_MIN_MS`), the window's own setting on the test display.
-const SNACKBAR_UP: Duration = Duration::from_secs(6);
 
 /// The `admin.endpoints.add` method.
 const ADD: &str = "admin.endpoints.add";

@@ -370,7 +370,8 @@ mod tests {
 
     /// Major 2 is not served beside major 3 (ADR-0067 decision 7): a 2.0
     /// hello and a 2.13 one -- whose minor is above 3.0's -- are each
-    /// answered `close{VersionIncompatible}` naming 3.0 alone, on either
+    /// answered `close{VersionIncompatible}` naming 3.1 alone (this
+    /// build's highest, which admits every 3.n below it), on either
     /// socket, and the binding is never asked. The same hello at 3.0 is
     /// the control, and so is a major above 3.
     #[tokio::test]
@@ -399,7 +400,7 @@ mod tests {
                 assert_eq!(close.code, TransportError::VersionIncompatible);
                 assert_eq!(
                     close.supported.as_deref(),
-                    Some(&[IpcVersion { major: 3, minor: 0 }][..]),
+                    Some(&[IpcVersion { major: 3, minor: 1 }][..]),
                     "{domain:?} {major}.{minor}"
                 );
             }
@@ -493,10 +494,11 @@ mod tests {
             let [Frame::HelloResponse(response)] = frames.as_slice() else {
                 panic!("a response: {frames:?}")
             };
-            // Lowered to the server's own (0 at 3.0), whatever was offered.
+            // The offered minor, lowered to the server's own where it is
+            // above it.
             assert_eq!(
                 response.ipc_version.minor,
-                interweave_ipc_protocol::IPC_MAX_MINOR
+                minor.min(interweave_ipc_protocol::IPC_MAX_MINOR)
             );
             for capability in [
                 interweave_ipc_protocol::RequestedCapability::AdminTrust,

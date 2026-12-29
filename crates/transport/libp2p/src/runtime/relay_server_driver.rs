@@ -120,6 +120,23 @@ pub struct RelayServerSettings {
     pub declared_addresses: Vec<Multiaddr>,
 }
 
+/// The transport shape `profile-config` holds a declared address to
+/// (`direct_parts` there); the host's globality is `is_probeable_address`.
+fn is_direct_shape(address: &Multiaddr) -> bool {
+    use libp2p::multiaddr::Protocol;
+    let parts: Vec<Protocol<'_>> = address.iter().collect();
+    match parts.as_slice() {
+        // A bare udp port is no transport; only quic-v1 on it is.
+        [Protocol::Ip4(_) | Protocol::Ip6(_), Protocol::Tcp(port)]
+        | [
+            Protocol::Ip4(_) | Protocol::Ip6(_),
+            Protocol::Udp(port),
+            Protocol::QuicV1,
+        ] => *port != 0,
+        _ => false,
+    }
+}
+
 impl RelayServerSettings {
     /// Translate the validated profile block. `max_pending_control` is
     /// read by `profile-config` and reaches nothing here (the module
@@ -131,8 +148,9 @@ impl RelayServerSettings {
         // `profile-config` holds each entry to its shape, a global literal
         // and a listened port; here an entry that does not parse is
         // refused, and `validate` refuses a circuit, a DNS or non-global
-        // host and more than four entries. The transport shape and the
-        // listened port are held by `profile-config` alone.
+        // host, a shape other than tcp or udp/quic-v1 with a nonzero port
+        // (so no `/p2p` suffix) and more than four entries. The listened
+        // port and the duplicate rule are held by `profile-config` alone.
         let declared_addresses = config
             .declared_addresses
             .iter()
@@ -160,8 +178,9 @@ impl RelayServerSettings {
     /// a declaration (ADR-0035) of more than
     /// [`MAX_DECLARED_ADDRESSES`] entries or of an address no probe
     /// server may be asked to dial -- a circuit, a DNS name, a private or
-    /// loopback host -- which `profile-config` refuses on the profile
-    /// path and a settings value built in Rust would otherwise hand the
+    /// loopback host, a `/p2p` suffix, a bare host or a zero port --
+    /// which `profile-config` refuses on the profile path and a settings
+    /// value built in Rust would otherwise hand the
     /// hop gate.
     ///
     /// # Errors
@@ -176,6 +195,13 @@ impl RelayServerSettings {
             .any(|a| is_relayed(a) || !is_probeable_address(&a.to_string()))
         {
             return Err("relay server: a declared address is not a global direct address");
+        }
+        // `profile-config`'s shape: `/ip4|ip6/<literal>/tcp/<port>` or
+        // `/ip4|ip6/<literal>/udp/<port>/quic-v1`, port nonzero, nothing
+        // after it. `is_probeable_address` alone admits a bare host or a
+        // trailing `/p2p/<id>`, which the profile path refuses.
+        if self.declared_addresses.iter().any(|a| !is_direct_shape(a)) {
+            return Err("relay server: a declared address is not a plain tcp or quic-v1 address");
         }
         if self.max_reservations == 0 || self.max_reservations_per_peer == 0 {
             return Err("relay server: a reservation ceiling is zero");
@@ -565,6 +591,18 @@ mod tests {
             assert_eq!(
                 declare(&entries).validate(),
                 Err("relay server: a declared address is not a global direct address"),
+                "{entries:?}"
+            );
+        }
+        for entries in [
+            vec!["/ip4/8.8.8.8/tcp/4001/p2p/12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN"],
+            vec!["/ip4/8.8.8.8"],
+            vec!["/ip4/8.8.8.8/udp/4001"],
+            vec!["/ip4/8.8.8.8/tcp/0"],
+        ] {
+            assert_eq!(
+                declare(&entries).validate(),
+                Err("relay server: a declared address is not a plain tcp or quic-v1 address"),
                 "{entries:?}"
             );
         }

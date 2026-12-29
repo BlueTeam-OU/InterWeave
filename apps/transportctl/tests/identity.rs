@@ -591,6 +591,11 @@ const WARNING_NAMES: [&str; 3] = ["ADR-0043", "one PeerId on two nodes", "cannot
 /// command can only be blocked in its read, so it came before the
 /// phrase was asked for. Then `input`, and the command's end.
 fn feed_after_warning(home: &Home, args: &[&str], input: &str) -> Output {
+    feed_after(home, args, input, WARNING_NAMES[0])
+}
+
+/// [`feed_after_warning`], waiting for `marker` on stderr instead.
+fn feed_after(home: &Home, args: &[&str], input: &str, marker: &str) -> Output {
     let mut child = home
         .command(args)
         .stdin(Stdio::piped())
@@ -613,15 +618,15 @@ fn feed_after_warning(home: &Home, args: &[&str], input: &str) -> Output {
         })
     };
     let deadline = Instant::now() + Duration::from_secs(20);
-    while !text(&stderr.lock().expect("lock")).contains(WARNING_NAMES[0]) {
+    while !text(&stderr.lock().expect("lock")).contains(marker) {
         assert!(
             Instant::now() < deadline,
-            "no warning before the phrase was given: {}",
+            "no {marker:?} before the phrase was given: {}",
             text(&stderr.lock().expect("lock"))
         );
         assert!(
             child.try_wait().expect("waits").is_none(),
-            "ended without the phrase and without the warning: {}",
+            "ended without the phrase and without {marker:?}: {}",
             text(&stderr.lock().expect("lock"))
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -777,6 +782,182 @@ fn on_a_terminal_the_warning_precedes_the_prompt() {
         );
     }
     assert_eq!(home.stored().as_deref(), Some(established.as_str()));
+}
+
+/// Words IDENTITY-RECOVERY.md section Restore semantics item 12 puts in
+/// the statement on fresh state.
+const FRESH_STATE_NAMES: [&str; 2] = ["key-missing state", "resolved by a new one"];
+
+/// A derived `EndpointId`'s key file name: what `endpoint-keys/` holds a
+/// key under (the one `Home::write_config` names).
+const DERIVED_KEY_NAME: &str = "12D3KooWK26ch85cLfzj6U4MegkVaGjpTcecHrnDX1zeFV3DCycr.key";
+
+/// Item 12: on fresh state the statement is on stderr, never stdout,
+/// after item 11's warning and BEFORE the phrase is read --
+/// [`feed_after`] writes nothing until it is there -- in both forms, and
+/// the restore goes on. Mutation (as run): the statement moved before
+/// the warning fails the order assertion.
+#[test]
+fn a_restore_onto_fresh_state_says_so_before_it_reads_the_phrase() {
+    let home = Home::new();
+    let (record, incoming) = another_record();
+    let out = feed_after(
+        &home,
+        &["--profile", "p", "identity", "restore", "--new"],
+        &record,
+        FRESH_STATE_NAMES[0],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(home.stored().as_deref(), Some(incoming.as_str()));
+    let (record, replacement) = another_record();
+    let out = feed_after(
+        &home,
+        &[
+            "--profile",
+            "p",
+            "identity",
+            "restore",
+            "--replace",
+            "--replacing",
+            &incoming,
+        ],
+        &record,
+        FRESH_STATE_NAMES[0],
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(home.stored().as_deref(), Some(replacement.as_str()));
+    for name in FRESH_STATE_NAMES {
+        assert!(text(&out.stderr).contains(name), "{}", text(&out.stderr));
+        assert!(!text(&out.stdout).contains(name), "{}", text(&out.stdout));
+    }
+    // After item 11's warning, as the README says: the second line.
+    let stderr = text(&out.stderr);
+    let warning = stderr.find(WARNING_NAMES[0]).expect("item 11's warning");
+    let statement = stderr
+        .find(FRESH_STATE_NAMES[0])
+        .expect("item 12's statement");
+    assert!(warning < statement, "{stderr}");
+}
+
+/// One state root shaped by `shape` (given the state directory), a
+/// restore from a pipe: whether it made item 12's statement. The restore
+/// itself must succeed, statement or not -- a statement, never a gate.
+fn restore_says_fresh(shape: impl FnOnce(&Path)) -> bool {
+    let home = Home::new();
+    let state = home.paths.state_dir().to_path_buf();
+    private_dir(&state);
+    shape(&state);
+    let (record, incoming) = another_record();
+    let out = home.feed(&["--profile", "p", "identity", "restore", "--new"], &record);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(home.stored().as_deref(), Some(incoming.as_str()));
+    let said = text(&out.stderr).contains(FRESH_STATE_NAMES[0]);
+    assert_eq!(said, text(&out.stderr).contains(FRESH_STATE_NAMES[1]));
+    // Every directory listable again, so the tempdir can be removed.
+    for entry in std::fs::read_dir(&state).expect("the state root") {
+        let path = entry.expect("an entry").path();
+        if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir()) {
+            std::fs::set_permissions(
+                &path,
+                <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+            )
+            .expect("chmod back");
+        }
+    }
+    said
+}
+
+/// `dir` under `state`, owner-only, holding an empty file per name.
+fn key_dir(state: &Path, dir: &str, names: &[&str]) {
+    let dir = state.join(dir);
+    private_dir(&dir);
+    for name in names {
+        std::fs::write(dir.join(name), b"not a record").expect("an entry");
+    }
+}
+
+/// Item 12's test (A 2026-12-20), case by case: a key is a NAME the
+/// build reads -- `<derived EndpointId>.key` in `endpoint-keys/`,
+/// `<alias>.key` in `identity-keys/` -- whatever the file holds; another
+/// name, an empty directory or a plain file in the directory's place
+/// holds none; a link there, or a directory that cannot be listed, is
+/// unknown and gets no statement. Each "none" case is a positive control
+/// for the "held" and "unknown" ones beside it: the same run, the same
+/// detection, the other answer.
+///
+/// Mutations (as run): counting any `.key` name in `endpoint-keys/` fails
+/// "a pending or foreign name"; dropping `identity-keys/` from the test
+/// fails "a legacy alias key"; following links (`metadata` for
+/// `symlink_metadata`), a link counted as no key, and an unknown answer
+/// taken as fresh state each fail "a link to a directory"; an unlistable
+/// directory counted as none fails "an unlistable directory". The
+/// statement moved after the read fails
+/// `a_restore_onto_fresh_state_says_so_before_it_reads_the_phrase`.
+#[test]
+fn only_fresh_state_gets_the_key_missing_statement() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+    assert!(restore_says_fresh(|_| {}), "nothing at all");
+    assert!(
+        restore_says_fresh(|state| {
+            key_dir(state, "endpoint-keys", &[]);
+            key_dir(state, "identity-keys", &[]);
+        }),
+        "two empty directories"
+    );
+    assert!(
+        restore_says_fresh(|state| {
+            key_dir(
+                state,
+                "endpoint-keys",
+                &[".pending-human.key", "garbage.key", "human.key"],
+            );
+            key_dir(state, "identity-keys", &["Human.key", "human.txt", ".key"]);
+        }),
+        "a pending or foreign name"
+    );
+    assert!(
+        restore_says_fresh(|state| {
+            std::fs::write(state.join("endpoint-keys"), b"").expect("a file");
+            std::fs::write(state.join("identity-keys"), b"").expect("a file");
+        }),
+        "a plain file in each directory's place"
+    );
+
+    assert!(
+        !restore_says_fresh(|state| key_dir(state, "endpoint-keys", &[DERIVED_KEY_NAME])),
+        "an endpoint key"
+    );
+    assert!(
+        !restore_says_fresh(|state| key_dir(state, "identity-keys", &["human.key"])),
+        "a legacy alias key"
+    );
+    assert!(
+        !restore_says_fresh(|state| {
+            let elsewhere = state.join("elsewhere");
+            private_dir(&elsewhere);
+            symlink(&elsewhere, state.join("endpoint-keys")).expect("a link");
+        }),
+        "a link to a directory"
+    );
+    assert!(
+        !restore_says_fresh(|state| {
+            symlink(state.join("nowhere"), state.join("identity-keys")).expect("a link");
+        }),
+        "a dangling link"
+    );
+    let unlistable = |state: &Path| {
+        key_dir(state, "endpoint-keys", &[]);
+        std::fs::set_permissions(
+            state.join("endpoint-keys"),
+            std::fs::Permissions::from_mode(0o000),
+        )
+        .expect("chmod");
+    };
+    // Its control is "two empty directories": the same directory,
+    // listable, is fresh state. As root a mode-000 directory still lists
+    // and this case fails; the suite does not run as root.
+    assert!(!restore_says_fresh(unlistable), "an unlistable directory");
 }
 
 /// A checksum-valid phrase for another identity is a hard failure, and

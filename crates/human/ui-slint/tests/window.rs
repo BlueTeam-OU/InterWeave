@@ -609,12 +609,26 @@ fn scrolling_the_top_into_view_reaches_it_once_and_away_leaves_it() {
     let _ = from;
 }
 
+/// Lets the toolkit's scroll of a newly focused control into view end.
+/// Slint 1.19 scrolls it smoothly (`ScrollBehavior::Smooth`: a 300 ms ease
+/// on the desktop, a spring on Android) where 1.18 jumped, and the testing
+/// backend's clock moves only when it is told to. Until the scroll ends,
+/// a control focused out of view is still out of view, and the element
+/// query skips it as not visible.
+fn let_focus_scroll_end() {
+    for _ in 0..40 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
 /// Shift+Tab until focus is on `key`, as a person moves it; false when
 /// it never gets there.
 fn backtab_to(view: &View, key: &str) -> bool {
     let back: slint::SharedString = slint::platform::Key::Backtab.into();
     for _ in 0..2_000 {
         if view.window().get_focus_id() == key {
+            let_focus_scroll_end();
             return true;
         }
         view.window()
@@ -771,9 +785,25 @@ fn a_row_named_by_focus_before_it_is_placed_moves_nothing_when_placed() {
     );
 }
 
+/// The handle of the message row whose body is exactly `body`: what a
+/// focus id names it by.
+fn handle_of(view: &View, body: &str) -> i32 {
+    let messages = view.window().get_messages();
+    (0..messages.row_count())
+        .filter_map(|i| messages.row_data(i))
+        .find(|m| {
+            m.label
+                .split(": ")
+                .nth(1)
+                .is_some_and(|b| b.split('.').next() == Some(body))
+        })
+        .map(|m| m.handle)
+        .expect("a row with that body")
+}
+
 /// Focus on the line when its count reaches zero goes to the row that was
-/// just below it, as app-placed focus (section 7's table). Mutation: focus
-/// left on the line no longer drawn.
+/// just below it, as app-placed focus (section 7's table). Mutations: focus
+/// left on the line no longer drawn; sent to another row than the one below.
 #[test]
 fn focus_on_the_line_at_zero_goes_to_the_row_below() {
     let mut view = view();
@@ -791,14 +821,21 @@ fn focus_on_the_line_at_zero_goes_to_the_row_below() {
     view.render(&model);
     apply(&mut view, &mut model);
     settle();
-    let focus = view.window().get_focus_id().to_string();
-    assert!(focus.starts_with("item:"), "on the row below: {focus}");
+    assert_eq!(
+        view.window().get_focus_id(),
+        format!("item:{}", handle_of(&view, "message 11")),
+        "on the row that was just below"
+    );
 }
 
 /// Focus on a pressed Try again, once its page arrives, goes to the item
 /// that was just below the failure row: the line, or with the line gone
-/// the row that was oldest (section 7's table). Mutation: focus left on
-/// the button no longer drawn.
+/// the row that was oldest (section 7's table). Here the progress row
+/// replaces the button in one render and the page takes the line in the
+/// next, before focus handed to the line has landed, so focus goes past
+/// it. Mutations: focus left on the button no longer drawn; the hand-off
+/// read from the focus id alone, not the request still on its way (focus
+/// left on the button); sent to another row than the one below.
 #[test]
 fn focus_on_a_pressed_try_again_goes_below_once_the_page_arrives() {
     let mut view = view();
@@ -835,14 +872,29 @@ fn focus_on_a_pressed_try_again_goes_below_once_the_page_arrives() {
     assert_eq!(
         view.window().get_focus_id(),
         "earlier-unread:t",
-        "focus kept on the button"
+        "the next Tab goes on to the line just after the button"
+    );
+    // Back on the button before its page comes, so the page replaces the
+    // control that holds focus, not the line.
+    assert!(
+        backtab_to(&view, "mark-action:t"),
+        "Try again takes focus again"
+    );
+    apply(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_focus_id(),
+        "mark-action:t",
+        "on the button as the page arrives"
     );
     page(&mut model, &from, 1..=10);
     view.render(&model);
     apply(&mut view, &mut model);
     settle();
-    let focus = view.window().get_focus_id().to_string();
-    assert!(focus.starts_with("item:"), "on the row below: {focus}");
+    assert_eq!(
+        view.window().get_focus_id(),
+        format!("item:{}", handle_of(&view, "message 11")),
+        "on the row that was just below"
+    );
 }
 
 /// The view's own moves -- keeping the person's place as a page arrives

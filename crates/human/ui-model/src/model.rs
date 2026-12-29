@@ -316,9 +316,14 @@ pub struct ConversationSummary {
     pub title: String,
     /// The title as a view draws it: the same, a contact's name inside a
     /// first-strong isolate ([`crate::labels::isolated`]), since a drawn
-    /// title sits in other text -- a row, a header, an announcement. A
+    /// title sits in other text -- a row, a header, an announcement -- and
+    /// its mark's short `PeerId` and route each in a left-to-right one. A
     /// terminal or a script gets [`ConversationSummary::title`], plain.
     pub drawn_title: String,
+    /// What the title shows, which decides where a Chats row draws it
+    /// (design/2026-10-16-android-look.md section 7, a Chats row's title):
+    /// a machine string at the left, a contact's name at its own side.
+    pub title_shows: TitleShows,
     /// How many of its messages are unread.
     pub unread: usize,
     /// The time the list orders it by: the latest local time of any of
@@ -342,6 +347,23 @@ pub struct ConversationSummary {
     /// it joined; `None` for a direct conversation, and for every channel
     /// before the root said.
     pub channel: Option<crate::channels::ChannelStanding>,
+}
+
+/// What a conversation's title shows (design/2026-10-16-android-look.md
+/// section 7, a Chats row's title): the kind decides the side a row
+/// draws it at, never the drawn title's own first strong character,
+/// which is never the name's -- the name is isolated in it
+/// (`a_titles_kind_is_its_names_with_or_without_its_mark`; drawn,
+/// `tests/rtl_body.rs` `a_hebrew_names_title_and_its_mark_stand_at_the_right`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleShows {
+    /// A short `PeerId`, a short `PeerId` and a route, or a channel's
+    /// "#" and its `ChannelId`: left to right, at the left.
+    Machine,
+    /// A contact's name, alone or with its mark, and the name's own first
+    /// strong character (`None` for a name with none): the title stands
+    /// at that side and runs in that direction.
+    Name(Option<crate::direction::Strong>),
 }
 
 /// The last message of a conversation, as the list previews it.
@@ -544,9 +566,24 @@ pub enum Intent {
         /// same contact.
         hold: u64,
     },
-    /// Send this conversation's identity's own card to its route. Only
-    /// [`UiModel::share_card`] makes one, for a direct conversation.
+    /// Send this conversation's identity's own card to its route, its
+    /// photo with it when it has one. Only [`UiModel::share_card`] makes
+    /// one, for a direct conversation.
     ShareCard(ConversationKey),
+    /// The same card without its photo: the share sheet's Share without
+    /// the photo, confirmed while the card with its photo was over the
+    /// payload limit (contact-cards design 5.3), made by
+    /// [`UiModel::share_card_without_photo`].
+    ShareCardWithoutPhoto(ConversationKey),
+    /// The share sheet was left -- closed, and not on its way back from a
+    /// card page it opened: the line its last Share left goes
+    /// ([`UiModel::share_sheet_left`]). The model's alone.
+    ShareSheetLeft,
+    /// A share sheet over this conversation shows its identity's running
+    /// Share, which the sheet did not start: the model holds what the app
+    /// changes on its own behind it from here
+    /// ([`UiModel::share_sheet_opened`]). The model's alone.
+    ShareSheetOpened(ConversationKey),
     /// Open the identity in front's key once more
     /// (design/2026-10-24-identity-key.md section 6). No intent makes a
     /// new key: the key is the identity (ADR-0067 decision 5).
@@ -889,6 +926,9 @@ pub struct UiModel {
     /// The windowed mode's summaries, once the model started from them
     /// ([`UiModel::started`]); `None` for a model given a whole listing.
     windowed: Option<summaries::Summaries>,
+    /// The last [`summaries::NewestAsk::seq`], kept here so it runs on
+    /// across a re-base, which replaces the summaries.
+    newest_asked: u64,
     /// The open conversation's window, in the windowed mode.
     windows: window::Windows,
     /// What the store said of replies' targets not held (§5.2).
@@ -954,6 +994,7 @@ impl UiModel {
             swipe: swipe::SwipeState::default(),
             cards: cards::Cards::default(),
             windowed: None,
+            newest_asked: 0,
             windows: window::Windows::default(),
             replies: replies::Replies::default(),
             directory: directory::Directory::default(),
@@ -978,9 +1019,10 @@ impl UiModel {
         self.replies.to_default_sends = true;
     }
 
-    /// TEST BUILDS ONLY (the `test-hooks` feature): hold the model to a
-    /// session bound, a held-row ceiling and a read-proposal bound below
-    /// the published caps, so a test reaches each with a few rows.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`) (the
+    /// `test-hooks` feature): hold the model to a session bound, a held-row
+    /// ceiling and a read-proposal bound below the published caps, so a test
+    /// reaches each with a few rows.
     #[cfg(feature = "test-hooks")]
     pub fn set_bounds_for_test(
         &mut self,
@@ -996,11 +1038,11 @@ impl UiModel {
         self.cards.set_read_cap(read_proposals);
     }
 
-    /// TEST BUILDS ONLY (the `test-hooks` feature): open Connect now,
-    /// whatever this start decided, so a test shows it after a
-    /// conversation was opened -- where the app itself opens it only on a
-    /// first start with nobody to reach (design/2026-10-27-start-window.md
-    /// section 10 item 12).
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`) (the
+    /// `test-hooks` feature): open Connect now, whatever this start decided, so
+    /// a test shows it after a conversation was opened -- where the app itself
+    /// opens it only on a first start with nobody to reach
+    /// (design/2026-10-27-start-window.md section 10 item 12).
     #[cfg(feature = "test-hooks")]
     pub fn open_connect_for_test(&mut self) {
         self.connect = ConnectState::Open(Connect::opened());
@@ -1408,8 +1450,11 @@ impl UiModel {
             .and_then(|key| self.items.get(key))
             .map(|item| item.conversation.clone())
             .or_else(|| self.cards.unread_conversation(row));
-        if let (Some(windowed), Some(conversation)) = (self.windowed.as_mut(), conversation) {
-            windowed.left_unread(&conversation);
+        if let Some(conversation) = conversation.filter(|_| self.windowed.is_some()) {
+            if let Some(windowed) = self.windowed.as_mut() {
+                windowed.left_unread(&conversation);
+            }
+            self.row_left_store(&conversation, ItemKey(Table::Unread, row));
         }
         self.windows.forget(Table::Unread, row);
         self.release(Table::Unread, row);
@@ -1433,6 +1478,19 @@ impl UiModel {
         if let Some(item) = self.items.get_mut(&key) {
             if let Some(windowed) = self.windowed.as_mut() {
                 windowed.kept_changed(&item.conversation, true);
+                if item.direction == Direction::Inbound {
+                    windowed.kept_as_newest(
+                        &item.conversation,
+                        key,
+                        summaries::NewestRow {
+                            table: Table::Kept,
+                            row: kept_row,
+                            received_at: item.local_at,
+                            preview: summaries::held_preview(&item.body),
+                            card: item.card.is_some(),
+                        },
+                    );
+                }
             }
             item.rows.push((Table::Kept, kept_row));
             self.by_row.insert((Table::Kept, kept_row), key);
@@ -1462,8 +1520,11 @@ impl UiModel {
         let conversation = key
             .and_then(|k| self.items.get(&k))
             .map(|i| i.conversation.clone());
-        if let (Some(windowed), Some(conversation)) = (self.windowed.as_mut(), conversation) {
-            windowed.kept_changed(&conversation, false);
+        if let Some(conversation) = conversation.filter(|_| self.windowed.is_some()) {
+            if let Some(windowed) = self.windowed.as_mut() {
+                windowed.kept_changed(&conversation, false);
+            }
+            self.row_left_store(&conversation, ItemKey(Table::Kept, kept_row));
         }
         self.windows.forget(Table::Kept, kept_row);
         self.release(Table::Kept, kept_row);
@@ -1534,24 +1595,53 @@ impl UiModel {
             key: key.clone(),
             title: self.contact_title(key, &shared, Isolate::No),
             drawn_title: self.contact_title(key, &shared, Isolate::Yes),
+            title_shows: self.title_shows(key),
             unread: 0,
             last_activity: at,
             avatar: Avatar::of(key),
             last,
             channel: None,
         };
-        let mut by: BTreeMap<&ConversationKey, ConversationSummary> = BTreeMap::new();
+        let mut by: BTreeMap<ConversationKey, ConversationSummary> = BTreeMap::new();
+        // Conversations whose stored newest a Hide dismissed, with that row.
+        let mut newest_hidden: BTreeMap<ConversationKey, LastMessage> = BTreeMap::new();
         // The windowed mode lists every conversation the store shows a row
-        // of, held or not, counted as the store counts it: a held unread
-        // row is among the store's, so it is not counted again below.
+        // of, held or not, but those hidden for the session, counted as the
+        // store counts it: a held unread row is among the store's, so it is
+        // not counted again below.
         if let Some(windowed) = &self.windowed {
             for stored in windowed.iter() {
+                if windowed.is_hidden(&stored.conversation) {
+                    continue;
+                }
                 if let Some(newest) = &stored.newest {
                     let last = newest.last();
                     let at = last.local_at;
-                    let mut summary = row(&stored.conversation, Some(last), at);
-                    summary.unread = usize::try_from(stored.unread).unwrap_or(usize::MAX);
-                    by.insert(&stored.conversation, summary);
+                    // A Hide that leaves the summary in place (another
+                    // read message, or a held proposal, remains) leaves
+                    // its newest the dismissed one, which the summaries
+                    // remember past the snackbar
+                    // (`Summaries::newest_dismissed`). The preview then
+                    // comes from the newest held shown row or proposal,
+                    // chosen below. A newest row that left the store
+                    // (read, or its Keep removed) is replaced by the
+                    // newest the store holds now, which the model asks
+                    // for when the row leaves ([`UiModel::take_newest_asks`]);
+                    // until that answer comes, or if it cannot, the
+                    // stored newest stays the preview. A set-aside card
+                    // the store still counts keeps its row listed with
+                    // the start's preview
+                    // (`a_set_aside_newest_keeps_its_preview_when_the_store_answers_none`).
+                    let dismissed = windowed.newest_dismissed(&stored.conversation);
+                    let mut summary =
+                        row(&stored.conversation, (!dismissed).then(|| last.clone()), at);
+                    if dismissed {
+                        newest_hidden.insert(stored.conversation.clone(), last);
+                    }
+                    summary.unread =
+                        usize::try_from(windowed.shown_unread_of(&stored.conversation))
+                            .unwrap_or(usize::MAX);
+                    by.insert(stored.conversation.clone(), summary);
                 }
             }
         }
@@ -1569,7 +1659,7 @@ impl UiModel {
                     .clone(),
             };
             let summary = by
-                .entry(&item.conversation)
+                .entry(item.conversation.clone())
                 .or_insert_with(|| row(&item.conversation, Some(last()), item.local_at));
             if self.windowed.is_none() && item.outbound.is_none() && item.has(Table::Unread) {
                 summary.unread += 1;
@@ -1583,6 +1673,55 @@ impl UiModel {
                 .is_none_or(|l| (item.local_at, *key) > (l.local_at, l.key))
             {
                 summary.last = Some(last());
+            }
+        }
+        // A received card proposal is a row of its conversation the app can
+        // show, so it lists the conversation, read or not, and an unread
+        // one is counted (start-window §3). The windowed mode's summaries
+        // stand for it already, so the listed mode adds it to the list and
+        // the counts here (`a_received_card_proposal_alone_lists_its_conversation_in_both_modes`);
+        // the windowed mode takes it as the row's last when the summary's
+        // newest was hidden
+        // (`a_received_proposal_keeps_its_conversation_listed_once_its_last_message_is_hidden`).
+        {
+            for (proposal, was_read) in self.cards.held() {
+                let conversation = ConversationKey::Direct {
+                    peer: proposal.peer.clone(),
+                    endpoint: Some(proposal.endpoint.clone()),
+                };
+                let newest = summaries::NewestRow::card(proposal.row, proposal.received_at);
+                if self.windowed.is_some() {
+                    if newest_hidden.contains_key(&conversation)
+                        && let Some(summary) = by.get_mut(&conversation)
+                        && summary.last.as_ref().is_none_or(|l| {
+                            (proposal.received_at, newest.last().key) > (l.local_at, l.key)
+                        })
+                    {
+                        summary.last = Some(newest.last());
+                    }
+                    continue;
+                }
+                let summary = by.entry(conversation.clone()).or_insert_with(|| {
+                    row(&conversation, Some(newest.last()), proposal.received_at)
+                });
+                if !was_read {
+                    summary.unread += 1;
+                }
+                summary.last_activity = summary.last_activity.max(proposal.received_at);
+                if summary
+                    .last
+                    .as_ref()
+                    .is_none_or(|l| (proposal.received_at, newest.last().key) > (l.local_at, l.key))
+                {
+                    summary.last = Some(newest.last());
+                }
+            }
+        }
+        for (conversation, stored) in newest_hidden {
+            if let Some(summary) = by.get_mut(&conversation)
+                && summary.last.is_none()
+            {
+                summary.last = Some(stored);
             }
         }
         let mut list: Vec<_> = by.into_values().collect();
@@ -1603,6 +1742,35 @@ impl UiModel {
     #[must_use]
     pub fn drawn_title(&self, key: &ConversationKey) -> String {
         self.contact_title(key, &self.peers_with_routes(), Isolate::Yes)
+    }
+
+    /// What [`UiModel::drawn_title`] shows: a contact's name, with its
+    /// first strong character, whenever the title holds one -- alone,
+    /// `ContactTitle` or `ContactTitleTwinBoth` -- and else a machine
+    /// string. Decided by the same contact [`Self::contact_title`] names,
+    /// so the side does not change when a mark appears or goes
+    /// (`a_titles_kind_is_its_names_with_or_without_its_mark`).
+    #[must_use]
+    pub fn title_shows(&self, key: &ConversationKey) -> TitleShows {
+        self.titled_contact(key)
+            .map_or(TitleShows::Machine, |contact| {
+                TitleShows::Name(crate::direction::first_strong(&crate::cluster::drawable(
+                    &contact.name,
+                )))
+            })
+    }
+
+    /// The contact a direct conversation's title names, if any.
+    fn titled_contact(&self, key: &ConversationKey) -> Option<&cards::ContactView> {
+        if let ConversationKey::Direct {
+            peer,
+            endpoint: Some(at),
+        } = key
+        {
+            self.cards.contact_for(peer, at)
+        } else {
+            None
+        }
     }
 
     /// The title, its contact's name once the route belongs to one (plan
@@ -1634,19 +1802,28 @@ impl UiModel {
             Isolate::Yes => crate::labels::isolated(n),
             Isolate::No => crate::cluster::drawable(n).into_owned(),
         };
+        // A mark's short `PeerId` and route are machine strings: drawn,
+        // each in a left-to-right isolate, so beside a right-to-left name
+        // they still run left to right, the short `PeerId`'s "…" at its
+        // left (the look's section 7, a Chats row's title;
+        // `a_marks_machine_strings_are_isolated_where_drawn`).
+        let machine = |m: &str| match isolate {
+            Isolate::Yes => format!("\u{2066}{m}\u{2069}"),
+            Isolate::No => m.to_owned(),
+        };
         if let ConversationKey::Direct {
             peer,
             endpoint: Some(at),
         } = key
-            && let Some(contact) = self.cards.contact_for(peer, at)
+            && let Some(contact) = self.titled_contact(key)
         {
             if contact.routes.len() >= 2 && self.other_conversation_with(peer, at) {
                 return fill(
                     placeholder_en::text(UiText::ContactTitleTwinBoth),
                     &[
                         ("name", &name(&contact.name)),
-                        ("peer", &short_peer(peer.as_str())),
-                        ("route", at.as_str()),
+                        ("peer", &machine(&short_peer(peer.as_str()))),
+                        ("route", &machine(at.as_str())),
                     ],
                 );
             }
@@ -1659,7 +1836,7 @@ impl UiModel {
                     placeholder_en::text(UiText::ContactTitle),
                     &[
                         ("name", &name(&contact.name)),
-                        ("peer", &short_peer(peer.as_str())),
+                        ("peer", &machine(&short_peer(peer.as_str()))),
                     ],
                 );
             }

@@ -36,7 +36,7 @@
 //!   are [`ADDED_TRUST`], which admits nobody, so a runtime that holds
 //!   the endpoint without its set fails closed in both directions.
 //!   Authored and added entries together are at most
-//!   [`MAX_ENDPOINTS`](crate::MAX_ENDPOINTS), and an added id or alias
+//!   [`MAX_ENDPOINTS`], and an added id or alias
 //!   that an authored or another added entry holds refuses the load.
 //! - `advertise`, `{<endpoint-id>: <bool>}`: a delta over an AUTHORED
 //!   entry's `advertise`, as `enabled` is over its `enabled`.
@@ -92,7 +92,7 @@ pub const ENDPOINT_OVERLAY_FILE: &str = "endpoint-overlay.json";
 /// The most an endpoint overlay may hold on disk: 1.5 MiB, over the
 /// largest file a normalised overlay can be, as `write_within` writes it
 /// (pretty-printed, two-space indent). That file names at most
-/// [`MAX_ENDPOINTS`](crate::MAX_ENDPOINTS) endpoints, each id 52 bytes
+/// [`MAX_ENDPOINTS`] endpoints, each id 52 bytes
 /// ([`EndpointId::MAX_BYTES`] is the ceiling), and is, per piece:
 ///
 /// - the set rows, [`MAX_ENDPOINT_SET_ROWS`] (16384) of the longest
@@ -534,7 +534,7 @@ pub enum EndpointOverlayError {
     /// entry's: an alias is unique within the profile.
     AddedAliasCollides(EndpointAlias),
     /// Authored and added entries together exceed
-    /// [`MAX_ENDPOINTS`](crate::MAX_ENDPOINTS).
+    /// [`MAX_ENDPOINTS`].
     TooManyEndpoints {
         /// Endpoints the configuration and the overlay hold together.
         got: usize,
@@ -563,7 +563,8 @@ impl core::fmt::Display for EndpointOverlayError {
             Self::LabelMember { label, member } => write!(
                 f,
                 "the endpoint overlay names an endpoint by its label '{label}' in `{member}`, \
-                 and config.yaml has an entry with that alias; a release before Stage 22 wrote \
+                 and an endpoint of the configuration (config.yaml's, or one the overlay \
+                 added) has that alias; a release before Stage 22 wrote \
                  it, and the overlay is read by id. Run `transportctl endpoint adopt --profile \
                  <profile> --alias {label}` (or `transportctl endpoint init --profile <profile> \
                  --alias {label}` for an endpoint that had no sealed key), which moves it"
@@ -734,7 +735,8 @@ pub enum AddRefusal {
     /// in the key-missing state; the add creates no endpoint without its
     /// key.
     KeyMissing,
-    /// The key file's header derives another id than the name's stem.
+    /// The key file's header derives another id than the name's stem, or
+    /// names an id its own key does not derive.
     KeyMismatch,
     /// The id is an authored entry's, or an added one's with another
     /// alias or other kinds.
@@ -742,7 +744,7 @@ pub enum AddRefusal {
     /// Another entry, authored or added, holds the alias.
     AliasTaken,
     /// Authored and added entries would pass
-    /// [`MAX_ENDPOINTS`](crate::MAX_ENDPOINTS).
+    /// [`MAX_ENDPOINTS`].
     Bound,
 }
 
@@ -898,6 +900,37 @@ impl EndpointOverlay {
         let (mut overlay, mut changes) = Self::resolve(raw, config)?;
         changes.extend(overlay.normalise(config));
         Ok((overlay, changes))
+    }
+
+    /// The entry the overlay's `added` list gives `alias`, read WITHOUT
+    /// judging any member: no label refusal, no normalisation, no write.
+    /// For a caller that must find where a label's members belong while
+    /// the overlay does not load because of them
+    /// ([`EndpointOverlayError::LabelMember`]); [`Self::read_within`]
+    /// keeps its refusal, and this answers nothing the loader would
+    /// accept in its place. The list is read by the loader's own entry
+    /// rules, so an `added` list the loader refuses for itself (a repeated
+    /// id or alias, a trust member, too many entries) is refused here with
+    /// the same error. An absent file has no entry.
+    ///
+    /// # Errors
+    /// The read's, [`EndpointOverlayError::Parse`], and the `added`
+    /// list's own refusals.
+    pub fn added_with_alias_within(
+        path: &Path,
+        config: &EndpointsConfig,
+        boundary: &TrustBoundary,
+        alias: &EndpointAlias,
+    ) -> Result<Option<EndpointConfig>, EndpointOverlayError> {
+        let Some(text) =
+            private_read::read_private_within(path, boundary, MAX_ENDPOINT_OVERLAY_BYTES)?
+        else {
+            return Ok(None);
+        };
+        let raw: Raw = private_read::object_only(&text).map_err(EndpointOverlayError::Parse)?;
+        Ok(Self::resolve_added(raw.added, config)?
+            .into_values()
+            .find(|e| e.alias.as_ref() == Some(alias)))
     }
 
     /// Judge each member's text by the derived grammar: an id stays, a
@@ -1388,8 +1421,9 @@ impl EndpointOverlay {
     }
 
     /// The entries added through the administrative path, by id, as
-    /// loaded: their key state is [`EndpointKeyState::NotRead`] until
-    /// [`Self::read_added_keys`].
+    /// loaded: their key state is
+    /// [`EndpointKeyState::NotRead`](crate::EndpointKeyState::NotRead)
+    /// until [`Self::read_added_keys`].
     pub fn added(&self) -> impl Iterator<Item = &EndpointConfig> {
         self.added.values()
     }
@@ -1397,14 +1431,16 @@ impl EndpointOverlay {
     /// Read each added entry's key header as the loader reads an authored
     /// entry's ([`ProfileConfig::read_endpoint_keys`](crate::ProfileConfig::read_endpoint_keys)),
     /// which [`Self::apply`] then carries into the composed entries.
-    /// Returns the refusals, an entry whose header does not derive its id
-    /// being left `NotRead`.
-    #[must_use]
-    pub fn read_added_keys(&mut self, paths: &ProfilePaths) -> Vec<crate::ConfigError> {
-        self.added
-            .values_mut()
-            .filter_map(|entry| crate::load::read_entry_key(paths, entry))
-            .collect()
+    /// Refuses nothing: an entry whose header derives another id, or names
+    /// an id its own key does not derive, loads key-missing,
+    /// [`KeyMissing::Mismatch`](crate::KeyMissing::Mismatch),
+    /// where an authored entry's is refused at load.
+    pub fn read_added_keys(&mut self, paths: &ProfilePaths) {
+        for entry in self.added.values_mut() {
+            if crate::load::read_entry_key(paths, entry).is_some() {
+                entry.key_state = crate::EndpointKeyState::Missing(crate::KeyMissing::Mismatch);
+            }
+        }
     }
 
     /// Refuse an overlay whose own sets hold more than
@@ -1601,6 +1637,11 @@ impl EndpointOverlay {
             let detail = match why {
                 crate::KeyMissing::Absent => "the key file is absent".to_owned(),
                 crate::KeyMissing::Unreadable(e) => e.to_string(),
+                // read_entry_key answers a mismatch as a refusal, never as
+                // this state, so the add refuses it `key_mismatch` below.
+                crate::KeyMissing::Mismatch => {
+                    "the key file's header disagrees with its name or its key".to_owned()
+                }
             };
             return refused(AddRefusal::KeyMissing, detail);
         }

@@ -120,7 +120,10 @@ fn form_1_validates_as_an_embedded_android_profile_with_no_identity() {
     );
     // The start's half of the lease rule refuses it by name.
     assert_eq!(
-        config.runtime.require_android_identity(&config.endpoints),
+        config.runtime.require_android_identity(
+            &config.endpoints,
+            &interweave_profile_config::endpoint_overlay::EndpointOverlay::default()
+        ),
         Err(ConfigError::AndroidNoIdentity)
     );
 }
@@ -158,7 +161,10 @@ fn form_2_is_form_1_plus_the_first_identity() {
         .collect();
     assert_eq!(kinds, ["human-client"]);
     assert_eq!(
-        config.runtime.require_android_identity(&config.endpoints),
+        config.runtime.require_android_identity(
+            &config.endpoints,
+            &interweave_profile_config::endpoint_overlay::EndpointOverlay::default()
+        ),
         Ok(()),
         "the start's rule admits it"
     );
@@ -491,7 +497,7 @@ fn provision_identity_carries_the_overlay_of_the_first_identity() {
 }
 
 /// M3 replaces only the app's own form 1: a document without the marker
-/// is the person's, and an earlier release's is M1's to replace first.
+/// is the person's, and an earlier release's is M2's to replace first.
 #[test]
 fn provision_identity_refuses_what_is_not_form_1() {
     let (_root, app) = app();

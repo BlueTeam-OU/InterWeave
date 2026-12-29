@@ -433,6 +433,7 @@ fn add_is_disabled_while_this_session_says_the_store_is_degraded() {
     let held = |tag: &str, first: bool| HeldIdentity {
         key: IdentityKey::new(endpoint(tag).as_str()),
         card_name: Some(tag.to_owned()),
+        card_saved: true,
         alias: tag.to_owned(),
         state: IdentityState::Ready,
         is_first: first,
@@ -481,6 +482,7 @@ fn an_identity_in_front_that_is_off_shows_no_session_refusal() {
     let held = |tag: &str, first: bool| HeldIdentity {
         key: IdentityKey::new(endpoint(tag).as_str()),
         card_name: Some(tag.to_owned()),
+        card_saved: true,
         alias: tag.to_owned(),
         state: IdentityState::Unavailable,
         is_first: first,

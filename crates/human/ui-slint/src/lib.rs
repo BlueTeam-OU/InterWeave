@@ -27,14 +27,16 @@ use std::time::{Duration, Instant};
 use interweave_human_client_api::{Connectivity, OutboundStatus};
 use interweave_human_ui_model::{
     Announce, Avatar, AvatarHue, ConversationKey, ConversationSummary, Direction, ErrorClass,
-    FocusTarget, HostText, Intent, ItemKey, ItemStatus, LabelKey, MessageItem, OutcomeFrom, Reply,
-    Retention, RowAction, RuntimeHost, SessionNotice, Snackbar, StartBusy, TrustChange, TrustInput,
-    TrustOutcome, TrustSettings, UiModel, UiText, UnlockLineKind, announced_change,
-    attention_class, fill, next_age_change, placeholder_en, short_peer, waiting_text,
+    FocusTarget, HeldIdentity, HostText, IdentityKey, Intent, ItemKey, ItemStatus, LabelKey,
+    MessageItem, OutcomeFrom, Reply, Retention, RowAction, RuntimeHost, SessionNotice, Snackbar,
+    StartBusy, TitleShows, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
+    UnlockLineKind, announced_change, attention_class, fill, next_age_change, placeholder_en,
+    short_peer, waiting_text,
 };
 use interweave_transport_api::TransportIdentity;
 use slint::{Model as _, ModelRc, SharedString, VecModel};
 
+use interweave_human_ui_model::direction::{self, Strong};
 use interweave_human_ui_model::{body, cluster, cut};
 mod add_form;
 mod cards;
@@ -54,6 +56,12 @@ mod reader;
 mod refusal;
 #[cfg(feature = "desktop")]
 mod scan_images;
+mod snack_wait;
+/// The snackbar waits' rankings held against a real window's Tab walk, for
+/// the tests (`snack_wait::probe`); for test builds, which
+/// `tools/checks/check_shipped_test_hooks.sh` holds the shipped ones to.
+#[cfg(feature = "ui-trace")]
+pub use snack_wait::probe as rank_probe;
 mod store_screen;
 mod swipe;
 #[cfg(feature = "ui-trace")]
@@ -452,6 +460,11 @@ enum Input {
     Move(interweave_human_ui_model::MoveInput),
     /// The root's: Chats, with nothing open over it ([`View::show_chats`]).
     Chats,
+    /// The root's, for a notification of the identity in front
+    /// ([`View::show_front_chats`]): Chats as [`Input::Chats`] in a narrow
+    /// window, and where Chats shows beside the conversation, the
+    /// conversation stays.
+    FrontChats,
 }
 
 /// Whether focus key `id` names a control of the identity page: its own
@@ -528,6 +541,25 @@ struct Pressable {
 #[derive(Default)]
 struct Shared {
     inputs: VecDeque<Input>,
+    /// Where the mouse pointer last was and whether a button is down
+    /// (`PointerState`), replayed when a snackbar appears (`replay_pointer`).
+    pointer: PointerState,
+    /// The snackbars drawn at the last render, one slot per Slint
+    /// instance site (conversation, channel, identity, Peers) as
+    /// `(id, a flag, a flag, a flag)`; a change is an instance created or
+    /// replaced. Slint draws one slot's snackbar at several sites that
+    /// differ in a window flag, and a flag change creates a new instance
+    /// with its pointer report reset, so each flag that picks a site is in
+    /// the key: the conversation's `on the card pages, on the list,
+    /// reader open`, the channel's `reader open`, the identity's `on the
+    /// card pages`. The channel snackbar's site also sits inside the pane's
+    /// own condition (no Trust, Peers or card page over it), which is not
+    /// in the key because no channel snackbar outlives such a page: the
+    /// take closes it once its conversation is not on screen
+    /// (`a_channel_snackbar_does_not_outlive_a_page_over_its_pane`,
+    /// `tests/channels.rs`). Covered by
+    /// `a_snackbar_site_change_under_a_resting_pointer_still_waits`.
+    snacks_drawn: [Option<(i32, bool, bool, bool)>; 4],
     refused: u64,
     conversations: HashMap<i32, ConversationKey>,
     items: HashMap<i32, Pressable>,
@@ -603,10 +635,11 @@ struct Shared {
     haptic: Option<Rc<dyn Fn()>>,
     /// The model's snackbar as last rendered, drawn or not.
     snack: Option<SnackUp>,
-    /// An Accept's snackbar whose timeout waits on focus (#416).
-    accept_snack: Option<AcceptSnack>,
-    /// The conversation's rows in the reading order, which an Accept's
-    /// snackbar's span is judged in.
+    /// The clocks of the snackbars with an action, whose timeout waits on
+    /// focus and the pointer (`snack_wait`, #416).
+    waits: snack_wait::Waits,
+    /// The conversation's rows and the list's in the reading order, which
+    /// a snackbar's span is judged in.
     order: swipe::Order,
     /// The window, to take a snackbar off screen when an input that closes
     /// it is queued.
@@ -637,22 +670,6 @@ struct Shared {
     window_view: window_marks::WindowReports,
 }
 
-/// An Accept's snackbar's clock (contact-cards design section 5.4.2):
-/// its full timeout runs only while focus is outside the span from its
-/// confirmation row to its Undo, starting again in full each time focus
-/// leaves the span, and it closes by `cap` whatever focus does.
-struct AcceptSnack {
-    id: u64,
-    /// The confirmation row's handle as last drawn.
-    handle: Option<i32>,
-    /// The time up, from the platform's setting.
-    ms: u64,
-    /// When its timeout ends, while focus is outside the span.
-    deadline: Option<Instant>,
-    /// Two minutes after the Accept (message-swipe section 6's cap).
-    cap: Instant,
-}
-
 /// A snackbar, as the queue judges what closes it.
 #[derive(Clone)]
 struct SnackUp {
@@ -672,9 +689,12 @@ impl SnackUp {
     /// Whether `input`, once taken, closes this snackbar: its own closing,
     /// and for a conversation's, each input that leaves it (§5) -- Back, a
     /// pick of another conversation, the trust settings opened in its
-    /// place. What [`View::take_events`] resolves each to.
-    fn closed_by(&self, input: &Input) -> bool {
+    /// place, and a notification of the identity in front where it closes
+    /// the conversation, in a `narrow` window. What [`View::take_events`]
+    /// resolves each to.
+    fn closed_by(&self, input: &Input, narrow: bool) -> bool {
         match input {
+            Input::FrontChats => narrow && self.conversation.is_some(),
             Input::SnackClosed(id) => *id == self.id,
             Input::Left
             | Input::Chats
@@ -701,7 +721,11 @@ impl Shared {
     /// (`a_refused_pick_leaves_the_undo_on_screen`).
     #[must_use]
     fn push(&mut self, input: Input) -> Option<Rc<dyn Fn()>> {
-        let closes = self.snack.as_ref().is_some_and(|s| s.closed_by(&input));
+        let narrow = self.narrow();
+        let closes = self
+            .snack
+            .as_ref()
+            .is_some_and(|s| s.closed_by(&input, narrow));
         let refused = self.refused;
         let photo = self.cards.changes_own_photo(&input);
         let wake = self.queue(input);
@@ -720,7 +744,13 @@ impl Shared {
     /// off screen
     /// (`no_undo_is_offered_after_picking_another_conversation_and_coming_back`).
     fn closing(&self, snack: &SnackUp) -> bool {
-        self.inputs.iter().any(|i| snack.closed_by(i))
+        let narrow = self.narrow();
+        self.inputs.iter().any(|i| snack.closed_by(i, narrow))
+    }
+
+    /// Whether the window shows one pane at a time, as it is now.
+    fn narrow(&self) -> bool {
+        self.window.upgrade().is_some_and(|w| w.get_narrow())
     }
 
     /// Queue `input` by the rules below, or refuse it at the cap.
@@ -805,9 +835,18 @@ impl Shared {
         }
         // The root's Chats is not a press: a discard's restart that the
         // cap refused would leave the person in a conversation whose data
-        // is gone. One waits at a time.
-        if let Input::Chats = input {
-            if !self.inputs.contains(&input) {
+        // is gone. One waits at a time, of either kind: a Chats closes
+        // everything a notification's would, so a waiting notification is
+        // dropped and the Chats queued at the back -- after whatever the
+        // person did meanwhile, which it must close too -- and a
+        // notification behind a waiting Chats adds nothing
+        // (`a_queue_with_leavings_holds_at_most_six_times_the_cap_plus_eleven`,
+        // `a_roots_chats_takes_a_waiting_notifications_place`).
+        if matches!(input, Input::Chats | Input::FrontChats) {
+            if input == Input::Chats {
+                self.inputs.retain(|i| *i != Input::FrontChats);
+            }
+            if !self.inputs.contains(&Input::Chats) && !self.inputs.contains(&input) {
                 self.inputs.push_back(input);
             }
             return self.wake.clone();
@@ -872,6 +911,7 @@ impl Shared {
                         | Input::SnackClosed(_)
                         | Input::Left
                         | Input::Chats
+                        | Input::FrontChats
                 )
             })
             .count();
@@ -1121,6 +1161,113 @@ impl<K: Ord + Clone> Handles<K> {
     }
 }
 
+/// [`Handles`] for rows each held identity draws of its own -- its
+/// conversations, its trusted peers, the add page's trust blocks (which
+/// show the front's trust) -- under one key space that two
+/// identities share: the same peer's conversation, or its trust row, is
+/// the same key in both identities' models. A row's handle is the
+/// row's for the whole launch while its identity is held, so a handle a
+/// person or a hooked act took under one identity names the same row
+/// when that identity is back in front after a switch; and it names
+/// NOTHING while the identity is behind, never the same key's row of the
+/// identity in front (`a_behind_identitys_handle_names_nothing_until_it_is_back`).
+///
+/// An identity's handles go when it is no longer held -- removed, or
+/// replaced, whose new identity is another key -- and a row's when the
+/// identity in front stops drawing it (`retain`): what is kept is bounded
+/// by what the held identities drew and still draw
+/// (`an_identitys_handles_go_with_it_and_a_rows_with_its_row`).
+struct IdentityHandles<K> {
+    /// Each row's handle, under the identity that drew it: `None` before
+    /// the identities are named, the one model there is.
+    by_key: BTreeMap<(Option<IdentityKey>, K), i32>,
+    next: i32,
+    /// The identity whose rows the window draws.
+    front: Option<IdentityKey>,
+    /// False from a switch until the next render names the new front:
+    /// what the window still holds then is the old front's, and acts on
+    /// nothing (`View::front_changed`).
+    acting: bool,
+}
+
+impl<K: Ord + Clone> IdentityHandles<K> {
+    const fn new() -> Self {
+        Self {
+            by_key: BTreeMap::new(),
+            next: 0,
+            front: None,
+            acting: true,
+        }
+    }
+
+    /// The render's identity in front, of the `held` ones: the rows the
+    /// window draws from here are `front`'s. An identity no longer held
+    /// takes its handles with it. The one model before the identities
+    /// are named becomes the first front's, so its rows keep their
+    /// handles when the root names it (app-core's `ModelSide::hold`:
+    /// "the model shown so far becomes `front`'s").
+    fn front_is(&mut self, front: Option<&IdentityKey>, held: &[HeldIdentity]) {
+        if let Some(front) = front
+            && self.by_key.keys().any(|(scope, _)| scope.is_none())
+        {
+            let unnamed: Vec<(K, i32)> = self
+                .by_key
+                .iter()
+                .filter(|((scope, _), _)| scope.is_none())
+                .map(|((_, key), handle)| (key.clone(), *handle))
+                .collect();
+            self.by_key.retain(|(scope, _), _| scope.is_some());
+            for (key, handle) in unnamed {
+                self.by_key
+                    .entry((Some(front.clone()), key))
+                    .or_insert(handle);
+            }
+        }
+        self.by_key.retain(|(scope, _), _| match scope {
+            None => front.is_none(),
+            Some(scope) => Some(scope) == front || held.iter().any(|h| &h.key == scope),
+        });
+        self.front = front.cloned();
+        self.acting = true;
+    }
+
+    /// The identity in front changed and the window has not drawn the
+    /// new one's rows: no handle acts until [`Self::front_is`].
+    const fn front_left(&mut self) {
+        self.acting = false;
+    }
+
+    /// The handle of the front's row `key`, given now if it had none.
+    fn of(&mut self, key: &K) -> i32 {
+        let scoped = (self.front.clone(), key.clone());
+        if let Some(handle) = self.by_key.get(&scoped) {
+            return *handle;
+        }
+        let handle = self.next;
+        self.next = self.next.wrapping_add(1);
+        self.by_key.insert(scoped, handle);
+        handle
+    }
+
+    /// The front's rows drawn now are `live`; another identity's stay.
+    fn retain(&mut self, live: &[K]) {
+        let front = &self.front;
+        self.by_key
+            .retain(|(scope, key), _| scope != front || live.contains(key));
+    }
+
+    /// The key `handle` stands for, while its identity is in front.
+    fn key_of(&self, handle: i32) -> Option<&K> {
+        if !self.acting {
+            return None;
+        }
+        self.by_key
+            .iter()
+            .find(|((scope, _), h)| **h == handle && *scope == self.front)
+            .map(|((_, k), _)| k)
+    }
+}
+
 /// What the right-hand pane shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -1154,7 +1301,7 @@ pub struct View {
     window: AppWindow,
     conversations: Rc<VecModel<ConversationRow>>,
     conversation_keys: Vec<ConversationKey>,
-    conversation_handles: Handles<ConversationKey>,
+    conversation_handles: IdentityHandles<ConversationKey>,
     messages: Rc<VecModel<MessageRow>>,
     message_keys: Vec<ItemKey>,
     item_handles: Handles<ItemKey>,
@@ -1173,6 +1320,12 @@ pub struct View {
     /// piece within the item extent before may not be, so each body is
     /// drawn, and measured, again.
     measured_for: (f32, f32),
+    /// The 12- or 24-hour setting last seen, and so the one an open
+    /// reader's rows were built in: its sent line holds a time of day, so a
+    /// change builds them again, as the list's times follow it at each
+    /// render
+    /// (`tests/long_message.rs` `an_open_readers_sent_line_follows_the_hour_setting`).
+    reader_hour24: Option<bool>,
     /// What the last render showed, to announce what changed since.
     seen: Seen,
     /// How many times the person opened something from Chats: a
@@ -1186,12 +1339,24 @@ pub struct View {
     /// A take changed the conversation shown and has not rendered it yet.
     selection_unrendered: bool,
     shown: Option<ConversationKey>,
+    /// The conversation a narrow window's person just left for Chats, until
+    /// the render that draws Chats places focus on its row. Kept apart from
+    /// `shown`, which a Back leaves set (the pane is only hidden), so a
+    /// stale `shown` is not mistaken for a conversation just left
+    /// (`tests/back_to_chats.rs`).
+    left_for_chats: Option<ConversationKey>,
+    /// The identity page going put focus on Chats' heading for a Chats
+    /// still queued, which `take_chats_asked` then leaves to it
+    /// (`a_front_notification_queued_behind_the_identity_page_focuses_the_heading`):
+    /// the conversation that Chats closes was covered by that page, not
+    /// left.
+    heading_for_chats: Cell<bool>,
     focused: bool,
     /// What the right-hand pane shows.
     page: Page,
     trusted: Rc<VecModel<TrustRow>>,
     trusted_keys: Vec<TransportIdentity>,
-    trusted_handles: Handles<TransportIdentity>,
+    trusted_handles: IdentityHandles<TransportIdentity>,
     /// The trust change the last render showed, to tell when its dialog
     /// closed, and where its row stood then: the answer that closes it
     /// may already list the peer gone.
@@ -1226,7 +1391,9 @@ pub struct View {
     /// [`Self::focus_key_after_draw`]): focus there is not the person's
     /// move ([`Self::follow_migrated`]).
     app_target: RefCell<Option<String>>,
-    /// The trust settings' outcome count last announced.
+    /// The highest trust settings' outcome mark announced: an outcome is
+    /// announced when its mark is above this, and an older model's, shown
+    /// again, leaves it as it was.
     trust_announced: u64,
     /// The Trust page's unlock lines as last drawn (unlock note section 5).
     unlock_lines: unlock::Lines,
@@ -1265,8 +1432,8 @@ pub struct View {
     outcome_seen: Option<u64>,
     /// The snackbar whose timeout is running.
     snack_timed: Option<u64>,
-    /// Polls an Accept's snackbar's clock while it is up.
-    accept_timer: slint::Timer,
+    /// Polls the clock of the model's snackbar while it has one running.
+    snack_timer: slint::Timer,
     /// Rows whose Keep or Unkeep was raised by the row's own button and
     /// not answered yet: its outcome moves focus to the row wherever
     /// focus is (§7). Only rows still drawn are kept.
@@ -1370,11 +1537,14 @@ pub enum CopyFeedback {
 /// rendering notifier runs.
 type FrameTasks = Rc<RefCell<Vec<Box<dyn FnOnce()>>>>;
 
-/// How long [`View::focus_page_control`] waits between its bumps.
+/// How long [`View::focus_new_control`] (and [`View::focus_page_control`]
+/// through it, and `follow_migrated`'s own retry) waits between its
+/// bumps.
 const PAGE_FOCUS_RETRY: Duration = Duration::from_millis(30);
 
-/// How many bumps [`View::focus_page_control`] makes at most after its
-/// own two: about a third of a second, a page's layout many times over.
+/// How many bumps [`View::focus_new_control`] (and `follow_migrated`'s
+/// own retry) makes at most after its own two: about a third of a second,
+/// a page's layout many times over.
 const PAGE_FOCUS_TRIES: u32 = 10;
 
 /// Bump the focus request for `target` after [`PAGE_FOCUS_RETRY`], `tries`
@@ -1393,6 +1563,13 @@ fn retry_page_focus(
     tries: u32,
 ) {
     if tries == 0 {
+        // Given up on: a control made later under its key takes nothing
+        // (`a_request_whose_retries_ran_out_leaves_no_control_made_later`).
+        if let Some(shown) = window.upgrade()
+            && shown.get_focus_pending().as_str() == target
+        {
+            shown.set_focus_pending(SharedString::new());
+        }
         return;
     }
     slint::Timer::single_shot(PAGE_FOCUS_RETRY, move || {
@@ -1570,9 +1747,19 @@ impl View {
         set_labels(&window);
         slint::ComponentHandle::global::<generated::Touch<'_>>(&window)
             .set_slop(TouchSettings::default().slop);
+        // Android has no event before the toolkit routes a press: the
+        // window's `KeyboardScope` ends keyboard mode as a touch ends
+        // (app.slint `FocusMode.touch-ends-keyboard`). The desktop does
+        // it in its winit filter (`end_keyboard_mode_at_press`).
+        #[cfg(all(feature = "android", target_os = "android"))]
+        slint::ComponentHandle::global::<FocusMode<'_>>(&window).set_touch_ends_keyboard(true);
         wire_drawn(&slint::ComponentHandle::global::<generated::Drawn<'_>>(
             &window,
         ));
+        wire_bidi(&slint::ComponentHandle::global::<generated::Bidi<'_>>(
+            &window,
+        ));
+        wire_layers(&window);
         let shared = Rc::new(RefCell::new(Shared {
             window: slint::ComponentHandle::as_weak(&window),
             ..Shared::default()
@@ -1661,13 +1848,14 @@ impl View {
             window,
             conversations,
             conversation_keys: Vec::new(),
-            conversation_handles: Handles::new(),
+            conversation_handles: IdentityHandles::new(),
             messages,
             message_keys: Vec::new(),
             item_handles: Handles::new(),
             action_models: HashMap::new(),
             bodies: HashMap::new(),
             measured_for: (0.0, 0.0),
+            reader_hour24: None,
             clock: clock::Clock::default(),
             monotonic: Rc::new(Instant::now),
             marks: window_marks::Marks::default(),
@@ -1697,11 +1885,13 @@ impl View {
             selection_unrendered: false,
             opened_from_chats: 0,
             shown: None,
+            left_for_chats: None,
+            heading_for_chats: Cell::new(false),
             focused: false,
             page: Page::Conversation,
             trusted,
             trusted_keys: Vec::new(),
-            trusted_handles: Handles::new(),
+            trusted_handles: IdentityHandles::new(),
             pending_was: None,
             removing: None,
             focus_wanted: Rc::new(RefCell::new(None)),
@@ -1727,7 +1917,7 @@ impl View {
             rendered_shown: None,
             outcome_seen: None,
             snack_timed: None,
-            accept_timer: slint::Timer::default(),
+            snack_timer: slint::Timer::default(),
             pressed: HashSet::new(),
             undo_closed_seen: None,
             #[cfg(feature = "ui-trace")]
@@ -1922,6 +2112,9 @@ impl View {
             if let WindowEvent::Focused(now) = event {
                 focused(*now);
             }
+            if let Some(view) = view.upgrade() {
+                feed_pointer(&shared, &view, event);
+            }
             if minimised_closes_show(event, || {
                 window
                     .with_winit_window(winit::window::Window::is_minimized)
@@ -1979,6 +2172,22 @@ impl View {
         let _ = self.shared.borrow_mut().push(Input::Chats);
     }
 
+    /// A notification of the identity in front opened: its Chats. In a
+    /// narrow window as [`Self::show_chats`], focus then going to the
+    /// conversation's row (design/2026-10-16-android-look.md section 5),
+    /// also when a card page or the share sheet over it closes with it.
+    /// Beside the list the conversation stays -- shown, selected, its
+    /// reader and snackbar, and focus where it is -- since the list is
+    /// already on screen, and a card page its share sheet opened goes back
+    /// to that sheet, focus on the sheet's control that opened it; any
+    /// other page in the conversation's place is closed as ever, in either
+    /// width, focus on the title of Chats (contact-cards section 5.7.5).
+    /// Apart from [`Self::show_chats`], which a store discard's restart and
+    /// the switcher need to close everything.
+    pub fn show_front_chats(&self) {
+        let _ = self.shared.borrow_mut().push(Input::FrontChats);
+    }
+
     /// The identity in front changed (app-core's `Surface::front_changed`,
     /// before the next render, which is of the new front's): what the
     /// view holds of the old identity closes at once, so none of it is
@@ -2011,9 +2220,10 @@ impl View {
         self.shared
             .borrow_mut()
             .inputs
-            .retain(|input| matches!(input, Input::Focus(_) | Input::Chats));
+            .retain(|input| matches!(input, Input::Focus(_) | Input::Chats | Input::FrontChats));
         self.close_reader();
         self.shown = None;
+        self.left_for_chats = None;
         self.shared.borrow_mut().selected = None;
         self.selection_unrendered = true;
         self.window.set_draft(SharedString::new());
@@ -2026,6 +2236,29 @@ impl View {
         self.conversation_keys.clear();
         self.leaving_conversations.clear();
         self.previews.clear();
+        // What the window still holds of the old front acts on nothing
+        // until the new front's rows are drawn: a press or a hooked act
+        // carrying an old handle reaches no row of either identity
+        // (`a_behind_identitys_press_reaches_no_row`). The old front's
+        // handles are kept for its return; its items' are not, as a
+        // row id names another message in each identity's store and the
+        // conversation they were drawn in closes here.
+        self.conversation_handles.front_left();
+        self.trusted_handles.front_left();
+        self.peer_lists.row_handles.front_left();
+        self.peer_lists.block_handles.front_left();
+        self.item_handles.retain(&[]);
+        {
+            let mut shared = self.shared.borrow_mut();
+            shared.conversations.clear();
+            shared.items.clear();
+            shared.trusted.clear();
+            shared.peer_rows.clear();
+            shared.blocks.clear();
+            shared
+                .swipes
+                .retain(|k, _| !k.starts_with("c:") && !k.starts_with("m:"));
+        }
         let emptied = match self.page {
             Page::Trust => {
                 self.page = Page::Conversation;
@@ -2124,21 +2357,49 @@ impl View {
         self.focus_new_control(target, opened);
     }
 
-    /// [`Self::focus_page_control`] for a control that may be
-    /// instantiated by the render asking its focus, on a page already
-    /// shown, when `appears`: the add form's line above Create, its
-    /// in-place note, Create and Try again each come with the ending or
-    /// the Try again that asks their focus, and the bumps could pass
-    /// before the control existed (desktop-e2e `adding.rs`, F7: the
-    /// refusal's line shown, focus left on Name). Without `appears`, the
+    /// Focus `target`, a control the render that asks for it may itself
+    /// instantiate, asked again every [`PAGE_FOCUS_RETRY`] while focus
+    /// stays where it was, when `appears`: on the desktop's event loop both
+    /// of [`Self::focus_key_after_draw`]'s bumps can pass before such a
+    /// control exists, and focus is left on none (desktop-e2e `adding.rs`,
+    /// F7: the refusal's line shown, focus left on Name). The rule is the
+    /// control's, not the page's: the add form's line above Create and its
+    /// Try again, Peers' blocks, snackbar action and list controls, a card
+    /// editor's line above Save, a notice card's buttons are some of the
+    /// controls it serves, and a page this render opened asks it through
+    /// [`Self::focus_page_control`]. With `appears`, the request is also
+    /// set and bumped at once and left pending for the window's
+    /// `pending(key)`, which Peers' rows, row menu buttons, Add an address,
+    /// the snackbar's action and the problem line take in their `init`
+    /// (`an_undone_row_takes_focus_in_the_pass_that_makes_it`,
+    /// `a_barred_removals_problem_line_takes_focus_in_the_pass_that_makes_it`):
+    /// the target takes
+    /// focus in the draw that drops the old holder. Without `appears`, the
     /// two bumps alone.
-    pub(crate) fn focus_new_control(&mut self, target: String, appears: bool) {
+    pub(crate) fn focus_new_control(&self, target: String, appears: bool) {
+        let before = self.window.get_focus_id();
+        if appears {
+            // Asked now, before the draw, not on a later turn: the draw
+            // that drops the control focus is on also runs the change
+            // handlers an existing target takes focus in, and a target it
+            // makes takes the pending request in its `init` (app.slint
+            // `pending`), both before the accessibility adapter's
+            // zero-delay rebuild, which would otherwise find the focused
+            // control gone and report focus on the window (j430, measured
+            // over AT-SPI; `an_undone_row_takes_focus_in_the_pass_that_makes_it`).
+            // The bumps below and the retries stay, for a control no
+            // `init` takes the request in.
+            let window = &self.window;
+            window.set_focus_target(target.clone().into());
+            window.set_focus_pending(target.clone().into());
+            window.set_focus_pending_at(window.get_focus_moves());
+            window.set_focus_seq(window.get_focus_seq().wrapping_add(1));
+        }
         self.focus_key_after_draw(target.clone());
         if !appears {
             return;
         }
         let (window, wanted) = (swipe::weak(&self.window), Rc::clone(&self.focus_wanted));
-        let before = self.window.get_focus_id();
         if before.as_str() != target {
             let moves = self.window.get_focus_moves();
             retry_page_focus(window, wanted, target, (before, moves), PAGE_FOCUS_TRIES);
@@ -2245,13 +2506,19 @@ impl View {
             // Chats already: the root hides a screen before it takes its
             // inputs, so a discard's restart reaches here with the
             // conversation it is about to close still shown.
-            let chats_queued = self.shared.borrow().inputs.contains(&Input::Chats);
+            let chats_queued = {
+                let shared = self.shared.borrow();
+                shared.inputs.contains(&Input::Chats)
+                    || shared.inputs.contains(&Input::FrontChats)
+                        && (self.window.get_narrow() || self.page != Page::Conversation)
+            };
             if focused_on_it
                 && (chats_queued || self.page == Page::Conversation && self.reader.is_none())
             {
                 let on_chats =
                     chats_queued || self.window.get_narrow() && self.window.get_list_shown();
                 let header = self.shown.is_some() && !on_chats;
+                self.heading_for_chats.set(chats_queued && !header);
                 self.focus_key_after_draw(if header { "h" } else { "heading" }.to_owned());
             }
         }
@@ -2513,15 +2780,19 @@ impl View {
         self.window.set_viewfinder_has_frame(true);
     }
 
-    /// A code the camera read: an address list is taken as the scan's
-    /// add, closing the viewfinder; any other leaves it open, saying so
-    /// (§5.5).
+    /// A code the camera read: an address list is offered to the model as
+    /// the scan's add, which closes the viewfinder when it takes it; any
+    /// other leaves it open, saying so (§5.5). While another change awaits
+    /// its answer the model takes no code and the viewfinder goes on as it
+    /// was, nothing said (§5.2): an address list leaves the viewfinder's
+    /// note and its flag as they are, so a note on show is neither blanked
+    /// nor spoken again. The flag goes with the viewfinder
+    /// (`render_scan`), not here.
     pub fn camera_read(&mut self, text: &str) {
         if !self.window.get_viewfinder_open() {
             return;
         }
         if interweave_human_ui_model::is_address_list(text) {
-            self.peer_lists.viewfinder_not_address = false;
             enqueue(
                 &self.shared,
                 Input::Peers(PeersInput::Scanned(text.to_owned())),
@@ -2631,6 +2902,11 @@ impl View {
     pub fn take_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
         // A contact page a render opened asks for its trust read first.
         let mut out: Vec<ViewEvent> = self.take_trust_read().into_iter().collect();
+        // A card Save written that closed the editor, what it owes the
+        // front's model.
+        out.extend(self.take_own_save_owed(false));
+        // A share sheet left, what it owes the model.
+        out.extend(self.take_share_left_owed(model));
         // A conversation a Join opened is queued before anything is
         // judged against what is on screen.
         self.channel_open(model);
@@ -2731,8 +3007,8 @@ impl View {
                     }
                 }
                 Input::Undo(id) => out.push(ViewEvent::Undo(id)),
-                Input::Chats => {
-                    if self.take_chats(model, &mut out) {
+                Input::Chats | Input::FrontChats => {
+                    if self.take_chats_asked(&input, model, &mut out) {
                         return out;
                     }
                 }
@@ -2747,12 +3023,7 @@ impl View {
                         self.shared.borrow_mut().inputs.push_front(Input::Left);
                         return out;
                     }
-                    if let Some(snack) = model.snackbar()
-                        && snack.conversation.is_some()
-                        && !out.contains(&ViewEvent::SnackbarClosed(snack.id))
-                    {
-                        out.push(ViewEvent::SnackbarClosed(snack.id));
-                    }
+                    self.take_left(model, &mut out);
                 }
                 Input::SnackClosed(id) => out.push(ViewEvent::SnackbarClosed(id)),
                 // Said only where the platform confirms nothing itself:
@@ -3006,10 +3277,139 @@ impl View {
         Some(FocusTarget::Item(*key))
     }
 
+    /// A Back was taken, no press before it waiting for the root: its
+    /// snackbar closes, and the conversation it left is kept for
+    /// [`Self::place_focus_after_leaving`]. Back clears nothing of
+    /// `shown`: the conversation left is the one it still names, and the
+    /// window is on its list by now (`handle-back` shows the list first).
+    fn take_left(&mut self, model: &UiModel, out: &mut Vec<ViewEvent>) {
+        if let Some(snack) = model.snackbar()
+            && snack.conversation.is_some()
+            && !out.contains(&ViewEvent::SnackbarClosed(snack.id))
+        {
+            out.push(ViewEvent::SnackbarClosed(snack.id));
+        }
+        if self.page == Page::Conversation
+            && self.window.get_narrow()
+            && self.window.get_list_shown()
+        {
+            // A notification taken before this Back in the same take
+            // closed the conversation and recorded it, so `shown` is
+            // already clear: the first leaving's key stays
+            // (`a_front_notification_then_back_in_one_take_focuses_the_row`).
+            self.left_for_chats = self.shown.clone().or(self.left_for_chats.take());
+            self.wake_after(Duration::ZERO);
+        }
+    }
+
+    /// Whether a notification of the identity in front leaves the
+    /// conversation shown (contact-cards design 5.7.5): beside the list,
+    /// the conversation in the second pane, and a card page its share
+    /// sheet opened there, which closes back to that sheet -- the sheet
+    /// stays up over its conversation. Trust, Peers and any other card
+    /// page close to Chats in either width, and in a narrow window Chats
+    /// takes the conversation's place.
+    fn front_keeps_conversation(&self) -> bool {
+        !self.window.get_narrow()
+            && match self.page {
+                Page::Conversation => true,
+                Page::Cards => self
+                    .cards
+                    .sheet_under()
+                    .is_some_and(|key| self.shown.as_ref() == Some(key)),
+                Page::Trust | Page::Peers | Page::Connect => false,
+            }
+    }
+
+    /// The conversation a card page shown is over -- the one whose share
+    /// sheet or proposal link opened it, still the one shown under it.
+    fn card_page_over_shown(&self) -> Option<&ConversationKey> {
+        (self.page == Page::Cards)
+            .then(|| self.cards.sheet_under().or(self.cards.link_under()))
+            .flatten()
+            .filter(|key| self.shown.as_ref() == Some(*key))
+    }
+
+    /// Take the root's Chats `input` ([`Input::Chats`], or a notification of
+    /// the identity in front, [`View::show_front_chats`]): as
+    /// [`Self::take_chats`], except that beside the list a notification
+    /// leaves the open conversation, which it does not replace, and a card
+    /// page its share sheet opened goes back to that sheet
+    /// ([`Self::front_keeps_conversation`]).
+    ///
+    /// Only the notification is a way of leaving for Chats (design
+    /// 2026-10-16-android-look section 5): in a narrow window it keeps the
+    /// conversation on screen for [`Self::place_focus_after_leaving`].
+    /// The root's own Chats -- the switcher a notification opens, a
+    /// discard's restart -- keeps its own target and places nothing
+    /// (`show_chats_places_nothing_and_the_switcher_keeps_its_title`).
+    fn take_chats_asked(
+        &mut self,
+        input: &Input,
+        model: &UiModel,
+        out: &mut Vec<ViewEvent>,
+    ) -> bool {
+        // Taken whatever happens next: a flag left set by a take that
+        // closed nothing would drop the next notification's placement.
+        let covered = self.heading_for_chats.take();
+        let front = *input == Input::FrontChats;
+        if front && self.front_keeps_conversation() {
+            // A card page the beside sheet opened closes as its Back
+            // closes it, back to that sheet, focus on the sheet's control
+            // that opened it (contact-cards 5.7.5;
+            // `a_front_notification_over_the_editor_from_a_beside_sheet_returns_to_the_sheet`).
+            return self.page == Page::Cards
+                && self.take_cards_input(model, cards::CardsInput::Close, out);
+        }
+        // Read before `take_chats` clears `shown` and `left_for_chats`.
+        // A Back pressed before the notification was queued has hidden the
+        // pane already while its own take waits behind this one: that
+        // conversation is the one left, though no longer on screen
+        // (`a_front_notification_then_back_in_one_take_focuses_the_row`).
+        let back_waiting = self.page == Page::Conversation
+            && self.window.get_list_shown()
+            && self.shared.borrow().inputs.contains(&Input::Left);
+        // A card page over the conversation -- one its share sheet or a
+        // proposal's link opened -- closes with it: the conversation is
+        // the one left (contact-cards 5.7.5, "also where a page of this
+        // note or a sheet over that conversation closed with it";
+        // `a_front_notification_over_the_editor_from_the_sheet_in_a_narrow_window_focuses_the_row`).
+        let left = self
+            .on_screen()
+            .or_else(|| self.shown.as_ref().filter(|_| back_waiting))
+            .or_else(|| self.card_page_over_shown())
+            .filter(|_| front && self.window.get_narrow() && !covered)
+            .cloned();
+        // A Back taken before this notification in the same take already
+        // left the conversation, which is no longer on screen: its
+        // placement stays (`back_then_a_front_notification_in_one_take_focuses_the_row`).
+        // The root's own Chats replaces it, as `take_chats` says.
+        let left_by_back = self.left_for_chats.take().filter(|_| front);
+        let on_page = self.page != Page::Conversation;
+        let ended = self.take_chats(model, out);
+        self.left_for_chats = left.or(left_by_back);
+        if self.left_for_chats.is_some() {
+            self.wake_after(Duration::ZERO);
+        } else if front && on_page && self.page == Page::Conversation {
+            // "Anywhere else" (contact-cards 5.7.5): a page the
+            // notification closed, over no conversation it leaves -- one
+            // opened from the menu, in either width -- took the focused
+            // control with it, and Slint moves focus nowhere then: the
+            // title of Chats
+            // (`a_front_notification_over_contacts_from_the_menu_focuses_chats_title`,
+            // `a_front_notification_over_trust_beside_the_list_focuses_chats_title`).
+            self.focus_key_after_draw("heading".to_owned());
+        }
+        ended
+    }
+
     /// Take the root's Chats ([`View::show_chats`]) into `out`: true when
     /// the take ends here, as a page it closes hands the root its close.
     fn take_chats(&mut self, model: &UiModel, out: &mut Vec<ViewEvent>) -> bool {
         self.close_reader();
+        // A Back taken before it in this take placed nothing yet: the root's
+        // Chats replaces what that Back would have focused.
+        self.left_for_chats = None;
         self.shown = None;
         self.shared.borrow_mut().selected = None;
         self.window.set_list_shown(true);
@@ -3142,6 +3542,7 @@ impl View {
             _ => placeholder_en::text(UiText::You).to_owned(),
         };
         let sent = reader::sent(&self.clock, item.local_at);
+        self.reader_hour24 = Some(self.clock.hour24);
         let build = Rc::new(RefCell::new(Build {
             window: slint::ComponentHandle::clone_strong(&self.window),
             formatting: Some(reader::Formatting::new(item, &sent, &image_text)),
@@ -3347,6 +3748,16 @@ impl View {
         // Every time drawn this render follows the platform's setting as
         // it is now.
         self.clock.hour24 = self.shared.borrow().touch.hour24;
+        // The rows drawn from here are this model's identity's: its
+        // handles act again, a behind identity's are kept for its
+        // return, and one no longer held lets its go.
+        let ids = model.identities();
+        self.conversation_handles.front_is(ids.front(), ids.held());
+        self.trusted_handles.front_is(ids.front(), ids.held());
+        self.peer_lists.row_handles.front_is();
+        self.peer_lists
+            .block_handles
+            .front_is(ids.front(), ids.held());
         // Before the lists retire the handles of the rows they remove.
         let focused = self.focused_row();
         // The snackbar's Undo reports "undo" on gaining focus, and nothing
@@ -3378,14 +3789,21 @@ impl View {
         let moving = self.render_move(model);
         let window = self.render_window();
         let outcome = self.render_swipe(model, focused.as_ref(), on_undo);
+        // After render_swipe, so a row that is gone sends focus to the
+        // heading instead of the Undo path's cleared focus.
+        self.place_focus_after_leaving();
         let identities::Rendered {
             said: identities,
             focus: identity_focus,
             page_focus,
             appears,
-        } = self
-            .identities
-            .render(&self.window, model, &self.shared, self.host);
+        } = self.identities.render(
+            &self.window,
+            model,
+            &self.shared,
+            self.host,
+            &self.monotonic,
+        );
         if let Some(target) = identity_focus {
             self.focus_key(target.to_owned());
         }
@@ -3424,6 +3842,7 @@ impl View {
         if let Some(said) = said {
             self.announce(said);
         }
+        self.replay_pointer();
         #[cfg(feature = "ui-trace")]
         self.trace_render(model);
         if let Some(key) = self.on_screen() {
@@ -3438,6 +3857,93 @@ impl View {
         }
     }
 
+    /// Tell the view where the mouse pointer is, from the platform's own
+    /// report (the desktop's winit hook, `on_window_focus`), in logical
+    /// pixels; `None` when it left the window. A position alone: a move
+    /// is dispatched when a snackbar appears (`replay_pointer`,
+    /// `a_snackbar_appearing_under_a_resting_pointer_holds`).
+    pub fn set_pointer(&self, at: Option<slint::LogicalPosition>) {
+        self.shared.borrow_mut().pointer.at = at;
+    }
+
+    /// Tell the view a mouse button is down or up: no move is replayed
+    /// while one is down.
+    pub fn set_pointer_pressed(&self, pressed: bool) {
+        self.shared.borrow_mut().pointer.pressed = pressed;
+    }
+
+    /// When a snackbar was created or replaced since the last render,
+    /// deliver the pointer's last position to the window as a move, so
+    /// Slint works out whether the snackbar is under it. Slint sets a
+    /// touch area's `has-hover` only from a pointer event, so without this
+    /// a snackbar drawn under a pointer that rests reports it off, and its
+    /// wait (`snack_wait`) runs out under it. The move is the position the
+    /// platform last reported, so it changes nothing a real one would not
+    /// have; it is not sent while a button is down (it would be a drag's),
+    /// and not once the pointer left the window. A move starts no swipe and
+    /// no keyboard-mode change: both come from a press
+    /// (`a_replayed_pointer_starts_no_swipe_and_changes_no_focus_mode`).
+    fn replay_pointer(&self) {
+        let w = &self.window;
+        let drawn = [
+            w.get_snack_shown().then(|| {
+                (
+                    w.get_snack_id(),
+                    w.get_snack_on_cards(),
+                    w.get_snack_on_list(),
+                    w.get_reader_open(),
+                )
+            }),
+            w.get_chan_snack_shown()
+                .then(|| (w.get_chan_snack_id(), false, false, w.get_reader_open())),
+            w.get_id_snack_shown()
+                .then(|| (w.get_id_snack_id(), w.get_id_snack_on_cards(), false, false)),
+            w.get_peers_snack_shown()
+                .then(|| (w.get_peers_snack_id(), false, false, false)),
+        ];
+        let at = {
+            let mut shared = self.shared.borrow_mut();
+            let changed =
+                (0..drawn.len()).any(|i| drawn[i].is_some() && drawn[i] != shared.snacks_drawn[i]);
+            shared.snacks_drawn = drawn;
+            if shared.pointer.pressed || !changed {
+                return;
+            }
+            shared.pointer.at
+        };
+        if let Some(position) = at {
+            slint::ComponentHandle::window(w)
+                .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+        }
+    }
+
+    /// Focus after the person left a conversation for Chats in a narrow
+    /// window (design/2026-10-16-android-look.md section 5, "Back to
+    /// Chats"): the conversation's row wherever the list now draws it, else
+    /// the "Conversations" heading. Whichever control held focus, or none.
+    /// Dropped when Chats is not what shows: a page over it (an identity
+    /// page, the trust settings) or another conversation picked in the same
+    /// take keeps its own focus.
+    fn place_focus_after_leaving(&mut self) {
+        // The render after the one that took the Back or the notification:
+        // a turn renders before it takes, so without the wake asked where
+        // it was recorded this waits for the next unrelated one.
+        let Some(key) = self.left_for_chats.take() else {
+            return;
+        };
+        let on_chats = self.window.get_narrow()
+            && self.window.get_list_shown()
+            && self.page == Page::Conversation
+            && !self.window.get_identity_active();
+        if on_chats {
+            // A row the render just removed is still in `conversation_keys`
+            // as a zero-height leaving row until its slide is over.
+            let leaving = self.leaving_conversations.iter().any(|(k, ..)| *k == key);
+            let _ = !leaving && self.focus_on(&FocusTarget::Conversation(key))
+                || self.focus_on(&FocusTarget::ConversationsHeading);
+        }
+    }
+
     fn render_conversations(&mut self, model: &UiModel) {
         let summaries = model.conversations();
         let keys: Vec<ConversationKey> = summaries.iter().map(|s| s.key.clone()).collect();
@@ -3449,10 +3955,19 @@ impl View {
                     ConversationKey::Channel(_) => UiText::ChannelConversation,
                 });
                 let (preview, tag) = self.channel_preview(summary);
-                let time = summary
+                // Drawn short in the narrow time column, read whole:
+                // "Sat 17 Oct" is for the eye, not the ear
+                // (tests/views.rs
+                // `a_row_before_yesterday_draws_its_date_short_and_reads_it_whole`).
+                let (time, said_time) = summary
                     .last
                     .as_ref()
-                    .map(|l| self.clock.list_time(l.local_at))
+                    .map(|l| {
+                        (
+                            self.clock.list_time(l.local_at),
+                            self.clock.said_list_time(l.local_at),
+                        )
+                    })
                     .unwrap_or_default();
                 // A channel's tag is said where it is drawn, after the
                 // preview: in words, never seen alone (tests/channels.rs
@@ -3463,11 +3978,32 @@ impl View {
                 };
                 // A count of zero is read aloud on every row and says
                 // nothing, so a row with nothing unread has its own
-                // template, without one.
-                let description = if summary.unread == 0 {
+                // template, without one; and a row with no message has no
+                // time, so its own template, without one, rather than a
+                // dangling ", " (tests/channels.rs
+                // `an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation`).
+                // No template says an unread count without a time, so a row
+                // with a count has a `last` to take it from: the model gives
+                // a windowed row with unread rows the store's newest, as the
+                // store last said it: the model asks again when that row
+                // left, and keeps the start's row when the store holds one
+                // it cannot show, a set-aside card
+                // (`a_dismissed_newest_is_replaced_by_the_stores_next_newest`
+                // and `a_set_aside_newest_keeps_its_preview_when_the_store_answers_none`,
+                // ui-model `tests/swipe.rs`).
+                let description = if summary.last.is_none() {
+                    fill(
+                        placeholder_en::text(UiText::ConversationDescriptionNoTime),
+                        &[("kind", kind), ("preview", &said_preview)],
+                    )
+                } else if summary.unread == 0 {
                     fill(
                         placeholder_en::text(UiText::ConversationDescriptionRead),
-                        &[("kind", kind), ("preview", &said_preview), ("time", &time)],
+                        &[
+                            ("kind", kind),
+                            ("preview", &said_preview),
+                            ("time", &said_time),
+                        ],
                     )
                 } else {
                     let count = summary.unread.to_string();
@@ -3481,7 +4017,7 @@ impl View {
                             ("kind", kind),
                             ("unread", &unread),
                             ("preview", &said_preview),
-                            ("time", &time),
+                            ("time", &said_time),
                         ],
                     )
                 };
@@ -3489,6 +4025,8 @@ impl View {
                 ConversationRow {
                     handle: self.conversation_handles.of(&summary.key),
                     title: summary.drawn_title.as_str().into(),
+                    title_drawn: row_title(summary).into(),
+                    title_strong: title_strong(summary.title_shows),
                     description: description.into(),
                     selected: self.shown.as_ref() == Some(&summary.key),
                     hide: swipe::kind(hide.then_some(RowAction::Hide)),
@@ -3496,6 +4034,7 @@ impl View {
                     leaving: false,
                     avatar_letters: summary.avatar.letters.as_str().into(),
                     avatar_hue: hue_index(summary.avatar.hue),
+                    preview_strong: preview_strong(summary, &preview),
                     preview: preview.into(),
                     tag: tag.unwrap_or_default().into(),
                     time: time.into(),
@@ -3611,6 +4150,12 @@ impl View {
                 .filter(|(_, row)| !row.leaving)
                 .map(|(key, row)| (row.handle, key.clone()))
                 .collect();
+            shared.order.list = keys
+                .iter()
+                .zip(&rows)
+                .filter(|(_, row)| !row.leaving)
+                .map(|(_, row)| row.handle)
+                .collect();
             shared.swipes.retain(|k, _| !k.starts_with("c:"));
             for (key, row) in keys.iter().zip(&rows) {
                 if row.hide != generated::SwipeKind::None && !row.leaving {
@@ -3687,7 +4232,7 @@ impl View {
         let local = self.clock.local(item.local_at);
         let day = match previous {
             Some(before) if self.clock.local(before.local_at).day == local.day => String::new(),
-            _ => clock::day_text(local.day),
+            _ => self.clock.separator(item.local_at),
         };
         let run = previous.is_some_and(|before| {
             day.is_empty()
@@ -3710,17 +4255,31 @@ impl View {
     /// When what the drawn bodies were measured against beside their lines
     /// changed (`measured_for`): every drawn body dropped, so the render
     /// draws and measures each again, and an open reader's rows measured
-    /// again in place, in the form it shows.
+    /// again in place, in the form it shows. When only the 12- or 24-hour
+    /// setting differs from the one an open reader was built in
+    /// (`reader_hour24`): the reader alone, built again whole, as its sent
+    /// line's time takes the new form; the setting changes rarely while a
+    /// message is read, so patching that one row in each form is not worth
+    /// the second path.
     fn measure_again_if_changed(&mut self) {
         let basis = (
             self.window.get_measure_rem(),
             self.window.get_measure_width(),
         );
-        if basis == self.measured_for {
+        let hour24 = Some(self.clock.hour24);
+        let measured = basis != self.measured_for;
+        if !measured && self.reader_hour24 == hour24 {
             return;
         }
-        self.bodies.clear();
-        self.measured_for = basis;
+        // A change of the hour setting alone leaves the bodies as measured:
+        // a bubble's time is placed at each render, never in its drawn body
+        // (tests/look.rs `a_bubbles_time_follows_the_hour_setting`), and
+        // the reader's sent line is the one time kept in built rows.
+        if measured {
+            self.bodies.clear();
+            self.measured_for = basis;
+        }
+        self.reader_hour24 = hour24;
         if let Some(key) = self.reader.as_ref().map(|open| open.key) {
             if self.opening.is_some() {
                 self.open_reader(key, self.window.get_reader_as_source());
@@ -4047,7 +4606,7 @@ impl View {
                 rows[i].day = if card_day == day {
                     SharedString::new()
                 } else {
-                    clock::day_text(day).into()
+                    self.clock.separator(item.local_at).into()
                 };
                 rows[i].gap = 8.0;
                 rows[i].show_author = channel && item.direction == Direction::Inbound;
@@ -4175,7 +4734,8 @@ impl View {
         window.set_has_pending(pending.is_some());
         window.set_pending_text(pending.unwrap_or_default().into());
         let (outcome, count) = settings.outcome();
-        if count != self.trust_announced {
+        let new_outcome = count > self.trust_announced;
+        if new_outcome {
             self.trust_outcome_on = self.page;
         }
         // A trust step's outcome is its block's to say, wherever it lands;
@@ -4194,11 +4754,13 @@ impl View {
         let entry = matches!(outcome, Some(TrustOutcome::Entry(_)));
         window.set_entry_error(if entry { said.as_str() } else { "" }.into());
         window.set_trust_outcome(if entry { "" } else { said.as_str() }.into());
-        if count == self.trust_announced || said.is_empty() {
-            self.trust_announced = count;
+        // The mark only rises: an older model's outcome shown again is
+        // not announced, and does not lower it
+        // (`a_kept_models_older_trust_outcome_does_not_lower_what_the_view_has_said`).
+        self.trust_announced = self.trust_announced.max(count);
+        if !new_outcome || said.is_empty() {
             return None;
         }
-        self.trust_announced = count;
         Some(said)
     }
 
@@ -4238,6 +4800,13 @@ impl View {
                 }
         });
         window.set_snack_shown(shown.is_some());
+        // The pointer's report goes with the snackbar it was on, and only
+        // then: a replacement may reuse the same Slint instance, whose
+        // hover does not change, so the report is left as it stands and a
+        // newly created instance syncs it in its `init` (app.slint).
+        if shown.is_none() {
+            window.set_snack_pointer_on(false);
+        }
         if let Some(s) = shown {
             window.set_snack_on_cards(s.contact.is_some());
             window.set_snack_on_list(s.conversation.is_none() && s.contact.is_none());
@@ -4251,44 +4820,59 @@ impl View {
         {
             // Its timeout: a later snackbar's replaces it, and a stale one
             // names an id the model no longer holds, which closes nothing.
+            // One with an action waits for the person on their way to it
+            // (message-swipe section 6, `snack_wait`); one without keeps
+            // its fixed time.
             self.snack_timed = Some(s.id);
             let (shared, id) = (Rc::clone(&self.shared), s.id);
             let ms = self.shared.borrow().touch.snackbar_ms;
-            if swipe::is_accept(s.confirms) && s.card.is_some() {
-                self.start_accept_clock(id, ms);
+            let accept = swipe::is_accept(s.confirms) && s.card.is_some();
+            if s.undo || accept {
+                let surface = if s.contact.is_some() {
+                    snack_wait::Surface::Contact
+                } else if s.conversation.is_some() {
+                    snack_wait::Surface::Conversation
+                } else {
+                    snack_wait::Surface::ChatList
+                };
+                // An Accept's span starts at its confirmation row, any
+                // other's at the control focus is on once the render's
+                // focus request has been applied.
+                let anchor = if accept {
+                    snack_wait::Anchor::Row(None)
+                } else {
+                    snack_wait::Anchor::Untaken
+                };
+                let wait = snack_wait::SnackWait::new(id, ms, (self.monotonic)(), anchor);
+                snack_wait::start(
+                    &self.shared,
+                    window,
+                    &self.snack_timer,
+                    &self.monotonic,
+                    snack_wait::Kind::Model,
+                    snack_wait::Running { wait, surface },
+                    snack_wait::enqueue_closer(&self.shared, Input::SnackClosed),
+                );
             } else {
                 slint::Timer::single_shot(Duration::from_millis(ms), move || {
                     enqueue(&shared, Input::SnackClosed(id));
                 });
             }
         }
-        // The Accept clock follows its snackbar: the row's handle as drawn
+        // The clock follows its snackbar: an Accept's row handle as drawn
         // now, and nothing once another snackbar or none is up.
         let row_handle = snack
             .as_ref()
             .and_then(|s| s.card)
             .and_then(|row| self.cards.drawn_rows.get(&row))
             .map(|(handle, _)| *handle);
-        let current = snack.as_ref().map(|s| s.id);
-        let stale = {
-            let mut shared = self.shared.borrow_mut();
-            match shared.accept_snack.as_mut() {
-                Some(a) if Some(a.id) == current => {
-                    a.handle = row_handle;
-                    false
-                }
-                Some(_) => {
-                    shared.accept_snack = None;
-                    true
-                }
-                // Closed by its own clock, or never started: no poll runs
-                // with nothing to time (#414 F5).
-                None => true,
-            }
-        };
-        if stale {
-            self.accept_timer.stop();
-        }
+        snack_wait::follow(
+            &self.shared,
+            &self.snack_timer,
+            snack_wait::Kind::Model,
+            snack.as_ref().map(|s| s.id),
+            |wait| wait.set_row(row_handle),
+        );
         window.set_hide_conversation_shown(
             self.on_screen()
                 .is_some_and(|key| model.conversation_hide_offered(key)),
@@ -4328,7 +4912,10 @@ impl View {
             window.set_swipe_offset(0.0);
         }
 
-        let outcome = outcome.filter(|o| self.outcome_seen != Some(o.id));
+        // Carried out when above the last carried out, whichever model
+        // made it: a kept model's older outcome is not applied again, and
+        // a fresh model's first is (`ui-model`'s `mark`).
+        let outcome = outcome.filter(|o| self.outcome_seen.is_none_or(|seen| o.id > seen));
         let mut focus_moved = false;
         let said = outcome.map(|outcome| {
             self.outcome_seen = Some(outcome.id);
@@ -4345,7 +4932,12 @@ impl View {
                     focused == Some(from)
                         || header.map(FocusTarget::Conversation).as_ref() == Some(from)
                 });
-            if let Some(focus) = outcome.focus.as_ref().filter(|_| moves) {
+            // The empty conversation's offer, gone from under its focused
+            // button this render, sent focus to the header title, over the
+            // Undo's restored row (contact-cards section 5.3).
+            if self.cards.offer_left_focused.is_some() {
+                focus_moved = true;
+            } else if let Some(focus) = outcome.focus.as_ref().filter(|_| moves) {
                 focus_moved = self.focus_on(focus);
             }
             outcome.announce.map(|announce| match announce {
@@ -4366,7 +4958,7 @@ impl View {
         // has left the conversation, to its row on the list (§7).
         let closed = model
             .undo_closed()
-            .filter(|c| self.undo_closed_seen != Some(c.id))
+            .filter(|c| self.undo_closed_seen.is_none_or(|seen| c.id > seen))
             .cloned();
         if let Some(closed) = closed {
             self.undo_closed_seen = Some(closed.id);
@@ -4403,64 +4995,32 @@ impl View {
         input::arrived(at);
     }
 
-    /// Whether an Accept snackbar's clock is polling: for a test.
+    /// Whether the model's snackbar's clock is polling: for a test.
     #[doc(hidden)]
     #[must_use]
-    pub fn accept_clock_running(&self) -> bool {
-        self.accept_timer.running()
+    pub fn snack_clock_running(&self) -> bool {
+        self.snack_timer.running()
     }
 
-    /// Run Accept snackbar `id`'s clock (contact-cards design section
-    /// 5.4.2, #416): a poll that closes it once focus has spent its full
-    /// time up `ms` outside the span from the confirmation row to the
-    /// Undo, or two minutes after the Accept whatever focus does
-    /// (`an_accept_snackbar_waits_while_focus_is_in_its_span`).
-    fn start_accept_clock(&self, id: u64, ms: u64) {
-        let now = (self.monotonic)();
-        self.shared.borrow_mut().accept_snack = Some(AcceptSnack {
-            id,
-            handle: None,
-            ms,
-            deadline: None,
-            cap: now + Duration::from_millis(gesture::SNACKBAR_MAX_MS),
-        });
-        let (shared, window, monotonic) = (
-            Rc::clone(&self.shared),
-            swipe::weak(&self.window),
-            Rc::clone(&self.monotonic),
-        );
-        self.accept_timer.start(
-            slint::TimerMode::Repeated,
-            Duration::from_millis(100),
-            move || {
-                let Some(window) = window.upgrade() else {
-                    return;
-                };
-                let focus = window.get_focus_id();
-                let now = monotonic();
-                let closes = {
-                    let mut held = shared.borrow_mut();
-                    let s = &mut *held;
-                    let Some(a) = s.accept_snack.as_mut() else {
-                        return;
-                    };
-                    if swipe::in_accept_span(focus.as_str(), a.handle, &s.order) {
-                        a.deadline = None;
-                    } else if a.deadline.is_none() {
-                        a.deadline = Some(now + Duration::from_millis(a.ms));
-                    }
-                    let due = now >= a.cap || a.deadline.is_some_and(|d| now >= d);
-                    let id = a.id;
-                    if due {
-                        s.accept_snack = None;
-                    }
-                    due.then_some(id)
-                };
-                if let Some(id) = closes {
-                    enqueue(&shared, Input::SnackClosed(id));
-                }
-            },
-        );
+    /// Whether the channel snackbar's clock is polling: for a test.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn channel_snack_clock_running(&self) -> bool {
+        self.channels.wait_timer.running()
+    }
+
+    /// Whether an identity snackbar's clock is polling: for a test.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn identity_snack_clock_running(&self) -> bool {
+        self.identities.wait_timer.running()
+    }
+
+    /// Whether Peers' snackbar's clock is polling: for a test.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn peers_snack_clock_running(&self) -> bool {
+        self.peer_lists.wait_timer.running()
     }
 
     /// Move focus to `focus` once the rows it names are drawn: whether it
@@ -4522,20 +5082,22 @@ impl View {
         // on the desktop's event loop both bumps passed before it was:
         // its control is asked until focus moves (F15, desktop-e2e
         // `moving.rs`, measured).
+        // The other card targets are asked the same way: a contact's page
+        // and its photo control can be made by this render too, and a
+        // target already standing -- the title of the contact page shown,
+        // for an Undo there -- costs nothing more, since the retry ends
+        // once focus is on it.
         if matches!(
             focus,
-            FocusTarget::RouteOpen { .. } | FocusTarget::RouteMenu { .. }
-        ) {
-            self.focus_new_control(target, true);
-        } else if matches!(
-            focus,
-            FocusTarget::Contacts
+            FocusTarget::RouteOpen { .. }
+                | FocusTarget::RouteMenu { .. }
+                | FocusTarget::Contacts
                 | FocusTarget::Contact(_)
                 | FocusTarget::ContactPage(_)
                 | FocusTarget::ContactRemovePhoto(_)
                 | FocusTarget::CardsTitle
         ) {
-            self.focus_key_after_draw(target);
+            self.focus_new_control(target, true);
         } else {
             self.focus_key(target);
         }
@@ -4567,7 +5129,7 @@ impl View {
             self.removing = None;
             return;
         }
-        let row = |handles: &mut Handles<TransportIdentity>, peer: &TransportIdentity| {
+        let row = |handles: &mut IdentityHandles<TransportIdentity>, peer: &TransportIdentity| {
             format!("remove:{}", handles.of(peer))
         };
         if let Some((change, stood)) = closed {
@@ -4650,14 +5212,17 @@ impl View {
                 // keeps the ask for the render after it goes, which shows
                 // the card.
                 // Asked of the card shown: both report focus as "notice".
-                // The card the render that shows it may make.
-                self.focus_key_after_draw(
+                // The card the render that shows it may make, and both
+                // bumps can pass before it is laid out: asked until focus
+                // moves ([`Self::focus_new_control`]).
+                self.focus_new_control(
                     if on_chats {
                         "chats-notice"
                     } else {
                         "pane-notice"
                     }
                     .to_owned(),
+                    true,
                 );
             }
         } else if was == LOCKED || (busy(was) && !busy(now)) {
@@ -4722,8 +5287,10 @@ impl View {
             self.window
                 .set_unlock_lines(ModelRc::new(VecModel::from(rows)));
         }
+        // The lines are made by the render that sets them
+        // ([`Self::focus_new_control`]).
         if let Some(focus) = drawn.focus.filter(|_| on_trust) {
-            self.focus_key_after_draw(focus);
+            self.focus_new_control(focus, true);
         }
         if on_trust && self.unlock_details == unlock::Details::Wanted {
             self.unlock_details = unlock::Details::Asked;
@@ -4732,7 +5299,7 @@ impl View {
                 .iter()
                 .any(|line| line.kind() == UnlockLineKind::Pending)
             {
-                self.focus_key_after_draw(unlock::key(UnlockLineKind::Pending).to_owned());
+                self.focus_new_control(unlock::key(UnlockLineKind::Pending).to_owned(), true);
             }
         }
         drawn.said
@@ -4752,13 +5319,16 @@ impl View {
         } else if shown && !self.window.get_identity_active() && self.reader.is_none() {
             self.once_focus_wanted.set(false);
             let on_chats = self.window.get_narrow() && self.window.get_list_shown();
-            self.focus_key_after_draw(
+            // The card the render that shows it may make: asked until
+            // focus moves ([`Self::focus_new_control`]).
+            self.focus_new_control(
                 if on_chats {
                     "chats-notice"
                 } else {
                     "pane-notice"
                 }
                 .to_owned(),
+                true,
             );
         }
     }
@@ -4902,9 +5472,19 @@ impl View {
         self.focus_key_after_draw(target.to_owned());
     }
 
+    /// A request for `target` replaces one pending for another control
+    /// ([`Self::focus_new_control`]): that control, made later, takes
+    /// nothing (`a_newer_request_leaves_a_pending_one_to_no_control_made_later`).
+    fn newer_than_pending(&self, target: &str) {
+        if self.window.get_focus_pending().as_str() != target {
+            self.window.set_focus_pending(SharedString::new());
+        }
+    }
+
     /// Focus the control whose focus key is `target`, once the render that
     /// draws it is done.
     fn focus_key(&self, target: String) {
+        self.newer_than_pending(&target);
         self.marks.app_placed(&target);
         self.app_target.replace(Some(target.clone()));
         if self.focus_wanted.borrow_mut().replace(target).is_some() {
@@ -4921,17 +5501,20 @@ impl View {
         });
     }
 
-    /// Focus `target`, a control the same render that asks for it may
-    /// make -- Peers' blocks, snackbar action and list controls. Such a
-    /// control's `changed focus-seq` handler sees no change on the first
-    /// value it reads (measured: the first bump after the snackbar was
-    /// made focused nothing, a second one did), so the target is set and
-    /// bumped on the next turn as [`Self::focus_key`] does, and bumped
-    /// once more on the turn after. It shares `focus_key`'s one pending
-    /// request, so the newest wins. Not for the conversation views: a
-    /// late bump there took focus back from a row the person had moved
-    /// to (swipe.rs, measured).
+    /// Focus `target`, a control that exists when the render asks for it:
+    /// one already laid out, or one of the conversation views. A control
+    /// made by the asking render itself is [`Self::focus_new_control`]'s,
+    /// which builds on this. The target is set and bumped on the next turn
+    /// as [`Self::focus_key`] does, and bumped once more on the turn after:
+    /// a control's `changed focus-seq` handler sees no change on the first
+    /// value it reads (measured: the first bump after a snackbar was made
+    /// focused nothing, a second one did). It shares `focus_key`'s one
+    /// pending request, so the newest wins. Nothing here asks again after
+    /// those two bumps, which keeps it right for the conversation views: a
+    /// late bump there took focus back from a row the person had moved to
+    /// (swipe.rs, measured).
     fn focus_key_after_draw(&self, target: String) {
+        self.newer_than_pending(&target);
         self.marks.app_placed(&target);
         self.app_target.replace(Some(target.clone()));
         if self.focus_wanted.borrow_mut().replace(target).is_some() {
@@ -5321,6 +5904,9 @@ fn action_model(actions: &[RowAction]) -> ModelRc<ActionRow> {
 /// An item's body as the view draws it, built once per item.
 struct DrawnBody {
     lines: ModelRc<BodyLine>,
+    /// The first strong character of the lines the bubble aligns, in
+    /// order: every one stands at its side.
+    strong: generated::FirstStrong,
     /// The source in pieces, as the lines are.
     source_pieces: ModelRc<SharedString>,
     link_rows: ModelRc<LinkRow>,
@@ -5353,17 +5939,110 @@ const fn hue_index(hue: AvatarHue) -> i32 {
     }
 }
 
+/// `Layers.top` (identities.slint) as `AppWindow`'s `top-layer`, read when
+/// an action or a key asks it rather than copied into the global, so
+/// nothing runs between a layer opening and a copy catching up. Unset,
+/// the callback answers 0 and every control beneath an overlay or a
+/// full-window screen acts: tests/covered.rs' walks fail then.
+fn wire_layers(window: &AppWindow) {
+    let weak = slint::ComponentHandle::as_weak(window);
+    slint::ComponentHandle::global::<generated::Layers<'_>>(window)
+        .on_top(move || weak.upgrade().map_or(0, |w| w.get_top_layer()));
+}
+
 /// Gives a window's `Drawn` global its functions. Every window built
 /// needs it: an unset pure callback answers an empty string, which would
 /// leave every accessible text of the window empty (`tests/refusal.rs`
 /// finds its labels only through it).
 pub(crate) fn wire_drawn(drawn: &generated::Drawn<'_>) {
     drawn.on_drawable(|text| cluster::drawable(&text).as_ref().into());
-    drawn.on_spoken(|text| {
-        cluster::spoken(&text, placeholder_en::text(UiText::ReplacedCharacter))
-            .as_ref()
-            .into()
-    });
+    drawn.on_spoken(|text| spoken(&text).into());
+}
+
+/// Gives a window's `Bidi` global its answer, the first strong character
+/// of a text a person typed or received. Every `AppWindow` built needs it:
+/// unset, a pure callback answers its type's default, `none`, and every
+/// such text would stand at the window's start edge whatever its script
+/// (`tests/rtl_body.rs`, a Latin text right to left).
+pub(crate) fn wire_bidi(bidi: &generated::Bidi<'_>) {
+    bidi.on_strong(|text| first_strong(&text));
+}
+
+/// A Chats row's preview's first strong character: a received message's
+/// text takes its own (the look's section 7), and a preview in the app's
+/// own words, or holding them -- one's own "You: ...", a card's line, a
+/// channel's words in its preview's place -- stands at the start edge
+/// (`tests/rtl_body.rs` `a_rows_preview_stands_at_its_texts_side`).
+fn preview_strong(summary: &ConversationSummary, preview: &str) -> generated::FirstStrong {
+    let words = summary
+        .channel
+        .and_then(interweave_human_ui_model::ChannelStanding::in_preview_place)
+        .is_some();
+    let received = summary
+        .last
+        .as_ref()
+        .is_some_and(|l| !l.card && l.direction == Direction::Inbound);
+    if received && !words {
+        first_strong(preview)
+    } else {
+        generated::FirstStrong::None
+    }
+}
+
+/// The side a Chats row's title stands at (the look's section 7, a Chats
+/// row's title): a machine string's at the left, as a left-to-right one;
+/// a contact's name's at its own first strong character's, with or
+/// without its mark, never the drawn title's, whose name is isolated
+/// (`tests/rtl_body.rs` `a_hebrew_names_title_and_its_mark_stand_at_the_right`,
+/// `machine_and_latin_titles_stand_at_the_left_in_both_directions`).
+const fn title_strong(shows: TitleShows) -> generated::FirstStrong {
+    match shows {
+        TitleShows::Machine => generated::FirstStrong::Ltr,
+        TitleShows::Name(strong) => strong_named(strong),
+    }
+}
+
+/// A Chats row's title as the row draws it: a title holding a contact's
+/// name led by a direction mark of the name's direction, RLM or LRM, so
+/// the paragraph -- the order of the name and its mark, and the side the
+/// ellipsis of a cut title stands at -- runs as the name does. The toolkit
+/// gives a text no base direction: a paragraph takes its first strong
+/// character outside an isolate, and the name is inside one
+/// ([`ConversationSummary::drawn_title`]). Drawn only: the row's label,
+/// and every other place the title is shown, take the title without it
+/// (`tests/rtl_body.rs` `a_rows_label_and_an_author_line_say_no_direction_mark`).
+fn row_title(summary: &ConversationSummary) -> String {
+    let mark = match summary.title_shows {
+        TitleShows::Name(Some(Strong::Rtl)) => "\u{200f}",
+        TitleShows::Name(Some(Strong::Ltr)) => "\u{200e}",
+        TitleShows::Name(None) | TitleShows::Machine => "",
+    };
+    format!("{mark}{}", summary.drawn_title)
+}
+
+/// `direction::first_strong` as the views name it.
+fn first_strong(text: &str) -> generated::FirstStrong {
+    strong_named(direction::first_strong(text))
+}
+
+const fn strong_named(strong: Option<Strong>) -> generated::FirstStrong {
+    match strong {
+        Some(Strong::Ltr) => generated::FirstStrong::Ltr,
+        Some(Strong::Rtl) => generated::FirstStrong::Rtl,
+        None => generated::FirstStrong::None,
+    }
+}
+
+/// A text as a screen reader is given it, the one rule behind app.slint's
+/// `Drawn.spoken` and every string Rust speaks itself (identities.rs): a
+/// replaced character in words, and every no-break space as a plain one --
+/// whether `clock::unbroken` put it there to keep a time of day or a near
+/// day's word on one line, or a name or a translation holds it -- since a
+/// screen reader voices both alike and a line's wrapping is no part of
+/// what is read (look note section 9; `spoken_reads_a_no_break_space_plain`,
+/// tests/cards.rs `a_cards_received_time_is_drawn_unbroken`).
+pub(crate) fn spoken(text: &str) -> String {
+    cluster::spoken(text, placeholder_en::text(UiText::ReplacedCharacter)).replace('\u{a0}', " ")
 }
 
 /// An image's placeholder, in the view's words: its alt text, or only
@@ -5739,7 +6418,24 @@ fn drawn_body(item: &MessageItem, window: &AppWindow) -> DrawnBody {
             })
         })
         .collect();
+    // The lines a bubble aligns by its side, as one text of paragraphs, so
+    // the one rule finds the first that has a strong character: a code
+    // block's and a rule's are drawn at the left whatever they hold, so
+    // they decide nothing, and a piece cut inside a run continues it, as
+    // in `plain` above.
+    let mut aligned = String::new();
+    for line in &body.lines {
+        if matches!(line.kind, body::Kind::Code | body::Kind::Rule) {
+            continue;
+        }
+        if line.join != body::Join::MidLine && !aligned.is_empty() {
+            aligned.push('\n');
+        }
+        aligned.push_str(&line.text);
+    }
+    let strong = first_strong(&aligned);
     DrawnBody {
+        strong,
         lines: ModelRc::new(VecModel::from(lines)),
         source_pieces: ModelRc::new(VecModel::from(source_pieces)),
         link_rows: ModelRc::new(VecModel::from(link_rows)),
@@ -5850,13 +6546,16 @@ fn message_row(
         status_glyph: mark.glyph,
         status_dot: mark.dot,
         status_error: mark.error,
-        time: placed.time.into(),
+        // Drawn unbroken; the item's label and the time's own are read
+        // plain (`a_bubbles_time_of_day_is_drawn_unbroken`).
+        time: clock::unbroken(&placed.time).into(),
         gap: placed.gap,
         day: placed.day.into(),
         source_pieces: drawn.source_pieces.clone(),
         cut_line: drawn.cut_line.as_str().into(),
         source_cut_line: drawn.source_cut_line.as_str().into(),
         lines: drawn.lines.clone(),
+        body_strong: drawn.strong,
         links: drawn.link_rows.clone(),
         reply: reply.into(),
         actions,
@@ -5881,6 +6580,10 @@ fn message_row(
             .unwrap_or_default()
             .as_ref()
             .into(),
+        card_name_strong: item
+            .card
+            .as_ref()
+            .map_or(generated::FirstStrong::None, |c| first_strong(&c.name)),
         card_letters: item
             .card
             .as_ref()
@@ -6202,6 +6905,11 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         Intent::ShareCard(_) => UiText::ShareCard,
         // A restore is an Undo's, never a button of its own.
         Intent::MarkRead(_)
+        // The share sheet's own primary raises it (`CardsInput::Share`).
+        | Intent::ShareCardWithoutPhoto(_)
+        // The sheet's closing raises it, never a control.
+        | Intent::ShareSheetLeft
+        | Intent::ShareSheetOpened(_)
         | Intent::Send { .. }
         | Intent::OpenLink(_)
         | Intent::Restore(_)
@@ -6314,12 +7022,77 @@ fn minimised_closes_show(
     ) && minimised() == Some(true)
 }
 
+/// Where the mouse pointer is, as the platform last reported it. `at` is
+/// in the window's logical pixels, `None` once the pointer left the window
+/// or none was ever seen (a phone's touch is not reported here,
+/// `winit_events_say_where_the_pointer_is`). Slint
+/// sets a control's hover only from a pointer event, so a snackbar that
+/// appears under a resting pointer would never see it; the view replays
+/// `at` when one appears (`View::replay_pointer`). `pressed`: a mouse
+/// button is down, and a replayed move would be a drag's.
+#[derive(Default)]
+struct PointerState {
+    at: Option<slint::LogicalPosition>,
+    pressed: bool,
+}
+
+/// What a winit event says of the mouse pointer, for `View::set_pointer`
+/// and `View::set_pointer_pressed`.
+#[cfg(feature = "desktop")]
+#[derive(Debug, PartialEq)]
+enum PointerReport {
+    At(slint::LogicalPosition),
+    Left,
+    Button(bool),
+}
+
+#[cfg(feature = "desktop")]
+fn pointer_report(
+    event: &slint::winit_030::winit::event::WindowEvent,
+    scale: f32,
+) -> Option<PointerReport> {
+    use slint::winit_030::winit::event::{ElementState, WindowEvent};
+    match event {
+        WindowEvent::CursorMoved { position, .. } => {
+            let logical = position.to_logical::<f32>(f64::from(scale));
+            Some(PointerReport::At(slint::LogicalPosition::new(
+                logical.x, logical.y,
+            )))
+        }
+        WindowEvent::CursorLeft { .. } => Some(PointerReport::Left),
+        WindowEvent::MouseInput { state, .. } => {
+            Some(PointerReport::Button(*state == ElementState::Pressed))
+        }
+        _ => None,
+    }
+}
+
+/// Feed the view's pointer from the window's own winit events: what
+/// `replay_pointer` replays. Not a touch: a finger rests nowhere.
+#[cfg(feature = "desktop")]
+fn feed_pointer(
+    shared: &Rc<RefCell<Shared>>,
+    window: &AppWindow,
+    event: &slint::winit_030::winit::event::WindowEvent,
+) {
+    let scale = slint::ComponentHandle::window(window).scale_factor();
+    let mut shared = shared.borrow_mut();
+    match pointer_report(event, scale) {
+        Some(PointerReport::At(at)) => shared.pointer.at = Some(at),
+        Some(PointerReport::Left) => shared.pointer.at = None,
+        Some(PointerReport::Button(down)) => shared.pointer.pressed = down,
+        None => {}
+    }
+}
+
 /// Whether `event` is a press, of any button or a finger, which ends
 /// keyboard mode (`FocusMode.keyboard`, #304 F5): the person is using the
 /// pointer, and a focused control draws no ring. A control's `TapArea`
 /// clears it too, but a text field takes the press itself and Slint 1.18
-/// shows it to no element around the field, so a field clicked after a
-/// Tab kept its ring. The window's own event sees every press first.
+/// calls no callback of an element around the field, so a field clicked
+/// after a Tab kept its ring. The window's own event sees every press
+/// first. Android has none, and ends it as a touch ends instead (app.slint
+/// `KeyboardScope`).
 /// `only_a_press_ends_keyboard_mode`.
 #[cfg(feature = "desktop")]
 pub(crate) fn press_ends_keyboard_mode(
@@ -6358,12 +7131,35 @@ mod tests {
 
     use super::{Rows, update_by_key};
 
+    // Every no-break space is read as a plain one, whoever put it there --
+    // "12:00\u{a0}PM" as "12:00 PM", "Ada\u{a0}Lovelace" as "Ada Lovelace"
+    // -- and a replaced character in "a\u{fffd}b" still in
+    // `ReplacedCharacter`'s words. That identities.rs speaks through this
+    // function is held by tests/identities.rs
+    // `a_no_break_space_in_a_name_is_read_plain`. Mutation: `spoken`
+    // without the no-break replacement.
+    #[test]
+    fn spoken_reads_a_no_break_space_plain() {
+        use interweave_human_ui_model::{UiText, placeholder_en};
+        assert_eq!(super::spoken("12:00\u{a0}PM"), "12:00 PM");
+        assert_eq!(super::spoken("Ada\u{a0}Lovelace"), "Ada Lovelace");
+        let replaced = super::spoken("a\u{fffd}b");
+        assert!(!replaced.contains('\u{fffd}'), "{replaced:?}");
+        assert!(
+            replaced.contains(placeholder_en::text(UiText::ReplacedCharacter).trim()),
+            "in words: {replaced:?}"
+        );
+    }
+
     /// A handle is given once in a `Handles`' life: a key `retain` dropped
     /// and seen again gets a new one, no other key is given a dropped
     /// key's, and a kept key keeps its own. The android-e2e cases find the
-    /// row a step made by difference on this for the lists drawn through
-    /// `Handles` -- conversations, trust and Peers (`screen.rs`,
-    /// `held_handles`, `the_one_new`). Contacts' rows are not: their
+    /// row a step made by difference on this for Peers, drawn through
+    /// `peers::AddressHandles` over a `Handles`, and for conversations
+    /// and trust, drawn through
+    /// `IdentityHandles`, which gives handles alike
+    /// (`an_identitys_handles_go_with_it_and_a_rows_with_its_row`;
+    /// `screen.rs`, `held_handles`, `the_one_new`). Contacts' rows are not: their
     /// handle is the row's position in name order (`cards.rs`,
     /// `render_contacts`), and a case acts on a contact only as the
     /// identity's sole one (android-e2e `screen.rs`,
@@ -6384,6 +7180,116 @@ mod tests {
             std::collections::BTreeSet::from([a, b, a_again, c]).len(),
             4,
             "no handle given twice: {a} {b} {a_again} {c}"
+        );
+    }
+
+    fn held(tags: &[&str]) -> Vec<interweave_human_ui_model::HeldIdentity> {
+        tags.iter()
+            .enumerate()
+            .map(|(i, tag)| interweave_human_ui_model::HeldIdentity {
+                key: id(tag),
+                card_name: None,
+                card_saved: false,
+                alias: (*tag).to_owned(),
+                state: interweave_human_ui_model::IdentityState::Ready,
+                is_first: i == 0,
+                is_default: i == 0,
+                unread: 0,
+                not_sent: false,
+                key_problem: None,
+            })
+            .collect()
+    }
+
+    fn id(tag: &str) -> interweave_human_ui_model::IdentityKey {
+        interweave_human_ui_model::IdentityKey::new(tag)
+    }
+
+    /// The switch case's ground (android-e2e `identity_add.rs`): a row's
+    /// handle, given under one identity, names nothing while another is
+    /// in front -- not that identity's row of the same key, which has a
+    /// handle of its own -- and names its row again once its identity is
+    /// back, as the same handle. Mutations: `key_of` not asking the
+    /// scope -- `a`'s handle names `b`'s row; `front_is` dropping a
+    /// behind identity's handles -- `a`'s row comes back under a new
+    /// handle; `front_left` not stopping `key_of` -- the old front's
+    /// handle acts before the new front is drawn.
+    #[test]
+    fn a_behind_identitys_handle_names_nothing_until_it_is_back() {
+        let both = held(&["a", "b"]);
+        let mut handles = super::IdentityHandles::new();
+        handles.front_is(Some(&id("a")), &both);
+        let under_a = handles.of(&"peer");
+        assert_eq!(handles.key_of(under_a), Some(&"peer"));
+        handles.front_left();
+        assert_eq!(
+            handles.key_of(under_a),
+            None,
+            "between the switch and the render"
+        );
+        handles.front_is(Some(&id("b")), &both);
+        let under_b = handles.of(&"peer");
+        assert_ne!(under_a, under_b, "the same key under b is b's own row");
+        assert_eq!(
+            handles.key_of(under_a),
+            None,
+            "a's handle names no row of b's"
+        );
+        assert_eq!(handles.key_of(under_b), Some(&"peer"));
+        handles.retain(&["peer"]);
+        handles.front_is(Some(&id("a")), &both);
+        assert_eq!(
+            handles.key_of(under_b),
+            None,
+            "b's, now behind, names nothing"
+        );
+        assert_eq!(handles.of(&"peer"), under_a, "a's row keeps its handle");
+        assert_eq!(handles.key_of(under_a), Some(&"peer"));
+    }
+
+    /// An identity's handles go when it is no longer held -- removed, or
+    /// replaced by another key -- and the front's row's when the front
+    /// stops drawing it, a behind identity's staying; what the rows
+    /// drawn before the identities were named had is the first front's.
+    /// No handle is given twice through any of it. Mutations: `front_is`
+    /// keeping an identity not held -- the map keeps `b`'s row; `retain`
+    /// dropping every scope's -- `b`'s row loses its handle while behind;
+    /// the unnamed rows not adopted -- the first front's row has a new
+    /// handle.
+    #[test]
+    fn an_identitys_handles_go_with_it_and_a_rows_with_its_row() {
+        let both = held(&["a", "b"]);
+        let mut handles = super::IdentityHandles::new();
+        handles.front_is(None, &[]);
+        let unnamed = handles.of(&"p");
+        handles.front_is(Some(&id("a")), &both);
+        assert_eq!(handles.of(&"p"), unnamed, "the first front's row keeps it");
+        let gone = handles.of(&"q");
+        handles.front_is(Some(&id("b")), &both);
+        let b_p = handles.of(&"p");
+        let b_r = handles.of(&"r");
+        handles.front_is(Some(&id("a")), &both);
+        handles.retain(&["p"]);
+        assert_eq!(
+            handles.by_key.len(),
+            3,
+            "a's q left a's list; b's p and r stay"
+        );
+        handles.front_is(Some(&id("b")), &both);
+        assert_eq!(handles.of(&"p"), b_p, "a's retain left b's rows alone");
+        assert_eq!(handles.of(&"r"), b_r, "even one a does not draw");
+        handles.front_is(Some(&id("a")), &held(&["a"]));
+        assert_eq!(handles.by_key.len(), 1, "b removed takes its handles");
+        handles.front_is(Some(&id("b")), &both);
+        let b_again = handles.of(&"p");
+        let a_q = {
+            handles.front_is(Some(&id("a")), &both);
+            handles.of(&"q")
+        };
+        assert_eq!(
+            std::collections::BTreeSet::from([unnamed, gone, b_p, b_r, b_again, a_q]).len(),
+            6,
+            "no handle given twice"
         );
     }
 
@@ -6498,6 +7404,86 @@ mod tests {
         assert_eq!(view.queued_inputs(), before, "an ended scan's result");
         put(1);
         assert_eq!(view.queued_inputs(), before + 1, "the open scan's result");
+    }
+
+    /// A shown window on Peers, its list unreadable, the problem line not
+    /// yet made: no walk of its tree has run since `peers-problem` was
+    /// set. Set from here rather than drawn from a model, so that no
+    /// render asks for that line's focus itself; Peers' render asks it
+    /// in the same pass that makes the line (tests/peers.rs
+    /// `a_barred_removals_problem_line_takes_focus_in_the_pass_that_makes_it`).
+    fn peers_problem_view() -> super::View {
+        i_slint_backend_testing::init_no_event_loop();
+        let view =
+            super::View::new(interweave_human_ui_model::RuntimeHost::Daemon).expect("a window");
+        slint::ComponentHandle::show(&view.window).expect("shown");
+        view.window.set_peers_page(true);
+        view
+    }
+
+    const PROBLEM: &str = "The list of addresses cannot be read.";
+
+    /// Make the problem line, as a draw's walk does, and say whether
+    /// the window reports focus on it.
+    fn problem_made_takes_focus(view: &super::View) -> bool {
+        view.window.set_peers_problem(PROBLEM.into());
+        let made =
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(&view.window, PROBLEM)
+                .count();
+        assert_eq!(made, 1, "the line made");
+        view.window.get_focus_id().as_str() == "peers-problem"
+    }
+
+    /// Run the window's timers for `ms` of mock time, a step at a time
+    /// so each chained timer is due on its own step.
+    fn elapse(ms: u64) {
+        for _ in 0..ms / 10 {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// The control for the two below: a request pending for a control
+    /// not yet made is taken in the `init` of the control made for it,
+    /// with nothing between.
+    #[test]
+    fn a_pending_request_is_taken_by_the_control_made_for_it() {
+        let view = peers_problem_view();
+        view.focus_new_control("peers-problem".to_owned(), true);
+        assert!(problem_made_takes_focus(&view));
+    }
+
+    /// A newer request for another control, focus not moved by it (the
+    /// control it names not drawn), replaces the pending one: the control
+    /// made later under the older key takes nothing
+    /// (`View::newer_than_pending`). Mutation: `newer_than_pending` with
+    /// an empty body -- the line takes focus.
+    #[test]
+    fn a_newer_request_leaves_a_pending_one_to_no_control_made_later() {
+        let view = peers_problem_view();
+        view.focus_new_control("peers-problem".to_owned(), true);
+        let moves = view.window.get_focus_moves();
+        view.focus_key_after_draw("peers-done".to_owned());
+        elapse(100);
+        assert_eq!(view.window.get_focus_moves(), moves, "control: not moved");
+        assert_eq!(view.window.get_focus_target().as_str(), "peers-done");
+        assert!(!problem_made_takes_focus(&view));
+    }
+
+    /// A pending request whose retries ran out, its control never made
+    /// meanwhile, is given up: the control made after takes nothing
+    /// (`retry_page_focus` at `tries == 0`). Mutation: the clear at
+    /// `tries == 0` deleted -- the line takes focus.
+    #[test]
+    fn a_request_whose_retries_ran_out_leaves_no_control_made_later() {
+        let view = peers_problem_view();
+        view.focus_new_control("peers-problem".to_owned(), true);
+        let moves = view.window.get_focus_moves();
+        let tries = u64::from(super::PAGE_FOCUS_TRIES + 2);
+        let retry = u64::try_from(super::PAGE_FOCUS_RETRY.as_millis()).expect("ms");
+        elapse(tries * retry);
+        assert_eq!(view.window.get_focus_moves(), moves, "control: not moved");
+        assert_eq!(view.window.get_focus_target().as_str(), "peers-problem");
+        assert!(!problem_made_takes_focus(&view));
     }
 
     /// Rows that count what a keyed update did to them.
@@ -6638,6 +7624,51 @@ mod tests {
         for event in &others {
             assert!(!super::press_ends_keyboard_mode(event), "{event:?}");
         }
+    }
+
+    /// The view's pointer follows winit: a move is taken in logical pixels
+    /// by the scale factor, leaving the window clears it, a button's state
+    /// is kept, and a touch says nothing of a pointer.
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn winit_events_say_where_the_pointer_is() {
+        use super::PointerReport::{At, Button, Left};
+        use slint::winit_030::winit::dpi::PhysicalPosition;
+        use slint::winit_030::winit::event::{
+            DeviceId, ElementState, MouseButton, Touch, TouchPhase, WindowEvent,
+        };
+        let device_id = DeviceId::dummy();
+        let moved = WindowEvent::CursorMoved {
+            device_id,
+            position: PhysicalPosition::new(300.0, 150.0),
+        };
+        assert_eq!(
+            super::pointer_report(&moved, 2.0),
+            Some(At(slint::LogicalPosition::new(150.0, 75.0)))
+        );
+        assert_eq!(
+            super::pointer_report(&WindowEvent::CursorLeft { device_id }, 2.0),
+            Some(Left)
+        );
+        for (state, down) in [
+            (ElementState::Pressed, true),
+            (ElementState::Released, false),
+        ] {
+            let event = WindowEvent::MouseInput {
+                device_id,
+                state,
+                button: MouseButton::Left,
+            };
+            assert_eq!(super::pointer_report(&event, 1.0), Some(Button(down)));
+        }
+        let touch = WindowEvent::Touch(Touch {
+            device_id,
+            phase: TouchPhase::Started,
+            location: PhysicalPosition::new(1.0, 1.0),
+            force: None,
+            id: 0,
+        });
+        assert_eq!(super::pointer_report(&touch, 1.0), None);
     }
 
     /// Each desktop window's filter ends its own keyboard mode at a press

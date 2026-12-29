@@ -232,6 +232,12 @@ pub(crate) fn problem_failure(problem: Problem) -> Option<Failure> {
             Failure::Refused(format!("{what}: the proposal changed since it was shown"))
         }
         Why::ServiceStopped => Failure::Refused(format!("{what}: the service was not running")),
+        Why::AnswerLost => {
+            Failure::Refused(format!("{what}: the service stopped before it answered"))
+        }
+        Why::NotStarted => Failure::Refused(format!("{what}: it waited too long to start")),
+        Why::PhotoUnusable => Failure::Refused(format!("{what}: the new photo cannot be used")),
+        Why::PhotoNotReady => Failure::Refused(format!("{what}: the new photo was not ready")),
     })
 }
 
@@ -269,7 +275,7 @@ const fn command_name(command: &Command) -> &'static str {
         // A page, the contacts, a photo or a reply's target, read as a walk
         // or the start asks.
         Command::Window(_) => "reading the store",
-        Command::ShareCard(_) => "sharing the card",
+        Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_) => "sharing the card",
         Command::SetOwnCard { .. } => "editing the own card",
         Command::RenameContact { .. } => "renaming a contact",
         Command::DeleteContact(_) => "deleting a contact",

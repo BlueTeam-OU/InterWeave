@@ -77,6 +77,17 @@ observability:
     )
 }
 
+/// [`document`] for an embedded-android profile with a second authored
+/// entry, `agent`, enabled before `human`: a ROUTE, never an identity
+/// (ADR-0061 decision 1), since it is neither the entry
+/// `runtime.android.endpoint` names nor one the overlay added.
+fn agent_document() -> String {
+    document("embedded-android", false).replace(
+        "endpoints:\n  entries:\n",
+        "endpoints:\n  entries:\n    - key: 12D3KooWEFtocnyKkCXyW3kXvHejTQTV7NBZ8bAhy7jNJU4t2Zq5.key\n      alias: agent\n      enabled: true\n      advertise: false\n",
+    )
+}
+
 /// Provision `config.yaml` under the host's configuration root, as the
 /// app does before its first start.
 fn provision(app: &Path, text: &str) -> ProfilePaths {
@@ -182,12 +193,9 @@ fn the_endpoint_overlay_loads_absent_as_a_no_op_under_the_root() {
     let app = app();
     // A second endpoint, so the one the overlay disables is not the
     // endpoint the embedded profile must lease.
-    let text = document("embedded-android", false).replace(
-        "endpoints:\n  entries:\n",
-        "endpoints:\n  entries:\n    - key: 12D3KooWEFtocnyKkCXyW3kXvHejTQTV7NBZ8bAhy7jNJU4t2Zq5.key\n      alias: agent\n      enabled: true\n      advertise: false\n",
-    );
+    let text = agent_document();
     assert!(text.contains("alias: agent"), "{text}");
-    provision(&app.dir, &text);
+    let paths = provision(&app.dir, &text);
     let rows = |host: &EmbeddedHost| {
         let port = host
             .runtime()
@@ -267,17 +275,38 @@ fn the_endpoint_overlay_loads_absent_as_a_no_op_under_the_root() {
         }
         other => panic!("refused as not private: {:?}", other.map(|_| ())),
     }
-    // The named endpoint disabled beside an enabled one starts: any
-    // enabled identity will do (ADR-0061 decision 7) -- the control for
-    // the refusal below.
+    // The named endpoint disabled beside an enabled AUTHORED route,
+    // `agent`: a route is no identity (ADR-0061 decision 1), so the
+    // composed set holds none to start as.
     std::fs::write(
         &overlay,
         r#"{"enabled":{"12D3KooWK26ch85cLfzj6U4MegkVaGjpTcecHrnDX1zeFV3DCycr":false}}"#,
     )
     .expect("written");
     std::fs::set_permissions(&overlay, std::fs::Permissions::from_mode(0o600)).expect("chmod");
+    match EmbeddedHost::start(launch(&app.dir)) {
+        Err(EmbeddedRefused::NoIdentity(
+            interweave_profile_config::ConfigError::AndroidNoIdentity,
+        )) => {}
+        other => panic!("an authored route alone: {:?}", other.map(|_| ())),
+    }
+    // The same, with an entry the overlay ADDED enabled beside them,
+    // starts: any enabled identity will do, the named one included or
+    // not (decision 7) -- the control for the refusal above. The key is
+    // TEST-ONLY, minted at filesystem custody under a tempdir.
+    let added = interweave_profile_config::endpoint_key::mint_filesystem(&paths).expect("a key");
+    std::fs::write(
+        &overlay,
+        format!(
+            r#"{{"enabled":{{"12D3KooWK26ch85cLfzj6U4MegkVaGjpTcecHrnDX1zeFV3DCycr":false}},"added":[{{"key":"{key}","alias":"other","enabled":true,"advertise":false}}],"inbound":{{"{id}":[]}},"outbound":{{"{id}":[]}}}}"#,
+            key = interweave_profile_config::endpoint_key::key_file_name(&added),
+            id = added.as_str(),
+        ),
+    )
+    .expect("written");
+    std::fs::set_permissions(&overlay, std::fs::Permissions::from_mode(0o600)).expect("chmod");
     EmbeddedHost::start(launch(&app.dir))
-        .expect("another identity is enabled")
+        .expect("an added identity is enabled")
         .stop(Duration::from_secs(1))
         .expect("stops");
     // Both disabled: config.yaml validates alone, and the composed set
@@ -325,6 +354,50 @@ fn an_endpoint_set_leaving_no_identity_enabled_is_refused() {
             .is_ok(),
         "the control: a set the next start accepts is answered"
     );
+    drop(port);
+    host.stop(Duration::from_secs(1)).expect("stops");
+}
+
+/// An admin set that would leave only an authored ROUTE enabled -- the
+/// named identity disabled beside `agent`, which is neither it nor an
+/// added entry -- is refused `InvalidArgument` with nothing written, by
+/// the start's own predicate (ADR-0061 decision 1). The control: once an
+/// identity is added, the same disable is answered and written.
+#[test]
+fn an_endpoint_set_leaving_only_an_authored_route_enabled_is_refused() {
+    let app = app();
+    let paths = provision(&app.dir, &agent_document());
+    let host = EmbeddedHost::start(launch(&app.dir)).expect("starts");
+    let overlay = EndpointOverlay::path_for(host.paths());
+    let port = host
+        .runtime()
+        .block_on(host.binding().admin([AdminCapability::Endpoints].into()))
+        .expect("an admin port");
+    let human = interweave_test_support::endpoint_keys::endpoint_id("human");
+    assert_eq!(
+        host.runtime()
+            .block_on(port.set_endpoint_enabled(human.clone(), false)),
+        Err(interweave_transport_api::TransportError::InvalidArgument),
+        "the named identity disabled beside an authored route"
+    );
+    assert!(!overlay.exists(), "nothing written");
+    let added = interweave_profile_config::endpoint_key::mint_filesystem(&paths).expect("a key");
+    let key = interweave_profile_config::endpoint_key::key_file_name(&added);
+    assert!(
+        matches!(
+            host.runtime()
+                .block_on(port.add_endpoint(key, "other".to_owned(), vec![])),
+            Ok(interweave_local_client_api::EndpointAddChange::Added(_))
+        ),
+        "the add"
+    );
+    assert!(
+        host.runtime()
+            .block_on(port.set_endpoint_enabled(human, false))
+            .is_ok(),
+        "the control: the disable beside an added identity"
+    );
+    assert!(overlay.exists(), "the disable is written");
     drop(port);
     host.stop(Duration::from_secs(1)).expect("stops");
 }

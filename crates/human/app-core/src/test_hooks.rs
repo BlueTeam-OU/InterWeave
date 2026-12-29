@@ -1,34 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! TEST/DEBUG BUILDS ONLY (the `test-hooks` feature): faults a test lays on the
-//! facade's windowed reads -- a page or the contacts failing or held, a
-//! photo slowed or unreadable -- and on four store reads and writes whose
-//! failure the desktop logs by class (the start's listing, the unread
-//! listing, the own card rows' read, a share's record), so the desktop's
-//! headless tests drive design/2026-10-27-start-window.md section 10's
-//! failure paths through the real facade thread and a real store; on a
-//! row's read or decline, so the command line's tests drive a store that
-//! refuses one after its page was read; and on the own view's read, so a
-//! Try again whose page cannot be told is driven
+//! TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`) (the
+//! `test-hooks` feature): faults a test lays on the facade's windowed reads --
+//! a page or the contacts failing or held, a photo slowed or unreadable -- and
+//! on four store reads and writes whose failure the desktop logs by class (the
+//! start's listing, the unread listing, the own card rows' read, a share's
+//! record), so the desktop's headless tests drive
+//! design/2026-10-27-start-window.md section 10's failure paths through the
+//! real facade thread and a real store; on a row's read or decline, so the
+//! command line's tests drive a store that refuses one after its page was read;
+//! and on the own view's read, so a Try again whose page cannot be told is
+//! driven
 //! (`a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`);
-//! and on the commit of a Join's stored join, so a Join the session made
-//! whose row does not commit is driven
+//! and on the commit of a Join's stored join, so a Join the session made whose
+//! row does not commit is driven
 //! (`a_join_whose_row_does_not_commit_is_left_and_told_failed`); and on a
 //! Leave's counts and its delete
 //! (`counts_that_cannot_be_read_refuse_the_leave`,
-//! `a_leave_the_store_refuses_changes_nothing`).
-//! It also holds a replacement's cut ([`REPLACE_CUT_VARIABLE`]): the
-//! process ends after a named point of the act, so a test reads what the
-//! next start finds. And a Leave dialog's race ([`LEAVE_RACE_VARIABLE`],
-//! [`SEND_HOLD_FILE_VARIABLE`]): a post committed, or an attempt
-//! recorded, once the dialog's counts are read, and the attempts held
-//! while a file exists, for design/2026-12-03-channel-join-leave.md
-//! acceptance 9d's runs, which no command line can drive while the
-//! graphical client holds the store. A client that cannot set the
-//! environment -- the debug APK, an app process forked from zygote --
-//! arms the same races and names the same file through
-//! [`arm_leave_race`], [`arm_move_race`] and [`name_send_hold_file`].
-//! Nothing that ships builds this module (architect-cto's A1 for j68).
+//! `a_leave_the_store_refuses_changes_nothing`). It also holds a replacement's
+//! cut ([`REPLACE_CUT_VARIABLE`]): the process ends after a named point of the
+//! act, so a test reads what the next start finds. And a Leave dialog's race
+//! ([`LEAVE_RACE_VARIABLE`], [`SEND_HOLD_FILE_VARIABLE`]): a post committed, or
+//! an attempt recorded, once the dialog's counts are read, and the attempts
+//! held while a file exists, for design/2026-12-03-channel-join-leave.md
+//! acceptance 9d's runs, which no command line can drive while the graphical
+//! client holds the store. A client that cannot set the environment -- the
+//! debug APK, an app process forked from zygote -- arms the same races and
+//! names the same file through [`arm_leave_race`], [`arm_move_race`] and
+//! [`name_send_hold_file`]. And the own card editor's waits
+//! ([`OWN_PHOTO_HOLD_FILE_VARIABLE`], [`OWN_SAVE_HOLD_FILE_VARIABLE`]): a
+//! photo's preparation held and released usable or not, and a Save held
+//! from starting its write, for design/2026-10-21-contact-cards.md
+//! acceptance 28's desktop runs; and the share sheet's
+//! ([`SHARE_START_HOLD_FILE_VARIABLE`], [`SHARE_HOLD_FILE_VARIABLE`],
+//! [`PAYLOAD_LIMIT_FILE_VARIABLE`]): a Share held from starting, a started
+//! one held and released as made or as sending nothing, and the payload
+//! limit lowered under an open sheet, for its acceptance 31. And the
+//! address list's changes ([`PEERS_ANSWER_HOLD_FILE_VARIABLE`]): an add's or
+//! a remove's answer held while a file exists, for
+//! design/2026-10-22-add-a-peer.md section 8's windows of a change awaiting
+//! its answer. Nothing that
+//! ships builds this module
+//! (architect-cto's A1 for j68).
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -290,6 +303,210 @@ pub const LEAVE_RACE_VARIABLE: &str = "INTERWEAVE_TEST_LEAVE_RACE";
 /// nothing is held. Read once, when the identity's facade is built;
 /// a file [`name_send_hold_file`] named is used in its place.
 pub const SEND_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SEND_HOLD_FILE";
+
+/// The variable naming a file whose existence holds the answer of the
+/// address list's changes (`Command::AddAddresses`,
+/// `Command::RemoveAddress`), for design/2026-10-22-add-a-peer.md section 8
+/// items 1 and 10: the write is sent and reaches the daemon as always, and
+/// once its act has an answer, while a file exists at that path the answer
+/// and the command's `Done` are not handed over -- the window keeps the
+/// change awaiting its answer -- and the turns do all else they do. Removed
+/// the file, or [`PEERS_ANSWER_HOLD_LIMIT`] passed since the answer came, the
+/// next turn hands both over as without the hook. The answer is held after
+/// the act ended, not before it sends: an act queued or polled late meets
+/// `ADD_WAIT_MS` and is answered not sent, a different state. A held change
+/// is the front of the queue, so the acts behind it wait as behind any
+/// running act (one change at a time, as in the real client), and one
+/// still waiting `ADD_WAIT_MS` after it was asked is answered not sent. Reads are never
+/// held. Unset or empty, nothing is held. Read once, when the identity's
+/// facade is built; a test of the facade side lays one with
+/// `FacadeSide::hold_peers_answers_while`; a read is never held
+/// (`tests/silent_settings.rs`,
+/// `a_read_is_answered_at_once_with_the_hold_file_there`).
+pub const PEERS_ANSWER_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE";
+
+/// The longest a held answer waits, from when it came: longer than a
+/// test's window checks, bounded so a test that forgets the file does not
+/// wedge the client for good
+/// (`a_held_answer_is_released_past_the_limit_with_the_file_still_there`
+/// in `tests/silent_settings.rs`).
+pub const PEERS_ANSWER_HOLD_LIMIT: Duration = Duration::from_secs(120);
+
+/// The variable naming a file that holds the own card's photo
+/// preparations, for contact-cards design acceptance 28 (b) to (d2): a
+/// preparation that ends while a file exists at that path holds its
+/// answer -- the circle shows progress and a Save waits for it -- until
+/// the file holds `usable` (the answer as prepared), `unusable` (answered
+/// as a picture that cannot be used, whatever was prepared), or is
+/// removed (as prepared), or [`OWN_PHOTO_HOLD_LIMIT`] passes (as
+/// prepared). Anything else in it holds on. Unset or empty, nothing is
+/// held. Read once, when the identity's facade is built; a test of the
+/// facade side lays one with `FacadeSide::hold_own_photos_while`
+/// (`a_held_photo_is_released_as_the_file_says`).
+pub const OWN_PHOTO_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_OWN_PHOTO_HOLD_FILE";
+
+/// The longest a held preparation waits: past the 30 s a Save waits for
+/// its photo ([`crate::OWN_PHOTO_WAIT_MS`]), so acceptance 28 (d2) can
+/// hold one beyond it.
+pub const OWN_PHOTO_HOLD_LIMIT: Duration = Duration::from_secs(120);
+
+/// The variable naming a file that holds the own card's Saves from
+/// starting their write, for contact-cards design acceptance 28 (d3):
+/// while a file exists at that path, a Save whose photo is ready stays in
+/// the facade's queue, unwritten, and the turns still judge its 5 s bound
+/// ([`crate::CHANGE_QUEUE_WAIT_MS`]), so it is dropped at the first turn
+/// at or past it; removed, the Saves still queued are written. Unset or
+/// empty, nothing is held. Read once, when the identity's facade is
+/// built; a test of the facade side lays one with
+/// `FacadeSide::hold_own_saves_while`
+/// (`a_held_save_is_dropped_at_its_bound_and_never_written`).
+pub const OWN_SAVE_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_OWN_SAVE_HOLD_FILE";
+
+/// The variable naming a file that holds the share sheet's Shares from
+/// starting, for contact-cards design acceptance 31 (f): while a file
+/// exists at that path, a Share stays in the facade's queue, nothing
+/// written, and the turns still judge its 5 s bound
+/// ([`crate::CHANGE_QUEUE_WAIT_MS`]), so it is dropped at the first turn
+/// at or past it and ends as a Share that sent nothing; removed, the
+/// Shares still queued start. Unset or empty, nothing is held. Read once,
+/// when the identity's facade is built; a test of the facade side lays
+/// one with `FacadeSide::hold_share_starts_while`
+/// (`a_share_held_from_starting_is_dropped_at_its_bound_and_never_written`).
+pub const SHARE_START_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SHARE_START_HOLD_FILE";
+
+/// The variable naming a file that holds a started Share's work, for
+/// contact-cards design acceptance 31 (b) and (c): a Share that starts
+/// while a file exists at that path writes nothing until the file holds
+/// `made` or is removed (its work runs, and makes its row as it would),
+/// or holds `nothing` (it ends as a Share that sent nothing, nothing
+/// written), or [`SHARE_HOLD_LIMIT_MS`] passes from its start (its work
+/// runs). Anything else in it holds on. Its bound no longer applies once
+/// it started. Unset or empty, nothing is held. Read once, when the
+/// identity's facade is built; a test of the facade side lays one with
+/// `FacadeSide::hold_shares_while`
+/// (`a_held_share_ends_as_its_file_says_and_writes_nothing_while_held`).
+pub const SHARE_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SHARE_HOLD_FILE";
+
+/// The longest a started Share is held: a test that never releases one
+/// fails on its own assertions rather than holding the sheet forever.
+pub const SHARE_HOLD_LIMIT_MS: u64 = 120_000;
+
+/// The variable naming a file that lowers the profile's effective payload
+/// limit, for contact-cards design acceptance 31 (d): read at every turn
+/// of the facade and at every command it executes, so a Share taken up
+/// before the next turn is measured under it too, a file holding a whole
+/// number of bytes makes that the
+/// limit the client sends and measures under, where it is lower than the
+/// configured one; no file, or one holding anything else, lifts it. The
+/// card's fit is not measured again for it, so an open sheet keeps the
+/// form it shows until a Share measures it. Unset or empty, nothing is
+/// lowered. Read once, when the identity's facade is built; a test of
+/// the facade side lays one with `FacadeSide::limit_payload_from`
+/// (tests/cards.rs `a_share_that_sends_nothing_is_told_its_fit_before_its_failure`,
+/// `a_share_executed_before_a_turn_is_measured_under_the_limit_written_since`).
+pub const PAYLOAD_LIMIT_FILE_VARIABLE: &str = "INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE";
+
+/// The Shares' start hold file, from [`SHARE_START_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_share_start_hold_file() -> Option<PathBuf> {
+    env_file(SHARE_START_HOLD_FILE_VARIABLE)
+}
+
+/// A started Share's hold file, from [`SHARE_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_share_hold_file() -> Option<PathBuf> {
+    env_file(SHARE_HOLD_FILE_VARIABLE)
+}
+
+/// The payload limit's file, from [`PAYLOAD_LIMIT_FILE_VARIABLE`].
+pub(crate) fn env_payload_limit_file() -> Option<PathBuf> {
+    env_file(PAYLOAD_LIMIT_FILE_VARIABLE)
+}
+
+/// What the hold `file` ([`SHARE_HOLD_FILE_VARIABLE`]) says of a Share
+/// started `held_ms` ago: run with no file named or none there, with
+/// `made` in it, or past [`SHARE_HOLD_LIMIT_MS`]; end having sent
+/// nothing with `nothing` in it; else wait.
+pub(crate) fn share_released(
+    file: Option<&std::path::Path>,
+    held_ms: u64,
+) -> crate::facade::ShareWork {
+    use crate::facade::ShareWork;
+    let Some(file) = file else {
+        return ShareWork::Run;
+    };
+    if held_ms >= SHARE_HOLD_LIMIT_MS {
+        return ShareWork::Run;
+    }
+    match std::fs::read_to_string(file) {
+        Err(_) => ShareWork::Run,
+        Ok(said) => match said.trim() {
+            "made" => ShareWork::Run,
+            "nothing" => ShareWork::Nothing,
+            _ => ShareWork::Held,
+        },
+    }
+}
+
+/// The payload limit the file `file` ([`PAYLOAD_LIMIT_FILE_VARIABLE`])
+/// names: its whole number of bytes, else none.
+pub(crate) fn payload_limit(file: Option<&std::path::Path>) -> Option<usize> {
+    std::fs::read_to_string(file?).ok()?.trim().parse().ok()
+}
+
+/// The file `variable` names, if set and not empty.
+fn env_file(variable: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The address changes' hold file, from [`PEERS_ANSWER_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_peers_answer_hold_file() -> Option<PathBuf> {
+    env_file(PEERS_ANSWER_HOLD_FILE_VARIABLE)
+}
+
+/// Whether an address change's answer that came `waited_ms` ago is still
+/// held under `file`: a file named and there, and [`PEERS_ANSWER_HOLD_LIMIT`]
+/// not yet passed. `waited_ms` is the caller's clock, not the wall's.
+pub(crate) fn peers_answer_held(file: Option<&std::path::Path>, waited_ms: u64) -> bool {
+    file.is_some_and(std::path::Path::exists)
+        && u128::from(waited_ms) < PEERS_ANSWER_HOLD_LIMIT.as_millis()
+}
+
+/// The own photo's hold file, from [`OWN_PHOTO_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_own_photo_hold_file() -> Option<PathBuf> {
+    env_file(OWN_PHOTO_HOLD_FILE_VARIABLE)
+}
+
+/// The own card's Save hold file, from [`OWN_SAVE_HOLD_FILE_VARIABLE`].
+pub(crate) fn env_own_save_hold_file() -> Option<PathBuf> {
+    env_file(OWN_SAVE_HOLD_FILE_VARIABLE)
+}
+
+/// What a preparation that came to `prepared` answers under the hold
+/// `file` ([`OWN_PHOTO_HOLD_FILE_VARIABLE`]): at once with no file named
+/// or none there; else once the file says how, or goes, or the limit
+/// passes. Called on the preparation's own thread, so the wait holds no
+/// facade turn.
+pub(crate) fn own_photo_released(
+    file: Option<&std::path::Path>,
+    prepared: Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let Some(file) = file else {
+        return prepared;
+    };
+    let until = std::time::Instant::now() + OWN_PHOTO_HOLD_LIMIT;
+    while std::time::Instant::now() < until {
+        match std::fs::read_to_string(file) {
+            Err(_) => return prepared,
+            Ok(said) => match said.trim() {
+                "usable" => return prepared,
+                "unusable" => return None,
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            },
+        }
+    }
+    prepared
+}
 
 /// What races a Leave dialog, acting once its counts are read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -585,6 +802,51 @@ pub(crate) fn env_send_hold_file() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::LeaveRace;
+
+    /// The own photo's hold answers at once with no file named or none
+    /// there, holds while the file holds anything else, and answers as
+    /// the file then says: `usable` as prepared, `unusable` as nothing,
+    /// the file removed as prepared. Mutations: `unusable` answered as
+    /// prepared; an empty file answering at once.
+    #[test]
+    fn a_held_photo_is_released_as_the_file_says() {
+        use super::own_photo_released;
+        use std::time::{Duration, Instant};
+        let bytes = || Some(vec![1_u8, 2, 3]);
+        assert_eq!(own_photo_released(None, bytes()), bytes(), "no file named");
+        let dir = tempfile::tempdir().expect("dir");
+        let file = dir.path().join("hold");
+        assert_eq!(
+            own_photo_released(Some(&file), bytes()),
+            bytes(),
+            "no file there"
+        );
+        for (said, answer) in [
+            (Some("usable"), bytes()),
+            (Some("unusable\n"), None),
+            (None, bytes()),
+        ] {
+            std::fs::write(&file, "").expect("held");
+            let releaser = {
+                let file = file.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    match said {
+                        Some(said) => std::fs::write(&file, said).expect("said"),
+                        None => std::fs::remove_file(&file).expect("removed"),
+                    }
+                })
+            };
+            let started = Instant::now();
+            assert_eq!(own_photo_released(Some(&file), bytes()), answer, "{said:?}");
+            assert!(
+                started.elapsed() >= Duration::from_millis(200),
+                "held until the file said: {said:?}"
+            );
+            releaser.join().expect("released");
+            let _ = std::fs::remove_file(&file);
+        }
+    }
 
     /// The race's variable is read from its three values exactly, and
     /// anything else races nothing. Mutation: `post-held` read as `post`

@@ -18,11 +18,11 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use interweave_human_ui_model::{
     IdentityFocus, IdentityIntent, IdentityKey, PageItem, RuntimeHost, Said, SendControl,
-    TryAgainControl, UiModel, UiText, cluster, fill, placeholder_en,
+    TryAgainControl, UiModel, UiText, fill, placeholder_en,
 };
 use slint::{Model as _, ModelRc, SharedString, VecModel};
 
@@ -30,7 +30,7 @@ use crate::generated::{
     AppWindow, IdComposer, IdListRow, IdListView, IdRow, IdSwitch, IdSwitcherView, IdTransition,
     RemoveDialogShown, ReplaceDialogShown,
 };
-use crate::{Input, Shared, View, enqueue};
+use crate::{Input, Shared, View, enqueue, snack_wait};
 
 /// The overflow's item keys (app.slint's `OverflowEntry.key`), also the
 /// item's focus key after "own-".
@@ -52,6 +52,8 @@ pub(crate) const fn item_key(item: PageItem) -> &'static str {
 
 /// The overflow button of the card editor and of an identity's page.
 pub(crate) const OVERFLOW_FOCUS: &str = "own-options";
+/// An identity change's snackbar's Undo, on the card page in front.
+const CHANGE_UNDO_FOCUS: &str = "identity-change-undo";
 
 /// The Remove dialog's Cancel, its first focus (F10).
 const REMOVE_CANCEL_FOCUS: &str = "id-remove-cancel";
@@ -97,6 +99,10 @@ pub(crate) const PRESS_CAP: usize = crate::INPUT_CAP;
 /// send focus to (identities §11, F2 and F3).
 pub(crate) const SWITCH_FOCUS: &str = "identity-switch";
 
+/// The focus key of the switch's snackbar's action, Switch back
+/// (app.slint's `action-key`).
+const SWITCH_BACK_FOCUS: &str = "identity-switch-back";
+
 /// The send control's focus key and the composer field's (app.slint).
 const SEND_FOCUS: &str = "send";
 const COMPOSER_FOCUS: &str = "composer";
@@ -129,9 +135,21 @@ pub(crate) struct IdentityViews {
     composer: Rc<RefCell<Option<IdentityKey>>>,
     /// The model's focus request last carried out.
     focus_seen: Option<u64>,
+    /// The newest going of a change's Undo acted on
+    /// (`Identities::undo_went`).
+    undo_went_seen: Option<u64>,
+    /// The newest leaving by the rule acted on
+    /// (`Identities::row_left`).
+    row_left_seen: Option<u64>,
     /// The switch's snackbar whose time runs, by id.
     snack_timed: Option<u64>,
-    /// The switch's snackbar last announced, by id.
+    /// Polls the clock of an identity snackbar with an action
+    /// (`snack_wait`).
+    pub(crate) wait_timer: slint::Timer,
+    /// The highest switch snackbar announced, by its mark: one is
+    /// announced when it is above this, so a kept model's older snackbar,
+    /// shown again after a newer model's, is not said again (test
+    /// `a_kept_models_older_switch_snackbar_is_not_announced_again`).
     snack_announced: Option<u64>,
     /// The model's own snackbar as last seen, by id.
     model_snack_seen: Option<u64>,
@@ -155,6 +173,12 @@ pub(crate) struct IdentityViews {
     /// The identity snackbar drawn is a change's, whose action is Undo:
     /// what a press of the action asks.
     snack_is_change: Rc<Cell<bool>>,
+    /// The switch's snackbar drawn, by id: what Chats left closes
+    /// ([`IdentityIntent::SnackbarLeft`]).
+    switch_drawn: Rc<Cell<Option<u64>>>,
+    /// The newest going of the switch's snackbar acted on
+    /// (`Identities::switch_went`).
+    switch_went_seen: Option<u64>,
     /// The identity whose transition was last announced, while it shows.
     transition_announced: Option<IdentityKey>,
 }
@@ -192,9 +216,10 @@ fn press(presses: &RefCell<Presses>, shared: &RefCell<Shared>, intent: IdentityI
     }
 }
 
-/// A text as a screen reader is given it (app.slint's `Drawn.spoken`).
+/// A text as a screen reader is given it: the crate's one rule, which
+/// app.slint's `Drawn.spoken` is too.
 fn spoken(text: &str) -> String {
-    cluster::spoken(text, placeholder_en::text(UiText::ReplacedCharacter)).into_owned()
+    crate::spoken(text)
 }
 
 /// Sentences read one after another as one name: each ends in a full
@@ -294,6 +319,26 @@ impl IdentityViews {
                 press(&p, &s, IdentityIntent::SnackbarClosed(id));
             }
         });
+        // Chats stopped being shown: the switch's snackbar drawn closes,
+        // and leaves the window now, so that Chats shown again before the
+        // root takes the close does not show it (cards §5.7.3;
+        // `chats_covered_on_a_narrow_window_closes_the_switch_snackbar`).
+        // Done's and a change's are not the switch's, and stay.
+        let switch_drawn: Rc<Cell<Option<u64>>> = Rc::new(Cell::new(None));
+        let (p, s, drawn, weak) = (
+            Rc::clone(&presses),
+            Rc::clone(shared),
+            Rc::clone(&switch_drawn),
+            slint::ComponentHandle::as_weak(window),
+        );
+        window.on_id_chats_left(move || {
+            if let Some(id) = drawn.take() {
+                if let Some(window) = weak.upgrade() {
+                    window.set_id_snack_shown(false);
+                }
+                press(&p, &s, IdentityIntent::SnackbarLeft(id));
+            }
+        });
         // Your identities: a row and its Try again by their place as last
         // drawn, Add on its own.
         let list_keys: Rc<RefCell<Vec<IdentityKey>>> = Rc::new(RefCell::new(Vec::new()));
@@ -354,7 +399,10 @@ impl IdentityViews {
             rows,
             composer,
             focus_seen: None,
+            undo_went_seen: None,
+            row_left_seen: None,
             snack_timed: None,
+            wait_timer: slint::Timer::default(),
             snack_announced: None,
             model_snack_seen: None,
             send_held: false,
@@ -365,6 +413,8 @@ impl IdentityViews {
             list_set: false,
             overflow_key,
             snack_is_change,
+            switch_drawn,
+            switch_went_seen: None,
             transition_announced: None,
         }
     }
@@ -487,20 +537,61 @@ impl IdentityViews {
         }
     }
 
+    /// Where focus goes from the change's Undo that went, by anything but
+    /// its press, since the last render: from `placed`, this render's page
+    /// focus and whether its control is new, kept when it names one or a
+    /// switch focus was `taken`; else, on an identity's page, the page's
+    /// button while it is drawn, else the title; on any other card page
+    /// -- the Contacts list, a contact's page, Your identities, the add
+    /// form -- the title of the page shown, as identities F16 gives for
+    /// an Undo withdrawn while focused (cards §5.2, "When a snackbar goes
+    /// while its Undo has focus";
+    /// `an_undo_going_on_another_card_page_gives_focus_to_its_title`). On
+    /// Chats, which has no card page, nothing: a change's snackbar there
+    /// is Chats' pane's, and moving focus from it is not this rule's.
+    /// Read before the draw drops the Undo, so its key is still the focus
+    /// id.
+    fn went_to(
+        &mut self,
+        window: &AppWindow,
+        model: &UiModel,
+        placed: (Option<String>, bool),
+        taken: bool,
+    ) -> (Option<String>, bool) {
+        let went = model.identities().undo_went();
+        if went.is_none_or(|w| self.undo_went_seen.is_some_and(|seen| w <= seen)) {
+            return placed;
+        }
+        self.undo_went_seen = went;
+        if placed.0.is_some() || taken || window.get_focus_id() != CHANGE_UNDO_FOCUS {
+            return placed;
+        }
+        match window.get_cards_page() {
+            crate::generated::CardsPage::None => return placed,
+            crate::generated::CardsPage::OwnCard => {}
+            _ => return (Some(LIST_TITLE_FOCUS.to_owned()), false),
+        }
+        if window.get_own_overflow_shown() {
+            (Some(OVERFLOW_FOCUS.to_owned()), true)
+        } else {
+            (Some(LIST_TITLE_FOCUS.to_owned()), false)
+        }
+    }
+
     /// Where the model's focus request for a page puts focus, and whether
     /// the control may be one this render makes: Your identities' title
     /// (F4), the row Done or a Remove named (F6, F9, F11), the limit (F8);
     /// the Remove dialog's Cancel (F10); the overflow button (F29, F31's
     /// Undo); the page's title once the button is gone under focus (F31);
-    /// Chats' title (F11, F22); the row in place of one that left, when
-    /// focus was on it (F22). `drawn` is the rows of the list and of the
-    /// switcher as the render before this one drew them.
+    /// from an Undo, held or not, whose snackbar a change's end replaced,
+    /// the new Undo, the button or the title (cards §5.2);
+    /// Chats' title (F11, F22). The row in place of one that left by the
+    /// rule is [`Self::row_left_focus`]'s, not a request's.
     fn page_focus(
         &self,
         window: &AppWindow,
         model: &UiModel,
         to: IdentityFocus,
-        drawn: &Drawn,
     ) -> Option<(String, bool)> {
         let ids = model.identities();
         // A page over the list -- the add form -- keeps its own focus.
@@ -526,16 +617,51 @@ impl IdentityViews {
             {
                 Some((OVERFLOW_FOCUS.to_owned(), true))
             }
-            // Only if focus is still where the button was, on the page the
-            // change ran on: focus anywhere else stays (cards §5.2, "While
-            // a change runs").
-            IdentityFocus::TitleIfOnOverflow
-                if on.as_str() == OVERFLOW_FOCUS
-                    && window.get_cards_page() == crate::generated::CardsPage::OwnCard
-                    && ids.changed_page().is_some()
-                    && self.overflow_key.borrow().as_ref() == ids.changed_page() =>
+            // Moves focus from the button or its open menu, on the page the
+            // change ran on (the menu closing), and from a held Undo the end's snackbar replaced, on
+            // whichever identity's page is in front; focus anywhere else
+            // stays (cards §5.2, "While a change runs";
+            // `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end`,
+            // `a_held_undo_on_another_page_gives_focus_to_the_new_undo`,
+            // `focus_on_another_pages_button_stays_when_a_change_ends`).
+            IdentityFocus::ChangeEnded { button_left, undo }
+                if window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
             {
-                Some((LIST_TITLE_FOCUS.to_owned(), false))
+                let on_changed = ids.changed_page().is_some()
+                    && self.overflow_key.borrow().as_ref() == ids.changed_page();
+                // `button_left` is the changed page's; another page's
+                // button is as this render's cards pass set it, which
+                // runs before this one.
+                let button = if on_changed {
+                    button_left
+                } else {
+                    window.get_own_overflow_shown()
+                };
+                let menu_open = window.get_own_menu_open();
+                // Focus on the button, or on an item of its open menu
+                // (`own-` and the item's key): the menu may be opened
+                // while the change runs.
+                let on_button_or_menu =
+                    on == OVERFLOW_FOCUS || (menu_open && on.starts_with("own-"));
+                match on.as_str() {
+                    // The end changes what the menu offers, so an open one
+                    // closes though its button stays: a press on an item
+                    // not read would act on what is no longer offered.
+                    // `app.slint`'s F28 handler closes it too when the
+                    // button goes, and puts focus on the same title.
+                    _ if on_changed && on_button_or_menu && (menu_open || !button_left) => {
+                        window.set_own_menu_open(false);
+                        if button_left {
+                            Some((OVERFLOW_FOCUS.to_owned(), true))
+                        } else {
+                            Some((LIST_TITLE_FOCUS.to_owned(), false))
+                        }
+                    }
+                    CHANGE_UNDO_FOCUS if undo => Some((CHANGE_UNDO_FOCUS.to_owned(), true)),
+                    CHANGE_UNDO_FOCUS if button => Some((OVERFLOW_FOCUS.to_owned(), true)),
+                    CHANGE_UNDO_FOCUS => Some((LIST_TITLE_FOCUS.to_owned(), false)),
+                    _ => None,
+                }
             }
             IdentityFocus::ChatsTitle => Some((CHATS_TITLE_FOCUS.to_owned(), true)),
             // Replace with a new identity (identity-key §8): the dialog's
@@ -578,30 +704,113 @@ impl IdentityViews {
             {
                 Some((replace_focus_key(IdentityFocus::ReplaceBefore(0))?, true))
             }
-            IdentityFocus::RowIfOnLeft => {
-                let (left, row) = (ids.focus_from()?, ids.focus_row()?);
-                let was = |place: Option<&str>, keys: &[IdentityKey]| {
-                    place
-                        .and_then(|at| at.parse::<usize>().ok())
-                        .and_then(|at| keys.get(at))
-                        == Some(left)
-                };
-                if was(on.strip_prefix("identities-row:"), &drawn.list) {
-                    let at = self.list_keys.borrow().iter().position(|k| k == row)?;
-                    return Some((format!("identities-row:{at}"), true));
-                }
-                if was(on.strip_prefix("identity-row:"), &drawn.switcher) {
-                    // The switcher's rows take focus from within it.
-                    let at = self.rows.borrow().iter().position(|k| k == row)?;
-                    window.set_id_switcher_focus(format!("row:{at}").into());
-                    window.set_id_switcher_focus_seq(
-                        window.get_id_switcher_focus_seq().wrapping_add(1),
-                    );
-                }
-                None
-            }
             _ => None,
         }
+    }
+
+    /// Where an identity's leaving by the rule (F22,
+    /// [`interweave_human_ui_model::Identities::row_left`]) puts focus:
+    /// the row in place of the one that left, when focus was on that row
+    /// in Your identities or the switcher (the switcher's rows take it
+    /// from within, so `None` is returned for them); anywhere else it
+    /// stays. Apart from [`Self::page_focus`]: the slot's request of the
+    /// same render -- a change's end -- acts only on a card page, never on
+    /// a row, so each acts where the other does not
+    /// (`a_leaving_and_a_change_end_in_one_render_each_move_their_focus`).
+    fn row_left_focus(
+        &self,
+        window: &AppWindow,
+        model: &UiModel,
+        drawn: &Drawn,
+    ) -> Option<(String, bool)> {
+        let ids = model.identities();
+        if ids.add_form().is_some() {
+            return None;
+        }
+        let on = window.get_focus_id();
+        let (left, row) = (ids.focus_from()?, ids.focus_row()?);
+        let was = |place: Option<&str>, keys: &[IdentityKey]| {
+            place
+                .and_then(|at| at.parse::<usize>().ok())
+                .and_then(|at| keys.get(at))
+                == Some(left)
+        };
+        if was(on.strip_prefix("identities-row:"), &drawn.list) {
+            let at = self.list_keys.borrow().iter().position(|k| k == row)?;
+            return Some((format!("identities-row:{at}"), true));
+        }
+        if was(on.strip_prefix("identity-row:"), &drawn.switcher) {
+            let at = self.rows.borrow().iter().position(|k| k == row)?;
+            window.set_id_switcher_focus(format!("row:{at}").into());
+            window.set_id_switcher_focus_seq(window.get_id_switcher_focus_seq().wrapping_add(1));
+        }
+        None
+    }
+
+    /// Where focus on a row, or on its Try again, goes when its identity's
+    /// row moved since the last render (one held again above it, the held
+    /// order changed): to the same control of the row its identity is
+    /// drawn on now -- its row, or its Try again while it still offers one,
+    /// else its row -- in Your identities, or in the switcher, which takes
+    /// it from within (so `None` is returned for it). Both are drawn in
+    /// place by index, so either left alone would sit on another
+    /// identity's control. Focus on a row whose identity stays where it
+    /// was, or left, or anywhere else, is not this rule's
+    /// (`a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity`,
+    /// `a_try_again_held_again_below_another_keeps_focus_on_its_identity`).
+    fn row_moved_focus(
+        &self,
+        window: &AppWindow,
+        model: &UiModel,
+        drawn: &Drawn,
+    ) -> Option<String> {
+        let ids = model.identities();
+        if ids.add_form().is_some() {
+            return None;
+        }
+        let on = window.get_focus_id();
+        let moved = |place: Option<&str>, before: &[IdentityKey], now: &[IdentityKey]| {
+            let at = place?.parse::<usize>().ok()?;
+            let key = before.get(at)?;
+            let to = now.iter().position(|k| k == key)?;
+            (to != at).then_some(to)
+        };
+        let list = self.list_keys.borrow();
+        if let Some(to) = moved(on.strip_prefix("identities-row:"), &drawn.list, &list) {
+            return Some(format!("identities-row:{to}"));
+        }
+        if let Some(to) = moved(on.strip_prefix("identities-try-again:"), &drawn.list, &list) {
+            let offers = ids
+                .your_identities()
+                .and_then(|p| p.rows.into_iter().nth(to))
+                .is_some_and(|r| r.try_again.is_some());
+            let control = if offers { "try-again" } else { "row" };
+            return Some(format!("identities-{control}:{to}"));
+        }
+        let rows = self.rows.borrow();
+        let switcher_to = moved(on.strip_prefix("identity-row:"), &drawn.switcher, &rows)
+            .map(|to| format!("row:{to}"))
+            .or_else(|| {
+                let to = moved(
+                    on.strip_prefix("identity-try-again:"),
+                    &drawn.switcher,
+                    &rows,
+                )?;
+                let offers = ids
+                    .switcher()
+                    .and_then(|s| s.rows.into_iter().nth(to))
+                    .is_some_and(|r| r.try_again.is_some());
+                Some(if offers {
+                    format!("try-again:{to}")
+                } else {
+                    format!("row:{to}")
+                })
+            });
+        if let Some(to) = switcher_to {
+            window.set_id_switcher_focus(to.into());
+            window.set_id_switcher_focus_seq(window.get_id_switcher_focus_seq().wrapping_add(1));
+        }
+        None
     }
 
     /// Whether the card page shown is the one a replacement's focus
@@ -722,9 +931,9 @@ impl IdentityViews {
         model: &UiModel,
         shared: &Rc<RefCell<Shared>>,
         host: RuntimeHost,
+        monotonic: &Rc<dyn Fn() -> Instant>,
     ) -> Rendered {
         let ids = model.identities();
-        let mut focus = None;
         let mut page_focus = None;
         let before = Drawn {
             list: self.list_keys.borrow().clone(),
@@ -876,32 +1085,9 @@ impl IdentityViews {
                 try_progress,
             }
         }));
-        // The name does not depend on the state; a disabled control adds
-        // the state's text as its description (identities §5.2).
-        let (send_name, send_description, held) = match line.as_ref().map(|l| &l.send) {
-            Some(SendControl::Enabled { name }) => (name.as_ref().map(Said::english), None, false),
-            Some(SendControl::Disabled { name, reason }) => (
-                name.as_ref().map(Said::english),
-                reason.as_ref().map(Said::english),
-                true,
-            ),
-            None => (None, None, false),
-        };
-        window.set_send_description(send_description.unwrap_or_default().into());
-        window.set_send_label(
-            send_name
-                .unwrap_or_else(|| placeholder_en::text(UiText::Send).to_owned())
-                .into(),
-        );
-        window.set_id_send_held(held);
-        // Send held back while it has focus: focus to the composer's field,
-        // which stays (identities §5.2, F21).
-        if held && !self.send_held && window.get_focus_id() == SEND_FOCUS {
-            focus = Some(COMPOSER_FOCUS);
-        }
-        self.send_held = held;
+        let mut focus = self.render_send(window, line.as_ref());
 
-        let mut said = self.render_snack(window, model, shared);
+        let mut said = self.render_snack(window, model, shared, monotonic);
 
         // A notification of another identity opening: its transition over
         // the window, said once as it appears (identities §12, WCAG
@@ -937,23 +1123,109 @@ impl IdentityViews {
         // as it opens on its own (F1), so it is not asked here.
         let mut appears = page_focus.is_some();
         if let Some((seq, to)) = ids.focus_request()
-            && self.focus_seen != Some(seq)
+            && self.focus_seen.is_none_or(|seen| seq > seen)
         {
             self.focus_seen = Some(seq);
             if to == IdentityFocus::Switch && switch.is_some() {
                 focus = Some(SWITCH_FOCUS);
             }
-            if let Some((target, made)) = self.page_focus(window, model, to, &before) {
+            if let Some((target, made)) = self.page_focus(window, model, to) {
                 page_focus = Some(target);
                 appears = made;
             }
         }
+        // The leaving's own mark, in the same render as the request: each
+        // moves focus only from a place the other does not act on, so
+        // where the request placed nothing the row's is taken
+        // (a_leaving_and_a_change_end_in_one_render_each_move_their_focus).
+        if let Some(mark) = ids.row_left()
+            && self.row_left_seen.is_none_or(|seen| mark > seen)
+        {
+            self.row_left_seen = Some(mark);
+            if let Some((target, made)) = self.row_left_focus(window, model, &before)
+                && page_focus.is_none()
+            {
+                page_focus = Some(target);
+                appears = made;
+            }
+        }
+        // Rows are drawn in place by index, so a row held again above the
+        // focused one -- or any reorder -- would leave focus on the index,
+        // another identity's row or Try again, with nothing asked. Every
+        // render, with nothing else placing focus, it follows its
+        // identity; the leaving row above has already moved it, and finds
+        // its identity gone here (`a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity`).
+        if page_focus.is_none()
+            && let Some(target) = self.row_moved_focus(window, model, &before)
+        {
+            page_focus = Some(target);
+            appears = true;
+        }
+        (page_focus, appears) = self.went_to(window, model, (page_focus, appears), focus.is_some());
+        let taken = focus.is_some() || page_focus.is_some() || switch.is_none();
+        focus = self.switch_back_went(window, model, taken).or(focus);
         Rendered {
             said,
             focus,
             page_focus,
             appears,
         }
+    }
+
+    /// Draw Send by the composer's `line`: the name does not depend on
+    /// the state; a disabled control adds the state's text as its
+    /// description (identities §5.2). Returns the composer's field as the
+    /// focus when Send is held back while it has focus, which stays
+    /// there (F21).
+    fn render_send(
+        &mut self,
+        window: &AppWindow,
+        line: Option<&interweave_human_ui_model::ComposerLine>,
+    ) -> Option<&'static str> {
+        let (send_name, send_description, held) = match line.map(|l| &l.send) {
+            Some(SendControl::Enabled { name }) => (name.as_ref().map(Said::english), None, false),
+            Some(SendControl::Disabled { name, reason }) => (
+                name.as_ref().map(Said::english),
+                reason.as_ref().map(Said::english),
+                true,
+            ),
+            None => (None, None, false),
+        };
+        window.set_send_description(send_description.unwrap_or_default().into());
+        window.set_send_label(
+            send_name
+                .unwrap_or_else(|| placeholder_en::text(UiText::Send).to_owned())
+                .into(),
+        );
+        window.set_id_send_held(held);
+        let focus = (held && !self.send_held && window.get_focus_id() == SEND_FOCUS)
+            .then_some(COMPOSER_FOCUS);
+        self.send_held = held;
+        focus
+    }
+
+    /// The switch, when the switch's snackbar went, by anything but Switch
+    /// back, a switch or Chats left, since the last render, with focus on
+    /// Switch back: the switch is on every screen that snackbar shows on
+    /// (cards §5.2, "When a snackbar goes while its Undo has focus";
+    /// `switch_back_gone_at_its_time_gives_focus_to_the_switch`). Nothing
+    /// when focus was `taken` by the act's own request, or the switch is
+    /// not drawn. Read before the draw drops Switch back, so its key is
+    /// still the focus id. Each going is taken once, whether or not focus
+    /// moves, or it would move focus later from a newer snackbar's Switch
+    /// back.
+    fn switch_back_went(
+        &mut self,
+        window: &AppWindow,
+        model: &UiModel,
+        taken: bool,
+    ) -> Option<&'static str> {
+        let went = model.identities().switch_went();
+        if went.is_none_or(|w| self.switch_went_seen.is_some_and(|seen| w <= seen)) {
+            return None;
+        }
+        self.switch_went_seen = went;
+        (!taken && window.get_focus_id() == SWITCH_BACK_FOCUS).then_some(SWITCH_FOCUS)
     }
 
     /// Draw the identity snackbar -- a switch's, Done's, or a change's --
@@ -963,6 +1235,7 @@ impl IdentityViews {
         window: &AppWindow,
         model: &UiModel,
         shared: &Rc<RefCell<Shared>>,
+        monotonic: &Rc<dyn Fn() -> Instant>,
     ) -> Option<String> {
         let ids = model.identities();
         // The switch's snackbar: one at a time with the model's own. A
@@ -984,8 +1257,24 @@ impl IdentityViews {
             )
         });
         let is_change = change.is_some();
-        let mut snack = ids
-            .switch_snackbar()
+        // The switch's shows only on Chats (cards §5.7.3, "Where the
+        // switch's snackbar shows, and when it closes"): one up while Chats
+        // is not shown is closed, as `chats-shown` going false closes it,
+        // and one whose close waits for the root is not drawn again
+        // (`a_switch_snackbar_up_while_chats_is_covered_is_closed_not_drawn`).
+        let switch = ids.switch_snackbar().filter(|s| {
+            let left = IdentityIntent::SnackbarLeft(s.id);
+            if self.presses.borrow().queue.contains(&left) {
+                return false;
+            }
+            if !window.get_chats_shown() {
+                press(&self.presses, shared, left);
+                return false;
+            }
+            true
+        });
+        self.switch_drawn.set(switch.map(|s| s.id));
+        let mut snack = switch
             .map(|s| {
                 (
                     s.id,
@@ -999,8 +1288,7 @@ impl IdentityViews {
                     .map(|(id, said)| (id, said.english(), "", true))
             })
             .or(change);
-        let is_change =
-            is_change && ids.switch_snackbar().is_none() && ids.added_snackbar().is_none();
+        let is_change = is_change && switch.is_none() && ids.added_snackbar().is_none();
         self.snack_is_change.set(is_change);
         // A change's snackbar shows on the card page in front, where its
         // page was; on Chats it is Chats' pane's.
@@ -1009,7 +1297,7 @@ impl IdentityViews {
         );
         let snack_new = snack
             .as_ref()
-            .is_some_and(|s| self.snack_announced != Some(s.0));
+            .is_some_and(|s| self.snack_announced.is_none_or(|seen| s.0 > seen));
         if let Some(s) = &snack
             && model_snack_new
             && !snack_new
@@ -1018,11 +1306,11 @@ impl IdentityViews {
             snack = None;
         }
         let mut said = None;
-        if let Some((id, text, _, _)) = &snack {
+        if let Some((id, text, action, _)) = &snack {
             let id = *id;
             if snack_new {
                 // Announced once, as it opens (identities §6.2 step 4).
-                self.snack_announced = Some(id);
+                self.snack_announced = self.snack_announced.max(Some(id));
                 said = Some(text.clone());
                 if let Some(id) = model_snack {
                     enqueue(shared, Input::SnackClosed(id));
@@ -1032,10 +1320,53 @@ impl IdentityViews {
                 self.snack_timed = Some(id);
                 let (presses, shared) = (Rc::clone(&self.presses), Rc::clone(shared));
                 let ms = shared.borrow().touch.snackbar_ms;
-                slint::Timer::single_shot(Duration::from_millis(ms), move || {
-                    press(&presses, &shared, IdentityIntent::SnackbarClosed(id));
-                });
+                if action.is_empty() {
+                    // No action to be on the way to: the fixed time.
+                    slint::Timer::single_shot(Duration::from_millis(ms), move || {
+                        press(&presses, &shared, IdentityIntent::SnackbarClosed(id));
+                    });
+                } else {
+                    // Its time waits while focus is between the control it
+                    // was left on and its action (message-swipe section 6,
+                    // `snack_wait`); the pointer's report stands as it is,
+                    // for the instance it is on may be the one it was on.
+                    let wait = snack_wait::SnackWait::new(
+                        id,
+                        ms,
+                        monotonic(),
+                        snack_wait::Anchor::Untaken,
+                    );
+                    let closing = Rc::clone(&shared);
+                    snack_wait::start(
+                        &shared,
+                        window,
+                        &self.wait_timer,
+                        monotonic,
+                        snack_wait::Kind::Identity,
+                        snack_wait::Running {
+                            wait,
+                            surface: snack_wait::Surface::Identity,
+                        },
+                        // Closed through the identity press queue, as the
+                        // window's own close is.
+                        Box::new(move |id| {
+                            press(&presses, &closing, IdentityIntent::SnackbarClosed(id));
+                        }),
+                    );
+                }
             }
+        }
+        // The clock follows its snackbar: another or none dropped, and the
+        // pointer's report goes with the snackbar it was on.
+        snack_wait::follow(
+            shared,
+            &self.wait_timer,
+            snack_wait::Kind::Identity,
+            snack.as_ref().map(|s| s.0),
+            |_| {},
+        );
+        if snack.is_none() {
+            window.set_id_snack_pointer_on(false);
         }
         window.set_id_snack_shown(snack.is_some());
         if let Some((id, text, action, enabled)) = snack {
@@ -1043,6 +1374,14 @@ impl IdentityViews {
             window.set_id_snack_text(text.into());
             window.set_id_snack_action(action.into());
             window.set_id_snack_action_enabled(enabled);
+            // Disabled only while a change holds it: its name says why,
+            // its label stays (cards §5.2, "While a change runs";
+            // `a_held_undo_is_named_waiting_and_its_focus_goes_to_the_button_at_the_end`).
+            window.set_id_snack_action_name(if enabled {
+                SharedString::new()
+            } else {
+                placeholder_en::text(UiText::IdentityUndoWaiting).into()
+            });
         }
         said
     }

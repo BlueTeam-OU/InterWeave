@@ -14,7 +14,7 @@ use interweave_human_client_api::{AddressOrigin, TrustProblem};
 use interweave_human_ui_model::{
     ADDRESS_BOUND, AddNote, AddResult, Barred, BlockHeld, BlockProblem, BlockState, CODE_LINES,
     HostText, LineSelection, ListProblem, Peers, PeersFocus, PeersInput, PeersSnack, Refusal,
-    RowState, RuntimeHost, ScanControl, ShowProblem, ShowState, TYPED_LINES, TrustLine,
+    RowState, RuntimeHost, ScanControl, ShowProblem, ShowState, SnackHold, TYPED_LINES, TrustLine,
     TrustSettings, UiModel, UiText, fill, placeholder_en, short_peer,
 };
 use interweave_transport_api::TransportIdentity;
@@ -226,15 +226,123 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     });
 }
 
+/// The handles of Peers' address rows. Those rows are the profile's, the
+/// same under every identity, so a row's handle is not scoped by identity
+/// as a trust row's is (`crate::IdentityHandles`); it is the row's for the
+/// launch while a read of the address list still carries the row. A model
+/// that has not read the list (an identity behind that never opened Peers,
+/// a fresh model the root made at a service's running-state change) draws
+/// no rows because it knows none, not because they went, so it drops no
+/// handle (`a_rows_handle_survives_an_identity_that_has_not_read_peers`).
+/// A model whose read is older than another identity's holds a list
+/// without a row that identity added, and drawing it is no sign the row
+/// went either: the first render after a switch keeps the rows the last
+/// front drew as well as its own
+/// (`a_rows_handle_survives_an_identity_holding_an_older_read`), and a
+/// later render under the same front whose rows changed drops every
+/// row outside them (`a_read_under_one_front_after_a_switch_still_drops_a_handle`,
+/// `a_row_a_read_drops_loses_its_handle`). A row the last front drew
+/// that neither of the two next fronts draws loses its handle: after a
+/// switch through a third identity holding an older read, the row comes
+/// back with a new one (`a_row_two_fronts_do_not_draw_loses_its_handle`).
+///
+/// What is kept is bounded by two lists' rows -- the list just drawn and
+/// the last front's -- at most 2 x `MAX_BOOTSTRAP_ADDRESS_ROWS` (64 each,
+/// `ipc-protocol` `result.rs`), plus the row a focus request named
+/// between renders (`handles_are_bounded_by_two_lists_across_switches`).
+///
+/// Between a switch and the render that names the new front the window
+/// still holds the old front's rows, and no handle acts
+/// (`a_row_handle_acts_nowhere_between_a_switch_and_its_render`).
+pub(crate) struct AddressHandles {
+    handles: crate::Handles<String>,
+    acting: bool,
+    /// The rows last drawn under the current front, none before its first
+    /// render with a list.
+    seen: Option<Vec<String>>,
+    /// The rows the last front to draw a list drew, which the first render
+    /// under the next keeps beside its own.
+    left: Vec<String>,
+}
+
+impl AddressHandles {
+    const fn new() -> Self {
+        Self {
+            handles: crate::Handles::new(),
+            acting: true,
+            seen: None,
+            left: Vec::new(),
+        }
+    }
+
+    /// A render under the current front drew `keys` from a list the model
+    /// has read. The first one after the front was entered keeps the last
+    /// front's rows too, since its list may be older than that identity's;
+    /// a later one that differs drops the handles of rows outside it.
+    fn drawn(&mut self, keys: &[String]) {
+        match &self.seen {
+            Some(seen) if seen == keys => return,
+            Some(_) => self.handles.retain(keys),
+            None => {
+                let kept: Vec<String> = keys.iter().chain(&self.left).cloned().collect();
+                self.handles.retain(&kept);
+            }
+        }
+        self.seen = Some(keys.to_vec());
+    }
+
+    /// The handle of the row at `address`, given now if it had none.
+    fn of(&mut self, address: &String) -> i32 {
+        self.handles.of(address)
+    }
+
+    /// The address `handle` stands for, once the front's render has named it.
+    fn key_of(&self, handle: i32) -> Option<&String> {
+        if self.acting {
+            self.handles.key_of(handle)
+        } else {
+            None
+        }
+    }
+
+    /// The identity in front changed and the window has not drawn the new
+    /// one's rows: no handle acts until [`Self::front_is`].
+    pub(crate) fn front_left(&mut self) {
+        self.acting = false;
+        // A front that drew no list leaves the one before it as the last.
+        if let Some(seen) = self.seen.take() {
+            self.left = seen;
+        }
+    }
+
+    /// The render names the front: its handles act again.
+    pub(crate) const fn front_is(&mut self) {
+        self.acting = true;
+    }
+}
+
+/// Which of the add page's two waits the last render drew: its own add's
+/// (`AddWaiting`) and another change's (`AddWaitingOther`).
+#[derive(Default, Clone, Copy)]
+struct AddWaits {
+    own: bool,
+    other: bool,
+}
+
 /// The models the window's Peers lists are drawn from.
 pub(crate) struct PeerLists {
     rows: Rc<VecModel<PeerAddressRow>>,
     row_keys: Vec<String>,
-    row_handles: crate::Handles<String>,
+    pub(crate) row_handles: AddressHandles,
     blocks: Rc<VecModel<PeerTrustBlock>>,
     block_keys: Vec<TransportIdentity>,
-    pub(crate) block_handles: crate::Handles<TransportIdentity>,
-    /// The focus request last carried out, by the model's count.
+    /// A block shows the front identity's trust, so its handle is the
+    /// block's under that identity, as a trust row's is: a block handle
+    /// taken under one identity names nothing under another.
+    pub(crate) block_handles: crate::IdentityHandles<TransportIdentity>,
+    /// The newest focus request carried out, by its mark: one is carried
+    /// out when its mark is above this, so a fresh model's first is and a
+    /// model older than the last carried out is not.
     focus_seen: u64,
     /// The key that request was sent as, and whether `PeerRowGoneAfterAct`
     /// was said for it: a read before its deferred move may change the
@@ -253,19 +361,33 @@ pub(crate) struct PeerLists {
     /// focus move scheduled: no older request of the model's is re-judged
     /// over it before it applies, as for `gone_move`.
     block_move: Option<TransportIdentity>,
-    /// The row read back last acted on, by the model's count.
+    /// The newest row read back acted on, by its mark.
     read_back_seen: u64,
-    /// The add page's note last drawn, by the model's count, and its text.
+    /// The newest snackbar taken away with its row looked at, by its
+    /// mark (`Peers::snack_taken`).
+    snack_taken_seen: u64,
+    /// The add page's newest note drawn, by its mark, and its text.
     note_seen: u64,
     note_text: String,
-    /// The page's add was awaiting its answer when last drawn: its wait
-    /// is announced once, as it begins.
-    add_waiting: bool,
-    /// The trust line's failed Try again last said, by the model's count.
+    /// The waits the add page showed when last drawn: each is announced
+    /// once, on its rising edge, and its falling edge says nothing.
+    add_waits: AddWaits,
+    /// The trust line's newest failed Try again said, by its mark.
     trust_line_seen: u64,
-    /// The snackbar last drawn, by the model's count, and the one timed.
+    /// The newest `UndoCheckedListed` announced, by its mark
+    /// (`Peers::undo_checked_listed`).
+    undo_listed_seen: u64,
+    /// The newest snackbar drawn, by its mark, and the one timed (by
+    /// equality: which one is up, not whether it is new).
     snack_seen: u64,
     snack_timed: u64,
+    /// Whether the snackbar's action was held when last drawn: its name is
+    /// announced once on the rising edge with focus on the action, and the
+    /// falling edge says nothing (add-a-peer section 5.2;
+    /// `a_held_snackbar_actions_name_says_which_change_holds_it`).
+    snack_held: bool,
+    /// Polls the clock of a snackbar with an action (`snack_wait`).
+    pub(crate) wait_timer: slint::Timer,
     /// The lines Show's code was last drawn for, and whether a code holds
     /// them: drawn again only when they change.
     show_drawn: Option<(Vec<String>, bool)>,
@@ -274,7 +396,11 @@ pub(crate) struct PeerLists {
     /// The platform's camera, asked to start (`true`) or stop, where it
     /// has one.
     pub(crate) camera: Option<Rc<dyn Fn(bool)>>,
-    /// The last code the camera read is no address list (§5.5).
+    /// `ScanNotAddress` is on show in the open viewfinder (§5.5): set by a
+    /// code that is no address list, cleared only as the viewfinder
+    /// closes (`render_scan`), so an address code the model does not take
+    /// during another change's wait leaves it as it was (§5.2;
+    /// `an_address_code_read_during_another_changes_wait_leaves_the_viewfinder_as_it_was`).
     pub(crate) viewfinder_not_address: bool,
     /// What of onboarding's Connect, which opens these pages, was drawn.
     pub(crate) connect: crate::connect::ConnectDrawn,
@@ -390,6 +516,7 @@ impl PeerLists {
         window.set_peers_no_trust(set(UiText::PeersNoTrust));
         window.set_copy_address_label(set(UiText::CopyAddress));
         window.set_remove_address_label(set(UiText::RemoveAddress));
+        window.set_remove_waiting_label(set(UiText::RemoveWaiting));
         window.set_not_removable_label(set(UiText::PeerConfigNotRemovable));
         window.set_trust_this_label(set(UiText::TrustThisPeer));
         window.set_add_title(set(UiText::AddAddress));
@@ -401,6 +528,7 @@ impl PeerLists {
         window.set_paste_image_label(set(UiText::PasteCodeImage));
         window.set_add_action_label(set(UiText::AddAction));
         window.set_add_waiting_label(set(UiText::AddWaiting));
+        window.set_add_waiting_other_label(set(UiText::AddWaitingOther));
         window.set_trust_step_body(set(UiText::TrustStepBody));
         window.set_trust_step_both(set(UiText::TrustStepBoth));
         window.set_not_now_label(set(UiText::NotNow));
@@ -418,10 +546,10 @@ impl PeerLists {
         Self {
             rows,
             row_keys: Vec::new(),
-            row_handles: crate::Handles::new(),
+            row_handles: AddressHandles::new(),
             blocks,
             block_keys: Vec::new(),
-            block_handles: crate::Handles::new(),
+            block_handles: crate::IdentityHandles::new(),
             focus_seen: 0,
             focus_sent: String::new(),
             focus_gone_said: false,
@@ -429,12 +557,16 @@ impl PeerLists {
             quiet_state: None,
             block_move: None,
             read_back_seen: 0,
+            snack_taken_seen: 0,
             note_seen: 0,
             trust_line_seen: 0,
+            undo_listed_seen: 0,
             note_text: String::new(),
-            add_waiting: false,
+            add_waits: AddWaits::default(),
             snack_seen: 0,
             snack_timed: 0,
+            snack_held: false,
+            wait_timer: slint::Timer::default(),
             show_drawn: None,
             show_guard: None,
             camera: None,
@@ -445,6 +577,43 @@ impl PeerLists {
 }
 
 impl View {
+    /// The add page's waits, each said once as it begins, claiming no
+    /// outcome (design 5.3, 5.2; `an_add_on_its_way_reads_adding_and_is_said_once`,
+    /// `a_page_opened_during_another_change_says_its_wait_once`): the
+    /// page's own add through its read back, and another change's, which
+    /// begins as the page opens during it too. Their end says nothing.
+    fn add_waits_said(
+        &mut self,
+        peers: &Peers,
+        on_page: bool,
+        said: Option<String>,
+    ) -> Option<String> {
+        let now = AddWaits {
+            own: peers.add_waiting(),
+            other: peers.add_waiting_other(),
+        };
+        let before = std::mem::replace(&mut self.peer_lists.add_waits, now);
+        let mut said = said;
+        for (begun, label) in [
+            (now.own && !before.own, UiText::AddWaiting),
+            (now.other && !before.other, UiText::AddWaitingOther),
+        ] {
+            if begun && on_page {
+                let wait = text(label).to_owned();
+                said = Some(said.map_or_else(
+                    || wait.clone(),
+                    |rest| {
+                        fill(
+                            text(UiText::AnnounceBoth),
+                            &[("first", &wait), ("rest", &rest)],
+                        )
+                    },
+                ));
+            }
+        }
+        said
+    }
+
     /// Peers and its add page, and Chats' no-reach notice: what changed
     /// is returned once, for the render's one announcement.
     pub(crate) fn render_peers(&mut self, model: &UiModel) -> Option<String> {
@@ -453,9 +622,18 @@ impl View {
             || (self.page == Page::Connect && crate::connect::page_up(model));
         self.window.set_peers_page(on_page);
         self.window.set_no_reach_shown(model.no_reach());
+        // One address change at a time: what would start another is held
+        // while one awaits its answer (design section 5.2).
+        self.window.set_peers_busy(model.peers().busy());
         let (peers, trust) = (model.peers(), model.trust_settings());
         // The row focus is in, read before the list retires its handle.
         let held_row = self.focused_peer_row();
+        // Focus on the snackbar's action, by both records that outlive it
+        // -- focus-id alone can be stale -- read before this render's
+        // snackbar resets the action's own
+        // (`a_stale_focus_id_alone_moves_no_focus_from_the_snackbars_action`).
+        let held_snack = self.window.get_focus_id() == "peers-snack-action"
+            && self.window.get_peers_snack_action_focused();
         let held_block = self.focused_block_control();
         // Its move applied, or replaced by another request.
         if self.focus_wanted.borrow().as_deref() != Some(self.peer_lists.focus_sent.as_str()) {
@@ -466,25 +644,7 @@ impl View {
         self.render_add_page(peers, trust);
         self.render_show(peers);
         let said = self.render_peers_snack(peers, on_page);
-        // The add's wait, said once as it begins, claiming no outcome
-        // (design 5.3; `an_add_on_its_way_reads_adding_and_is_said_once`).
-        let waiting = peers.add_waiting();
-        let begun = waiting && !self.peer_lists.add_waiting;
-        self.peer_lists.add_waiting = waiting;
-        let said = if begun && on_page {
-            let wait = text(UiText::AddWaiting).to_owned();
-            Some(said.map_or_else(
-                || wait.clone(),
-                |rest| {
-                    fill(
-                        text(UiText::AnnounceBoth),
-                        &[("first", &wait), ("rest", &rest)],
-                    )
-                },
-            ))
-        } else {
-            said
-        };
+        let said = self.add_waits_said(model.peers(), on_page, said);
         // A note under the field -- focus kept on the field, which no
         // longer carries it as its description -- is said once each time it
         // is set (design section 5.3); any other set again with the same
@@ -496,17 +656,23 @@ impl View {
         // A scan's own line is said once as it is set, focus staying on
         // the control it came from (§5.5).
         let scan_line = note.is_some_and(AddNote::is_scan_line);
-        let again = notes != self.peer_lists.note_seen
+        let again = notes > self.peer_lists.note_seen
             && !text.is_empty()
             && (in_field || scan_line || text == self.peer_lists.note_text);
-        self.peer_lists.note_seen = notes;
+        // Raised, never lowered, so a kept model's older note is not said
+        // again after a newer one's
+        // (`a_kept_peers_models_older_note_does_not_lower_what_the_view_has_said`).
+        self.peer_lists.note_seen = self.peer_lists.note_seen.max(notes);
         self.peer_lists.note_text.clone_from(&text);
         let mut said = said.or_else(|| (on_page && again).then_some(text));
         // The trust line's Try again failed: the line is said again, its
         // words perhaps unchanged, focus kept on Try again (design
         // section 8).
-        let line_again = peers.trust_line_said() != self.peer_lists.trust_line_seen;
-        self.peer_lists.trust_line_seen = peers.trust_line_said();
+        // Raised, never lowered
+        // (`a_kept_peers_models_older_trust_line_does_not_lower_what_the_view_has_said`).
+        let line_again = peers.trust_line_said() > self.peer_lists.trust_line_seen;
+        self.peer_lists.trust_line_seen =
+            self.peer_lists.trust_line_seen.max(peers.trust_line_said());
         let line = self.window.get_peers_trust_line().to_string();
         if on_page && line_again && !line.is_empty() {
             said = Some(said.map_or_else(
@@ -519,13 +685,34 @@ impl View {
                 },
             ));
         }
+        // An Undo a read listed after its snackbar had gone, nothing asked
+        // since: announced once, politely, with no line and no focus moved
+        // (design sections 8 and 9). Raised, never lowered
+        // (`a_kept_peers_models_older_undo_checked_listed_does_not_lower_what_the_view_has_said`).
+        let listed = peers.undo_checked_listed();
+        let heard = listed > self.peer_lists.undo_listed_seen;
+        self.peer_lists.undo_listed_seen = self.peer_lists.undo_listed_seen.max(listed);
+        if on_page && heard {
+            let line = placeholder_en::text(UiText::UndoCheckedListed).to_owned();
+            said = Some(said.map_or_else(
+                || line.clone(),
+                |rest| {
+                    fill(
+                        placeholder_en::text(UiText::AnnounceBoth),
+                        &[("first", &line), ("rest", &rest)],
+                    )
+                },
+            ));
+        }
         // Focus, once per request, on Peers alone -- and judged again
         // while its deferred move is still pending: a read since may have
         // taken the row it names (design section 8). A field's request is
         // not, since resolving it sets the field's selection.
         let (focus, focuses) = peers.focus();
-        let fresh = focuses != self.peer_lists.focus_seen;
-        let pending = !fresh
+        let fresh = focuses > self.peer_lists.focus_seen;
+        // The request last carried out, itself: an older model's lower
+        // mark is no request to judge again.
+        let pending = focuses == self.peer_lists.focus_seen
             && !self.peer_lists.focus_sent.is_empty()
             && self.peer_lists.gone_move.is_none()
             && self.peer_lists.block_move.is_none()
@@ -559,8 +746,14 @@ impl View {
                     self.peer_lists.focus_sent.clone_from(&target);
                     // Peers' focus mostly lands on a control the same
                     // render makes: a step-two block, the snackbar's
-                    // action, the list's controls as the add page closes.
-                    self.focus_key_after_draw(target);
+                    // action, the list's controls as the add page closes,
+                    // the field as it opens, a row an Undo brought back.
+                    // On the desktop's event loop both bumps can pass
+                    // before such a control exists, and focus is left on
+                    // none, so it is asked again until focus moves
+                    // (`View::focus_new_control`; desktop-e2e
+                    // `peers_undo.rs`, measured).
+                    self.focus_new_control(target, true);
                 }
             }
         }
@@ -587,39 +780,103 @@ impl View {
                 }
                 self.peer_lists.focus_sent.clone_from(&key);
                 self.peer_lists.block_move = Some(peer.clone());
-                self.focus_key_after_draw(key);
+                // The new line in the problem line's place is made by
+                // this render, as above.
+                self.focus_new_control(key, true);
             }
         }
-        // A row's own Remove or Undo a read decided: focus on that row,
-        // or a control of it, goes where the decision says, with neither
-        // row-gone text; focus anywhere else stays (design section 8, the
-        // read back after RemoveUnknown's snackbar leaves).
+        // A row's own Remove answered, or its Remove or Undo a read
+        // decided: focus on that row, or a control of it -- or on the
+        // snackbar's action, where that was the removal's place -- goes
+        // where the decision says; focus anywhere else stays, whoever put
+        // it there, and nothing is said (design sections 5.2 and 8, the
+        // answer to a Remove and the read back after RemoveUnknown's
+        // snackbar leaves). PeerRowGone is not said for it: a
+        // RemoveFailed or RemoveSuperseded whose row a read dropped
+        // before focus reached its menu, whatever read decided it, says
+        // PeerRowGoneAfterAct first, as a focus request does, and alone,
+        // its snackbar gone with the row (sections 5.7 and 8's first
+        // row-gone row;
+        // `a_failed_removals_row_a_read_drops_is_said_as_focus_moves`).
         let (back, backs) = peers.read_back();
-        let back = (backs != self.peer_lists.read_back_seen)
+        let back = (backs > self.peer_lists.read_back_seen)
             .then_some(back)
             .flatten();
-        self.peer_lists.read_back_seen = backs;
+        // Raised, never lowered
+        // (`a_kept_peers_models_older_read_back_does_not_lower_what_the_view_has_carried_out`).
+        self.peer_lists.read_back_seen = self.peer_lists.read_back_seen.max(backs);
+        let mut carried = false;
         let back_row = back.map(|back| {
-            if free && held_row.as_deref() == Some(back.row.as_str()) {
+            // Focus on a snackbar action this answer's snackbar no longer
+            // has cannot stay where it is: the control goes, and focus
+            // with it to the window. It follows the read back as from the
+            // removal's place
+            // (`focus_on_an_earlier_snackbars_action_follows_an_answer_with_none`).
+            let action_gone = held_snack && peers.snack().0.and_then(snack_action).is_none();
+            let on_place = held_row.as_deref() == Some(back.row.as_str())
+                || (back.snack && held_snack)
+                || action_gone;
+            if free && on_place {
+                carried = true;
+                if peers.read_back_row_gone() {
+                    let gone = placeholder_en::text(UiText::PeerRowGoneAfterAct).to_owned();
+                    said = Some(said.take().map_or_else(
+                        || gone.clone(),
+                        |rest| {
+                            fill(
+                                placeholder_en::text(UiText::AnnounceBoth),
+                                &[("first", &gone), ("rest", &rest)],
+                            )
+                        },
+                    ));
+                }
                 self.window.set_peer_menu(-1);
                 let key = self.focus_target(&back.focus, peers.field());
                 self.peer_lists.focus_sent.clone_from(&key);
                 self.peer_lists.gone_move = Some(back.row.clone());
-                self.focus_key_after_draw(key);
+                // A row or control this render may make
+                // ([`View::focus_new_control`]).
+                self.focus_new_control(key, true);
             }
             back.row
         });
+        if free && held_snack && !carried && self.follow_taken_snack(peers) {
+            let gone = placeholder_en::text(UiText::PeerRowGoneAfterAct).to_owned();
+            said = Some(said.take().map_or_else(
+                || gone.clone(),
+                |rest| {
+                    fill(
+                        placeholder_en::text(UiText::AnnounceBoth),
+                        &[("first", &gone), ("rest", &rest)],
+                    )
+                },
+            ));
+        } else {
+            self.follow_taken_snack_seen(peers);
+        }
         // Focus still in a row, or a control in it, that a later read
         // dropped -- its request carried out, reached by the person's own
         // Tab or pointer, or placed by the app -- goes as for any row
         // gone, PeerRowGone said first (design section 8's second row-gone
         // row). Not that row's own read back, above. Focus elsewhere stays.
+        // Not a row section 8's first row-gone row covers either: focus on
+        // another control of the row while its read back's move to the
+        // row's menu is still on its way says PeerRowGoneAfterAct
+        // (`focus_on_a_rows_control_while_its_menu_was_asked_is_gone_after_act`).
         if free
             && let Some(address) = held_row.clone()
             && back_row.as_deref() != Some(address.as_str())
             && let Some(target) = peers.focus_after_gone(&address)
         {
-            let gone = placeholder_en::text(UiText::PeerRowGone).to_owned();
+            let asked = self.peer_lists.gone_move.as_deref() == Some(address.as_str())
+                && peers.read_back_row_gone()
+                && peers.read_back().0.is_some_and(|b| b.row == address);
+            let gone = placeholder_en::text(if asked {
+                UiText::PeerRowGoneAfterAct
+            } else {
+                UiText::PeerRowGone
+            })
+            .to_owned();
             said = Some(said.map_or_else(
                 || gone.clone(),
                 |rest| {
@@ -634,7 +891,7 @@ impl View {
             let key = self.focus_target(&target, peers.field());
             self.peer_lists.focus_sent.clone_from(&key);
             self.peer_lists.gone_move = Some(address);
-            self.focus_key_after_draw(key);
+            self.focus_new_control(key, true);
         } else if free
             && held_row.is_none()
             && let Some(row) = self.peer_lists.gone_move.clone()
@@ -646,10 +903,44 @@ impl View {
             let key = self.focus_target(&target, peers.field());
             if key != self.peer_lists.focus_sent {
                 self.peer_lists.focus_sent.clone_from(&key);
-                self.focus_key_after_draw(key);
+                self.focus_new_control(key, true);
             }
         }
         said
+    }
+
+    /// Focus on the Try again of a snackbar a read took away with its
+    /// row goes as section 8's first row-gone row for that row: the row
+    /// drawn after its place, else the one before, else Add an address;
+    /// true when it was sent, and `PeerRowGoneAfterAct` is said first
+    /// (section 5.7). Focus elsewhere stays, nothing said
+    /// (`focus_on_a_failed_removals_try_again_follows_its_row_gone`,
+    /// `a_failed_removals_snackbar_gone_with_focus_elsewhere_says_nothing`).
+    fn follow_taken_snack(&mut self, peers: &Peers) -> bool {
+        let Some(row) = self.follow_taken_snack_seen(peers) else {
+            return false;
+        };
+        if peers.snack().0.is_some() {
+            return false;
+        }
+        let Some(target) = peers.focus_after_gone(&row) else {
+            return false;
+        };
+        let key = self.focus_target(&target, peers.field());
+        self.peer_lists.focus_sent.clone_from(&key);
+        self.peer_lists.gone_move = Some(row);
+        self.focus_new_control(key, true);
+        true
+    }
+
+    /// The row of a snackbar taken away since the view last looked, its
+    /// mark raised and never lowered, as the read back's
+    /// (`a_kept_peers_models_older_snack_taken_does_not_lower_what_the_view_has_carried_out`).
+    fn follow_taken_snack_seen(&mut self, peers: &Peers) -> Option<String> {
+        let (taken, takens) = peers.snack_taken();
+        let new = takens > self.peer_lists.snack_taken_seen;
+        self.peer_lists.snack_taken_seen = self.peer_lists.snack_taken_seen.max(takens);
+        taken.filter(|_| new).map(str::to_owned)
     }
 
     /// The address of the row focus is in -- on the row itself or a
@@ -667,7 +958,15 @@ impl View {
         .find_map(|prefix| id.strip_prefix(prefix))?
         .parse::<i32>()
         .ok()?;
-        self.peer_lists.row_handles.key_of(handle).cloned()
+        // A row the last render drew: a handle kept while the model read no
+        // list is not one on show, as one retired used to be. A guard
+        // beside `AddressHandles::key_of` that no test pins: a switch
+        // closes Peers, and a read under one front drops what it omits.
+        let address = self.peer_lists.row_handles.key_of(handle)?;
+        self.peer_lists
+            .row_keys
+            .contains(address)
+            .then(|| address.clone())
     }
 
     /// Draw `peer`'s block's state line without its live region, as it
@@ -742,7 +1041,11 @@ impl View {
             .into(),
         );
         let keys: Vec<String> = rows.iter().map(|r| r.address.clone()).collect();
-        self.peer_lists.row_handles.retain(&keys);
+        // A model that has read no list knows no rows to drop handles of
+        // (`AddressHandles`).
+        if peers.list().is_some() {
+            self.peer_lists.row_handles.drawn(&keys);
+        }
         // A row's menu is open only while its row is drawn: a read that
         // dropped the row, wherever focus is, takes its menu with it, or
         // Back would close a menu no one sees
@@ -752,7 +1055,7 @@ impl View {
                 .peer_lists
                 .row_handles
                 .key_of(window.get_peer_menu())
-                .is_none()
+                .is_none_or(|address| !keys.contains(address))
         {
             window.set_peer_menu(-1);
         }
@@ -802,11 +1105,16 @@ impl View {
                 }
             })
             .collect();
-        self.shared.borrow_mut().peer_rows = drawn
-            .iter()
-            .zip(&rows)
-            .map(|(d, r)| (d.handle, (r.address.clone(), r.peer.clone())))
-            .collect();
+        {
+            let mut shared = self.shared.borrow_mut();
+            shared.peer_rows = drawn
+                .iter()
+                .zip(&rows)
+                .map(|(d, r)| (d.handle, (r.address.clone(), r.peer.clone())))
+                .collect();
+            // The reading order a snackbar's span is judged in.
+            shared.order.peer_rows = drawn.iter().map(|d| d.handle).collect();
+        }
         update_by_key(
             &*self.peer_lists.rows,
             &mut self.peer_lists.row_keys,
@@ -909,7 +1217,9 @@ impl View {
         self.window.set_viewfinder_open(camera);
         // Focus to the viewfinder's Close as it opens: its one stop.
         if opening {
-            self.focus_key_after_draw("close-scanner".to_owned());
+            // The viewfinder is made by this render
+            // ([`View::focus_new_control`]).
+            self.focus_new_control("close-scanner".to_owned(), true);
         }
         if !camera {
             self.peer_lists.viewfinder_not_address = false;
@@ -987,6 +1297,7 @@ impl View {
         let host = self.host;
         window.set_peers_add_open(peers.add_open());
         window.set_add_waiting(peers.add_waiting());
+        window.set_add_waiting_other(peers.add_waiting_other());
         // The page that covers the list closes a row's menu too, whatever
         // opened the page, or Back would close a menu no one sees and
         // leave the page open (design section 5.3;
@@ -1124,11 +1435,15 @@ impl View {
             })
             .collect();
         self.peer_lists.quiet_state = quiet;
-        self.shared.borrow_mut().blocks = drawn
-            .iter()
-            .zip(&block_keys)
-            .map(|(d, p)| (d.handle, p.clone()))
-            .collect();
+        {
+            let mut shared = self.shared.borrow_mut();
+            shared.blocks = drawn
+                .iter()
+                .zip(&block_keys)
+                .map(|(d, p)| (d.handle, p.clone()))
+                .collect();
+            shared.order.peer_blocks = drawn.iter().map(|d| d.handle).collect();
+        }
         update_by_key(
             &*self.peer_lists.blocks,
             &mut self.peer_lists.block_keys,
@@ -1139,7 +1454,9 @@ impl View {
     }
 
     /// Peers' snackbar and its timeout, a later one replacing it: its text
-    /// once, for the announcement, when it is new and Peers is on show.
+    /// once, for the announcement, when it is new and Peers is on show. One
+    /// with an action runs the clock of `snack_wait`; one without keeps its
+    /// fixed time (add-a-peer section 5.7).
     fn render_peers_snack(&mut self, peers: &Peers, on_page: bool) -> Option<String> {
         let window = &self.window;
         let (snack, snacks) = peers.snack();
@@ -1151,25 +1468,58 @@ impl View {
             .any(|i| matches!(i, Input::PeersSnackClosed(id) if *id == snacks));
         let shown = on_page && snack.is_some() && !closing;
         window.set_peers_snack_shown(shown);
-        // The pointer's report goes with the snackbar it was on; a new
-        // one sets it again as the pointer moves.
+        // The pointer's report goes with the snackbar it was on, and only
+        // then: a replacement may reuse the same Slint instance, whose
+        // hover does not change, so a newly created instance syncs the
+        // report in its `init` (app.slint).
         if !shown {
             window.set_peers_snack_pointer_on(false);
         }
         window.set_peers_snack_id(i32::try_from(snacks).unwrap_or(i32::MAX));
+        // The clock follows its snackbar: another or none dropped. Its
+        // action is held while any change awaits its answer, and no time
+        // runs meanwhile (add-a-peer section 5.2, `SnackWait::hold`).
+        let held = peers.busy();
+        let now = (self.monotonic)();
+        crate::snack_wait::follow(
+            &self.shared,
+            &self.peer_lists.wait_timer,
+            crate::snack_wait::Kind::Peers,
+            snack.map(|_| snacks),
+            |wait| wait.hold(held, now),
+        );
         let said_snack = snack.map(snack_text);
+        // Focus on the action, read before a new snackbar resets it.
+        let on_action = window.get_focus_id() == "peers-snack-action"
+            && window.get_peers_snack_action_focused();
+        let mut said_hold = None;
         if let Some(s) = snack {
             window.set_peers_snack_text(snack_text(s).into());
-            let action = match s {
-                PeersSnack::Removed { undo: true, .. } => Some(UiText::Undo),
-                PeersSnack::RemoveFailed { .. }
-                | PeersSnack::RemoveUnknown { .. }
-                | PeersSnack::UndoFailed { .. }
-                | PeersSnack::UndoUnknown { .. } => Some(UiText::TryAgain),
-                _ => None,
-            };
+            let action = snack_action(s);
             window.set_peers_snack_action_shown(action.is_some());
             window.set_peers_snack_action(action.map(text).unwrap_or_default().into());
+            // Which change holds it, in its accessible name, set at every
+            // render so a replacement on the same instance keeps no stale
+            // one; said once, politely, when the hold begins with focus on
+            // the action, its own press included, and nothing at its end
+            // (add-a-peer section 5.2;
+            // `a_held_snackbar_actions_name_says_which_change_holds_it`).
+            let name = match (action, peers.snack_hold()) {
+                (Some(label), Some(by)) => fill(
+                    text(match by {
+                        SnackHold::UnderWay => UiText::SnackActionUnderWay,
+                        SnackHold::WaitingOther => UiText::SnackActionWaitingOther,
+                    }),
+                    &[("action", text(label))],
+                ),
+                _ => String::new(),
+            };
+            let held = !name.is_empty();
+            if held && !self.peer_lists.snack_held && on_action {
+                said_hold = Some(name.clone());
+            }
+            self.peer_lists.snack_held = held;
+            window.set_peers_snack_action_name(name.into());
             if self.peer_lists.snack_timed != snacks {
                 self.peer_lists.snack_timed = snacks;
                 // A new snackbar's action holds no focus until it says so:
@@ -1178,7 +1528,33 @@ impl View {
                 window.set_peers_snack_action_focused(false);
                 let shared = Rc::clone(&self.shared);
                 let ms = self.shared.borrow().touch.snackbar_ms;
-                if superseded_snack(s) {
+                if action.is_some() {
+                    // Its time waits while focus is between the control it
+                    // was left on and its action (message-swipe section 6,
+                    // `snack_wait`), and while its action is held, which
+                    // it may be from its appearing (add-a-peer section
+                    // 5.2); the pointer's report stands as it is, for the
+                    // instance it is on may be the one it was on.
+                    let mut wait = crate::snack_wait::SnackWait::new(
+                        snacks,
+                        ms,
+                        now,
+                        crate::snack_wait::Anchor::Untaken,
+                    );
+                    wait.hold(held, now);
+                    crate::snack_wait::start(
+                        &self.shared,
+                        window,
+                        &self.peer_lists.wait_timer,
+                        &self.monotonic,
+                        crate::snack_wait::Kind::Peers,
+                        crate::snack_wait::Running {
+                            wait,
+                            surface: crate::snack_wait::Surface::Peers,
+                        },
+                        crate::snack_wait::enqueue_closer(&self.shared, Input::PeersSnackClosed),
+                    );
+                } else if superseded_snack(s) {
                     let up = Duration::from_millis(ms.max(NO_ACTION_MIN_MS));
                     close_when_free(slint::ComponentHandle::as_weak(window), shared, snacks, up);
                 } else {
@@ -1189,12 +1565,17 @@ impl View {
             }
         }
 
-        let new_snack = snacks != self.peer_lists.snack_seen;
-        self.peer_lists.snack_seen = snacks;
+        let new_snack = snacks > self.peer_lists.snack_seen;
+        // Raised, never lowered
+        // (`a_kept_peers_models_older_snackbar_does_not_lower_what_the_view_has_said`).
+        self.peer_lists.snack_seen = self.peer_lists.snack_seen.max(snacks);
+        if snack.is_none() {
+            self.peer_lists.snack_held = false;
+        }
         if on_page && new_snack {
             return said_snack;
         }
-        None
+        if on_page { said_hold } else { None }
     }
 }
 
@@ -1411,6 +1792,88 @@ fn snack_text(snack: &PeersSnack) -> String {
 mod tests {
     use super::*;
 
+    /// The window holds the old front's rows from a switch until the
+    /// render that draws the new front's: no handle names a row then, and
+    /// each does again once the render has named the front. Mutation:
+    /// `key_of` not asking `acting` -- the handle names its row between.
+    #[test]
+    fn no_handle_names_a_row_between_a_switch_and_its_render() {
+        let mut handles = AddressHandles::new();
+        let address = "/ip4/192.168.1.20/tcp/4001".to_owned();
+        let handle = handles.of(&address);
+        assert_eq!(handles.key_of(handle), Some(&address));
+        handles.front_left();
+        assert_eq!(handles.key_of(handle), None);
+        handles.front_is();
+        assert_eq!(handles.key_of(handle), Some(&address));
+    }
+
+    /// Draws `keys` under the current front as `render_peer_list` does --
+    /// the drawn rows named first, then each row takes its handle -- and
+    /// answers how many handles are live.
+    fn draw(handles: &mut AddressHandles, keys: &[String]) -> usize {
+        handles.drawn(keys);
+        for k in keys {
+            handles.of(k);
+        }
+        handles.handles.by_key.len()
+    }
+
+    fn rows(tag: &str) -> Vec<String> {
+        (0..64).map(|i| format!("{tag}-{i}")).collect()
+    }
+
+    /// Across many switches, the live handles stay within two lists' rows,
+    /// both when each front draws its list once and when a front's rows
+    /// change under it. Mutations: the first render after a switch keeping
+    /// every handle -- the count grows with each front drawn once; a later
+    /// render never dropping -- it grows with each change.
+    #[test]
+    fn handles_are_bounded_by_two_lists_across_switches() {
+        let mut handles = AddressHandles::new();
+        let mut peak = 0;
+        for front in 0..10 {
+            handles.front_left();
+            handles.front_is();
+            let live = draw(&mut handles, &rows(&format!("once-{front}")));
+            assert!(live <= 128, "front {front} drawn once: {live}");
+            peak = peak.max(live);
+        }
+        for front in 0..10 {
+            handles.front_left();
+            handles.front_is();
+            peak = peak.max(draw(&mut handles, &rows(&format!("{front}-a"))));
+            let live = draw(&mut handles, &rows(&format!("{front}-b")));
+            assert!(live <= 64, "front {front} after a change: {live}");
+        }
+        assert_eq!(peak, 128, "two lists' rows at most, and the bound is met");
+    }
+
+    /// A row the last front drew keeps its handle through one front that
+    /// does not draw it, and loses it when the next front does not either:
+    /// it comes back with a new handle. Mutation: the first render after a
+    /// switch keeping every handle -- the handle stays the same.
+    #[test]
+    fn a_row_two_fronts_do_not_draw_loses_its_handle() {
+        let o = "o".to_owned();
+        let p = "p".to_owned();
+        let mut handles = AddressHandles::new();
+        draw(&mut handles, &[o.clone(), p.clone()]);
+        let first = handles.of(&p);
+        handles.front_left();
+        handles.front_is();
+        draw(&mut handles, std::slice::from_ref(&o));
+        assert_eq!(handles.handles.handle_of(&p), Some(first), "one front");
+        handles.front_left();
+        handles.front_is();
+        draw(&mut handles, std::slice::from_ref(&o));
+        assert_eq!(handles.handles.handle_of(&p), None, "two fronts");
+        handles.front_left();
+        handles.front_is();
+        draw(&mut handles, &[o, p.clone()]);
+        assert_ne!(handles.of(&p), first);
+    }
+
     #[test]
     fn a_host_and_port_are_read_from_each_address_shape() {
         let p = "12D3KooWExample";
@@ -1524,5 +1987,17 @@ mod show_guard_tests {
             !g.drawable(),
             "a confirmation beyond the asks counts for none"
         );
+    }
+}
+
+/// The action a Peers snackbar offers, if any: what its button reads.
+fn snack_action(snack: &PeersSnack) -> Option<UiText> {
+    match snack {
+        PeersSnack::Removed { undo: true, .. } => Some(UiText::Undo),
+        PeersSnack::RemoveFailed { .. }
+        | PeersSnack::RemoveUnknown { .. }
+        | PeersSnack::UndoFailed { .. }
+        | PeersSnack::UndoUnknown { .. } => Some(UiText::TryAgain),
+        _ => None,
     }
 }

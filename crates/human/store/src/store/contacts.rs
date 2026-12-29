@@ -392,6 +392,9 @@ pub struct Accepted {
     pub created: bool,
     /// Whether the contact's name was the person's and stayed.
     pub name_kept: bool,
+    /// The contact's display name as it stands after the write: its
+    /// previous one when `name_kept`, else the card's.
+    pub name: String,
     /// What became of the contact's photo.
     pub photo: PhotoAccepted,
     /// How the key stood before.
@@ -621,6 +624,14 @@ pub struct OwnCard {
     pub surname: Option<String>,
     /// The photo, re-encoded and stripped, if any.
     pub photo: Option<Vec<u8>>,
+    /// Whether the person has saved this card (schema v19,
+    /// `own_cards.person_saved`): `false` while it holds the route label
+    /// [`HumanStore::ensure_own_card`] made it with and was never saved
+    /// since -- contact-cards design 5.3's "No name yet" -- `true` from the
+    /// first write of a name the person typed, whatever the name, the
+    /// label included. Local: never a member of the card as sent
+    /// (app-core's `the_card_as_sent_is_the_same_whatever_the_saved_mark`).
+    pub person_saved: bool,
 }
 
 /// The `conversation_index` id of a direct conversation: one per route.
@@ -1169,7 +1180,10 @@ impl HumanStore {
         self.lock().own_card_created_at(endpoint)
     }
 
-    /// Write an identity's own card, as the person edited it.
+    /// Write an identity's own card. Its `person_saved` is the row's
+    /// mark on an insert; on an existing row a `true` sets the mark and a
+    /// `false` leaves it as it was, so a mark once set is never cleared
+    /// while the row lives (`a_saved_mark_is_never_cleared_by_a_later_write`).
     ///
     /// # Errors
     /// A storage error.
@@ -1179,7 +1193,9 @@ impl HumanStore {
 
     /// The identity's own card, made with its route label as its name if
     /// it has none (STATE.md: a store recreated after a discard makes one
-    /// per identity this way).
+    /// per identity this way), unsaved; a card it has is returned as it
+    /// is, its mark with it
+    /// (`ensure_makes_an_unsaved_card_and_leaves_a_saved_one_alone`).
     ///
     /// # Errors
     /// A storage error.
@@ -1477,6 +1493,7 @@ impl Core {
                     },
                 )?;
                 let had_photo = before.photo.is_some();
+                let previous_name = before.display_name.clone();
                 let undo = AcceptUndo(UndoOf::Updated {
                     contact_id: contact_id.clone(),
                     peer: card.peer.as_str().to_owned(),
@@ -1544,6 +1561,11 @@ impl Core {
                     contact_id,
                     created: false,
                     name_kept,
+                    name: if name_kept {
+                        previous_name
+                    } else {
+                        display.clone()
+                    },
                     photo: if photo_kept {
                         PhotoAccepted::Kept
                     } else if card.photo.is_none() && had_photo {
@@ -1593,6 +1615,7 @@ impl Core {
                 // until a discard (STATE.md, #492's review F6).
                 super::window::index_direct(&tx, local, card.peer, card.endpoint)?;
                 Accepted {
+                    name: display.clone(),
                     undo: AcceptUndo(UndoOf::Created {
                         contact_id: contact_id.clone(),
                         peer: card.peer.as_str().to_owned(),
@@ -2329,22 +2352,24 @@ impl Core {
         Ok(self
             .conn
             .query_row(
-                "SELECT name, surname, photo FROM own_cards WHERE endpoint_id = ?1",
+                "SELECT name, surname, photo, person_saved FROM own_cards WHERE endpoint_id = ?1",
                 params![endpoint.as_str()],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, Option<String>>(1)?,
                         r.get::<_, Option<Vec<u8>>>(2)?,
+                        r.get::<_, bool>(3)?,
                     ))
                 },
             )
             .optional()?
-            .map(|(name, surname, photo)| OwnCard {
+            .map(|(name, surname, photo, person_saved)| OwnCard {
                 endpoint: endpoint.clone(),
                 name,
                 surname,
                 photo,
+                person_saved,
             }))
     }
 
@@ -2367,17 +2392,20 @@ impl Core {
         let at = sql_timestamp("at", at_ms)?;
         self.conn
             .execute(
-                "INSERT INTO own_cards (endpoint_id, name, surname, photo, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+                "INSERT INTO own_cards
+                    (endpoint_id, name, surname, photo, created_at, updated_at, person_saved)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
                  ON CONFLICT(endpoint_id) DO UPDATE SET
                     name = excluded.name, surname = excluded.surname, photo = excluded.photo,
-                    updated_at = excluded.updated_at",
+                    updated_at = excluded.updated_at,
+                    person_saved = MAX(person_saved, excluded.person_saved)",
                 params![
                     card.endpoint.as_str(),
                     card.name,
                     card.surname,
                     card.photo,
-                    at
+                    at,
+                    card.person_saved
                 ],
             )
             .map_err(StoreError::from)
@@ -2398,6 +2426,7 @@ impl Core {
             name: endpoint.as_str().to_owned(),
             surname: None,
             photo: None,
+            person_saved: false,
         };
         self.set_own_card(&card, at_ms)?;
         Ok(card)

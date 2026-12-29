@@ -141,7 +141,7 @@ Sizes are in sp, so they follow the system's font size:
 | title small | 14 / 20 | medium | a channel message's author (§6) |
 | body large | 16 / 24 | regular | a conversation's name in the list; message text |
 | body medium | 14 / 20 | regular | the list's subtitle (last message); Chats' connectivity subtitle (Android review F7) |
-| label large | 14 / 20 | medium | menu items, buttons, the snackbar's Undo |
+| label large | 14 / 20 | medium | menu items, buttons, the snackbar's Undo; an avatar's letters, up to their limit (§5.1) |
 | body small | 12 / 16 | regular | times, statuses |
 | markdown heading, level 1 / 2 / 3 and below | 20 / 28, 18 / 24, 16 / 24 | bold | headings inside a message |
 | table header | as body large | bold | a table's header row inside a message |
@@ -150,7 +150,8 @@ Sizes are in sp, so they follow the system's font size:
 Today `app.slint` sets 12px, 14px (message text) and 16px, and
 markdown headings from 14px up to 22px; whether they follow the system
 font size was not checked. Every size here follows it, up to
-200 % (§8).
+200 % (§8), except an avatar's letters, which stop at their circle's
+limit (§5.1).
 
 ## 5. The Chats screen
 
@@ -165,11 +166,96 @@ From the top:
   revision. The menu opens with focus on its first item; Escape, Back
   or a tap outside closes it with focus back on ⋮. "Trust" opens Trust
   with focus on its title, and Back from Trust returns focus to ⋮.
+- **Back to Chats** (a narrow window, which shows Chats and a
+  conversation one at a time). When the person leaves a conversation
+  for Chats (with the conversation's back arrow, Android's Back or, on
+  the desktop, Escape), or when opening a notification of the identity
+  in front shows that identity's Chats over the open conversation
+  (Android; `design/2026-11-04-identities.md` §9), focus goes to that
+  conversation's row on the Chats list, scrolled into view. Focus goes
+  to the row where the list shows it when the person comes back: while
+  the conversation was open, a message that arrived in another
+  conversation may have moved the row. The person goes on from where
+  they were in the list, and a person who uses a keyboard or switch
+  access does not start again from the top of the list (WCAG 2.4.3,
+  focus order). This placement holds whichever control in the
+  conversation had focus. It also holds when no control had focus, and
+  when a touch in the app hid the ring (for example, a touch on the
+  back arrow): the row takes focus all the same. Wherever focus goes,
+  its ring follows §7, which ties the ring to keyboard use: the ring is drawn on the row when a
+  ring was drawn as the person left, however they left (the back
+  arrow by Enter, Android's Back key or the navigation bar's Back
+  button, or a notification opened), and it is not drawn when no ring
+  was drawn, as after a touch in the app, because a touch hides the
+  ring (Android review F5). There are two exceptions to "however they
+  left". The first is a press on the
+  back arrow that the app itself receives, by a finger or by a mouse or trackpad, on the phone or on
+  the desktop: it counts as a touch in the app, so the ring is not drawn
+  after it, even when another control, such as the snackbar's Undo,
+  showed its ring until the press. The press is the person's most
+  recent input, and Android's touch mode hides focus after a touch in
+  the same way. The second is Android's Back gesture: it starts as a
+  touch in the app, which the system stops sending to the app once it
+  sees a gesture, so the gesture hides the ring as any touch does (§7),
+  and the ring is not drawn after it. Android's own apps are expected to
+  hide focus after the Back gesture, as this app does, since Android
+  enters touch mode as a touch goes down, before the system stops
+  sending it (rust-ui-dev-01's reading of Android's source, message
+  01a27976). That expectation is a hypothesis, which acceptance 13
+  checks on the phone. Every other way of leaving keeps the rule above:
+  Enter
+  on the back arrow; a screen reader's activate on it (TalkBack's
+  double tap, Orca's activate), which counts as Enter, because the
+  person moved focus to the arrow first, as
+  `design/2026-10-19-android-identity.md` §8 says of a key; Android's
+  Back key and the navigation bar's Back button, which reach the app
+  as Back, not as a touch on its window; and a
+  notification opened. After any of these,
+  the ring is drawn when a ring was drawn as the person left, and it
+  is not drawn when none was. If the conversation
+  has no row on Chats when the person comes back, focus goes to the
+  "Conversations" title (§9). Whether a direct conversation has a row
+  is decided by `design/2026-10-27-start-window.md` §3's rule for what
+  Chats lists, with that rule's exception in start-window §6.1.
+  Whether a channel has a row is decided by
+  `design/2026-12-03-channel-join-leave.md`: §5.3 always lists a joined
+  channel; for a channel not joined, §6.4 lists it only while it holds
+  an unread or kept post; and for a channel that was left, §7.3 lists
+  it only while it holds an unread or kept post. The conversation has no
+  row, for example, when a channel that is left (in this process or an
+  earlier one) or not joined holds nothing unread or kept any more,
+  whether the person left it while it was open, or it was listed only
+  because it held an unread or kept post and then the person read its
+  last unread post or unkept its last kept post (channel join/leave
+  §6.4, §7.3); when every message row of a direct conversation was
+  dismissed (swipe spec §8) while the conversation was open, and the
+  conversation holds no other row that keeps it listed under
+  start-window §3 and §6.1, such as a card the person sent into it or
+  a card set aside as damaged; or when a direct conversation that the
+  person opened with "Open conversation" on a contact's route row
+  (`design/2026-10-21-contact-cards.md` §6.3) held no item when the
+  person opened it and still holds none when they come back. A joined
+  channel always keeps its row, even when every message row in it was
+  dismissed. §11 item 24 gives each case named here, with its check.
+  Other ways of leaving keep their own targets: "Hide conversation" in
+  the conversation's header (swipe spec §10), and an identity's Switch
+  back (`design/2026-11-04-identities.md`). With the list and the
+  conversation side by side, Back leaves the app and no conversation
+  is closed (§8). Opening a notification of the identity in front
+  closes nothing in that layout either. That identity's Chats is
+  already on screen (identities §9), and the conversation stays shown
+  beside it (start-window §6.1, channel join/leave F17). Focus stays
+  on the control that had it, because the conversation and that
+  control are still on screen. The Back to Chats rule therefore never
+  applies with the list and the conversation side by side.
 - **The list.** Each conversation is a Material list item, at least
   72 dp tall, with 16 dp side padding:
   - an **avatar**, 40 dp, at the start (§5.1);
-  - the **name** in body large (today's "...x6gY6Eri / human"), bold
-    when the conversation has unread messages;
+  - the **name** in body large (today's "...x6gY6Eri / human"), on one
+    line, bounded by the time column and cut with an ellipsis at the
+    end of its direction (§7), and bold when the conversation has
+    unread messages; its side follows what it
+    shows (§7's RTL item, a Chats row's title);
   - the **last message** under it in body medium, one line, cut with an
     ellipsis (§5.2);
   - at the end, the **time** of the last message in body small and,
@@ -178,6 +264,32 @@ From the top:
     badge. When the last message is the person's own and still
     pending and nothing is unread, a clock icon takes the badge's
     place; with unread messages the badge shows, never the clock.
+  - **The time column** (the time, with the badge or the clock under it)
+    takes the width of its own text, up to a third of the row's text
+    area. The text area is the row's width minus its two 16 dp side
+    paddings, the 40 dp avatar and the 16 dp gap after the avatar. When
+    the time is wider than a third of the text area, it wraps at its
+    spaces ("Fri 17 Oct 2025" over two or three lines), and the name and
+    the last message have the rest of the text area. A time of day
+    ("11:59 PM") and "Yesterday" never break, and a date breaks only at
+    its spaces. Where a part of the time that never breaks (a time of
+    day, "Yesterday", or one word of a date) is wider than the third,
+    the column takes the width of that part: the time is never cut, and
+    the name is cut instead. At 200 % on a 320 dp screen, for example,
+    a time of day or "Yesterday" can be wider than the third. In a
+    right-to-left locale, the column is at the left edge, with the same
+    cap. In a row with no time (a joined channel with no post yet,
+    §5.2), the column holds only the badge, when there is one. Why: a
+    row whose name shows only as "…" cannot be told from its neighbours
+    (WCAG 1.4.4, resize text). At 200 % on 320 dp, the row form of a
+    date with a year (`DateRowOtherYear`) left the name as only "…". A
+    cap of a third leaves the name at least two thirds of the text
+    area wherever no part of the time that never breaks is wider than
+    the third, and a date with a year still fits in the third, over two
+    or three lines, as above. (Ruled
+    2026-12-18 on rust-ui-dev-01's question, REPLY 01a28688. The case of
+    a part of the time that never breaks and is wider than the third was
+    settled in this revision.)
 - **The selected conversation** (a wide screen shows the list and the
   conversation side by side) takes `primary-container` as its fill and
   a 4 dp bar in `primary` along its start edge, so it is not shown by
@@ -191,6 +303,36 @@ From the top:
 - A circle with two characters of the peer id, the last two before any
   "/" endpoint (the same characters the list already shows last in
   "...x6gY6Eri"), in label large.
+- **At large text the circle keeps its size, and the letters stop
+  growing.** The circle is the size its place gives it (40 dp in the
+  list, 36 dp in a conversation's bar, 96 dp on a contact's page),
+  whatever the system font size. The letters follow label large up to
+  40 % of the circle's diameter and never pass it: 14.4 dp on the
+  36 dp circle, 16 dp on the 40 dp one, 38.4 dp on the 96 dp one. One
+  limit per circle size, so every avatar of a size draws its letters at
+  the same size. At 100 % label large (14 sp) is under every limit, so
+  nothing changes there. The bar's letters stop growing just past
+  100 %, and the list's at about 115 %. The letters' ink stays inside the
+  circle at every font size, in both directions, for any two
+  characters an avatar can show. That includes the widest: two
+  full-width characters, the initials of a name in a script such as
+  Chinese or Japanese (contact cards §6.1). At 40 % they stand 80 % of
+  the diameter wide and 40 % tall, so the ink's corners are 0.45 of the
+  diameter from the centre, inside the circle's 0.5. That is arithmetic
+  on a glyph a full em wide, and the test in §11 item 26 checks it.
+  Why: the avatar is decoration and the name beside it is the identity
+  (below), and the name follows the font size. A circle that grew with
+  its letters (about 56 dp at 300 %) would take its width from the
+  name, at the font sizes where §8 already cuts that name with an
+  ellipsis. This sets the avatar's letters apart from WCAG 1.4.4 (resize
+  text), and only them: that criterion asks all text to follow the
+  setting, and these characters are a repeat of the name's or the peer
+  id's, which stay readable at full size in the name and in Details.
+  Until 2026-12-22 this item gave the letters label large with no
+  limit. On the software renderer, rust-ui-dev-02 measured that at
+  200 % their ink passed the bar's 36 dp circle by 1 px right to left.
+  At 300 % the ink was 53 px wide on that circle, and the title's "..."
+  ran into it.
 - Its colour is one of three pairs, picked from the peer id. The same
   id always gets the same pair, on every launch and both platforms:
   - teal: fill `#004d46`, text `#b8fff4` (dark); `#9ff2e5`, `#00201d` (light);
@@ -224,10 +366,15 @@ From the top:
   unseen (found on the Pixel 9a, 2026-10-16, running swipe spec §11
   item 17). A preview must not add a second way to do that.
 - A conversation is listed only while the app holds one of its
-  messages, so every row has a last message to show. After a restart,
-  a conversation whose messages were all read and not kept is not
-  listed at all. (If contacts later list a conversation with no
-  message, its subtitle will need words then.)
+  messages, with one exception: a channel that the identity in front
+  has joined is listed before its first post arrives (channel join and
+  leave note §5.3). Such a channel's row shows no time, so its
+  description uses a separate template (§9). That row's second line is
+  what the row shows in the preview's place: `ChannelNoPostsYet`, or
+  `ChannelNotJoinedNow` if the channel's stored join was refused when
+  the identity's session opened (join and leave note §8). After a
+  restart, any other conversation whose messages were all read and
+  not kept is not listed at all.
 - Every time on these screens is the local time the message reached
   this app (`local_at`), never the time a sender asserts
   (`sent_at_ms`), which a peer chooses. Day separators and the
@@ -258,7 +405,11 @@ From the top:
 - **Top app bar**, 64 dp:
   - a back arrow (48 dp target, labelled "Back to conversations"), which
     replaces today's outlined "Back to conversations" box;
-  - the avatar, 36 dp;
+  - the avatar, 36 dp, with its letters held as §5.1 says at large
+    text;
+  - an 8 dp gap between the avatar's circle and the name, at every font
+    size, on the name's start side (its left, or its right in a
+    right-to-left locale);
   - the name in title medium, alone and centred in the bar's height.
     No subtitle: the connectivity line is the device's and moves to
     Chats, and the path line is left out for now (Android review F7).
@@ -308,8 +459,10 @@ From the top:
     keeps its author as the bubble's first line, in title small
     (14 / 20, medium) in `primary`, with the author's full PeerId as its
     accessible description as today (U5a). Consecutive bubbles from the
-    same author within a minute show it once.
-    TalkBack reads the author first in both (§7).
+    same author within a minute show it once. The author line stands at
+    the left of the bubble's text area in both directions (§7's RTL
+    item).
+    TalkBack reads the author first in both kinds of conversation (§7).
 - **What else a bubble holds**, each kept from today:
   - the **reply line** ("In reply to an earlier message", or its
     "not shown here" form, `human-client-ui.md` §15) at the top inside
@@ -395,14 +548,84 @@ From the top:
   button in `inverse-primary`, with a 48 × 48 dp target. Its behaviour
   follows swipe spec §6.
 - **Focus.** Every focusable control draws a 3 dp ring 2 dp outside its
-  edge when it holds keyboard focus. The ring sits on the control's
-  container, so its colour depends on that container: `primary` on the
+  edge when it holds focus while the person uses the keyboard: a Tab
+  or an arrow key shows the ring, and a touch or a pointer press hides
+  it. The ring stays hidden until the next Tab or arrow key. A pointer
+  that only moves over a control, without a press, hides no ring. On
+  the desktop the ring hides as the press goes down. On Android, it
+  hides as the finger goes down on most presses, and as the finger lifts
+  on a press that the app is told about only when the press ends. In
+  rust-ui-dev's j405 build, not yet on main (message 01a27971), the
+  presses that the app is told about only when they end are a press on a
+  text field, on the identity switcher's title, on the long-message
+  reader's scroll area, and on a disabled identity key or a disabled
+  primary button, and a press on no control, such as one on empty
+  surface (any other heading, note or line that is a focus stop counts
+  as a control here, and its press hides the ring as the finger goes
+  down); the build's delivery message lists each of them, and acceptance
+  13 checks each of them on the phone with a finger held on it. On those
+  presses the ring stays drawn while the finger is held, and during a
+  drag that scrolls the reader, and is hidden once the finger lifts, so
+  what the person sees after the press is the same as after a press
+  whose ring hides as the finger goes down. A mouse or trackpad click on
+  Android arrives as a touch and follows the same timing as a finger
+  (read from the toolkit's source, not yet run). A touch that the system
+  stops sending to the app before it ends, as it does with Android's
+  Back gesture, ends for the app when the system stops sending it: the
+  touch hides the ring like any other touch (§5), at the latest at that
+  moment, wherever it started and whether or not the gesture then goes
+  back. So in a check that any design note runs with a keyboard and
+  whose result is read from the ring, "Android's Back" means the Back
+  key or the navigation bar's Back button, never the gesture. The timing
+  at the lift is a limit of Slint 1.18.1, carried by name: its Android
+  backend gives the app no sign of a press before the toolkit routes it,
+  and the only sign it gives that a touch began is a sign it also gives
+  for a hover. The limit no longer applies once the toolkit gives the
+  app either of two signs: a sign of a press before the toolkit routes
+  the press, or a sign, at the moment a touch begins, that a hover does
+  not also give. Either sign lets the ring hide as the finger goes
+  down. Whether the toolkit will give either sign is tracked by
+  rust-ui-dev's job j401. These
+  rules for the ring hold on every screen, including the screens of
+  `design/2026-10-19-android-identity.md` (§8 there). Hiding the ring
+  does not move focus. A press, by touch or by pointer, moves focus
+  onto the pressed control if that control takes focus on a press;
+  otherwise the press itself does not move focus. A control takes
+  focus on a press if it holds text that the person can edit or
+  select, and only while it is enabled. Such a control is a text
+  field, whether editable or read-only (the composer, a name field, a
+  field that shows a PeerId). On Android, such a control takes focus
+  when the finger lifts, as Android's own text fields do. No other control
+  takes focus on a press: not a button, a menu item, a list row or a
+  bubble, whether enabled or disabled, and not a heading, a note or a
+  line of text that is a focus stop only so that the keyboard and the
+  screen reader reach it. This rule is the same as Android's touch
+  mode, in which a touch gives focus only to a view that is focusable
+  in touch mode, as Android's text fields are. It matches what a
+  person expects: a person who taps a field expects to type into it,
+  and a person who taps a title expects nothing to change. Where a
+  press opens, closes or changes something,
+  the rule for what the press opens, closes or changes says where
+  focus goes, as it does after any other input. A touch swipe does not
+  move focus by itself (`design/2026-10-16-message-swipe.md` §7). The
+  ring sits on the
+  control's container, so its colour depends on that container: `primary` on the
   surfaces and bubbles, `focus-ring-on-inverse` on the snackbar,
   `focus-ring-on-notice` on a notice banner (§3, each 3:1 or more). Today the Chats list
   draws none and a conversation's buttons only thicken a grey border
   from 1 to 2 px, which is hard to see. The ring follows the control's
   shape: round for the back arrow and Send, rounded for bubbles, menu items
-  and list items.
+  and list items. Where any design note says that the app scrolls a
+  control into view, or keeps it in view, "in view" includes the
+  control's ring while the ring is drawn: the scroll leaves room for
+  the ring (its 2 dp gap and its 3 dp stroke, 5 dp in all) between the
+  control and the edge of the scrolling area that the control is
+  scrolled to, so that when the scroll ends, that edge does not cut
+  the ring. While no ring is drawn, "in view" means the control
+  itself, with no room left for a ring.
+  Why: a ring cut at the area's edge no longer shows which control
+  holds focus (WCAG 2.2, 2.4.11 Focus Not Obscured), and a person who
+  uses the keyboard has no other way to see which control holds focus.
 - **TalkBack.** A bubble is read as one item: author ("You" for one's
   own), the text, the status, the time. Its label is `UiText::Item`
   (§9), on every platform, so the desktop's screen readers read the
@@ -414,7 +637,7 @@ From the top:
   is read as one item too: its name (the row's label), then its
   description: the kind (direct or channel, in words), the unread count
   when there is one, the last message as the list shows it, then its
-  time. The
+  time when the row shows one. The
   preview is what a sighted person reads first after the name, so a
   TalkBack user hears it in the same place (§9's templates). This needs a new
   description template in place of today's `ConversationDescription`
@@ -422,22 +645,272 @@ From the top:
   reachable on Android today (Slint 1.18.1's Android backend has no
   accessibility bridge, rust-ui-dev's finding of 2026-10-16), so this
   reading order is the target once it is.
-- **Motion.** Nothing new animates beyond Material's own press ripple.
-  Under "Remove animations" there is no ripple: the press shows as a
-  flat state layer (`on-surface` at 10 %).
+- **Motion.** This note owns two motions: Material's press ripple, and
+  the scroll that brings a newly focused control into view. Every
+  other motion belongs to the note that specifies it, with its own
+  reduced-motion rule there (the swipe's in
+  `design/2026-10-16-message-swipe.md` §7, the wait mark's in
+  `design/2026-10-22-add-a-peer.md` §5.1 and §5.3, the reader's arrival
+  in `design/2026-11-04-long-message.md` §9). "Remove animations" is the
+  setting that the swipe note's Reduced motion bullet names (the
+  system's animator duration scale at 0). Under it:
+  - there is no ripple: the press shows as a flat state layer
+    (`on-surface` at 10 %);
+  - the focus scroll is instant. Whenever focus moves to a control that
+    is out of view, by Tab, by a press or by the app, and whenever the
+    soft keyboard opens over the focused control, the list or page
+    jumps to show the control ("in view" as the Focus bullet above
+    defines it, with its ring), and no position in between is drawn.
+
+  With the setting off, the focus scroll may glide. A check that reads
+  which control holds focus, or that takes a screenshot of a ring,
+  after focus moves, takes its reading after the scroll has ended.
+
+  Why: a person who turns animations off
+  does so because movement on screen costs them, often for vestibular
+  reasons. A scroll that follows a key press is motion from an
+  interaction, which the person must be able to turn off (WCAG 2.2,
+  2.3.3 Animation from Interactions). The jump loses nothing: the
+  control and its ring are in the same place at the end.
+
+  What the toolkit does today. Since Slint 1.19.1 (#968), the toolkit
+  makes the focus scroll itself, smoothly, on every focus move and
+  when the soft keyboard opens. On 1.18.1 the scroll jumped. Slint's
+  Android backend makes the focus scroll instant when
+  `ValueAnimator.areAnimatorsEnabled()` is false, which is what
+  "Remove animations" sets. The backend reads that value when the app
+  starts, and again each time the app's window becomes active, so a
+  change made in Settings applies when the person comes back to the
+  app. This account of the toolkit is ux-designer's reading of the
+  code of i-slint-core 1.19.1 (`window.rs`, `items/flickable.rs`) and
+  i-slint-backend-android-activity 1.19.1 (`javahelper.rs`), and
+  rust-ui-dev-01 reads that code the same way. None of it is measured
+  on a phone.
+
+  On the Linux desktop the target is the same, under the desktop's own
+  setting (for example, GNOME's `enable-animations` off). Today no
+  such setting is read there. Slint's winit backend reads one only on
+  Windows: in i-slint-backend-winit 1.19.1, the motion preference is
+  set only from `windows_settings.rs`, on Windows (ux-designer's
+  reading of that code, and rust-ui-dev-01's; not measured). The
+  desktop shell also tells the views that motion is on
+  (`crates/human/ui-slint/src/gesture.rs`, the desktop's settings). So
+  on Linux no motion is reduced, neither the focus scroll nor any
+  other. This gap is the limit that the plan already carries (desktop
+  reduced motion, unproved), not a requirement met. Which setting the
+  shell reads is for architect-cto and rust-ui-dev to settle.
+  Acceptance 18.
 - **RTL.** Everything mirrors: received bubbles on the right, sent on
   the left, avatars on the right in the list, the back arrow pointing
   right. The snackbar mirrors too: text at the start, Undo at the end
   (on main 761d72b3 it did not, swipe spec §11 item 16's run of
   2026-10-16).
+  What mirrors is where a control stands, never the order it is
+  reached in, on every screen and dialog of the app: Tab, Shift+Tab
+  and a screen reader go in the logical order, the one the same screen
+  has left to right (identities §11 gave the rule for its own screens;
+  this is the one statement for all of them). A page's app bar stands
+  the back arrow at the start edge (the right), the title beside it,
+  and every action, the overflow ⋮ included, at the end edge (the
+  left), never beside the back arrow: a contact's page, an identity's
+  page and a conversation alike. A dialog's buttons stand at its end
+  edge in mirrored places and keep their Tab order. Acceptance 25.
+  The window's panes mirror as well. Wherever two panes are shown, the
+  list stands at the start edge (the right), the divider beside it,
+  and the second pane at the end edge (the left), whatever it holds: a
+  conversation, a card page, or the empty-pane placeholder. Inside each
+  pane every place mirrors as above. Tab still goes from the list's pane
+  to the second pane, as it does left to right. A card page (a
+  contact's page, an identity's page, the add-identity form) mirrors
+  its body, not only its bar: the avatar, Add a photo, Save, Open
+  conversation and every other control in the body stand at the start
+  edge, and so do its labels and captions. Where a design note says
+  "left", "right", "left-hand" or "right-hand" and does not say which
+  direction it means, the word describes the left-to-right layout.
+  Right to left, that place is mirrored, unless the note says that the
+  place stays. Acceptance 27.
+  Text keeps its own direction, unless a rule below sets it. Android
+  does this by default: the first strong character sets a paragraph's
+  direction, and the paragraph's alignment follows that direction
+  (`android:textDirection` and `android:textAlignment` at their
+  defaults). Material's
+  bidirectionality guidance says the same: numbers and untranslated
+  text are not mirrored. So each kind of text has its own rule:
+  - The app's own words stand at the start edge, aligned by the
+    window's direction and not by their first character (Android's
+    `viewStart`). This one is a choice, not Android's default. With
+    it, a string not yet translated still lines up with the translated
+    words beside it. A right-to-left check made with English words
+    also shows the whole mirror.
+  - A machine string runs left to right and stands at the left,
+    whatever the window's direction, isolated from the text around
+    it. A machine
+    string is any identifier or code the app shows: a PeerId, a key
+    fingerprint, a ChannelId, an address, a conversation's id line.
+    Where it wraps, every line starts at the left, so its groups are
+    read and compared in the same order on every screen (identity note
+    §5). Its label is the app's own words and stands at the start edge.
+    Right to left, the label and its value therefore stand at opposite
+    sides, as they do in other Android apps, and the value keeps its
+    place on the line under the label.
+  - Text a person typed or received (a name, a message, a draft) takes
+    the direction of its first strong character, whatever the window's
+    direction: Latin text runs left to right and stands at the left;
+    Arabic or Hebrew text runs right to left and stands at the right.
+    Text with no strong character (only digits, punctuation or emoji)
+    runs left to right and stands at the start edge, in a field and in
+    a bubble alike: in a right-to-left window, "1." stays "1." and
+    stands at the right. The field and the bubble show such text in
+    the same order, so a message does not change when it is sent.
+    Running such text left to right differs from Android's default,
+    which runs such text in the window's direction. The difference is
+    a limit of the UI toolkit, not a preference: Slint 1.19.1 runs a
+    paragraph with no strong character left to right whatever the
+    window's direction, and only a direction mark in the text would
+    change that paragraph's direction (rust-ui-dev-02's reading of its
+    source, REPLY 01a2a6f5-80e7). A mark could be added to a text the
+    app only shows, such as a bubble, but a mark in a field would be
+    written into the person's draft or name. With a mark in the bubble
+    only, the composer would show "1." and the sent bubble ".1". No
+    mark is added to a field's text or to a message's text. The rules
+    of this bullet hold wherever the text is: in a text field (the
+    composer included; a field for a machine string has its own rule,
+    below), a bubble, a row's
+    preview, a card's name. A field's direction follows its text as
+    the text changes. An empty field's caret and placeholder stand at
+    the start edge.
+  - Text of several paragraphs (a message or a draft with line breaks)
+    stands at one side as a whole: the side of the first paragraph that
+    has a strong character. Each paragraph still runs in its own
+    direction, so the words of each paragraph stay in their own order:
+    only the side is shared, not the order. For example, when a
+    message's first paragraph is Hebrew and its second is Latin, both
+    paragraphs stand at the right. A first paragraph with no strong
+    character, such as a paragraph of digits alone, does not decide the
+    side: when a message's first paragraph is digits alone and its
+    second is Latin, both paragraphs stand at the left, in a
+    right-to-left window too. Where no paragraph has a strong
+    character, the text stands at the start edge. A paragraph with no
+    strong character runs left to right (the bullet above, on text a
+    person typed or received), both inside a text of several
+    paragraphs and on its own. Acceptance 27's view tests check the
+    side of such a paragraph, and its phone run checks the order of
+    its characters. This shared side differs from Android's default,
+    which aligns each paragraph by its own direction. The difference
+    is a limit of the UI toolkit, not a preference: Slint 1.19.1 gives
+    one text element one alignment for all its paragraphs
+    (rust-ui-dev-02's reading of its source, REPLY
+    01a2a659-4aaf). Drawing each paragraph as its own element would give
+    each its own side, but a screen reader would then read one message
+    as several items, and selecting or copying across paragraphs would
+    no longer work. This rule holds on the phone and on the desktop
+    alike. Once the toolkit can align each paragraph by its own
+    direction, this rule is replaced by Android's default: each
+    paragraph stands at the side of its own direction.
+  - A field for a machine string (an address, a pasted PeerId) runs
+    left to right from its first character: its text and caret stand at
+    the left. Its caret stands at the left while the field is empty
+    too, so the caret does not move when the first character is typed.
+    Such a field has no placeholder: no design note defines one for it,
+    and §9's string table lists only the composer's placeholder. An
+    earlier revision of this bullet gave the field a placeholder; the
+    app never had one (rust-ui-dev-02's QUESTION 01a2a78d).
+  - A Chats row's title and a channel bubble's author line follow what
+    they show, not the window's direction. What a title shows is of
+    three kinds:
+    - A short PeerId ("...x6gY6Eri"), a short PeerId and a route
+      (`DirectTitle`, "...x6gY6Eri / {route}") and a channel's title
+      ("#" and its ChannelId) are machine strings. They follow the
+      machine-string bullet above: left to right, at the left of the
+      title's or the author line's text area, in both directions.
+    - A contact's name alone is text a person typed or received. It
+      follows the bullet above on text a person typed or received, as a
+      row's preview does: a Latin name stands
+      at the left and a Hebrew name at the right, in both directions,
+      and a name with no strong character stands at the start edge.
+    - A title that is a contact's name with a mark beside it stands at
+      the side of the name's first strong character, and its parts run
+      in the name's direction. The mark holds a short PeerId, a route or
+      both. Such titles are `ContactTitle` ("{name} ({peer})"),
+      `ContactTitleTwinBoth` ("{name} ({peer}, {route})") and any other
+      form contact cards §6.1 gives, among them `DirectTitle` with the
+      name in place of the short PeerId ("{name} / {route}"). A Latin
+      name has its mark at its right and the whole title at the left.
+      A Hebrew name has its mark at its left and the whole title at the
+      right. Where the name has no strong
+      character, the title stands at the start edge and runs left to
+      right. The short PeerId and the route inside the mark run left to
+      right, isolated as every machine string is. The side is decided
+      by the name's first strong character, not by the title's: the
+      name is isolated in the title as drawn (contact cards §3), so,
+      whether or not the mark is isolated too, the drawn title's first
+      strong character is never the name's. The title takes its side
+      from the name only, so a contact's row does not change sides
+      when a mark appears (another contact takes the same name, or the
+      contact gains a second route) or disappears. A row's preview of one's own message
+      stands at the start edge because it holds the app's words
+      ("You: "). The title templates above hold only punctuation around
+      the name and the mark, and no words, so that reason does not
+      apply to them.
+    A channel bubble's author line shows the author's short PeerId (a
+    machine string): it stands at the left of the bubble's text area,
+    in both directions, and the bubble itself stays on the start side
+    (§6). The line is shown on received bubbles only, so "You" is
+    never an author line. If a later note gives the author line a
+    contact's name, the name rules here apply to it. What a channel's
+    author line shows is architect-cto's to decide, not this note's.
+    The long-message note's acceptance A12 lists the author line among
+    the places that show a contact's name. No author line shows one, so
+    that case of A12 has nothing to check until a note gives the
+    author line a contact's name.
+    Where a Chats row's title is cut (§8), the ellipsis stands at the
+    end of its direction: at the right of a title that runs left to right, at
+    the left of one that runs right to left. Only the side and the order
+    of the text inside the title's area follow what it shows. The row
+    itself mirrors as above: the avatar at the start edge, the time at
+    the end. These rules on a row's title hold on the Chats list only.
+    The same title
+    in the conversation's app bar stands beside the back arrow, as
+    above. A title named inside a sentence of the app's words (the
+    share offer's, for one) follows that sentence. A notification's
+    title is drawn by the system. Before this bullet, the title and the
+    author line stood at the start edge whatever they showed; #967
+    built them so (rust-ui-dev-02's QUESTION 01a2a78d).
+  A received name stays inside its bidirectional isolate wherever it is
+  shown (contact cards §3). Which digits a locale draws is
+  language-culture's, not this note's. Acceptance 27 checks these
+  text rules too.
 
 ## 8. Edge cases
 
-- **System font size 200 %.** The list item grows in height and nothing
-  is cut, apart from the subtitle's one line. A menu item's label
-  wraps rather than being cut. The app bar's title takes one line, cut
-  with an ellipsis; Chats' connectivity subtitle takes one line and
-  its short texts fit without one (Android review F7). Every control keeps its 48 dp target.
+- **System font size 200 %.** The list item grows in height. In the
+  list item, only the name and the last message are cut, each on one
+  line with an ellipsis. The time is never cut: it wraps inside its
+  column, or, where a part of the time that never breaks is wider than
+  a third of the text area, the column widens to fit that part (§5,
+  the time column).
+  An earlier revision said that only the last message was cut in the
+  list item. That was never true: the name was also cut, beside "11:59"
+  (rust-ui-dev-01's screenshots, 2026-12-18). A menu item's label wraps
+  rather than being cut. An app bar's title takes one line, cut with an
+  ellipsis, with one exception: Chats' title, "Conversations", is never
+  cut. It wraps at a word boundary, and a word wider than its line
+  breaks inside the word. Chats' title is never cut with one identity
+  held, and with two or more. For the bar that shows the switch, the
+  identities note states the rule and its reasons
+  (design/2026-11-04-identities.md §12, "The Chats bar when the switch
+  does not fit beside the title"). With one identity there is no switch:
+  the bar has one row of controls, and the title wraps beside the ⋮. The
+  reason is the same with one identity: an ellipsis hides part of the
+  heading from the person who enlarged the text to read it (WCAG 1.4.4).
+  Until 2026-12-18, this item said that every app bar's title was cut,
+  Chats' included. From 2026-11-23, that was not true with two or more
+  identities. With one identity, the build on main cut the title until
+  rust-ui-dev-02's #941 (13cacca0d) merged on 2026-12-20. Chats'
+  connectivity subtitle takes one line, and its short texts fit on that
+  line without an ellipsis (Android review F7). Every control keeps its
+  48 dp target. An avatar keeps its circle's size, and its letters stay
+  inside the circle (§5.1).
 - **A very long message.** The bubble wraps. It never widens the list.
 - **A message with no text** (only a part this client cannot show). The
   bubble shows the existing placeholder text, in `on-surface-variant`.
@@ -489,18 +962,19 @@ that exist.
 | `OfflineBanner` (#313, not yet on main) | language-culture's | the notice banner under a conversation's app bar while the device is offline (F7) |
 | `DetailsPeerId`, `DetailsChannelId`, `DetailsRoute`, `CopyPeerId`, `CopyChannelId`, `Close`, `PeerIdCopied`, `ChannelIdCopied` (#313, not yet on main) | PeerId · Channel ID · Route named by the peer, not verified: "{route}" · Copy PeerId · Copy channel ID · Close · PeerId copied · Channel ID copied | the Details dialog and its copy confirmation (Android review F11); they replace `ConversationId`'s "Identifier, select to copy" |
 | `Today`, `Yesterday` | Today, Yesterday | day separators; `Yesterday` also in list times (for today the list shows the time of day) |
-| weekdays (seven keys, `Monday` to `Sunday`) | Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday | inside `DateFull` only (the day separator and a row's accessible label) |
+| weekdays (seven keys, `Monday` to `Sunday`) | Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday | inside `DateFull` only |
 | short weekdays (seven keys, `MondayShort` to `SundayShort`) | Mon, Tue, Wed, Thu, Fri, Sat, Sun | inside the row templates only; the owner's "Sat 17 Oct", 2026-10-21; key names are rust-ui-dev's: one pattern for weekdays and months (today weekdays are full with a `Short` suffix for the short form, `Saturday`/`SaturdayShort`, and months short with a `Full` suffix for the full one, `October`/`OctoberFull`; one suffix for both) is a suggestion |
 | full months (twelve keys, `JanuaryFull` to `DecemberFull`) | January, February, March, April, May, June, July, August, September, October, November, December | inside `DateFull` only |
 | months (twelve keys, `January` to `December`) | Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec | inside the row templates only (`DateRowThisYear`, `DateRowOtherYear`); `DateFull` takes the full months |
-| `DateRowThisYear` | {weekday} {day} {month} | a list time before yesterday, this year: "Sat 17 Oct"; replaces `DateThisYear` and the weekday alone |
-| `DateRowOtherYear` | {weekday} {day} {month} {year} | the same, another year: "Fri 17 Oct 2025"; replaces `DateOtherYear` |
-| `DateFull` | {weekday}, {day} {month} {year} | a day separator before yesterday, and a row's accessible label for its date: "Saturday, 17 October 2026", the owner's words |
+| `DateRowThisYear` | {weekday} {day} {month} | a list time before yesterday, this year: "Sat 17 Oct"; also the date that the long-message reader's `ReaderSent` line shows on screen for such a day (design/2026-11-04-long-message.md §5.1, §8); replaces `DateThisYear` and the weekday alone |
+| `DateRowOtherYear` | {weekday} {day} {month} {year} | the same, another year: "Fri 17 Oct 2025", in the list and in the `ReaderSent` line on screen; replaces `DateOtherYear` |
+| `DateFull` | {weekday}, {day} {month} {year} | a day separator before yesterday, a row's accessible label for its date, the day that `ReaderSent`'s accessible label reads for a day before yesterday (its `{day}`, design/2026-11-04-long-message.md §5.1, §8), and every `{date}` in the contact-cards note's strings (design/2026-10-21-contact-cards.md §10), including today's date and yesterday's. Example: "Saturday, 17 October 2026", the owner's words |
 | `Time24` | {hour}:{minute} | the time of day, phone set to 24-hour: "01:18", "13:05" |
 | `TimeAm` | {hour}:{minute} AM | the time of day, phone set to 12-hour, before noon: "1:18 AM", "12:05 AM" just after midnight |
 | `TimePm` | {hour}:{minute} PM | the same, from noon: "1:05 PM", "12:30 PM" |
 | `ConversationDescription` (exists, new value) | {kind}, {unread}, {preview}, {time} | a list row's description as TalkBack reads it (§7), with unread messages. `{kind}` is `DirectConversation` or `ChannelConversation` as today, `{unread}` is `UnreadCount` ("{count} unread"), `{preview}` the subtitle as shown (with "You: " for one's own), `{time}` the list's time as spoken: the time of day for today, "Yesterday", and `DateFull` for any earlier day ("Saturday, 17 October 2026"), never the short row form (§5.2) |
 | `ConversationDescriptionRead` | {kind}, {preview}, {time} | the same, with nothing unread; `{time}` as in `ConversationDescription` |
+| `ConversationDescriptionNoTime` (new) | {kind}, {preview} | the same, for a row that shows no time: a channel listed before its first post arrives (§5.2). `{kind}` is `ChannelConversation`, and `{preview}` is the row's second line as shown: `ChannelNoPostsYet`, or `ChannelNotJoinedNow` for a channel whose stored join was refused. The two descriptions read "Channel, No posts yet" and "Channel, Not joined now". Such a row holds no message, so it has nothing unread, and this template alone covers it. Each of the three templates is filled whole: an empty `{time}` or `{unread}` is never left in a template that names it, so the description never ends with a comma. The English is final (language-culture, 2026-12-14) |
 | `Item` (exists, new value) | {author}: {body}. {status}, {time} | a message bubble's label, as TalkBack reads it (§7), on every platform: "You: See you at six. Kept, 01:18". `{time}` is the time of day that the bubble shows, whatever day the message is from. The day is read once, from the separator before that day's messages, not on every bubble |
 
 The weekday, month, date and time values are final (language-culture,
@@ -517,6 +991,42 @@ The weekday, month, date and time values are final (language-culture,
   to read. For that reason, the row's accessible label reads the full
   date. The day separator has room, so `DateFull` takes the full
   weekday and the full month.
+  Every `{date}` of the contact-cards note's strings is `DateFull`
+  too; that note's §10 lists those strings, and this note does not
+  repeat the list. Each of them is a line with room, and TalkBack reads
+  it as it is shown (ruled 2026-12-17 for `ContactNameFromCard` and
+  `DetailsCardShared`, and 2026-12-18 for the contact page's other
+  provenance lines). That `{date}` never says
+  Today or Yesterday: in `DetailsCardShared`, "on Today" would not be
+  correct English, and one form keeps a date reading the same way in
+  every line.
+- A time of day ("1:05 PM"), `Today` and `Yesterday` are each laid out
+  as one unit and never broken across lines, wherever a line that holds
+  one wraps, for example in the list's time column (§5), a bubble's
+  status line (§8), the long-message reader's `ReaderSent`, and a card
+  proposal's `CardReceivedAt` line (design/2026-10-21-contact-cards.md
+  §5.4). A date may break between its words, in `DateFull` and in the
+  row dates. The templates in the table, and `labels.rs`, keep ordinary
+  spaces: the code holds the unit together, not the translation
+  (language-culture-en's answer, 2026-12-18), so no translator has to
+  know the rule or type a character they cannot see. For a script that
+  puts spaces between words, the code turns each U+0020 inside the
+  filled time of day, `Today` or `Yesterday` into a no-break space
+  (U+00A0). It does this to the filled value alone, before that value
+  goes into the template that holds it. It never does this to the whole
+  string, because a date in that string may break. Any other space a
+  translation gives (U+202F, or a U+00A0 that the translator typed)
+  stays as it is. In a script where a line can break between two
+  characters with no space between them (Chinese, Japanese, Thai), a
+  no-break space does not hold the unit together. The code then needs
+  another way, which has not been chosen or measured yet (no such locale
+  is shipped today). (On main at 72ba0f428, rust-ui-dev-01's #933
+  makes the spaces in the filled value no-break in the code in four
+  places, each with a test: the list's time column
+  (`a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`), a
+  bubble's status line (`a_bubbles_time_of_day_is_drawn_unbroken`),
+  `ReaderSent` (`the_sent_lines_time_is_drawn_unbroken`) and
+  `CardReceivedAt` (`a_cards_received_time_is_drawn_unbroken`).)
 - Each date and time is one whole template, never assembled: a
   translation may reorder the parts ("Sep 30"), and may put its AM or
   PM word before the time. That is why AM and PM are two templates,
@@ -628,23 +1138,204 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     list, in a conversation, on the snackbar's Undo and on a notice
     banner's buttons, in the colour §7 gives its container, and the
     ring measures 3:1 or more against it.
+    A press moves focus only onto a text field (§7). This is checked
+    on the phone with a hardware keyboard and a finger, and on the
+    desktop with the keyboard and a mouse. In a conversation, Tab to a
+    bubble, then press the header title: no ring shows, and one Tab
+    draws the ring on the control after the bubble in Tab order, not
+    on the control after the title. Tab to a bubble, then press the
+    composer's field: no ring shows, and typed letters go into the
+    field. The check with the header title ends with a press, so its
+    result is read as message-swipe §11 item 21 reads a case that ends
+    with a touch: by the one Tab that item names. The result of the
+    check with the composer is read from the typed letters. A press on
+    a disabled button leaves focus where it was. The ui-slint view
+    tests check that a press on a disabled button leaves focus where
+    it was (message-swipe §11 item 21), with a disabled text button
+    pressed after a Tab to another control.
+    The timing of §7's limit is checked on the phone with a hardware
+    keyboard. Tab to a bubble, then hold a finger on the composer's
+    field: the ring stays drawn while the finger is held (§7's limit), no ring
+    shows once the finger lifts, and typed letters go into the field.
+    Tab to a bubble, then hold a finger on the conversation's header
+    title: no ring shows while the finger is held. After a Tab each
+    time, hold a finger on the identity switcher's title, on a disabled
+    identity key, on a disabled primary button and on empty surface. In
+    the long-message reader, press Tab until the ring is on the
+    reader's Back control, which does not scroll, then drag the
+    reader's text. In each of these five checks, the ring stays drawn
+    while the finger is held or drags, and no ring shows once the
+    finger lifts. In a conversation, Tab to a bubble,
+    then make Android's Back gesture from a point over the bubbles: the
+    Chats list shows the conversation's row with no ring drawn (§5), and
+    one Tab draws the ring on the row after that conversation's row. Tab
+    to a bubble, then make an abandoned Back gesture. Every check in this
+    item that makes a Back gesture is made with the phone set to gesture
+    navigation (in Android's Settings, System, Navigation mode): the
+    check above whose Back gesture goes back to the Chats list, and each
+    check with an abandoned Back gesture. If the phone has no gesture
+    navigation, each of these checks is blocked, not met, and the run's
+    record says so. Make an abandoned Back gesture this way, here and in
+    every check below that names it:
+    put a finger down at the left or right edge of the screen, slide it
+    inward until Android's Back indicator shows (the arrow that the
+    system draws beside the finger, not the conversation's back arrow),
+    then slide the finger, without lifting it, to the edge where it
+    started, and lift it there. A try counts only when both of these are
+    true: the indicator showed, and the screen that the try started on
+    still shows after the finger lifts. If the indicator did not show,
+    the system may not have taken the touch as a gesture; a touch that
+    the system does not take as a gesture reaches the app as an ordinary
+    touch. If another screen shows after the finger lifts, the gesture
+    went back. In either case, the try is not counted, and the check is
+    made again from the Tab that starts the check. If five tries at a
+    check with an abandoned Back gesture are made and none of them
+    counts, that check is blocked, not met, and the run's record says
+    so. Three things here are read from Android's gesture
+    navigation, not from this tree. Each is a hypothesis until a run
+    shows it: that sliding the finger back to the edge before lifting it
+    keeps Android from going back (each try shows this by the screen
+    that it ends on); that the indicator shows only once the system has
+    taken the touch as a gesture (no method recorded in this tree can
+    check this on the phone yet); and that a Back gesture can start
+    anywhere in a strip along each side edge of the screen (the system's
+    gesture inset, message-swipe §4), not only on the edge's last pixel.
+    After a try that counts, no ring shows. Two checks have a further
+    rule: the first check with an abandoned Back gesture (Tab to a
+    bubble, then the gesture), and the composer check, which comes next. In
+    these two checks, an ordinary touch would also leave no ring, so a
+    try that counts and leaves no ring does not show that the system
+    took the touch as a gesture. When a try that counts leaves no ring,
+    the run records the check as "no ring; not shown that the system
+    took the touch". Until a method recorded in this tree shows on the
+    phone that the system had taken the touch as a gesture, both checks
+    stay not met. If a ring shows after a try that counts, the check
+    fails. The check whose Back gesture goes back to the Chats list has
+    no such rule: its results above (the Chats list with no ring drawn,
+    and the ring on the next row after one Tab) are met when a run shows
+    them. Tab to a bubble, then make an abandoned Back gesture with the
+    finger put down on the composer's field, as near the left or right
+    edge of the screen as the field reaches: no ring shows once the
+    gesture is over. If the indicator does not show in five tries from
+    the field, no part of the field lies in the strip along the side
+    edge, and this check is blocked by the five-try rule above. The
+    hypothesis behind §5's rule for the Back gesture is checked in one
+    of the phone's own apps (Settings): move focus with Tab until a
+    focus highlight shows, make an abandoned Back gesture, check that
+    the same Settings page still shows, and see whether the highlight is
+    gone. A try in which the page closed is not counted: a closed page
+    shows no highlight, whether or not Android hides it. A try in which
+    the indicator did not show is not counted either: an ordinary touch
+    also hides the highlight. If the highlight stays on the same page
+    after a try that counts, §5's rule for the gesture is revised. This
+    result does not depend on whether the system had taken the touch as
+    a gesture, since an ordinary touch would have hidden the highlight.
+    Until a method recorded in this tree shows on the phone that the
+    system had taken the touch as a gesture, a highlight that is gone
+    after a try that counts is written in the run's record as consistent
+    with §5's hypothesis, not as confirming it. With a
+    mouse, on the desktop and on the phone where a mouse is available,
+    move the pointer over controls after a Tab without pressing: the
+    ring stays drawn. These checks are owed by a device run and are not
+    met until that run.
 14. The selected conversation on a wide screen shows its start bar as
     well as its fill.
 15. The snackbar is Material's (§7), sits above the composer, or 12 dp
     above the bottom of the safe area on the Chats list and in a
     conversation with network access withheld, and in an RTL locale has its text at the
     start and Undo at the end.
-16. At 200 % font size nothing overlaps or is cut, apart from the
-    one-line subtitles' ellipsis.
+16. At 200 % font size nothing overlaps, and nothing is cut except
+    the one-line texts that §8 names as cut. On a 320 dp screen at
+    200 %, a Chats row whose time is a date with a year shows that date whole over
+    more than one line, in a column no wider than a third of the text
+    area (§5), with at least the first letter of the name before its
+    ellipsis. A row whose time is "Yesterday", and a row whose time is
+    "11:59 PM" in the 12-hour setting, each show that time whole on one
+    line, with the name beside it. The same holds in a right-to-left
+    locale. A desktop window 320 px wide with the font at 200 % checks
+    the layout. The run on the phone, with Android's renderer and
+    fonts, is owed, and this item is not met until that run is made.
+    On main at 72ba0f428 (rust-ui-dev-01's #933), one view test of the
+    one-third cap tries a date with a year
+    (`a_long_row_time_wraps_and_leaves_the_name_room`), and a second
+    (`a_time_piece_wider_than_the_cap_keeps_its_width_on_one_line`)
+    tries "Yesterday" and a 12-hour time, each wider than the cap, left
+    to right and right to left, on the desktop's fonts. Neither view
+    test is the phone run.
+    With one identity held, at 200 % on a 360 dp phone and on the
+    desktop's 280 px list pane, every letter of "Conversations" is
+    shown, on one line or wrapped (inside the word when the word is
+    wider than its line), never cut with an ellipsis, and the ⋮ keeps
+    its 48 dp target beside it (§8). With two or more identities, the identities
+    note's acceptance 26 is the check. With one identity held, on main
+    at f3d587174 (Slint 1.19.1, rust-ui-dev-01's #968), two view tests
+    in `crates/human/ui-slint/tests/identities.rs` check the
+    one-identity case in the 280 px list pane and at 360 px, left to
+    right and right to left, on the desktop's renderer and fonts.
+    `with_one_identity_at_200_percent_text_the_title_shows_whole` runs
+    at exactly 200 %: the title is on one line where its word fits the
+    line, on two where it does not, never one line cut with an
+    ellipsis, and the ⋮ keeps its 48 dp target and does not overlap the
+    title. At 200 %, 1.19.1's text measure fits the word on the line at
+    360 px, the phone's width, so this test does not reach the break at
+    that width.
+    `with_one_identity_at_twice_the_text_the_title_wraps_never_cut`
+    reaches the break at both widths, with the title at 32 px, about
+    229 % (200 % is 28 px): the word is wider than its line,
+    the title breaks onto two lines, the ⋮ keeps its 48 dp target in
+    the same row, and the connectivity subtitle stays under the title
+    inside the bar. On 1.18.1 (main at 13cacca0d,
+    rust-ui-dev-02's #941), that second test ran at 200 % and reached
+    the break there. Before #941, the bar with no switch kept the title
+    on one line and cut it. The view tests are not the phone run, and
+    the one-identity check is not met until the run on the phone is
+    made.
 17. Every swipe spec §11 item still passes. Only the swipe's look has
     changed; the neutral fill holds §3's contrasts.
-18. Under "Remove animations" no ripple plays.
+18. Under "Remove animations" no ripple plays, and the focus scroll is
+    instant (§7, Motion).
+    The check, on the Pixel 9a with a hardware keyboard: open a
+    conversation of at least twenty messages, scrolled to its newest
+    message. Record the screen with `adb shell screenrecord`, and press
+    Shift+Tab from the composer until focus reaches a bubble above the
+    rows that were in view. With the setting on, no frame shows the
+    list at a position between where it started and where it ends. The
+    frames meant are those from the key press that moves focus
+    out of those rows to the first frame in which the focused
+    bubble and its whole ring are in view. With the setting off, the
+    same run shows frames at such a position in between. The run with the setting off is the
+    control: it shows that the recording catches a glide. In a further
+    run, the person turns the setting on in Settings while the app is
+    in the background, then comes back to the app: the focus scroll is
+    instant at the first focus move. The same holds for the soft
+    keyboard, with the hardware keyboard disconnected (Android shows
+    no soft keyboard while one is connected, unless "Use on-screen
+    keyboard" is on): with the setting on, a tap on a text field that
+    the keyboard opens over (one low on a page that scrolls, named in
+    the run's record) shows the field above the keyboard with no frame
+    in between; with the setting off, the same tap shows frames in
+    between, as this step's control.
+    On the phone: not run, because 1.19.1 has not yet run on any phone.
+    On the desktop: blocked (not failed) until the shell reads a
+    reduced-motion setting (§7, Motion).
 19. TalkBack reads a bubble as author, text, status, time; a day
     separator as its own item, before the messages of its day; and a
     conversation row as name, kind, unread count, last message, time,
     the name once, and never the avatar: a person's
     check, as swipe spec §11 item 12, blocked until TalkBack reaches the
-    app.
+    app. The text of a row's description is checked now, without
+    TalkBack, by a view test of the rendered row (as
+    `crates/human/ui-slint/tests/views.rs` checks the unread and read
+    templates), in two cases. (a) The row of a channel listed before
+    its first post arrives is described by
+    `ConversationDescriptionNoTime` with its placeholders filled: the
+    kind, then the row's second line, and nothing after that line.
+    This is checked on two rows: a joined channel, whose second line is
+    `ChannelNoPostsYet`, and a channel whose stored join was refused when
+    the session opened (join and leave note §8), whose second line is
+    `ChannelNotJoinedNow`. (b) A row whose last message is from any day
+    before yesterday reads its time as `DateFull`, not as the row's
+    short date (§9).
 20. With the list and a conversation side by side, Back leaves the app.
     Back in the app afterwards shows the same conversation selected,
     with its draft.
@@ -661,3 +1352,234 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     withheld, no composer and no Send are drawn, nothing is drawn in
     their place, and the `NetworkDenied` notice with its action shows
     under the app bar.
+24. **Back to Chats** (§5), in a narrow window: a phone-wide portrait
+    window on the Pixel 9a, and a desktop window narrower than the
+    two-pane width. The two rows of the table below that begin "the
+    list and the conversation side by side" are not about a narrow
+    window: they are about a window wide enough for both panes. Chats
+    lists at least three conversations, so that the row of the
+    conversation the person leaves is neither the first nor the last.
+    "Keyboard" on the phone means a hardware keyboard, and the check
+    there is the ring, seen in a screenshot, on the item that the
+    "Focus goes to" column names: the Android build has no
+    accessibility tree (§7), so no tool reads focus there. A keyboard
+    run reaches the control it starts from with Tab, so focus is
+    keyboard focus and the item in the "Focus goes to" column draws
+    its ring (§5), whether the run then uses Android's Back (the key or
+    the navigation bar's button) or opens the notification; the Back
+    gesture is a touch, and is the case of the row that begins "a touch
+    on the back arrow while no ring is drawn". "Tests" means a ui-slint
+    view
+    test that asserts the focused item after the person leaves the
+    conversation or opens the notification, as the case says. On main
+    2f318a135, no code places focus after Back in a narrow window
+    (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
+    had focus: in that case focus already goes to the conversation's
+    row (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`),
+    and the fallback from that row to the "Conversations" title was
+    not built. No other case in the table below was built on main
+    2f318a135.
+
+    | Case | Focus goes to | Check |
+    |---|---|---|
+    | the back arrow pressed with Enter, focus on it | that conversation's row, its ring drawn | keyboard, on the phone and the desktop; tests |
+    | Android's Back key or the navigation bar's Back button, focus on a bubble, the composer, the header title or ⋮ (one run each) | that conversation's row | keyboard; tests |
+    | a touch on the back arrow while no ring is drawn, or Android's Back gesture whether a ring is drawn or not | that conversation's row, no ring drawn (§5, §7, Android review F5) | tests; on the phone, a screenshot shows no ring |
+    | a press on the back arrow by a finger, a mouse or a trackpad, while another control shows its ring: the snackbar's Undo of a Keep, reached by Tab, so that the conversation stays listed | that conversation's row, no ring drawn (§5) | tests; on the desktop, Tab to the Undo, then a click on the back arrow: no ring in a screenshot, and then one Tab draws the ring on the row after that conversation's row; on the phone, the same with a hardware keyboard and a tap |
+    | a screen reader's activate on the back arrow, with the same setup | that conversation's row, its ring drawn (§5) | tests, by the arrow's accessible action while the Undo shows its ring; no person's check: on the desktop, Orca moves keyboard focus to the arrow before it activates the arrow, so an Orca activate is the case of the first row (the back arrow pressed with Enter), and an Orca flat-review click is a pointer press, the case of the row before this one; on the phone, TalkBack is blocked until the build has an accessibility tree (§7) |
+    | Tab to a bubble, then a touch elsewhere in the conversation that does not move focus (a touch swipe Keep on another row), then Android's Back key, the navigation bar's Back button or a notification opened | that conversation's row, no ring drawn (§5, §7) | tests; on the phone, a screenshot shows no ring, and then one Tab draws the ring on the row after that conversation's row |
+    | a message arrives in another conversation while this conversation is open, and moves this conversation's row down the list | the row at its new place, scrolled into view | keyboard; tests |
+    | a channel left while open (its Leave done, channel join/leave F7), holding nothing unread or kept, then Back | the "Conversations" title | keyboard; tests |
+    | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
+    | every message row of a direct conversation dismissed, the conversation holding no card, then Back | the "Conversations" title | keyboard; tests |
+    | every message row of a direct conversation dismissed, the conversation still holding a card the person sent into it, then Back | that conversation's row | keyboard; tests |
+    | a direct conversation whose only row is a received card that a page sets aside as damaged (start-window §6.1; planted as start-window §10 item 13b(e) plants it), opened, then Back | that conversation's row | tests: a view test over a conversation that Chats lists and whose page shows no item, because app-core, not the view, sets the damaged card aside, and app-core's recorded test (`crates/human/app-core/tests/window.rs`, `a_damaged_route_key_sets_its_proposal_aside_not_the_page`) checks that app-core sets it aside; keyboard, on the phone, blocked (not failed) until a way to plant such a card on Android is recorded (start-window §10 item 13b); on the desktop, such a card is planted as 13b says, and no recorded case checks this row's focus yet |
+    | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
+    | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |
+    | on Android, a notification of the identity in front opened while the conversation is open, focus on a bubble | that conversation's row, else the "Conversations" title | keyboard, on the phone, raising the notification as channel join/leave F17's check does; the desktop has no system notification (identities §9) |
+    | the snackbar's Undo had focus | that conversation's row, else the "Conversations" title, as swipe spec §11 item 21 says for leaving the conversation | the check given there |
+    | a channel's "Leave failed" Try again had focus | that conversation's row, else the "Conversations" title, as `design/2026-12-03-channel-join-leave.md` F16 says | the check given there |
+    | Escape on the desktop | that conversation's row | blocked (not failed) until Escape closes a conversation in a narrow window (channel join/leave F16) |
+    | the list and the conversation side by side, Back | cannot occur: Back leaves the app (§8, item 20) | — |
+    | the list and the conversation side by side, on Android, a notification of the identity in front opened, focus on a bubble | the conversation stays shown and focus stays on the bubble (§5) | tests; keyboard, on a phone window wide enough for both panes, raising the notification as channel join/leave F17's check does |
+    | TalkBack | the same targets as above | a person's check, blocked until TalkBack reaches the app (item 19) |
+
+25. **Right to left, places mirror and order does not** (§7's RTL
+    item). On each of Chats, a conversation (its app bar, and the
+    long-message reader's bar), a contact's page, an identity's page,
+    Your identities, Peers, Trust and its confirmation, and a channel's
+    join page: Tab from the first stop, then Shift+Tab back, reaches the
+    same controls in the same order right to left as left to right; a
+    bar's back arrow, where it has one, stands at the start edge
+    (right), and each bar's overflow ⋮ at the end edge (left), not
+    beside the back arrow; a dialog's buttons stand at its end edge. Check: ui-slint view tests
+    with the layout set right to left, at a phone width and a two-pane
+    width, assert the order (the `bar_tab_order_*` tests) and each
+    control's edge; on the Pixel 9a in an RTL locale, the same walk with
+    a hardware keyboard, the ring seen in a screenshot at each stop.
+    TalkBack's order is blocked, not failed, until the app has an
+    accessibility tree (§7).
+26. **An avatar at large text** (§5.1, §6). At 100 %, 200 % and 300 %
+    font size, left to right and right to left, the list's 40 dp
+    avatar, the conversation bar's 36 dp avatar and the contact page's
+    96 dp avatar each keep their circle's size. Their letters' ink lies
+    inside the circle. In the bar, the gap between the circle and the
+    name's box is 8 dp. Check: ui-slint view tests on the desktop's
+    renderer, at each of those sizes and in both directions. Each is
+    run with a pair of the widest Latin letters ("WW") and with "#".
+    Of these three avatars, only the contact page's shows a contact's
+    initials, so only it is also checked with two full-width
+    characters (contact cards §6.1). The full-width case is ignored by
+    default: a default run, CI's included, reports it as ignored and
+    never counts it as passed. The case is run with `--ignored` on a
+    host whose fonts draw the two characters. On a host whose fonts do
+    not draw them, that run fails: the case was asked for and could
+    not be checked. A mutation that removes the
+    40 % limit makes the 200 % bar case fail. A view test is not the
+    phone run. The run on the Pixel 9a, with Android's fonts, is owed,
+    and this item is not met until it is made. On origin/main at
+    c463f348e the letters had no limit (§5.1), and the bar's 8 dp gap
+    was in the build but not in this file.
+27. **Right to left, the panes, a card page's body and the direction
+    of text** (§7's RTL item). With the layout set right to left:
+    - **Panes.** In a window wide enough for two panes, the list's pane
+      stands at the right, inside the window's safe-area inset, with
+      the divider at its left and the second pane filling the rest at
+      the left. This holds with each of these in the second pane: a
+      conversation, a contact's page, an identity's page, the
+      add-identity form and the empty-pane placeholder. Tab from the
+      last stop in the list's pane reaches the first stop in the
+      second pane, as it does left to right.
+    - **A card page's body.** On a contact's page, an identity's page
+      and the add-identity form, in a phone-wide window and in the
+      second pane: the avatar, Add a photo, Save, Open conversation
+      and every other control in the body stand with their right edge
+      at the body's right content edge, and every label and caption
+      is aligned right.
+    - **Machine strings.** A contact page's PeerId, an identity page's
+      key fingerprint, a ChannelId, an address and a conversation's id
+      line in Details each stand with their left edge at the left
+      content edge, with their characters left to right; the same
+      holds with the layout set left to right. A value long enough to
+      wrap starts every line at that same edge.
+    - **Typed and received text.** In a name field and in the
+      composer, Latin text stands at the left, Hebrew text at the
+      right, and digits alone or punctuation alone at the right (the
+      window's start edge);
+      once the field is emptied, its caret stands at the right. In an
+      address field, text stands at the left from its first
+      character; once the field is emptied, its caret stands at the
+      left. A received message of one
+      paragraph, long enough to wrap to two lines or more, stands at
+      its bubble's left text edge when it is Latin, and at its right
+      text edge when it is Hebrew. A received message of two
+      paragraphs, a Hebrew paragraph then a Latin paragraph, stands
+      with both paragraphs at its bubble's right text edge. A received
+      message of a Latin paragraph then a Hebrew paragraph stands with
+      both paragraphs at its bubble's left text edge. A received
+      message whose first paragraph is digits alone and whose second is
+      Latin stands with both paragraphs at its bubble's left text edge,
+      not at the window's start edge (§7, text of several paragraphs).
+      When a field has just been opened empty and nothing has been
+      typed in it yet, the caret of a name field and of the composer
+      stands at the right, and the caret of an address field at the
+      left. A PeerId pasted
+      into an empty address field stands at the left, with its
+      characters left to right; the same holds with the layout set left
+      to right.
+    - **Row titles and author lines** (§7, a Chats row's title). In
+      every case but one the text is narrower than its area, so that a
+      text at the area's left, at its right and at the start edge can be
+      told apart. The exception is a row titled with a short PeerId and
+      a route. A route is its endpoint's derived name (ADR-0067) and is
+      as long as a PeerId, so the title of such a row is wider than a
+      row's title area at every width, and that title is always cut. A
+      cut title fills its area, so its side cannot be seen; the case of
+      this row checks instead, with the layout set left to right and
+      right to left alike, that the title is cut with its ellipsis at
+      the title's right, the end of a left-to-right title (§7). On the
+      Chats list, a row titled with a short PeerId without a route
+      and a channel's row ("#" and its ChannelId) each have their title
+      at the left of the title's area; a row titled with a Latin
+      contact name has its title at the left; so does a row
+      titled with a Latin name and its mark ("{name} ({peer})"), with
+      the mark at the right of the name. In a channel, a received
+      bubble's author line stands at the left of the bubble's text area,
+      and the bubble's received body is wider than the author line. The
+      same holds with the layout set left to right. A row titled with a
+      Hebrew contact name, alone or with its mark, has its title at the
+      right of the title's area, with the layout set left to right and
+      right to left alike, and the mark stands at the left of the name.
+      A row titled with a contact name that has no strong character
+      (such as "2026", a name of digits only), whether alone or with
+      its mark, has its title at the start edge: at the left with the
+      layout set left to right, at the right with the layout set right
+      to left, and the mark stands at the right of the name in both
+      directions. Each row titled with a contact name, whether the name
+      is Latin, is Hebrew or has no strong character, has its title on
+      the same side before and after its mark appears, when a second
+      contact takes the same name. A mutation that aligns the title or
+      the author line by the window's start edge makes the Latin-name
+      cases, the case of a short PeerId without a route and the
+      author-line case fail right to left. A mutation that decides a
+      marked title's side by the drawn title's first strong character
+      makes the case of the Hebrew name with its mark fail with the
+      layout set left to right. The same
+      mutation does not make the marked case of the name with no strong
+      character fail: the name and the machine strings inside the mark
+      are each isolated in the drawn title, so the drawn title has no
+      strong character outside an isolate, and its side is the start
+      edge with the mutation and without it. Two other mutations make
+      that marked case fail. One holds the title of a name with no
+      strong character at the left, and it makes that case fail right to
+      left. The other puts the character U+200F RIGHT-TO-LEFT MARK (RLM)
+      first in such a title, and it makes that case fail where it checks
+      that the name's mark stands at the right of the name. The cases of
+      a name with no strong character, alone and with its mark, need
+      only a font that draws Latin, and they run by default.
+    - **A reply line and an own card row.** A received bubble with a
+      reply line, once with a Latin body and once with a Hebrew body,
+      has the reply line at the right of the bubble's text area in both
+      cases: the reply line is the app's own words (§7). An own card
+      row, sent in a conversation, has its photo at the right of the
+      card's name, and the name at the side of the name's first strong
+      character.
+    Check: ui-slint view tests committed in the tree, at a phone width
+    and a two-pane width, assert each edge; a frame kept only in a
+    session is not a check. The typed and received cases each run with
+    Latin text, with Hebrew text, and with a mixed paragraph that
+    starts with a Hebrew word and goes on in Latin words (it stands at
+    the right). Every case with Hebrew text in it (the Hebrew and mixed
+    cases, a Hebrew contact name in a row's title, the reply line over a
+    Hebrew body), and each two-paragraph case that has a Hebrew
+    paragraph, are ignored by default, as item 26's
+    full-width case is: a default run, CI's included, reports them as
+    ignored and never counts them as passed. They are run with
+    `--ignored` on a host whose fonts draw Hebrew. On a host whose
+    fonts do not draw Hebrew, that run fails: the cases were
+    asked for and could not be checked. As well as the Latin, Hebrew
+    and mixed cases, the name field and the composer are checked with
+    digits alone and with punctuation alone. The digits and punctuation
+    cases, and the received message of digits alone then Latin, need
+    only a font that draws Latin, and they run by default. A mutation
+    that decides the side by the first paragraph, whether or not that
+    paragraph has a strong character, makes the case of the received
+    message of digits alone then Latin fail. The case with emoji alone
+    is not in the view tests, because a host's fonts may not draw
+    emoji; the phone run checks it. A mutation that stops the panes
+    mirroring makes the panes case fail. A view test is not the phone
+    run. The same edges, seen in screenshots on the Pixel 9a in
+    a right-to-left locale, are owed, and this item is not met until
+    that run is made. The phone run also checks the order of text with
+    no strong character (§7): when "1." is typed in the composer, the
+    composer shows the full stop at the right of the 1, and once the
+    message is sent, its bubble shows the same order. The phone run
+    also checks where a cut title's ellipsis stands (§8): a row titled
+    with a Hebrew name too long for its line shows the ellipsis at the left of
+    the title, and a row titled with a Latin name too long for its line
+    shows it at the right. On origin/main
+    at 5d717989d the panes did not mirror, a card page's body did not
+    mirror (only its bar did), and an identity page's key fingerprint
+    was aligned right while its label was aligned left
+    (rust-ui-dev-02's measurement in their QUESTION 01a2a429, at
+    412×915 and 1100×750 with Latin text).

@@ -89,6 +89,10 @@ fn reaches_trust_admin_or_recovery(intent: &Intent) -> bool {
         | Intent::DeclineCard(_)
         | Intent::UndoCard(_)
         | Intent::ShareCard(_)
+        | Intent::ShareCardWithoutPhoto(_)
+        // Leaving the share sheet lets go of its line alone.
+        | Intent::ShareSheetLeft
+        | Intent::ShareSheetOpened(_)
         // An identity's own key signs its card and grants no trust
         // (ADR-0063 decision 5): opening it again changes no trust and no
         // route policy.

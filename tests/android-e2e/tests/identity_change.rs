@@ -161,8 +161,10 @@ fn a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore
 /// What this does NOT prove: the snackbar's Undo (14a's second step) and
 /// the Undo whose write is made to fail (its second run). Each key over
 /// adb takes about 2.2 s on the A40 (measured 2026-12-05), and the
-/// snackbar lasts 6 s at the phone's accessibility timeout, so the run
-/// reached two stops before it went. The Undo's intent and the title's
+/// snackbar then lasted a fixed 6 s at the phone's accessibility timeout,
+/// so the run reached two stops before it went. Since message-swipe
+/// section 6's wait it holds while focus is between the title and its
+/// Undo, which no phone run has yet exercised. The Undo's intent and the title's
 /// focus after Make default are asserted in the view (ui-slint
 /// `make_default_done_shows_its_undo_and_moves_focus_to_the_title`), and
 /// focus on the overflow button after the Undo in the model (ui-model
@@ -286,8 +288,8 @@ fn a_name_saved_on_an_added_identitys_page_renames_it_on_the_phone() {
 /// the row state over the real embedded host, which android-platform
 /// asserts in
 /// `the_first_turned_off_is_listed_off_and_a_start_with_no_front_recorded_puts_the_default_in_front`,
-/// which also proves the start with no front recorded puts the default
-/// in front; nor that the runtime stops serving the first's endpoint (no
+/// which also proves that a start whose row names no identity held puts
+/// the default in front; nor that the runtime stops serving the first's endpoint (no
 /// peer here).
 #[test]
 #[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL naming it; Creates an identity and Removes it"]

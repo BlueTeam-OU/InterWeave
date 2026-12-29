@@ -64,6 +64,30 @@ pub(crate) async fn focus(pid: u32, log: impl Fn() -> String) {
         .expect("the display gives the window the focus");
 }
 
+/// Give the viewable top-level window of process `pid` `width` by
+/// `height` pixels, as a window manager does when the person drags its
+/// edge: with no window manager on the test display, the request is the
+/// size the client is told. Called once [`focus`] found the window.
+pub(crate) fn resize(pid: u32, width: u32, height: u32) {
+    use x11rb::protocol::xproto::ConfigureWindowAux;
+    let (conn, screen) = x11rb::connect(None).expect("the test display answers");
+    let root = conn.setup().roots[screen].root;
+    let wm_pid = conn
+        .intern_atom(false, b"_NET_WM_PID")
+        .expect("an atom request")
+        .reply()
+        .expect("the _NET_WM_PID atom")
+        .atom;
+    let window = window_of(&conn, root, wm_pid, pid).expect("the client's window");
+    conn.configure_window(
+        window,
+        &ConfigureWindowAux::new().width(width).height(height),
+    )
+    .expect("a size request")
+    .check()
+    .expect("the display resizes the window");
+}
+
 /// Put `window` above its siblings, as a window manager does for the
 /// window a person clicks, so nothing another case opened covers it. A
 /// part it uncovers is drawn again by the client in its next frame.

@@ -13,6 +13,8 @@
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{Origin, Received};
@@ -67,7 +69,7 @@ fn received(row: i64, from: &TransportIdentity, text: &str) -> Received {
 }
 
 fn view() -> View {
-    i_slint_backend_testing::init_no_event_loop();
+    common::init_platform_once();
     let view = View::new(RuntimeHost::Daemon).expect("a window");
     view.window().show().expect("shown");
     view.window()
@@ -367,8 +369,13 @@ fn a_rows_menu_has_open_the_whole_message_only_when_cut_and_copy_always() {
     let mut whole = actions(&drawn[0]);
     whole.extend([text(UiText::CopyMessage), text(UiText::ShowSource)].map(str::to_owned));
     assert_eq!(menu(&view, &drawn[0].label), whole);
-    key(&view, Key::Escape);
+    // Closed before the next row is asked: under an open menu a row's
+    // default action does nothing (tests/covered.rs). Escape would reach
+    // the menu only once its first item's focus request lands; Back is
+    // the menu's at once.
+    assert!(view.back(), "Back closes the menu");
     slint::platform::update_timers_and_animations();
+    assert_eq!(view.window().get_row_menu(), -1, "closed");
 
     let mut cut = actions(&drawn[1]);
     cut.extend(
@@ -417,6 +424,62 @@ fn the_reader_shows_the_whole_body_and_escape_returns_to_the_button() {
     assert_eq!(
         view.window().get_focus_id(),
         format!("read:{handle}").as_str()
+    );
+}
+
+/// A press on the reader's scroll area after a Tab moves no focus
+/// (design/2026-10-16-android-look.md section 7): it is a stop for the
+/// keyboard and arrows, not a text field. A pointer press and release
+/// dispatched to the window, routing only. Mutation: `reader-scroll`'s
+/// `focus-on-click: false` taken off.
+#[test]
+fn a_press_on_the_readers_scroll_area_moves_no_focus() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    let n = 60;
+    model.received(received(1, &alice, &paragraphs(n)));
+    open(&mut view, &mut model, &direct(&alice));
+    the(&view, text(UiText::OpenWholeMessage)).invoke_accessible_default_action();
+    let _ = intents(&mut view, &mut model);
+    for _ in 0..3 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(view.window().get_focus_id(), "reader-scroll", "control");
+    // Shift+Tab: the scroll area's own Tab looks for a link first.
+    key(&view, Key::Backtab);
+    let _ = intents(&mut view, &mut model);
+    let at = view.window().get_focus_id();
+    assert_ne!(at, "reader-scroll", "control: Shift+Tab moved focus off it");
+    let scroll = ElementHandle::find_by_element_id(view.window(), "AppWindow::reader-scroll")
+        .next()
+        .expect("the reader's scroll area");
+    // The press reaches the scope only while the body fits: a body that
+    // can pan is taken by its Flickable first (i-slint-core 1.18.1
+    // flickable.rs, handle_mouse_filter), and the test would pass with the
+    // mutation too. A Flickable can pan when its content is taller than
+    // it or when it is scrolled, so the first paragraph starts at the top
+    // of the scroll area and the last is built and ends inside it. With
+    // `n = 400` the reader builds no row for the last yet and `the` fails
+    // on the lookup: measured.
+    let first = the(&view, "Paragraph 1.");
+    assert!(
+        first.absolute_position().y >= scroll.absolute_position().y,
+        "control: the reader is not scrolled"
+    );
+    let last = the(&view, &format!("Paragraph {n}."));
+    assert!(
+        last.absolute_position().y + last.size().height
+            <= scroll.absolute_position().y + scroll.size().height,
+        "control: the body fits the reader, so nothing pans"
+    );
+    common::tap(view.window().window(), &scroll);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_focus_id(),
+        at,
+        "the press left focus where it was"
     );
 }
 
@@ -1524,6 +1587,58 @@ fn tab_in_the_reader_reaches_every_link_laid_out_or_not() {
     assert!(link_in_view(&view, 59));
 }
 
+/// TAB and Shift+TAB in the reader show each link with its focus ring
+/// whole, its reach of room inside the list's edge: at the body's top, in
+/// its middle and at its end (look section 7, j338). Mutations (as run):
+/// `show-top` without the reach cuts the ring's top; the last row
+/// unpadded cuts it at the end; the rows unpadded at the start cut its
+/// side; the list not over the area's start moves the line.
+#[test]
+fn tab_in_the_reader_shows_each_link_with_its_rings_room() {
+    let first = "[link 00](https://e.org/00)";
+    let body = format!("{first}\n\n{}", paragraphs_then_links(40));
+    let (mut view, mut model) = reader_on(&body);
+    let whole = |view: &View, at: &str| {
+        assert_eq!(
+            common::ring_cut(view.window()),
+            Some(Vec::new()),
+            "{at}: the ring drawn and whole"
+        );
+    };
+    let mut stops = 0;
+    loop {
+        let at = key_settled(&mut view, &mut model, Key::Tab);
+        if at == "reader-back" {
+            break;
+        }
+        whole(&view, &format!("TAB to {at}"));
+        if stops == 0 {
+            // The room is the list's, over the area's start: the line
+            // itself starts where it did, at the area's.
+            let link = ElementHandle::find_by_element_type_name(view.window(), "LinkButton")
+                .find(|e| e.accessible_label().is_some_and(|l| l.contains("e.org/00")))
+                .expect("the first link drawn");
+            let area = ElementHandle::find_by_element_id(view.window(), "AppWindow::reader-scroll")
+                .next()
+                .expect("the scroll area drawn");
+            assert_eq!(
+                link.absolute_position().x,
+                area.absolute_position().x,
+                "the link at the line's start"
+            );
+        }
+        stops += 1;
+    }
+    assert_eq!(stops, 41, "control: every link reached");
+    loop {
+        let at = key_settled(&mut view, &mut model, Key::Backtab);
+        if at == "reader-scroll" {
+            break;
+        }
+        whole(&view, &format!("Shift+TAB to {at}"));
+    }
+}
+
 /// A link control taller than the screen, reached by TAB, is shown
 /// from its top and keeps the focus: the toolkit reveals only what fits
 /// the view and drops the focus of what it then finds out of view, so
@@ -1556,8 +1671,8 @@ fn tab_in_the_reader_keeps_a_link_taller_than_the_screen() {
         area.size().height
     );
     assert!(
-        // The row's own 4 px padding sits above the control.
-        (link.absolute_position().y - scroll - 4.0).abs() < 1.0,
+        // Its focus ring's reach of room above the control (j338).
+        (link.absolute_position().y - scroll - 5.0).abs() < 1.0,
         "shown from its top: the link at {}, the view at {scroll}",
         link.absolute_position().y
     );
@@ -1628,6 +1743,41 @@ fn many_places() -> String {
         .map(|i| format!("[a](https://e.org/{i})"))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Look note section 9: an open reader's sent line follows the platform's
+/// 12- or 24-hour setting at the next render, there and back, as the list's
+/// times do: a message received at 00:00 UTC, seen a minute later at offset
+/// zero, reads "Today, 00:00", then "Today, 12:00\u{a0}AM", then "Today,
+/// 00:00" again. Mutation: the reader's rows built again only when the text
+/// size or the width changes.
+#[test]
+fn an_open_readers_sent_line_follows_the_hour_setting() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut view = view();
+    view.set_clock(|| 60_000, |_| 0);
+    let mut model = UiModel::new();
+    let alice = peer();
+    model.received(received(1, &alice, &paragraphs(60)));
+    open(&mut view, &mut model, &direct(&alice));
+    the(&view, text(UiText::OpenWholeMessage)).invoke_accessible_default_action();
+    let _ = intents(&mut view, &mut model);
+    let mut turns = 0;
+    while view.window().get_reader_rows().row_count() == 0 {
+        turns += 1;
+        assert!(turns < 200, "the rows never came");
+        after(16);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert_eq!(reader_text(&view)[0], "Today, 00:00", "24-hour until told");
+    for (hour24, sent) in [(false, "Today, 12:00\u{a0}AM"), (true, "Today, 00:00")] {
+        view.set_touch_settings(TouchSettings {
+            hour24,
+            ..TouchSettings::default()
+        });
+        view.render(&model);
+        assert_eq!(reader_text(&view)[0], sent, "once the setting is {hour24}");
+    }
 }
 
 /// Advance the clock by `ms` and run what is due.
@@ -2123,4 +2273,57 @@ fn tab_from_the_middle_of_a_reader_starts_at_the_screen() {
         key_settled(&mut view, &mut model, Key::Tab),
         format!("reader-link:{}", index + 1)
     );
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order. The reader's bar is Back,
+/// the sender, Show source, Copy in both directions, the buttons standing
+/// mirrored right to left. Mutation: Show source and Copy declared before
+/// the title under `root.rtl` again.
+#[test]
+fn bar_tab_order_reader_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        let alice = peer();
+        model.received(received(1, &alice, &paragraphs(60)));
+        open(&mut view, &mut model, &direct(&alice));
+        the(&view, text(UiText::OpenWholeMessage)).invoke_accessible_default_action();
+        let _ = intents(&mut view, &mut model);
+        assert!(view.window().get_reader_open(), "control: open");
+        // The reader's controls are the last of their label in the tree.
+        let x = |label: &str| {
+            labelled(&view, label)
+                .last()
+                .expect("a control")
+                .absolute_position()
+                .x
+        };
+        assert_eq!(
+            x(text(UiText::BackToConversations)) > x(text(UiText::CopyMessage)),
+            rtl,
+            "placed mirrored"
+        );
+        common::tab_walk(
+            view.window().window(),
+            || view.window().get_focus_id().to_string(),
+            || {
+                for _ in 0..2 {
+                    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(10));
+                    slint::platform::update_timers_and_animations();
+                }
+            },
+            8,
+        )
+    };
+    let (ltr, rtl) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(
+        &ltr,
+        &rtl,
+        &["reader-back", "reader-source", "reader-copy"],
+    );
+    // The snackbar wait ranks by this walk, right to left too.
+    let page = interweave_human_ui_slint::rank_probe::Page::Conversation { reader_open: true };
+    common::assert_ranking_follows(page, &rtl, &["reader-back", "reader-source", "reader-copy"]);
 }

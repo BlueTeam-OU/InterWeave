@@ -55,7 +55,8 @@ use interweave_human_store::identity_key::{self, FilesystemCustody, IdentityKey}
 use interweave_human_store::{HumanStore, RowId, StoreOptions};
 use interweave_human_transport_client::{ClientConfig, TransportClient};
 use interweave_human_ui_model::{
-    ConversationKey, Intent, PhotoEdit, RuntimeHost, UiModel, ViewEvent, WindowEvent,
+    ConversationKey, Intent, OwnSaveState, PhotoEdit, RuntimeHost, SessionNotice, UiModel,
+    ViewEvent, WindowEvent,
 };
 use interweave_human_ui_slint::View;
 use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork, FakeNode};
@@ -258,6 +259,20 @@ fn desktop_on(
     die: Arc<AtomicBool>,
     key: Option<IdentityKey>,
 ) -> Desktop {
+    desktop_held(a, store, faults, build, die, key, None)
+}
+
+/// [`desktop_on`], the facade holding the own card's Saves from starting
+/// their write while the file `hold` names exists.
+fn desktop_held(
+    a: FakeNode,
+    store: HumanStore,
+    faults: &Arc<StoreFaults>,
+    build: &Build,
+    die: Arc<AtomicBool>,
+    key: Option<IdentityKey>,
+    hold: Option<std::path::PathBuf>,
+) -> Desktop {
     let faults = Arc::clone(faults);
     let make_fails = build.make_fails;
     let ended = Arc::clone(&die);
@@ -290,6 +305,9 @@ fn desktop_on(
             if let Some(key) = key {
                 side.set_identity_key(key);
             }
+            if hold.is_some() {
+                side.hold_own_saves_while(hold);
+            }
             Ok(side)
         },
         move || {
@@ -297,7 +315,7 @@ fn desktop_on(
             Ok(true)
         },
         // Holds the flag too, so a test sees the thread gone by its count
-        // ([`until_ended`]).
+        // ([`wait_ended`]).
         Arc::new(move || {
             let _: &Arc<AtomicBool> = &ended;
         }),
@@ -330,17 +348,6 @@ fn until(app: &mut Desktop, what: &str, done: impl Fn(&Desktop) -> bool) {
         turn(app);
         std::thread::sleep(Duration::from_millis(10));
     }
-}
-
-/// Turn until the facade thread has ended, `die` being the flag its
-/// probe and its `notify` hold ([`desktop_on`]). The `notify` closure is
-/// the thread's own, dropped as the thread's closure is, after the future
-/// that owns the command receiver: once only the test holds the flag, a
-/// command can no longer be handed over. The probe runs once a second.
-fn until_ended(app: &mut Desktop, die: &Arc<AtomicBool>) {
-    until(app, "the facade thread to end", |_| {
-        Arc::strong_count(die) == 1
-    });
 }
 
 /// Turn until a line starting with `class` is written, and return it: the
@@ -502,7 +509,9 @@ fn a_degraded_store_is_logged_as_storage_degraded_alone() {
 /// The facade that cannot be built because the store cannot be read at
 /// start -- its pending rows, a card's creation time or an identity's
 /// joined channels: one class line, and nothing of what the store holds.
-/// Mutation: the line (`app.rs`, `FromFacade::FacadeFailed`) saying what
+/// The thread's `Closed` follows it, and the pump's own stop line with it
+/// (`the transport side has stopped`, also a class alone), which this test
+/// does not wait on. Mutation: the line (`app.rs`, `FromFacade::FacadeFailed`) saying what
 /// the model holds, `{:?}` of its conversations' summaries -- the
 /// exact-line assertion fails.
 #[test]
@@ -540,12 +549,40 @@ fn a_facade_over_the_identity_bound_is_logged_as_that_class_alone() {
     assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
 }
 
+/// Wait, without turning the app, until the facade thread has ended, `die`
+/// being the flag its probe and its `notify` hold ([`desktop_on`]). The
+/// `notify` closure is the thread's own, dropped as the thread's closure
+/// is, after the future that owns the command receiver: once only the test
+/// holds the flag, a command can no longer be handed over. The probe runs
+/// once a second. The ending is then found by the next pump, together with
+/// whatever the person did meanwhile (a pumping wait would find it first).
+fn wait_ended(die: &Arc<AtomicBool>) {
+    let wait = common::Wait::on("the facade thread to end");
+    while Arc::strong_count(die) != 1 {
+        wait.check();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// How many times the log says the transport side has stopped.
+fn stop_lines() -> usize {
+    lines()
+        .iter()
+        .filter(|l| *l == "the transport side has stopped")
+        .count()
+}
+
 /// A command handed to a facade thread that has ended: the line says the
-/// transport side has stopped, and not which command. The thread is made
-/// to end (its daemon probe panics) after the start, with a conversation
-/// shown; opening it then asks for a page, which nobody takes. Mutation:
-/// the line (`app.rs`, `facade.command` returning false) naming the
-/// command with `{command:?}` -- the exact-line assertion fails.
+/// transport side has stopped, once however many pumps follow, and not
+/// which command. The thread is made to end (its daemon probe panics)
+/// after the start, with a conversation shown; opening it then asks for a
+/// page, which nobody takes: the read is ended as a command that failed
+/// with `ServiceStopped`, as a window read is in no model's in-flight set
+/// and only the pump's refusal reaches it. Mutations: the line (`app.rs`,
+/// `pump`) naming the command with `{command:?}` -- the exact-line
+/// assertion fails; the pump dropping the commands a stop leaves
+/// (`refused`) in place of failing them -- the `fetch page failed` line
+/// is missing.
 #[test]
 fn a_command_for_a_stopped_facade_is_logged_as_that_class_alone() {
     let from = peer();
@@ -561,11 +598,126 @@ fn a_command_for_a_stopped_facade_is_logged_as_that_class_alone() {
             .any(|c| c.key == key)
     });
     die.store(true, Ordering::SeqCst);
-    until_ended(&mut app, &die);
+    wait_ended(&die);
     app.side_mut().surface_mut().0.0.select(key);
     let line = until_line(&mut app, "the transport side has stopped");
     assert_eq!(line, "the transport side has stopped");
+    assert_eq!(
+        until_line(&mut app, "fetch page failed"),
+        "fetch page failed: ServiceStopped",
+        "the refused read is ended"
+    );
+    for _ in 0..5 {
+        turn(&mut app);
+    }
+    assert_eq!(stop_lines(), 1, "said once");
     assert_content_free();
+    assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
+}
+
+/// An own card's Save handed to a facade thread that has ended is not left
+/// in flight: it ends not saved, so the editor stops reading `CardSaving` and
+/// the person can leave it (`app.slint`'s `hold-while-saving` holds every
+/// way out while a Save runs). The stop claims nothing of the daemon: the
+/// thread died, the daemon may run, and nothing reconnects, so the session
+/// notice is not `NoDaemon`. The stop is found through `take`'s `Closed`
+/// of its own making (the thread's channel is disconnected when the pump
+/// runs, `wait_ended`); the refused send's arm is `app.rs`'s own unit
+/// test's (`a_send_the_facade_refused_ends_its_command_failed`).
+/// Mutations: `end_what_waits` ending neither its `refused` nor what is in
+/// flight -- the state stays `Saving` and the wait for `NotSaved` runs out.
+/// Either alone ends this Save, which is both refused and in flight, so
+/// each survives alone here; the sweep alone is pinned by
+/// `a_save_in_a_facade_that_dies_ends_not_saved_with_no_more_input`, whose
+/// Save the facade held and nothing refused. `end_what_waits` calling
+/// `ModelSide::stopped` in place of `fail_in_flight` -- the notice reads
+/// `NoDaemon`.
+#[test]
+fn a_save_for_a_stopped_facade_ends_not_saved_and_frees_the_editor() {
+    let from = peer();
+    let faults = Arc::new(StoreFaults::default());
+    let die = Arc::new(AtomicBool::new(false));
+    let mut app = desktop_with_probe(planted(&from, 3), &faults, &WORKING, Arc::clone(&die));
+    until(&mut app, "the conversation's summary", |app| {
+        !app.side().model().conversations().is_empty()
+    });
+    die.store(true, Ordering::SeqCst);
+    wait_ended(&die);
+    RAISED.with(|raised| {
+        raised
+            .borrow_mut()
+            .push(ViewEvent::Intent(Intent::SetOwnCard {
+                name: NAME.to_owned(),
+                surname: None,
+                photo: PhotoEdit::Keep,
+            }));
+    });
+    until(&mut app, "the Save to end", |app| {
+        matches!(app.side().model().own_save(), OwnSaveState::NotSaved(_))
+    });
+    assert!(
+        lines()
+            .iter()
+            .any(|l| l == "the transport side has stopped"),
+        "control: the disconnect was found"
+    );
+    assert_ne!(
+        app.side().model().session_notice(),
+        Some(SessionNotice::NoDaemon),
+        "a thread that ended says nothing of the daemon"
+    );
+    assert_content_free();
+    assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
+}
+
+/// A Save the facade took and holds when its thread dies without sending
+/// `Closed` (the probe panics, unwinding past it) ends not saved on the
+/// pump after, with nothing sent to the thread: the channel's disconnect
+/// is the stop. The facade holds the Save from starting its write
+/// (`FacadeSide::hold_own_saves_while`), so it is in the facade's hands
+/// when the thread goes. What this does not tell: that the Save had
+/// reached the facade's queue and not the thread's command channel -- both
+/// are unanswered. Mutation: `FacadeThread::take` ending silently on a
+/// disconnected channel -- the Save stays `Saving` and the wait runs out.
+#[test]
+fn a_save_in_a_facade_that_dies_ends_not_saved_with_no_more_input() {
+    let from = peer();
+    let faults = Arc::new(StoreFaults::default());
+    let die = Arc::new(AtomicBool::new(false));
+    let dir = common::private_tempdir();
+    let hold = dir.path().join("hold");
+    std::fs::write(&hold, "").expect("held");
+    let (a, _b) = FakeNetwork::pair(node(true), node(true));
+    let mut app = desktop_held(
+        a,
+        planted(&from, 3),
+        &faults,
+        &WORKING,
+        Arc::clone(&die),
+        None,
+        Some(hold),
+    );
+    until(&mut app, "the conversation's summary", |app| {
+        !app.side().model().conversations().is_empty()
+    });
+    RAISED.with(|raised| {
+        raised
+            .borrow_mut()
+            .push(ViewEvent::Intent(Intent::SetOwnCard {
+                name: NAME.to_owned(),
+                surname: None,
+                photo: PhotoEdit::Keep,
+            }));
+    });
+    until(&mut app, "the Save to be under way", |app| {
+        matches!(app.side().model().own_save(), OwnSaveState::Saving)
+    });
+    die.store(true, Ordering::SeqCst);
+    // The person does nothing more: only turns, as a window wakes.
+    until(&mut app, "the Save to end", |app| {
+        matches!(app.side().model().own_save(), OwnSaveState::NotSaved(_))
+    });
+    assert_eq!(stop_lines(), 1, "the stop was found, and said once");
     assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
 }
 

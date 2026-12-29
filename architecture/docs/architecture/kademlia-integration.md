@@ -85,7 +85,7 @@ KadDriverEvent
   DriverError { class }
 ```
 
-The driver's bounded diagnostic state is not a command on this port (ADR-0009 A 2026-12-11): the runtime's status read answers it, from the Swarm task that owns the behaviour, as a Kademlia block that is absent with Kademlia off. The block is design owed by the code: it was not on the status surface when that amendment was written, and no test held it (plan §22, note of 2026-12-11 (ii)). Its fields:
+The driver's bounded diagnostic state is not a command on this port (ADR-0009 A 2026-12-11): the runtime's status read answers it, from the Swarm task that owns the behaviour, as a Kademlia block that is absent with Kademlia off. The block is built (ADR-0009 A 2026-12-13): `crates/transport/libp2p/tests/kademlia_status.rs` holds it absent with Kademlia off and present in both modes with it on, its two routing counts, and its queries and held dials in flight and then at zero (plan §22, note of 2026-12-13). Its fields:
 
 ```text
 mode
@@ -97,7 +97,7 @@ pending_behaviour_dials
 last_query_progress_at?
 ```
 
-It is diagnostic state only: no payloads, private keys, unbounded peer lists, or raw routing-table dumps. It is an operator's read (section 16), outside the neutral connectivity summary.
+It is diagnostic state only: no payloads, private keys, unbounded peer lists, or raw routing-table dumps. It is an operator's read (section 16), outside the neutral connectivity summary. The admin socket serves it as `admin.status`'s `kademlia` member, from IPC 3.1 (`LOCAL-IPC.md`, `admin.status`, A 2026-12-13); the contract there is the shape, and this list its source.
 
 Both directions use bounded Tokio channels. The provider may schedule work; the Swarm task serializes all libp2p behavior mutation.
 
@@ -486,6 +486,13 @@ Server mode with neither strong class is `degraded` with reason `server_reachabi
 A relay-derived Kademlia address is usable only while its reservation is active and advertised by the shared address registry. Kademlia does not create relay records, discover relays through provider records, or bypass ADR-0036 authorization.
 
 SPIKE-004 validates the exact AutoNAT/relay evidence transition and relay-address usability on the pinned rust-libp2p version.
+
+As built (plan §22, note of 2026-12-13), the provider's health reads the two strong classes from `ConnectivitySummary`, which composition hands it with each state publish (`publish_state`, from the status that publish reads), which also follows each round the driver's tick runs, and from `first_round`'s own status read, before the first round and before any publish. The read after a tick's round exists because the libp2p runtime queues its relay events under the base-capacity rule and can drop one when its outbox has no base room, so the edge alone would not be enough; with it, that read returns a server-mode provider to `degraded` when its evidence lapsed and no event said so, and the health composition publishes follows it at a later drain of the discovery manager. The mode is not touched. Two limits of that build, each narrower than the text above:
+
+- **The reason has no carrier.** `ProviderHealth` is a state with no reason field, so a server-mode provider with neither strong class reports `degraded` and `server_reachability_unverified` is shown nowhere. An operator tells this degradation from another by reading the connectivity summary beside it.
+- **"Advertised" is not read.** The relay class is the summary's count of active reservations. A reservation that is active while the address registry advertises no address for it counts as strong.
+
+The relay class is held over real sockets, gain and loss, in `crates/transport/composition/tests/kademlia_reachability.rs`. The read after a tick's round is held there too, by `a_lost_reservation_edge_degrades_server_mode_kademlia_from_the_round_read`, with a limit: its test hook withholds the whole event-driven announce, more than the outbox can drop, so it shows that this read moves the provider's health, not that a full outbox was met, and not in how many rounds. The AutoNAT class is held at unit level alone (`crates/discovery/kademlia/src/health.rs`): on one host a probe refuses loopback and private addresses as public, so no case there reaches `verified_public` over a socket.
 
 ### healthy
 

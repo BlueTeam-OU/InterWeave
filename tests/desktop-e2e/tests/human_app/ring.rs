@@ -2,9 +2,11 @@
 // Copyright 2026 Andrea Benetton
 //! A text field's focus ring as a person sees it (#549): Tab onto the
 //! field draws it, and a click on the field takes it away while the
-//! field keeps the focus. Slint 1.18 shows a press on a text field to no
-//! element around it, so only each window's winit filter can end
-//! keyboard mode there, and the testing backend never calls that filter.
+//! field keeps the focus. Slint 1.18 calls no callback of an element
+//! around a text field for a press on it, so on the desktop each window's
+//! winit filter ends keyboard mode there (Android's `KeyboardScope` does
+//! as a touch ends, which only a phone shows), and the testing backend
+//! never calls that filter.
 //! The key and the click here are the display's (XTEST), not accessible
 //! actions, and the ring is read from the window's pixels.
 //!

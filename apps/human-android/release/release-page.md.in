@@ -194,7 +194,7 @@ the newest release you have used, or a newer one.
 
 ## Made with Slint
 
-[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/v1.18.1/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/v1.19.1/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)
 
 The InterWeave interface is made with [Slint](https://slint.dev), on
 Android and on Linux. InterWeave uses Slint under the Slint
@@ -213,7 +213,7 @@ that Skia includes. Each of them is under its own licence:
 - libpng: PNG Reference Library License version 2
 - zlib: zlib License
 - Expat: MIT
-- Wuffs: Apache-2.0
+- Wuffs: MIT and Apache-2.0
 - Vulkan Memory Allocator: MIT
 - cpu_features: BSD-2-Clause
 

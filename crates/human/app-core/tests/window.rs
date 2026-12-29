@@ -115,6 +115,7 @@ fn message(n: u32, from: &TransportIdentity, at: u64) -> NewInbound {
 struct Blind {
     renders: usize,
     window: Vec<WindowEvent>,
+    events: Vec<ViewEvent>,
 }
 
 impl Surface for Blind {
@@ -122,7 +123,7 @@ impl Surface for Blind {
         self.renders += 1;
     }
     fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
-        Vec::new()
+        std::mem::take(&mut self.events)
     }
     fn take_window(&mut self) -> Vec<WindowEvent> {
         std::mem::take(&mut self.window)
@@ -371,6 +372,42 @@ async fn an_opened_conversation_pages_its_rows_in_from_the_store() {
         .filter(|u| matches!(u, Update::Page(_)))
         .count();
     assert_eq!(pages, 2, "the exhausted edge asks nothing more");
+}
+
+/// A conversation read and hidden leaves Chats of a model started from the
+/// store's summaries, through the real store. Mutation: the windowed list
+/// taking no account of the hide (`UiModel::conversations`).
+#[tokio::test]
+async fn a_read_conversation_hidden_leaves_the_windowed_list() {
+    let from = peer();
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, texts(&from, 2)));
+    let key = direct(&from);
+    let listed = |root: &Root| root.model().conversations().iter().any(|c| c.key == key);
+    assert!(listed(&root));
+
+    root.model.window(WindowInput::Opened(key.clone()));
+    root.turn().await;
+    let reads = root.model().conversation_viewed(&key, true);
+    assert_eq!(reads.len(), 2);
+    root.model
+        .surface_mut()
+        .events
+        .extend(reads.into_iter().map(ViewEvent::Intent));
+    root.turn().await;
+    root.model.window(WindowInput::Closed(key.clone()));
+    root.turn().await;
+    assert!(listed(&root), "read, and still listed");
+    assert!(root.model().conversation_hide_offered(&key));
+
+    root.model
+        .surface_mut()
+        .events
+        .push(ViewEvent::Intent(Intent::HideConversation(key.clone())));
+    root.turn().await;
+    assert!(!listed(&root), "hidden");
+    root.turn().await;
+    assert!(!listed(&root), "and stays hidden");
 }
 
 /// Paging a conversation of more unread cards than the read proposals the
@@ -692,8 +729,8 @@ async fn a_report_that_changes_what_is_drawn_draws_and_a_place_never_does() {
     );
 }
 
-/// TEST BUILDS ONLY (`test-hooks`): a store of `count` unread text rows
-/// from `from`.
+/// A store of `count` unread text rows from `from`, for the cases below
+/// (most of them lay `test-hooks` faults on it).
 fn texts(from: &TransportIdentity, count: u32) -> HumanStore {
     let mut store = HumanStore::open_in_memory(
         &interweave_test_support::endpoint_keys::endpoint_id("human"),
@@ -1042,6 +1079,79 @@ async fn a_reply_target_beyond_the_window_reads_present_from_the_store() {
     );
 }
 
+/// A Chats row's newest row leaves the store when it is read: the model
+/// asks for the conversation's newest, the facade answers it from the
+/// store by one row, and the answer is the older unread row; with every
+/// row read it answers none. Against a real store. Mutations: the model
+/// side not turning `take_newest_asks` into `ReadNewest`; the facade
+/// answering from the summaries' start rather than the store now (the
+/// answer is the read row).
+#[tokio::test]
+async fn a_read_newest_row_asks_the_store_for_the_next_and_gets_it() {
+    let from = peer();
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, texts(&from, 2)));
+    let key = direct(&from);
+    root.model.window(WindowInput::Opened(key.clone()));
+    root.turn().await;
+    let held = root.model().messages(&key);
+    assert_eq!(held.len(), 2);
+    let newest = held.iter().max_by_key(|m| m.local_at).expect("two");
+    assert_eq!(newest.key.to_string(), "u2", "rows are numbered from one");
+    let (older_row, newest_row) = (
+        interweave_human_store::RowId::from_stored(1),
+        interweave_human_store::RowId::from_stored(2),
+    );
+
+    root.execute(Command::MarkRead(newest_row)).await;
+    let commands = root.model.turn();
+    let asks: Vec<_> = commands
+        .iter()
+        .filter_map(|c| match c {
+            Command::Window(WindowCommand::ReadNewest(ask)) => Some(ask.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asks.len(), 1, "the read newest is asked for: {commands:?}");
+    assert_eq!(asks[0].conversation, key);
+    let before = root.side.rows_read();
+    for command in commands {
+        root.execute(command).await;
+    }
+    assert_eq!(root.side.rows_read(), before + 1, "one row read");
+    let answered: Vec<_> = root
+        .updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::Newest { newest, .. } => Some(newest.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answered.len(), 1);
+    let answered = answered[0].as_ref().expect("the older row is stored");
+    assert_eq!(answered.row, older_row, "the older, not the row read");
+    // The answer is applied (the model's own tests say how it shows), and
+    // asks nothing more.
+    assert!(
+        !root
+            .model
+            .turn()
+            .iter()
+            .any(|c| matches!(c, Command::Window(WindowCommand::ReadNewest(_)))),
+        "answered once"
+    );
+
+    root.execute(Command::MarkRead(older_row)).await;
+    for command in root.model.turn() {
+        root.execute(command).await;
+    }
+    let last = root.updates.iter().rev().find_map(|u| match u {
+        Update::Newest { newest, .. } => Some(newest.clone()),
+        _ => None,
+    });
+    assert_eq!(last, Some(None), "nothing stored is none");
+}
+
 /// A route whose recorded key differs from its card's is a damaged row
 /// (STATE.md, `contact_routes`), and the store answers its standing
 /// `Corrupt`. That one proposal is set aside and the conversation's page
@@ -1138,4 +1248,351 @@ async fn damaged_card_context(damage: Option<&str>) {
         usize::from(planted),
         "{damage:?}: the card set aside is told once, a sound page tells nothing"
     );
+}
+
+/// A store with a card from `from` for each of `cards` (the row's `at` is
+/// its number) on a route recording a key other than the cards', and one
+/// message first when `with_message` is set: every card is a damaged row
+/// the page sets aside.
+fn plant_damaged_cards(
+    path: &std::path::Path,
+    from: &TransportIdentity,
+    cards: &[u32],
+    with_message: bool,
+) {
+    let key = human_key();
+    {
+        let mut store = HumanStore::open(path, &human(), StoreOptions::default()).expect("store");
+        if with_message {
+            let mut text = message(1, from, 1);
+            text.kind = InboundKind::Text;
+            store.commit_unread_inbound(&text).expect("a message");
+        }
+        for n in cards {
+            store
+                .commit_unread_inbound(&card(*n, &key, from, u64::from(*n), None))
+                .expect("a card");
+        }
+        store
+            .accept_card(
+                &interweave_human_store::AcceptedCard {
+                    peer: from,
+                    endpoint: &human(),
+                    name: "Ada",
+                    surname: None,
+                    identity_key: key.public_key(),
+                    photo: None,
+                },
+                100,
+            )
+            .expect("a route");
+    }
+    let changed = rusqlite::Connection::open(path)
+        .expect("raw")
+        .execute(DAMAGE_ROUTE_KEY, [])
+        .expect("planted");
+    assert_eq!(changed, 1, "one route damaged");
+}
+
+const DAMAGE_ROUTE_KEY: &str = "UPDATE contact_routes SET identity_key = x'0707070707070707070707070707070707070707070707070707070707070707'";
+
+fn unread_listed(root: &Root, key: &ConversationKey) -> Option<usize> {
+    root.model()
+        .conversations()
+        .into_iter()
+        .find(|c| c.key == *key)
+        .map(|c| c.unread)
+}
+
+fn told_corrupt(root: &Root) -> usize {
+    root.updates
+        .iter()
+        .filter(|u| matches!(u, Update::UnreadNotListed(Failure::Corrupt)))
+        .count()
+}
+
+fn moved(root: &Root) -> usize {
+    root.updates
+        .iter()
+        .filter(|u| matches!(u, Update::CardSetAside { .. }))
+        .count()
+}
+
+/// The page command of the last page, asked again.
+async fn fetch_again(root: &mut Root) {
+    let ask = root
+        .updates
+        .iter()
+        .rev()
+        .find_map(|u| match u {
+            Update::Page(rows) => Some(rows.ask.clone()),
+            _ => None,
+        })
+        .expect("a page was fetched");
+    root.execute(Command::Window(WindowCommand::FetchPage(Box::new(ask))))
+        .await;
+}
+
+/// Cards a page sets aside as corrupt (j273) are taken, for the session,
+/// out of their conversation's unread count and counted among the rows not
+/// shown, once each: two in one page move two, and a page fetched again
+/// tells and moves nothing more. The move announces nothing (no problem
+/// but the one log line, no snackbar), writes nothing (a new start over
+/// the same store counts both as cards again, nothing hidden until its page
+/// is fetched), and survives a model made again over the same facade
+/// (Android's window made again in a process). Mutations: the facade's
+/// `ToldRows::remember` check removed -- the second fetch tells and moves
+/// again; `Update::CardSetAside` not applied -- the count stands; the
+/// start's `set_aside` not applied -- the remade model counts them again.
+#[tokio::test]
+async fn a_card_set_aside_moves_once_out_of_the_count_and_into_the_hidden_rows() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let from = peer();
+    plant_damaged_cards(&path, &from, &[2, 3], true);
+    let conversation = direct(&from);
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    assert_eq!(unread_listed(&root, &conversation), Some(3), "by kind");
+    assert_eq!(root.model.hidden_rows(), 0);
+
+    root.model.window(WindowInput::Opened(conversation.clone()));
+    root.turn().await;
+    assert_eq!(unread_listed(&root, &conversation), Some(1), "both left it");
+    assert_eq!(root.model.hidden_rows(), 2, "two in one page, two moved");
+    assert_eq!((told_corrupt(&root), moved(&root)), (1, 2));
+    assert!(root.model().snackbar().is_none(), "nothing announced");
+    assert_eq!(root.model.take_problems().len(), 1, "only the log line");
+
+    fetch_again(&mut root).await;
+    assert_eq!(unread_listed(&root, &conversation), Some(1));
+    assert_eq!(root.model.hidden_rows(), 2);
+    assert_eq!((told_corrupt(&root), moved(&root)), (1, 2), "told once");
+
+    // A model made again over the same facade keeps the move.
+    let mut again = ModelSide::new(Blind::default(), NoOpener);
+    again.apply(Update::Started(Box::new(
+        root.side.start().expect("started"),
+    )));
+    assert_eq!(again.hidden_rows(), 2);
+    let listed = again
+        .model()
+        .conversations()
+        .into_iter()
+        .find(|c| c.key == conversation)
+        .map(|c| c.unread);
+    assert_eq!(listed, Some(1));
+    drop(root);
+
+    // Nothing was written: a new start counts them as cards again.
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let root = Root::start(facade(&a, store));
+    assert_eq!(unread_listed(&root, &conversation), Some(3));
+    assert_eq!(root.model.hidden_rows(), 0);
+}
+
+/// A Remove's close forgets the cards the side told set aside: their rows
+/// went with the identity's, and a Remove that stops leaves the side held,
+/// whose next start must not count them among the rows not shown (review
+/// of #898 round 1, F2). Mutation: `close_for_remove` keeping
+/// `told_set_aside` -- the start carries both rows.
+#[tokio::test]
+async fn a_start_after_a_remove_carries_no_set_aside_rows() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let from = peer();
+    plant_damaged_cards(&path, &from, &[2, 3], true);
+    let conversation = direct(&from);
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    root.model.window(WindowInput::Opened(conversation));
+    root.turn().await;
+    assert_eq!(root.model.hidden_rows(), 2, "the control: both told");
+    root.side.close_for_remove().await;
+    let mut again = ModelSide::new(Blind::default(), NoOpener);
+    again.apply(Update::Started(Box::new(
+        root.side.start().expect("started"),
+    )));
+    assert_eq!(again.hidden_rows(), 0);
+}
+
+/// A conversation holding only the card set aside stays listed, its count
+/// at 0 (architect-cto DECISION 01a26de7). Mutation: the summary removed
+/// when its count reaches 0 -- it is not listed.
+#[tokio::test]
+async fn a_conversation_of_only_a_set_aside_card_stays_listed_at_zero() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let from = peer();
+    plant_damaged_cards(&path, &from, &[2], false);
+    let conversation = direct(&from);
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    assert_eq!(unread_listed(&root, &conversation), Some(1));
+    root.model.window(WindowInput::Opened(conversation.clone()));
+    root.turn().await;
+    assert_eq!(unread_listed(&root, &conversation), Some(0), "still listed");
+    assert_eq!(root.model.hidden_rows(), 1);
+}
+
+/// The control: a card on a route recording its own key is a proposal and
+/// moves nothing.
+#[tokio::test]
+async fn a_sound_card_moves_nothing() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let from = peer();
+    plant_damaged_cards(&path, &from, &[2], true);
+    let changed = rusqlite::Connection::open(&path)
+        .expect("raw")
+        .execute(
+            "UPDATE contact_routes SET identity_key = ?1",
+            [human_key().public_key().as_slice()],
+        )
+        .expect("repaired");
+    assert_eq!(changed, 1);
+    let conversation = direct(&from);
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    root.model.window(WindowInput::Opened(conversation.clone()));
+    root.turn().await;
+    assert_eq!(root.model.hidden_rows(), 0);
+    assert_eq!((moved(&root), told_corrupt(&root)), (0, 0));
+}
+
+/// Contact-cards section 5.3: a direct conversation whose only item is a
+/// card proposal never shows the empty conversation's offer across its
+/// Accept, at any point between the updates the facade hands over for it.
+/// The updates are the facade's own, in its order (`accept_card` in
+/// facade.rs: `Read` when the row is read now, `CardResolved`, then the
+/// contacts read back, `ContactDirectory`, then the proposals judged
+/// again), and the desktop root sends each down its channel apart
+/// (`facade_thread.rs`' `routed`) and draws whatever a turn has taken, so
+/// a turn can draw the model between any two of them. The offer is asked
+/// after each, as the view asks it as it draws (ui-slint's
+/// `render_share`). The answer row that replaced the proposal is drawn
+/// after every update from `CardResolved` on, the contact held or not
+/// yet. Mutations: the answer row not drawn until its contact is held
+/// (the row is missing after `CardResolved`, and the offer shows).
+#[tokio::test]
+async fn an_accepted_card_never_lets_the_offer_nor_the_answer_row_go_between_its_updates() {
+    let from = peer();
+    let key = human_key();
+    let mut store = HumanStore::open_in_memory(
+        &interweave_test_support::endpoint_keys::endpoint_id("human"),
+        StoreOptions::default(),
+    )
+    .expect("store");
+    store
+        .commit_unread_inbound(&card(1, &key, &from, 1, None))
+        .expect("committed");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    let conversation = direct(&from);
+    root.model.window(WindowInput::Opened(conversation.clone()));
+    root.turn().await;
+    let proposal = root
+        .updates
+        .iter()
+        .find_map(|u| match u {
+            Update::Page(rows) => rows.proposals.first().cloned(),
+            _ => None,
+        })
+        .expect("the card's proposal");
+    assert!(
+        !root.model().share_card_offered(&conversation),
+        "control: the proposal is an item"
+    );
+    let updates = root
+        .side
+        .execute(
+            Command::AcceptCard {
+                row: proposal.row,
+                shown: Box::new(proposal.context.clone()),
+            },
+            1,
+        )
+        .await;
+    let mut order = Vec::new();
+    let mut resolved_applied = false;
+    for update in updates {
+        let name = format!("{update:?}");
+        order.push(name.split(['(', ' ', '{']).next().unwrap_or("").to_owned());
+        resolved_applied |= order.last().is_some_and(|u| u == "CardResolved");
+        root.model.apply(update);
+        assert!(
+            !root.model().share_card_offered(&conversation),
+            "the offer after {order:?}"
+        );
+        if resolved_applied {
+            let answers = root.model().card_answers(&conversation);
+            assert_eq!(answers.len(), 1, "the answer row after {order:?}");
+            assert_eq!(
+                answers[0].name, "Ada",
+                "named for the card, after {order:?}"
+            );
+        }
+    }
+    let resolved = order.iter().position(|u| u == "CardResolved");
+    let listed = order.iter().position(|u| u == "ContactDirectory");
+    assert!(
+        resolved.is_some() && listed.is_some() && resolved < listed,
+        "the facade's order: {order:?}"
+    );
+    assert_eq!(
+        root.model().card_answers(&conversation).len(),
+        1,
+        "the answer row stands"
+    );
+}
+
+/// Contact-cards §5.3 and §9 item 29 (c) (at 6308ef978): a conversation
+/// whose card was shared before this start -- its `card_shared_at` in the
+/// store, nothing of it held -- opens empty and shows no offer, and its
+/// overflow still offers Share; the start tells the model the stored
+/// value, which Details reads too. A conversation never shared, beside
+/// it, shows the offer. Mutation: the start's `cards_shared` not applied
+/// by the model side.
+#[tokio::test]
+async fn a_card_shared_before_the_start_keeps_the_offer_away() {
+    let (shared, other) = (peer(), peer());
+    let mut store = HumanStore::open_in_memory(
+        &interweave_test_support::endpoint_keys::endpoint_id("human"),
+        StoreOptions::default(),
+    )
+    .expect("store");
+    store
+        .mark_card_shared(&shared, &human(), 5)
+        .expect("written");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    for (from, was_shared) in [(&shared, true), (&other, false)] {
+        let conversation = direct(from);
+        root.model.window(WindowInput::Opened(conversation.clone()));
+        root.turn().await;
+        assert!(
+            root.model().messages(&conversation).is_empty(),
+            "nothing held"
+        );
+        assert_eq!(
+            root.model().card_shared_at(&conversation).is_some(),
+            was_shared,
+            "the stored value told"
+        );
+        assert_eq!(
+            root.model().share_card_offered(&conversation),
+            !was_shared,
+            "the offer, shared {was_shared}"
+        );
+        assert_eq!(
+            root.model().share_card(&conversation),
+            Some(Intent::ShareCard(conversation.clone())),
+            "the overflow's Share stays"
+        );
+    }
 }

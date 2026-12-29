@@ -133,7 +133,7 @@ fn a_time_today_is_its_clock_time() {
 #[test]
 fn yesterday_this_week_and_earlier_each_have_their_day() {
     assert_eq!(local_time(NOW - DAY, NOW, &utc).day, Day::Yesterday);
-    // Thursday, two days back: the first day named by its weekday.
+    // Thursday, two days back: the first day known by its weekday.
     assert_eq!(
         local_time(NOW - 2 * DAY, NOW, &utc).day,
         Day::Weekday(Weekday::Thursday)
@@ -149,7 +149,6 @@ fn yesterday_this_week_and_earlier_each_have_their_day() {
             year: 2026,
             month: 10,
             day: 10,
-            this_year: true,
         }
     );
     assert_eq!(
@@ -158,7 +157,6 @@ fn yesterday_this_week_and_earlier_each_have_their_day() {
             year: 2025,
             month: 12,
             day: 21,
-            this_year: false,
         }
     );
 }

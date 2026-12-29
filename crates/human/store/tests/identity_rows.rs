@@ -126,6 +126,7 @@ fn seed(path: &Path, store: &mut HumanStore, identity: &EndpointId, base: u32, p
                 name: format!("Name {base}"),
                 surname: None,
                 photo: None,
+                person_saved: true,
             },
             3_003,
         )

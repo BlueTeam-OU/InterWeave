@@ -640,7 +640,6 @@ pub(crate) struct Channels {
     focus: Option<ChannelFocusAsk>,
     /// The conversation a Join from the page opens, by the request's id.
     open: Option<(u64, ConversationKey)>,
-    seq: u64,
 }
 
 /// `one` with one identity held, `named` naming it with two or more.
@@ -850,13 +849,8 @@ impl Channels {
         self.left.remove(channel);
     }
 
-    fn next(&mut self) -> u64 {
-        self.seq += 1;
-        self.seq
-    }
-
     fn ask_focus(&mut self, target: ChannelFocus, announce: Option<Said>) {
-        let id = self.next();
+        let id = crate::mark::next_mark();
         self.focus = Some(ChannelFocusAsk {
             id,
             target,
@@ -866,7 +860,7 @@ impl Channels {
 
     pub(crate) fn show_snackbar(&mut self, said: Said, channel: &ChannelId) {
         self.close_snack();
-        let id = self.next();
+        let id = crate::mark::next_mark();
         self.snack = Some(ChannelSnackbar {
             id,
             said,
@@ -877,7 +871,7 @@ impl Channels {
     }
 
     fn open_conversation(&mut self, channel: &ChannelId) {
-        let id = self.next();
+        let id = crate::mark::next_mark();
         self.open = Some((id, ConversationKey::Channel(channel.clone())));
     }
 

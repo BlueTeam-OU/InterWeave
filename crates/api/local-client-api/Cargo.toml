@@ -19,6 +19,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+# The Kademlia driver's status block (`admin.status`'s `kademlia`, IPC
+# 3.1): a neutral contract crate, so the boundary names no backend type.
+interweave-kademlia-control-api = { path = "../kademlia-control-api" }
 interweave-transport-api = { path = "../transport-api" }
 serde = { workspace = true, features = ["derive"] }
 

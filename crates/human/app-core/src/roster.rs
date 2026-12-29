@@ -30,12 +30,22 @@
 //!   (`an_overloaded_identity_retries_at_its_pace_and_the_others_act`);
 //! - the identity in front at start, from the store's last-front row
 //!   (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
+//!   a start that read no row, or one naming no identity held, writes the
+//!   identity it put in front, so Make default before the next start moves
+//!   nothing (`a_start_with_no_row_writes_the_front_and_make_default_moves_nothing_at_the_next`),
+//!   and one that could not read the row leaves it as it is
+//!   (`a_start_that_cannot_read_the_row_leaves_it_as_it_is`);
 //! - a change of the identity in front swaps it and writes the last-front
 //!   row, and a change to the identity in front or to one not held writes
 //!   nothing
 //!   (`set_front_swaps_and_writes_the_row_and_an_unchanged_front_writes_nothing`);
 //!   a partly removed identity is brought in front without a row
 //!   (`a_partly_removed_identity_is_brought_in_front_and_no_row_names_it`);
+//! - the end of a Remove of the identity in front writes the row naming
+//!   the one that came in front
+//!   (`a_remove_of_the_front_writes_what_came_in_front_and_make_default_moves_nothing_at_the_next_start`),
+//!   unless it is partly removed
+//!   (`a_partly_removed_default_brought_in_front_by_a_remove_has_no_row_naming_it`);
 //! - an identity other than the first whose key cannot be opened is
 //!   asserted and leased as the first is, and given no key in its place
 //!   (`an_added_identity_without_its_key_is_leased_and_given_no_key`),
@@ -124,7 +134,7 @@
 //! `an_assertion_that_blocks_takes_no_lease_until_it_answers`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use interweave_human_client_api::{ClientEvent, SessionProblem, SessionState};
 use interweave_human_store::identity_key::{self, KeyCipher};
@@ -157,6 +167,72 @@ pub use replace::ReplacePoint;
 /// (`design/2026-11-04-identities.md` §7, "While Remove runs", Q-B1;
 /// `a_deletion_that_waited_past_its_bound_is_dropped`).
 pub const CHANGE_QUEUE_WAIT_MS: u64 = 5_000;
+
+/// How long a Save of the own card may wait for its new photo, from the
+/// press, in the caller's milliseconds: one whose photo is not ready by
+/// then ends [`crate::Failure::PhotoNotReady`] having written nothing
+/// (contact-cards design 5.2, "While Save runs"). A hypothesis, as the
+/// design states it: well past the preparations measured, which no record
+/// times; revisited if a camera photograph's preparation on the Pixel 9a
+/// reaches it (`a_save_whose_photo_is_not_ready_in_30_s_ends_and_is_never_written`).
+pub const OWN_PHOTO_WAIT_MS: u64 = 30_000;
+
+/// The identities whose rows a Remove deleted while its administrative
+/// remove did not finish -- partly removed -- in this process run: each
+/// one's session stays closed and is never leased again until its Remove
+/// completes, a list that answered does not hold its id, or the client's
+/// process ends (ADR-0061 decision 7, A 2026-11-28). Held in memory: no
+/// file and no store row holds it, so it ends with the operating system's
+/// process.
+///
+/// A clone shares the one set, so a client that builds more than one
+/// roster in one process hands each the same one
+/// ([`Roster::new_carrying`]): Android builds a roster at each start of
+/// its service, and a stop and a start within one process opens no
+/// partly removed identity again (android-platform's
+/// `tests/partly_removed_restart.rs`). Its writes are this module's: a
+/// roster adds an identity where its Remove's rows delete, and takes it
+/// out where the identity leaves the roster (`Roster::unhold`: a Remove
+/// done, the clean-up rule's taking), so a set that outlives a roster
+/// names no identity that roster let go of
+/// (`a_carried_set_names_a_partly_removed_identity_until_its_remove_completes`,
+/// `the_clean_up_rules_taking_leaves_no_partly_removed_identity_in_the_carried_set`).
+#[derive(Debug, Clone, Default)]
+pub struct ClosedIdentities(Arc<Mutex<BTreeSet<EndpointId>>>);
+
+impl ClosedIdentities {
+    /// An empty set, as a process starts with.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether `identity` is partly removed in this process run.
+    #[must_use]
+    pub fn contains(&self, identity: &EndpointId) -> bool {
+        self.lock().contains(identity)
+    }
+
+    /// The partly removed identities, in id order.
+    #[must_use]
+    pub fn names(&self) -> Vec<EndpointId> {
+        self.lock().iter().cloned().collect()
+    }
+
+    fn insert(&self, identity: EndpointId) -> bool {
+        self.lock().insert(identity)
+    }
+
+    fn remove(&self, identity: &EndpointId) {
+        self.lock().remove(identity);
+    }
+
+    // A poisoned lock still holds a whole set: each write is one insert
+    // or one remove.
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeSet<EndpointId>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 /// What a roster is built from: what `ClientConfig` carries on `main`,
 /// with the identities besides the first and the profile's default.
@@ -314,8 +390,11 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// handed no command (the migration notice's OK is carried out by
     /// [`Self::execute`] itself) and never leased again, until it leaves
     /// or the process
-    /// ends (ADR-0061 decision 7, A 2026-11-28). Nothing stores it.
-    closed: BTreeSet<EndpointId>,
+    /// ends (ADR-0061 decision 7, A 2026-11-28). Nothing stores it: it is
+    /// shared with every roster the process builds with the same
+    /// [`ClosedIdentities`] ([`Self::new_carrying`]), which is what
+    /// carries it past this roster's end.
+    closed: ClosedIdentities,
     /// The one Remove whose administrative remove is waited for, by its
     /// identity.
     removal: Option<(EndpointId, Removal<A>)>,
@@ -338,6 +417,18 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// judged against (`no_identity_is_turned_off_where_none_would_stay_on`).
     /// Empty before a list answered, when every identity is taken as on.
     listed_off: BTreeSet<EndpointId>,
+    /// The added identities a list that answered un-held while their key
+    /// file is kept, with the alias each was held under: a later list
+    /// that answers holding the id holds it again ([`Self::listed`];
+    /// ADR-0061 decision 7, A 2026-12-24). At most [`IDENTITY_CAP`]
+    /// ([`Unlisted::keep`]).
+    unlisted: Unlisted,
+    /// The identities held since the running list read started: its
+    /// answer may predate their add, so its lack of them un-holds none
+    /// (`an_identity_held_while_the_list_was_read_is_not_unheld_by_it`).
+    /// Entered by [`Self::hold_added`] and left by [`Self::unhold`], so it
+    /// names held identities alone.
+    held_while_read: BTreeSet<EndpointId>,
     /// The facts last told ([`IdentityTold::Profile`]), which a Turn off
     /// or Turn on done tells again with its endpoint changed.
     facts: Option<ProfileFacts>,
@@ -547,9 +638,9 @@ impl ParkedForm {
         self
     }
 
-    /// A parked form that carries only the acts a held roster deferred,
-    /// for a test of whoever carries a parked form from one facade to the
-    /// next. TEST BUILDS ONLY.
+    /// A parked form that carries only the acts a held roster deferred, for a
+    /// test of whoever carries a parked form from one facade to the next.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`).
     #[cfg(feature = "test-hooks")]
     #[must_use]
     pub fn held_for_test(acts: Vec<AddAct>) -> Self {
@@ -577,9 +668,10 @@ impl ParkedForm {
         self.photo.as_ref().map(|(seq, _)| *seq)
     }
 
-    /// A form with no key whose photo preparation `seq` is under way,
-    /// and the sender that answers it, for a test of whoever carries a
-    /// parked form from one facade to the next. TEST BUILDS ONLY.
+    /// A form with no key whose photo preparation `seq` is under way, and the
+    /// sender that answers it, for a test of whoever carries a parked form from
+    /// one facade to the next.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`).
     #[cfg(feature = "test-hooks")]
     #[must_use]
     pub fn photo_only_for_test(seq: u64) -> (Self, std::sync::mpsc::Sender<Option<Vec<u8>>>) {
@@ -698,6 +790,40 @@ impl<A> Adding<A> {
     }
 }
 
+/// The identities un-held while their key file is kept, each with its
+/// alias ([`Roster::listed`]).
+#[derive(Default)]
+struct Unlisted(BTreeMap<EndpointId, Option<String>>);
+
+impl Unlisted {
+    /// Keep `endpoint` for its return. Whether it is kept: one that finds
+    /// [`IDENTITY_CAP`] kept already is not, and comes back only as the
+    /// next start holds the profile's identities
+    /// (`the_unlisted_stop_at_the_cap`).
+    fn keep(&mut self, endpoint: EndpointId, alias: Option<String>) -> bool {
+        if self.0.len() >= IDENTITY_CAP && !self.0.contains_key(&endpoint) {
+            return false;
+        }
+        self.0.insert(endpoint, alias);
+        true
+    }
+
+    /// The kept identities `listed` holds, taken out.
+    fn listed(
+        &mut self,
+        listed: &dyn Fn(&EndpointId) -> bool,
+    ) -> Vec<(EndpointId, Option<String>)> {
+        let back: Vec<EndpointId> = self.0.keys().filter(|e| listed(e)).cloned().collect();
+        back.into_iter()
+            .filter_map(|e| self.0.remove_entry(&e))
+            .collect()
+    }
+
+    fn forget(&mut self, endpoint: &EndpointId) {
+        self.0.remove(endpoint);
+    }
+}
+
 /// What [`Roster::hold_again`] came to.
 #[derive(Debug, PartialEq, Eq)]
 enum HoldOutcome {
@@ -726,6 +852,15 @@ struct NewCard {
     name: String,
     surname: Option<String>,
     photo: Option<Vec<u8>>,
+}
+
+/// Where an identity after the first stands in the held order
+/// (identities §6.1): by its own card's creation time, an identity with
+/// no card after those with one, the id alone ordering the rest. One
+/// key for [`Roster::new`] and [`Roster::hold_added`], so an identity
+/// held later takes the place a start would give it.
+fn held_order(created: Option<u64>, endpoint: &EndpointId) -> (bool, Option<u64>, &str) {
+    (created.is_none(), created, endpoint.as_str())
 }
 
 /// The identities a settle found.
@@ -783,9 +918,34 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     pub fn new<W>(
         config: RosterConfig,
         store: HumanStore,
+        bindings: impl FnMut(&EndpointId) -> (B, A),
+        wall: W,
+        now: u64,
+    ) -> Result<Self, RosterError>
+    where
+        A: AssertingBinding,
+        W: Fn() -> u64 + Clone + Send + Sync + 'static,
+    {
+        Self::new_carrying(config, store, bindings, wall, now, ClosedIdentities::new())
+    }
+
+    /// [`Self::new`] for a process that builds more than one roster:
+    /// `closed` is the process's set of partly removed identities, which
+    /// this roster starts from and fills and empties as its own
+    /// ([`ClosedIdentities`]). An identity in it is held as partly
+    /// removed from the start: never turned, so its session is never
+    /// opened or leased, and no last-front row the start writes names it
+    /// (`a_start_carrying_a_partly_removed_default_writes_no_row_naming_it`).
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn new_carrying<W>(
+        config: RosterConfig,
+        store: HumanStore,
         mut bindings: impl FnMut(&EndpointId) -> (B, A),
         wall: W,
         now: u64,
+        closed: ClosedIdentities,
     ) -> Result<Self, RosterError>
     where
         A: AssertingBinding,
@@ -811,11 +971,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             let created = own.own_card_created_at(&endpoint)?;
             keyed.push((created, endpoint));
         }
-        // An identity with no card yet goes after those with one; with
-        // none at all, after a discard, the id alone orders them.
-        keyed.sort_by(|(a, x), (b, y)| {
-            (a.is_none(), a, x.as_str()).cmp(&(b.is_none(), b, y.as_str()))
-        });
+        keyed.sort_by(|(a, x), (b, y)| held_order(*a, x).cmp(&held_order(*b, y)));
         let mut held = Vec::with_capacity(keyed.len() + 1);
         // The first identity's, whichever identity a client speaks as
         // (ADR-0067 decision 6): an added identity is given its own set
@@ -887,7 +1043,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             factory: None,
             held_more: Vec::new(),
             adding: Adding::new(),
-            closed: BTreeSet::new(),
+            closed,
             removal: None,
             change_told: Vec::new(),
             cleaning: false,
@@ -895,6 +1051,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             list_owed: false,
             listed: Vec::new(),
             listed_off: BTreeSet::new(),
+            unlisted: Unlisted::default(),
+            held_while_read: BTreeSet::new(),
             facts: None,
             enabled_change: None,
             enabled_ends: 0,
@@ -911,14 +1069,27 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         // over it (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
         // the error is kept for the root to report
         // ([`Self::front_unread`]).
-        let last = match roster.store.last_front() {
-            Ok(last) => last,
+        let read = match roster.store.last_front() {
+            Ok(last) => Some(last),
             Err(e) => {
                 roster.front_unread = Some(e);
                 None
             }
         };
-        roster.front = roster.resolve(last);
+        roster.front = roster.resolve(read.clone().flatten());
+        // A row read that names no identity held -- none, or one not held
+        // -- is written now with the identity the start put in front, so a
+        // change of the default before the next start moves nothing
+        // (STATE.md, one client process, several identities, A 2026-12-18;
+        // `a_start_with_no_row_writes_the_front_and_make_default_moves_nothing_at_the_next`).
+        // A row that could not be read is left as it is: it was not shown
+        // to be wrong, and a later start may read it
+        // (`a_start_that_cannot_read_the_row_leaves_it_as_it_is`).
+        if let Some(last) = read
+            && last.as_ref() != Some(&roster.front)
+        {
+            roster.remember_front();
+        }
         Ok(roster)
     }
 
@@ -962,10 +1133,25 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// tests) -- a held one of them un-held and told
     /// [`IdentityTold::Left`]
     /// (`rows_of_an_id_the_list_lacks_with_an_empty_key_path_are_deleted_and_it_is_unheld`,
-    /// `an_identity_whose_key_file_is_there_keeps_its_rows`,
     /// `the_rule_takes_no_pending_add_record_and_never_the_first_identity`).
+    /// A held added identity it lacks whose key file is kept keeps its
+    /// rows and is un-held all the same, told [`IdentityTold::Left`]: its
+    /// session goes, so nothing of it is shown, counted, notified or sent,
+    /// and a later list that answers holding its id holds it again with
+    /// those rows, telling nothing but the held list (ADR-0061 decision
+    /// 7, A 2026-12-24;
+    /// `an_identity_whose_key_file_is_there_keeps_its_rows_and_is_not_held`,
+    /// `a_list_that_holds_the_id_again_holds_it_again_and_tells_nothing`).
+    /// Never the first identity, either id a replaces record names while
+    /// it names them, nor one held since the read started; an id a
+    /// pending-add record names is never held
+    /// (`the_first_identity_is_never_unheld`,
+    /// `an_id_a_pending_add_record_names_is_not_held_and_opens_no_session`,
+    /// `neither_identity_a_replaces_record_names_is_unheld_while_it_names_them`,
+    /// `an_identity_held_while_the_list_was_read_is_not_unheld_by_it`).
     /// A list that failed does nothing
-    /// (`nothing_is_deleted_on_a_list_that_failed`).
+    /// (`nothing_is_deleted_on_a_list_that_failed`,
+    /// `a_list_that_failed_unholds_nothing`).
     #[must_use]
     pub const fn cleaning(mut self) -> Self {
         self.cleaning = true;
@@ -1012,6 +1198,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         };
         if self.list.is_none() && self.list_owed {
             self.list_owed = false;
+            self.held_while_read.clear();
             self.list = Some((
                 EndpointsRead::new(&factory.admin, now),
                 self.default_ends,
@@ -1055,7 +1242,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// answered before the change applied, so the list's default is not
     /// taken and the facts tell the roster's own, the read back that the
     /// change's end owes deciding
-    /// (`a_list_read_before_a_change_ended_keeps_the_changed_default`).
+    /// (`a_list_read_before_a_change_ended_keeps_the_changed_default`),
+    /// unless the roster's own names an endpoint the answer lacks.
     /// The rest of the answer is taken as from any read: a change of the
     /// default changes no endpoint's presence, nor whether it is enabled,
     /// so the held list, the endpoints and the rule read the same.
@@ -1064,11 +1252,24 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// re-opened: its session was refused while it was off, and nothing
     /// else would lease it -- a Turn on whose end is not known, or one
     /// made by another client (`a_turn_on_whose_end_is_unknown_reopens_once_the_list_names_it_on`).
+    /// So is a held identity this one names on whose session an
+    /// `EndpointUnknown` answer refused, once for this list (ADR-0061
+    /// decision 5, A 2026-12-26; below).
     fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool, now: u64)
     where
         A: AssertingBinding,
     {
-        if !stale_default {
+        // A stale read's default is still taken where the roster's own
+        // names an endpoint the read lacks: the change ended on an
+        // identity this read un-holds (ADR-0061 A 2026-12-24), and facts
+        // naming a default absent from their own endpoints would be told
+        // (`a_make_default_end_and_its_identitys_unhold_in_one_turn_tell_the_listed_default`).
+        // Not one held since the read started, whose add the answer may
+        // predate, as the un-hold below spares it.
+        let own_absent = self.default.as_ref().is_some_and(|d| {
+            !views.iter().any(|v| &v.endpoint == d) && !self.held_while_read.contains(d)
+        });
+        if !stale_default || own_absent {
             self.default = views.iter().find(|v| v.default).map(|v| v.endpoint.clone());
         }
         self.listed = views.iter().map(|v| v.endpoint.clone()).collect();
@@ -1100,18 +1301,62 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.facts = Some(facts.clone());
         self.change_told.push(IdentityTold::Profile(facts));
         self.list_holds(&|id: &EndpointId| views.iter().any(|v| &v.endpoint == id));
+        // An identity this run un-held whose id the list holds again is
+        // held again with the rows it kept, as one a settle found is, and
+        // nothing is told of its return but the held list
+        // (A 2026-12-24; `a_list_that_holds_the_id_again_holds_it_again_and_tells_nothing`).
+        for (endpoint, alias) in self
+            .unlisted
+            .listed(&|id: &EndpointId| views.iter().any(|v| &v.endpoint == id))
+        {
+            self.hold_again(endpoint, alias);
+        }
         let Some(factory) = self.factory.as_ref() else {
             return;
         };
-        // A record that cannot be read takes nothing: it may name an id.
+        // A list read while a record cannot be read is taken for what it
+        // says above -- the endpoints, the default, which are enabled --
+        // and for nothing a record could forbid: below, it deletes no
+        // rows, un-holds no identity and acquires none, since a record
+        // that cannot be read may name the id; the next list read with
+        // both does each (ADR-0061 decision 7, A 2026-12-26;
+        // `a_list_read_while_a_record_cannot_be_read_acquires_nothing_until_one_with_both_read`).
         let Ok(pending) = self.store.pending_adds() else {
             return;
         };
-        // Nor a replaces record: it may name a new key (ADR-0061 decision
-        // 7, A 2026-12-02 (ii)).
+        // A replaces record may name a new key (decision 7, A 2026-12-02 (ii)).
         let Ok(records) = self.store.replaces() else {
             return;
         };
+        // An identity left without a lease by an `EndpointUnknown` answer,
+        // to its assertion or its lease, is acquired again by each list
+        // that answered and names its id enabled, the assertion first as
+        // at every acquisition: no entry held the id when the daemon
+        // answered, and this list says one does now (ADR-0061 decision 5,
+        // A 2026-12-26). Once for this list, and nothing on a timer: an
+        // acquisition answered `EndpointUnknown` again waits for the next
+        // list, the answer itself starting none
+        // (`a_list_naming_the_id_enabled_acquires_an_identity_endpoint_unknown_left_again`,
+        // `a_second_endpoint_unknown_asserts_nothing_more_until_another_list`).
+        // Named disabled it is read as turned off, from the facts above;
+        // a list that lacks the id is the un-hold's below. Not the old
+        // identity of a replaces record, shown from its rows until the
+        // record ends (`a_list_reacquires_no_old_identity_a_replaces_record_names`).
+        // Nor any identity while either record cannot be read: the reads
+        // above return first (decision 7, A 2026-12-26). Nor one a
+        // replacement running names. For its old identity that condition
+        // is the record's, which the act's first step writes before any
+        // list can answer; for its new one it has no test of its own.
+        let on = |id: &EndpointId| views.iter().any(|v| &v.endpoint == id && v.enabled);
+        for held in &mut self.held {
+            if on(&held.endpoint)
+                && held.side.client().refused_endpoint_unknown()
+                && !records.iter().any(|r| r.old == held.endpoint)
+                && !self.replacing.names(&held.endpoint)
+            {
+                held.side.reopen(now);
+            }
+        }
         let mut ids: Vec<EndpointId> = self.store.identities_with_rows().unwrap_or_default();
         for held in &self.held {
             if !ids.contains(&held.endpoint) {
@@ -1155,6 +1400,34 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 true
             })
             .collect();
+        // Kept rows are not a held identity (ADR-0061 decision 1 and 7, A
+        // 2026-12-24): an added identity the list lacks whose key file is
+        // kept is un-held with its rows left. Never the first identity
+        // (`the_first_identity_is_never_unheld`); an id a pending-add
+        // record names is never held to begin with
+        // (`an_id_a_pending_add_record_names_is_not_held_and_opens_no_session`);
+        // never either identity a replaces record names while it names
+        // it, the old one shown from its rows until the record ends
+        // (`neither_identity_a_replaces_record_names_is_unheld_while_it_names_them`);
+        // never one held since this read started, whose add the answer
+        // may predate (`an_identity_held_while_the_list_was_read_is_not_unheld_by_it`).
+        // An identity a replacement running names is left to that act, as
+        // the deletion above leaves it; that condition has no test of its
+        // own, a running act's identities being named by its record too.
+        let unheld: Vec<EndpointId> = self
+            .held
+            .iter()
+            .map(|h| &h.endpoint)
+            .filter(|id| {
+                *id != &first
+                    && !listed(id)
+                    && key_file(id)
+                    && !records.iter().any(|r| &r.new == *id || &r.old == *id)
+                    && !self.replacing.names(id)
+                    && !self.held_while_read.contains(*id)
+            })
+            .cloned()
+            .collect();
         // The first identity is listed and never the rule's, so `waits`
         // never meets it: a record naming it whose new identity the list
         // lacks is owed its settle here, marked or not (A 2026-12-04;
@@ -1177,9 +1450,20 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         for old in owed {
             self.replacing.owe(old);
         }
+        for id in unheld {
+            let alias = self.aliases.get(&id).cloned();
+            self.unlisted.keep(id.clone(), alias);
+            self.unhold(&id);
+            self.change_told.push(IdentityTold::Left(id));
+        }
         for id in gone {
             // A delete that fails takes nothing: the next list tries again.
-            if self.store.remove_identity_rows(&id).is_err() || !self.holds(&id) {
+            if self.store.remove_identity_rows(&id).is_err() {
+                continue;
+            }
+            // Its rows are gone: nothing is left to come back with.
+            self.unlisted.forget(&id);
+            if !self.holds(&id) {
                 continue;
             }
             // A Remove running for it is over: the view's own handles the
@@ -1202,8 +1486,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// unadvertised assertion runs before its lease; its key is opened
     /// under the factory's custody, and one that cannot be is leased as
     /// any other with no key, until a Remove of it deletes its rows
-    /// ([`Self::change`]). It is held last, and the root takes it with
-    /// [`Self::take_held_more`]. The identity in front does not change.
+    /// ([`Self::change`]). It takes its place in the held order
+    /// (identities §6.1; [`held_order`]): after the first identity,
+    /// among the others by its own card's creation time, so one held
+    /// again after a list un-held it is listed where it was, not last.
+    /// The root takes it with [`Self::take_held_more`]. The identity in
+    /// front does not change.
     ///
     /// # Errors
     /// [`HoldRefused`]: no factory, held already, named by a pending-add
@@ -1230,6 +1518,22 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         }
         if self.held.len() + 1 > IDENTITY_CAP {
             return Err(HoldRefused::OverBound);
+        }
+        // Read before anything is built or held: a read that fails
+        // refuses the hold with nothing changed.
+        let own = self.store.handle_speaking_as(self.first().clone());
+        let created = own
+            .own_card_created_at(&endpoint)
+            .map_err(HoldRefused::Store)?;
+        let mut place = self.held.len();
+        for (at, held) in self.held.iter().enumerate().skip(1) {
+            let theirs = own
+                .own_card_created_at(&held.endpoint)
+                .map_err(HoldRefused::Store)?;
+            if held_order(theirs, &held.endpoint) > held_order(created, &endpoint) {
+                place = at;
+                break;
+            }
         }
         let Some(factory) = self.factory.as_mut() else {
             return Err(HoldRefused::NoFactory);
@@ -1276,10 +1580,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         if let Some(alias) = alias {
             self.aliases.insert(endpoint.clone(), alias);
         }
-        self.held.push(Held {
-            endpoint: endpoint.clone(),
-            side,
-        });
+        self.held.insert(
+            place,
+            Held {
+                endpoint: endpoint.clone(),
+                side,
+            },
+        );
+        self.held_while_read.insert(endpoint.clone());
         self.held_more.push(endpoint);
         self.stale = true;
         Ok(())
@@ -1319,7 +1627,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
 
     /// Why the last-front row could not be read at start, when it could
     /// not: the start went on without it (the default if held, else the
-    /// first), and the root says so once.
+    /// first), wrote no row over it, and the root says so once.
     #[must_use]
     pub const fn front_unread(&self) -> Option<&StoreError> {
         self.front_unread.as_ref()
@@ -1341,7 +1649,26 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.held.iter().position(|h| &h.endpoint == endpoint)
     }
 
-    /// TEST BUILDS ONLY: Move's race for `identity`'s side, at `moment`
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): every
+    /// identity's side does what a real `ClientEvent::UnreadInStore` does
+    /// ([`FacadeSide::relist_as_unread_in_store`]), each one's updates
+    /// routed to it, in the order turns run; an identity whose session a
+    /// Remove closed is skipped, as its turns are (`Self::order`). What
+    /// changes the counts marks the held list to be read again, as a
+    /// turn's updates do (`the_relist_hook_lists_every_held_identity_again`).
+    #[cfg(feature = "test-hooks")]
+    pub fn relist_as_unread_in_store(&mut self) -> Routed {
+        let mut routed = Vec::with_capacity(self.held.len());
+        for i in self.order() {
+            let updates = self.held[i].side.relist_as_unread_in_store();
+            self.stale |= !updates.is_empty();
+            routed.push((self.held[i].endpoint.clone(), updates));
+        }
+        routed
+    }
+
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`):
+    /// Move's race for `identity`'s side, at `moment`
     /// ([`FacadeSide::race_move`]), its updates routed to `identity`.
     #[cfg(feature = "test-hooks")]
     pub fn race_move(
@@ -1990,6 +2317,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                         name: card.name,
                         surname: card.surname,
                         photo: card.photo,
+                        // The add form's Create: the name the person typed.
+                        person_saved: true,
                     },
                     (self.wall)(),
                 )
@@ -2082,6 +2411,19 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         command: Command,
         now: u64,
     ) -> Option<Routed> {
+        self.execute_asked(identity, command, now, now).await
+    }
+
+    /// [`Self::execute`] for a command pressed at `asked_at` and taken up
+    /// at `now`, on the caller's clock; the identity's facade bounds the
+    /// own card's Save from the press (`FacadeSide::execute_asked`).
+    pub async fn execute_asked(
+        &mut self,
+        identity: &EndpointId,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> Option<Routed> {
         let i = self.index(identity)?;
         if matches!(command, Command::ForgetMigrated) {
             // Before the delete, which the store may refuse, and before
@@ -2119,7 +2461,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             return Some(vec![(identity.clone(), vec![answer])]);
         }
         let reopen = matches!(command, Command::Reopen);
-        let updates = self.held[i].side.execute(command, now).await;
+        let updates = self.held[i]
+            .side
+            .execute_asked(command, asked_at, now)
+            .await;
         if reopen
             && matches!(
                 self.held[i].side.client().session_state(),
@@ -2177,9 +2522,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// - then the administrative remove, polled at each turn and never
     ///   awaited (`the_calls_of_a_remove_hold_no_other_identitys_turn`):
     ///   done un-holds the identity, the default -- else the first --
-    ///   coming in front when it was in front, with no last-front row
-    ///   written (the delete took one naming it, and the next start
-    ///   resolves no row to the default; Q-N6); not finished leaves it
+    ///   coming in front when it was in front, and the last-front row
+    ///   written naming it (the delete took the one naming the identity
+    ///   removed; [`Self::unhold`]); not finished leaves it
     ///   held and told [`IdentityState::PartlyRemoved`]
     ///   (`a_remove_done_unholds_it_and_brings_the_default_in_front_when_it_was_in_front`).
     ///
@@ -2350,6 +2695,22 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// refused or not known, the default stays what the roster held
     /// until a list says otherwise (`a_refused_make_default_changes_nothing`).
     /// Either way its end is a list moment.
+    ///
+    /// A set endpoint the roster neither holds nor finds in the newest
+    /// list is not taken: an added identity a list un-held while its
+    /// change ran (its key file kept, ADR-0061 A 2026-12-24) would be a
+    /// default the roster does not hold -- no held row the default, and a
+    /// Remove of the listed default let past the default's guard -- so
+    /// the read back the end owes decides. The end is told `Done` all the
+    /// same, as the device answered it
+    /// (`a_make_default_of_an_identity_unheld_while_it_ran_leaves_the_default_to_the_read_back`,
+    /// `a_remove_of_the_listed_default_is_refused_after_such_a_change`).
+    /// A route the newest list names, an Undo's target that is no
+    /// identity (Q-B3), is held by nothing and still taken
+    /// (`a_route_the_list_names_is_taken_as_the_default_when_set`). The
+    /// same end polled in the same turn as the read that un-holds the
+    /// identity finds it still held: that read's answer decides
+    /// ([`Self::listed`]).
     fn poll_default(&mut self, now: u64)
     where
         A: AssertingBinding,
@@ -2367,7 +2728,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.list_moment();
         let ending = match end {
             DefaultEnd::Set => {
-                self.default = Some(to.clone());
+                if self.holds(&to) || self.listed.contains(&to) {
+                    self.default = Some(to.clone());
+                }
                 DefaultEnding::Done
             }
             DefaultEnd::Refused => DefaultEnding::Refused,
@@ -2667,8 +3030,18 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// Take `identity` out of everything the roster holds of it: the
     /// held list, its alias, the endpoints a client may lease, the queue
     /// of identities waiting to be held. When it was in front, the
-    /// default comes in front, else the first, and no last-front row is
-    /// written (Q-N6).
+    /// default comes in front, else the first, and the last-front row is
+    /// written naming it ([`Self::remember_front`]; STATE.md, A
+    /// 2026-12-18, which reversed Q-N6's "no row"): the Remove's delete
+    /// took the row naming the identity leaving, and with none the next
+    /// start would resolve the default again, which a Make default
+    /// between could have moved
+    /// (`a_remove_of_the_front_writes_what_came_in_front_and_make_default_moves_nothing_at_the_next_start`).
+    /// The write is here and not at one caller's: every caller -- a
+    /// Remove's end, the clean-up of identities the list no longer names,
+    /// a replacement's Remove, after which the new identity's row is
+    /// written over this one -- takes the identity in front away, and the
+    /// row follows the identity in front whatever took it.
     fn unhold(&mut self, identity: &EndpointId) {
         let Some(i) = self.index(identity) else {
             return;
@@ -2679,12 +3052,33 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.tried_again.remove(identity);
         self.closed.remove(identity);
         self.held_more.retain(|e| e != identity);
+        self.held_while_read.remove(identity);
         self.adding.unheld.retain(|(e, _)| e != identity);
         self.replacing.forget(identity);
         if &self.front == identity {
             self.front = self.resolve(None);
+            self.remember_front();
         }
         self.stale = true;
+    }
+
+    /// Write the last-front row naming the identity in front, unless it
+    /// is partly removed (in `closed`): its rows were deleted by its
+    /// Remove, and a row naming it would be one that Remove's end or the
+    /// clean-up rule has to delete again, as [`Self::set_front`] says
+    /// (`a_partly_removed_default_brought_in_front_by_a_remove_has_no_row_naming_it`);
+    /// the start's write is this one too, and the set is the roster's
+    /// before it runs, so a start over a carried set writes no row naming
+    /// a partly removed identity either
+    /// (`a_start_carrying_a_partly_removed_default_writes_no_row_naming_it`).
+    /// A write that fails refuses nothing: the identity stays in front,
+    /// and the next start resolves as any start does (STATE.md, A
+    /// 2026-12-18).
+    fn remember_front(&mut self) {
+        if !self.closed.contains(&self.front) {
+            let front = self.front.clone();
+            let _ = self.store.set_last_front(&front);
+        }
     }
 
     /// What came of the identity acts since this was last asked, in
@@ -2805,9 +3199,18 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 out.push(before.clone());
                 continue;
             }
-            let card_name = match self.store.own_card(endpoint) {
-                Ok(card) => card.as_ref().and_then(crate::cards::chosen_card_name),
-                Err(_) => before.and_then(|h| h.card_name.clone()),
+            // What the row shows (the text rule) and whether the person
+            // saved the card (the mark), read apart: a label saved as the
+            // name shows the alias and still brings Replace.
+            let (card_name, card_saved) = match self.store.own_card(endpoint) {
+                Ok(card) => (
+                    card.as_ref().and_then(crate::cards::chosen_card_name),
+                    card.as_ref().is_some_and(|c| c.person_saved),
+                ),
+                Err(_) => (
+                    before.and_then(|h| h.card_name.clone()),
+                    before.is_some_and(|h| h.card_saved),
+                ),
             };
             let unread = match self
                 .store
@@ -2822,6 +3225,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             out.push(HeldIdentity {
                 key,
                 card_name,
+                card_saved,
                 alias: self.aliases.get(endpoint).cloned().unwrap_or_default(),
                 state: if closed {
                     IdentityState::PartlyRemoved
@@ -2894,6 +3298,28 @@ mod tests {
         let over = u8::try_from(IDENTITY_CAP).expect("a small cap");
         assert!(!adding.queue_unheld(id(over), None), "no room");
         assert_eq!(adding.unheld.len(), IDENTITY_CAP, "nothing past the cap");
+    }
+
+    /// The identities kept for their return stop at [`IDENTITY_CAP`]: one
+    /// past it is not kept, one kept already is kept again with no entry
+    /// more, and a list holding an id takes it out. Mutations: `>=` to
+    /// `>` -- one past the cap is kept; the repeat refused -- its assert
+    /// fails; `listed` leaving the entry -- the length assert fails.
+    #[test]
+    fn the_unlisted_stop_at_the_cap() {
+        let mut unlisted = Unlisted::default();
+        for n in 0..IDENTITY_CAP {
+            let n = u8::try_from(n).expect("a small cap");
+            assert!(unlisted.keep(id(n), None), "room for {n}");
+        }
+        assert!(unlisted.keep(id(0), Some("again".to_owned())), "a repeat");
+        assert_eq!(unlisted.0.len(), IDENTITY_CAP);
+        let over = u8::try_from(IDENTITY_CAP).expect("a small cap");
+        assert!(!unlisted.keep(id(over), None), "no room");
+        assert_eq!(unlisted.0.len(), IDENTITY_CAP, "nothing past the cap");
+        let back = unlisted.listed(&|e: &EndpointId| e == &id(0));
+        assert_eq!(back, [(id(0), Some("again".to_owned()))]);
+        assert_eq!(unlisted.0.len(), IDENTITY_CAP - 1, "taken out");
     }
 
     /// Each session state is told as identities §5.2 names it: Ready

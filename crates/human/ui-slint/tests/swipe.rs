@@ -90,9 +90,27 @@ fn pending(model: &mut UiModel, row: i64, to: &TransportIdentity, text: &str) {
     );
 }
 
+thread_local! {
+    /// The view's monotonic clock, which [`elapse`] steps with Slint's.
+    static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// Where that clock starts, taken once: the view never reads the wall
+    /// time, so a loaded host cannot age a snackbar past what a test
+    /// elapsed (`the_snackbar_closes_after_its_time` closed early under
+    /// the workspace suite when the clock was `Instant::now()` plus this).
+    static START: std::time::Instant = std::time::Instant::now();
+}
+
+/// Let `ms` pass for the view's timers and its monotonic clock alike:
+/// only what was elapsed, never the real time.
+fn elapse(ms: u64) {
+    CLOCK.with(|c| c.set(c.get() + Duration::from_millis(ms)));
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+}
+
 fn view() -> View {
     i_slint_backend_testing::init_no_event_loop();
-    let view = View::new(RuntimeHost::Embedded).expect("a window");
+    let mut view = View::new(RuntimeHost::Embedded).expect("a window");
+    view.set_monotonic(|| START.with(|start| *start) + CLOCK.with(Cell::get));
     view.window().show().expect("shown");
     view
 }
@@ -472,9 +490,92 @@ fn a_leaving_rows_space_closes_and_then_it_goes() {
     let rows = view.window().get_messages();
     assert_eq!(rows.row_count(), 2, "kept while its space closes");
     assert!(rows.row_data(0).expect("row").leaving);
-    std::thread::sleep(Duration::from_millis(200));
+    elapse(200);
     view.render(&model);
     assert_eq!(view.window().get_messages().row_count(), 1, "then gone");
+}
+
+/// What a screen reader can read of the page, as the toolkit's tree gives
+/// it: every element with a label, by that label.
+fn readable(view: &View) -> Vec<String> {
+    i_slint_backend_testing::ElementQuery::from_root(view.window())
+        .find_all()
+        .iter()
+        .filter_map(|e| e.accessible_label().map(|l| l.to_string()))
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// A row that leaves is out of the accessible tree from the render that
+/// removes it, while its space still closes (channel design 9e: gone at
+/// once; j270): read as last drawn, a cancelled post went on saying it
+/// was waiting for as long as the close ran, seconds on a loaded host. A
+/// Dismiss from the menu, which does not slide the row out first.
+#[test]
+fn a_leaving_message_is_not_read_while_its_space_closes() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    read(&mut model, 1, &alice, "first leaving");
+    read(&mut model, 2, &alice, "second");
+    open(&mut view, &mut model, &direct(&alice));
+    let label = view
+        .window()
+        .get_messages()
+        .row_data(0)
+        .expect("row")
+        .label
+        .to_string();
+    let said = |view: &View| {
+        readable(view)
+            .into_iter()
+            .filter(|l| l.contains("first leaving") || *l == label)
+            .collect::<Vec<_>>()
+    };
+    assert!(!said(&view).is_empty(), "control: read before it leaves");
+    choose(&view, text(UiText::Dismiss));
+    let _ = turn(&mut view, &mut model);
+    let rows = view.window().get_messages();
+    assert!(
+        rows.row_data(0).expect("row").leaving,
+        "control: still drawn, its space closing"
+    );
+    assert_eq!(said(&view), Vec::<String>::new(), "nothing of it is read");
+    assert_eq!(labelled(&view, "second").len(), 1, "the row below is");
+}
+
+/// The same for a conversation's row in the list, hidden from its header.
+#[test]
+fn a_leaving_conversation_is_not_read_while_its_space_closes() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (alice, bob) = (peer(), peer());
+    read(&mut model, 1, &alice, "a");
+    read(&mut model, 2, &bob, "b");
+    let _ = turn(&mut view, &mut model);
+    let rows = view.window().get_conversations();
+    let (title, other) = (
+        rows.row_data(0).expect("a row").title.to_string(),
+        rows.row_data(1).expect("a row").title.to_string(),
+    );
+    assert_eq!(labelled(&view, &title).len(), 1, "control: read before");
+    let key = model.conversations()[0].key.clone();
+    open(&mut view, &mut model, &key);
+    tab_to(&view, "more-options");
+    press_focused(&view);
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(10));
+    assert_eq!(view.window().get_focus_id().as_str(), "hide-conversation");
+    press_focused(&view);
+    let _ = turn(&mut view, &mut model);
+    let rows = view.window().get_conversations();
+    assert!(
+        (0..rows.row_count()).any(|i| rows
+            .row_data(i)
+            .is_some_and(|r| r.leaving && r.title == title)),
+        "control: still drawn, its space closing"
+    );
+    assert!(labelled(&view, &title).is_empty(), "nothing of it is read");
+    assert_eq!(labelled(&view, &other).len(), 1, "the other row is");
 }
 
 #[test]
@@ -523,10 +624,18 @@ fn the_snackbar_closes_after_its_time() {
     model.kept(*item, RowId::from_stored(10));
     view.render(&model);
     assert!(view.window().get_snack_shown());
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(5_000));
+    // Nothing focused: its span is the Undo alone, so its 6 s run from the
+    // clock's first look.
+    view.window().set_focus_id("".into());
+    elapse(100);
+    // A second of real time between the poll that starts its span and the
+    // next, more than the 0.9 s left: the snackbar ages by what was
+    // elapsed alone, as on a loaded host.
+    std::thread::sleep(Duration::from_secs(1));
+    elapse(5_000);
     let _ = turn(&mut view, &mut model);
     assert!(view.window().get_snack_shown(), "up for 6 s");
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(1_100));
+    elapse(1_100);
     let _ = turn(&mut view, &mut model);
     assert!(!view.window().get_snack_shown(), "then closed");
     assert!(model.snackbar().is_none());
@@ -718,7 +827,7 @@ fn a_snackbar_made_after_coming_back_stays_up() {
     let _ = turn(&mut view, &mut model);
     let before = model.snackbar().expect("control: one up").id;
     // The dismissed row is held while its space closes; then it goes.
-    std::thread::sleep(Duration::from_millis(200));
+    elapse(200);
     view.render(&model);
     labelled(&view, text(UiText::BackToConversations))[0].invoke_accessible_default_action();
     view.select(direct(&alice));
@@ -864,9 +973,7 @@ fn picking_the_shown_conversation_keeps_its_undo() {
 /// 5551078222 on #291, its first risk).
 #[test]
 fn a_timed_out_snackbar_leaves_the_screen_at_once() {
-    closing_leaves_the_screen_at_once(|_| {
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(6_100));
-    });
+    closing_leaves_the_screen_at_once(|_| elapse(121_000));
 }
 
 /// The app leaves the foreground before the root takes the closing: as
@@ -1082,6 +1189,95 @@ fn dismiss_by_keyboard(rows: usize, at: usize) -> (View, Vec<i32>) {
     press_focused(&view);
     let _ = turn(&mut view, &mut model);
     (view, handles)
+}
+
+/// Dismiss on the `at`th of three rows of `model`'s conversation, pressed
+/// by the keyboard through `view`, which may have drawn other models.
+fn dismiss_under(
+    view: &mut View,
+    model: &mut UiModel,
+    alice: &TransportIdentity,
+    at: usize,
+) -> i32 {
+    for n in 1..=3 {
+        read(model, n, alice, "text");
+    }
+    open(view, model, &direct(alice));
+    let handles: Vec<i32> = (0..3).map(|i| handle(view, i)).collect();
+    menu_by_keyboard(view, handles[at]);
+    tab_to(view, &format!("action:{}:1", handles[at]));
+    press_focused(view);
+    let _ = turn(view, model);
+    handles[at + 1]
+}
+
+/// Android makes a fresh model at each change of the service's running
+/// state under the one view; the outcome and the snackbar of its first
+/// Dismiss carry numbers above the model before's, so the outcome's
+/// focus is moved, the snackbar is shown and its words announced, as they
+/// were under the model before (j378). Mutation: the model's snackbar
+/// and outcome ids counted per model from one, or the view's comparison
+/// back to `!=` with them.
+#[test]
+fn a_fresh_models_outcome_and_snackbar_are_shown_though_the_model_before_made_the_same() {
+    let alice = peer();
+    let mut view = view();
+    let mut before = UiModel::new();
+    let next = dismiss_under(&mut view, &mut before, &alice, 1);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("item:{next}"),
+        "control: the first model's outcome moved focus"
+    );
+    let first_outcome = before.outcome().map(|o| o.id);
+
+    let mut model = UiModel::new();
+    view.render(&model);
+    view.forget_window_reports();
+    let next = dismiss_under(&mut view, &mut model, &alice, 1);
+    assert!(view.window().get_snack_shown(), "the snackbar is shown");
+    assert_eq!(
+        view.window().get_snack_text().as_str(),
+        text(UiText::ConfirmDismissed)
+    );
+    assert_eq!(announced(&view), text(UiText::ConfirmDismissed));
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        format!("item:{next}"),
+        "the fresh model's outcome moved focus"
+    );
+    assert!(
+        model.outcome().map(|o| o.id) > first_outcome,
+        "its outcome is newer than the model before's"
+    );
+}
+
+/// A kept model shown again, its outcome already carried out under it and
+/// older than the one carried out since, moves no focus: the stale
+/// request is not applied over where the person is. Mutation: the view's
+/// comparison back to `!=`.
+#[test]
+fn a_kept_models_older_outcome_moves_no_focus_when_it_is_shown_again() {
+    let alice = peer();
+    let mut view = view();
+    let mut kept = UiModel::new();
+    let _ = dismiss_under(&mut view, &mut kept, &alice, 1);
+
+    let mut newer = UiModel::new();
+    view.render(&newer);
+    view.forget_window_reports();
+    let next = dismiss_under(&mut view, &mut newer, &alice, 0);
+    let focus = view.window().get_focus_id().to_string();
+    assert_eq!(focus, format!("item:{next}"), "control: the newer outcome");
+    assert!(kept.outcome().map(|o| o.id) < newer.outcome().map(|o| o.id));
+
+    view.render(&kept);
+    let _ = turn(&mut view, &mut kept);
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        focus,
+        "the kept model's carried-out outcome is not applied again"
+    );
 }
 
 #[test]
@@ -1427,9 +1623,11 @@ fn retry_from_the_menu_focuses_the_rows_bubble() {
 
 // --- focus when the snackbar closes under its Undo (§7; §11 item 21) -------
 
-/// Let the snackbar's time run out, and turn.
+/// Let the snackbar close by its two-minute cap, which closes it whatever
+/// focus and the pointer do -- with focus on its Undo, as these tests have
+/// it, its 6 s no longer runs -- and turn.
 fn time_out(view: &mut View, model: &mut UiModel) {
-    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(6_100));
+    elapse(121_000);
     let _ = turn(view, model);
 }
 
@@ -2029,5 +2227,90 @@ fn a_render_that_changes_nothing_leaves_every_message_row_equal() {
     let after: Vec<_> = view.window().get_messages().iter().collect();
     for (index, (was, is)) in before.iter().zip(&after).enumerate() {
         assert!(was == is, "row {index} made again differs");
+    }
+}
+
+// --- the empty conversation's offer, shown again (contact-cards §5.3) -----
+
+/// The only row, pending, Cancelled from its menu by the keyboard; then
+/// its Undo restored. What the window holds after each: the offer's text
+/// and where focus is.
+fn cancel_the_only_row(
+    view: &mut View,
+    seed: fn(&mut UiModel, &TransportIdentity),
+) -> Vec<(String, String)> {
+    let mut model = UiModel::new();
+    let alice = peer();
+    seed(&mut model, &alice);
+    open(view, &mut model, &direct(&alice));
+    let shown = |view: &View| {
+        (
+            view.window().get_share_offer().to_string(),
+            view.window().get_focus_id().to_string(),
+        )
+    };
+    let mut drawn = vec![shown(view)];
+    let at = handle(view, 0);
+    let actions = view
+        .window()
+        .get_messages()
+        .row_data(0)
+        .expect("a row")
+        .actions;
+    let cancel = (0..actions.row_count())
+        .find(|i| {
+            actions
+                .row_data(*i)
+                .is_some_and(|a| a.text == text(UiText::Cancel))
+        })
+        .expect("Cancel in the row's menu");
+    menu_by_keyboard(view, at);
+    tab_to(view, &format!("action:{at}:{cancel}"));
+    press_focused(view);
+    let intents = turn(view, &mut model);
+    let Some(Intent::Cancel(row)) = intents.first().cloned() else {
+        panic!("Cancel: {intents:?}");
+    };
+    model.cancel_requested(row);
+    model.client_event(ClientEvent::Outbound(OutboundUpdate {
+        row,
+        app_message_id: AppMessageId::parse(format!("{:032x}", 2)).expect("id"),
+        status: OutboundStatus::Cancelled {
+            may_have_reached: false,
+        },
+        last_code: None,
+    }));
+    model.cancelled(row, true);
+    let _ = turn(view, &mut model);
+    elapse(50);
+    slint::platform::update_timers_and_animations();
+    drawn.push(shown(view));
+    let id = model.snackbar().expect("the Cancel's snackbar").id;
+    let _ = model.undo(id);
+    model.restored(row, RowId::from_stored(50));
+    let _ = turn(view, &mut model);
+    elapse(50);
+    slint::platform::update_timers_and_animations();
+    drawn.push(shown(view));
+    drawn
+}
+
+/// Contact-cards §5.3 and §9 item 29 (b) (at 6308ef978): a Cancel of the
+/// conversation's only pending message shows the offer again and it takes
+/// no focus -- focus follows message-swipe §7's removal rule, the header
+/// title with no row left -- and the Cancel's Undo brings the row back and
+/// takes the offer away. The same for one's own only card row. Mutation:
+/// the removal rule's header target handed to the offer's button.
+#[test]
+fn a_cancel_of_the_only_row_shows_the_offer_again_without_focus() {
+    let message: fn(&mut UiModel, &TransportIdentity) = |model, to| pending(model, 2, to, "out");
+    let card: fn(&mut UiModel, &TransportIdentity) = |model, to| own_card(model, 2, to, "Ada");
+    let mut view = view();
+    for (case, seed) in [("message", message), ("own card", card)] {
+        let seen = cancel_the_only_row(&mut view, seed);
+        assert_eq!(seen[0].0, "", "{case}: control, a row shown");
+        assert_ne!(seen[1].0, "", "{case}: cancelled, the offer");
+        assert_eq!(seen[1].1, "header-title", "{case}: the removal rule");
+        assert_eq!(seen[2].0, "", "{case}: the Undo's row, no offer");
     }
 }

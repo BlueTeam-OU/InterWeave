@@ -1,5 +1,40 @@
 # ADR-0009 — amendment history
 
+### Amendment 2026-12-13 — The Kademlia block of the status read is built and held by tests
+
+The amendment of 2026-12-11 moved the driver's bounded state from a
+port command to the runtime's status read, and the body then said
+"That is the design, owed by the code: when the amendment was written
+the status read carried one Kademlia value, the count of dropped record
+writes, and no test held the block". Both halves stopped being true
+when the block was built (p2p-network-dev's j170).
+
+The status read answers the seven fields from the Swarm task, absent
+with Kademlia off and present in client and in server mode with it on.
+`crates/transport/libp2p/tests/kademlia_status.rs` holds that, the
+routing-peer and non-empty-bucket counts following the peers that
+join, and the active queries and held behaviour dials read while in
+flight and at zero once settled. The admin socket serves the block as
+`admin.status`'s `kademlia` member from IPC 3.1 and omits it at 3.0
+(`ipc/admin-status` 1.5.0, `LOCAL-IPC.md` A 2026-12-13): the
+composition case
+`the_admin_status_carries_the_kademlia_block_at_three_one` holds the
+whole way from the runtime to the socket, and
+`the_kademlia_block_is_served_at_three_one_only` (`ipc-protocol`) and
+`a_status_carries_the_kademlia_block_at_three_one_only` (`ipc-server`)
+the two minors.
+
+The body now states the block as built and names the cases. The note
+of 2026-12-11 below is left as written: it says what was true when it
+was written, and says so.
+
+This discharges one of the things that note put before ADR-0034 rule
+7's gate. It does not put the gate as passable, which stays the
+owner's decision (plan §22, note of 2026-12-13).
+
+Why this is an amendment: no decision and no rule moved. A reader who
+followed the old text would have built what is now built.
+
 ### Amendment 2026-12-11 — The bounded driver state is answered by the runtime's status read, not a port command
 
 The implementation implications said "`KadCommand::Snapshot` has a

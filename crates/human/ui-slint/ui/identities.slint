@@ -17,6 +17,159 @@
 // control reports its focus key through `focused`, which app.slint writes
 // to `focus-id`, and the keyboard mode a press sets through
 // `keyboard-mode`, which app.slint writes to `FocusMode.keyboard`.
+//
+// Three things here are not the identities' alone, because app.slint
+// needs them and this file is the one they can both import: the `Touch`
+// global (the platform's slop, which Rust sets, and the long-press time),
+// `PressArea`, the one touch area that acts on a press, and `Reveal`, the
+// scroll that shows a focused item with its ring's room. app.slint re-exports `Touch`, so Rust's `generated::Touch` is
+// unchanged.
+
+export global Touch {
+    in property <length> slop: 8px;
+    // The platform's long-press time (Android's
+    // ViewConfiguration.getLongPressTimeout): a press held this long within
+    // the slop opens a message's menu (swipe spec section 4).
+    in property <duration> long-press: 500ms;
+    // The system's animations are off: a press shows no ripple.
+    in property <bool> reduced-motion;
+}
+
+// Which layer of the window is on top, and whether a control acts there.
+// Layer 0 is the panes; 1 an overlay -- a dialog, a sheet, a menu or the
+// identity switcher over its scrim, or the Join page (over its scrim, or
+// over the whole window on a narrow one); 2 a
+// screen drawn over everything -- the identity screen, the transition to
+// another identity, the viewfinder; 3 the identity screen's own dialog
+// over its scrim (identities section 7).
+// The scrim stops the pointer and each overlay traps Tab, Escape and
+// Back, but Slint keeps what lies beneath in the accessibility tree, and
+// an accessible action invoked there runs; AT-SPI's Focus action can put
+// focus there too, where a key then reaches the control's own handler.
+// So every declared accessible action, every TextInput's set-value and
+// Return, and every key handler that acts asks `acts` with the layer it
+// is drawn on, given by each control's `layer`, and an editable field is
+// read-only while covered (tests/covered.rs; tests/compile.rs
+// `every_accessible_action_asks_whether_it_acts` and
+// `every_key_that_acts_asks_whether_it_acts`).
+//
+// `top` is AppWindow's `top-layer`, given by Rust in `View::new`
+// (`wire_layers`). A global's property takes no binding from a component,
+// and a `changed` handler copying it in would run only at the next timer
+// or frame, after an action already delivered; the callback reads the
+// root's property when the action runs. Unset, a pure callback returns 0
+// and every control acts: tests/covered.rs' walks fail then.
+export global Layers {
+    pure callback top() -> int;
+    public pure function acts(layer: int) -> bool {
+        layer >= root.top()
+    }
+}
+
+// Slint 1.18 scrolls a focused item into view only when the whole of it
+// fits: for one taller than its Flickable it asks the top and the bottom
+// in view at once, finds no such scroll and moves nothing
+// (`Flickable::choose_min_move`). An item that took focus out of view
+// so stays out of it, and the next key event, its own release included,
+// drops the focus of an item it finds not visible
+// (`WindowInner::process_key_input`): TAB from a message taller than the
+// list ended with no focus, and the next TAB began again at the top
+// (tests/long_message.rs, `tab_crosses_messages_taller_than_the_list`,
+// `tab_crosses_a_link_control_taller_than_the_list`).
+// So such an item in the conversation's list is shown from its top as it
+// gains focus, before the toolkit's own scroll, which then has nothing to
+// do. The reader's list lays out only the rows near its view, so a link
+// there wholly out of view is not in the focus chain at all.
+export global Reveal {
+    // How far a focus ring reaches outside its control, as app.slint's
+    // `FocusMode.ring-reach` explains it; held here, the one file both
+    // import, so the switcher's sheet gives the same room.
+    out property <length> ring-reach: 5px;
+    // The scroll that shows an item from its top: the item's top `y`
+    // within the list's view, `h` its height, a view `view` tall over
+    // content `content` tall at scroll `at` (a negative y). An item that
+    // fits the view is the toolkit's to reveal, unchanged here when
+    // pressed and given its ring's room when reached by TAB (`room`). A
+    // taller one reached by TAB (`keyed`) is shown from its top even when
+    // part of it is in view, since the person reads on from there; a press
+    // on the part in view leaves the list where it is, so the item does
+    // not move from under the finger
+    // (`tab_onto_a_tall_message_in_view_in_part_shows_its_top`).
+    public pure function tall(at: length, y: length, h: length, view: length, content: length, keyed: bool) -> length {
+        if (h <= view) { return keyed ? Reveal.room(at, y, h, view, content) : at; }
+        if (!keyed && y < view && y + h > 0px) { return at; }
+        max(min(0px, view - content), min(0px, at - y))
+    }
+    // The scroll that shows an item with its ring's reach of room on
+    // either side, from the same `at`, `y`, `h`, `view` and `content`
+    // as `tall`; unchanged for one that has it. The toolkit's own reveal,
+    // which runs after the item's focus-gained, stops at the item's edge,
+    // where the scroll cut its ring by the reach (j334). Called before
+    // that reveal, from focus-gained, it leaves the toolkit nothing to
+    // do; called after it, from a `changed has-focus`, it moves the item
+    // the reach further. Where both sides cannot have it, the top does,
+    // where the item is read from; the scroll's ends bound it, so the
+    // content's padding gives the first and the last item theirs.
+    // narrow.rs walks the surfaces it fills at 900 and 560 px tall, and
+    // the Chats, Trust, Peers and Contacts lists filled past 560 px with
+    // Tab and with Shift+Tab (`scrolled_whole`). Not walked past their
+    // height: a contact's page, the own card and Your identities in the
+    // same scroll as Contacts, and the Peers add page. The identity
+    // switcher's sheet is walked holding 64 identities, its most
+    // (identities.rs `the_switchers_sheet_keeps_a_rings_room_where_tab_
+    // scrolls_it`). The reader's list shows a link from its top instead,
+    // the reach below the view's (app.slint's `ListView.show-top`).
+    public pure function room(at: length, y: length, h: length, view: length, content: length) -> length {
+        let low = max(min(0px, view - content), at - max(0px, y + h + Reveal.ring-reach - view));
+        let top = y + low - at;
+        top < Reveal.ring-reach ? min(0px, low - top + Reveal.ring-reach) : low
+    }
+}
+
+
+// The one touch area every press-to-act area in the client is: a press
+// acts only as a tap released within the slop of where it went down,
+// without having moved past it (swipe spec section 4). A drag that passes
+// the slop is a swipe or a scroll, whether or not the row offers one, and
+// does not press the control under it -- a drag along a Chats row once
+// opened and read the conversation it crossed (tests/pointer.rs,
+// `a_drag_from_a_rows_button_never_presses_it_and_a_tap_does` and
+// `a_drag_on_a_conversation_row_offering_no_swipe_opens_and_reads_nothing`;
+// tests/identities.rs, `a_drag_from_the_identity_switch_opens_nothing_and_a_tap_does` and its four siblings).
+// Slint turns a touch the system cancels (Android's Back gesture) into a
+// release at the cancel's position, which a plain `clicked` acts on; the
+// release is checked against the slop here, and a cancel that lands
+// within the slop of the press still taps. Inside a scrolling list the
+// press reaches it about 100 ms late, and a wander out and back before
+// then is not seen: the release is checked too, so only that is still a
+// tap.
+//
+// `clicked` is bound here and in no other element of ui/ (tests/compile.rs,
+// `clicked_is_bound_in_one_element_only`), so an area that acts on a
+// press is this one, `TapArea` (which draws the press) or a user of it.
+// It draws nothing. `down` is the press's start, where a press ends
+// keyboard mode; `tapped` is the tap.
+export component PressArea inherits TouchArea {
+    callback tapped();
+    callback down();
+    out property <bool> drifted;
+    function past-slop() -> bool {
+        abs(self.mouse-x - self.pressed-x) > Touch.slop
+            || abs(self.mouse-y - self.pressed-y) > Touch.slop
+    }
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down) {
+            self.drifted = false;
+            root.down();
+        }
+    }
+    moved => {
+        if (self.past-slop()) { self.drifted = true; }
+    }
+    clicked => {
+        if (!self.drifted && !self.past-slop()) { root.tapped(); }
+    }
+}
 
 // app.slint's colour roles, type scale and focus mode, handed in.
 export struct IdLook {
@@ -255,6 +408,7 @@ component IdProgress inherits Rectangle {
 // Disabled, it keeps its stop and presses nothing (identities section
 // 5.2: Try again through its own retry).
 component IdTextButton inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <string> label;
     in property <string> detail;
@@ -270,7 +424,6 @@ component IdTextButton inherits FocusScope {
     callback keyboard-mode(bool);
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
@@ -279,8 +432,10 @@ component IdTextButton inherits FocusScope {
     accessible-label: root.label;
     accessible-description: root.detail;
     accessible-enabled: root.enabled-action;
+    // The layer it is drawn on (`Layers`): 1 on an overlay.
+    in property <int> layer;
     accessible-action-default => {
-        if (root.enabled-action) { root.pressed(); }
+        if (root.enabled-action && Layers.acts(root.layer)) { root.pressed(); }
     }
     // A focus request: each new `focus-seq` focuses it while
     // `focus-wanted` is true.
@@ -289,11 +444,24 @@ component IdTextButton inherits FocusScope {
     changed focus-seq => {
         if (root.focus-wanted) { root.focus(); }
     }
+    // A request pending as it is made (the switcher's `pending`, as on
+    // its rows): a button the pass makes sees no change of `focus-seq`,
+    // so it takes the request in `init`, and reports it here, since
+    // `changed has-focus` reads its first value as no change
+    // (`a_try_again_held_again_below_another_keeps_focus_on_its_identity`).
+    in property <bool> focus-pending;
+    init => {
+        if (root.focus-pending) {
+            root.focus();
+            if (root.has-focus) { root.focused(root.focus-key); }
+        }
+    }
     // The last stop of a dialog whose Tab goes round: Tab here is
     // `tab-out`, not the window's next stop.
     in property <bool> last-stop;
     callback tab-out();
     key-pressed(event) => {
+        if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             if (root.enabled-action) { root.pressed(); }
             return accept;
@@ -331,12 +499,22 @@ component IdTextButton inherits FocusScope {
             }
         }
     }
+    // Disabled, this area is the button's own: it is enabled exactly
+    // while the button is not, and a press on it starts nothing and ends
+    // keyboard mode at the down, as app.slint's ActionButton's twin does
+    // (trace.rs `a_press_on_held_no_moves_no_focus_and_acts_on_nothing`
+    // presses that one). No test presses this one; tests/identities.rs
+    // presses the enabled PressArea below.
     TouchArea {
-        enabled: root.enabled-action;
+        enabled: !root.enabled-action;
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
         }
-        clicked => { root.pressed(); }
+    }
+    PressArea {
+        enabled: root.enabled-action;
+        down => { root.keyboard-mode(false); }
+        tapped => { root.pressed(); }
     }
     FocusRing {
         x: -5px;
@@ -393,6 +571,7 @@ component IdOneLine inherits Rectangle {
 // `a_wide_name_never_ellipsises_the_switch_below_its_three_graphemes`), the
 // whole name in its accessible name.
 export component IdentitySwitch inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdSwitch> view;
     in property <bool> rtl;
@@ -406,15 +585,16 @@ export component IdentitySwitch inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identity-switch"); }
     }
     accessible-role: button;
     accessible-label: root.view.accessible;
-    accessible-action-default => { root.pressed(); }
+    // Never on an overlay: it opens the switcher, under which it lies.
+    accessible-action-default => { if (Layers.acts(0)) { root.pressed(); } }
     key-pressed(event) => {
+        if (!Layers.acts(0)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.pressed();
             return accept;
@@ -440,9 +620,15 @@ export component IdentitySwitch inherits FocusScope {
         visible: false;
         accessible-role: none;
     }
+    // One line per held identity, measured for its width alone: a hidden
+    // Text still gives the switch its own heights, and 64 lines made the
+    // Chats bar taller than the window (`height` alone does not take it
+    // out; `the_switch_keeps_its_height_with_every_identity_held`).
     leasts-measure := Text {
         text: root.view.leasts;
         font-size: root.look.body-large;
+        min-height: 0px;
+        preferred-height: 0px;
         visible: false;
         accessible-role: none;
     }
@@ -534,11 +720,9 @@ export component IdentitySwitch inherits FocusScope {
         visible: false;
         accessible-role: none;
     }
-    TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
-        }
-        clicked => { root.pressed(); }
+    PressArea {
+        down => { root.keyboard-mode(false); }
+        tapped => { root.pressed(); }
     }
     FocusRing {
         x: -5px;
@@ -554,6 +738,7 @@ export component IdentitySwitch inherits FocusScope {
 // A switcher row: one stop, a single choice (cards 5.7.1). Arrows move
 // between rows; Enter, Space, a tap or a screen reader's activate choose.
 component IdSwitcherRow inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdRow> item;
     in property <int> index;
@@ -567,9 +752,20 @@ component IdSwitcherRow inherits FocusScope {
     changed focus-seq => {
         if (root.focus-wanted) { root.focus(); }
     }
+    // A request for this row pending as it is made (the switcher's
+    // `pending`): a row the pass makes sees no change of `focus-seq`, so
+    // it takes the request in `init`, and reports it here, since
+    // `changed has-focus` reads its first value as no change
+    // (`a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity`).
+    in property <bool> focus-pending;
+    init => {
+        if (root.focus-pending) {
+            root.focus();
+            if (root.has-focus) { root.focused("identity-row:" + root.index); }
+        }
+    }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identity-row:" + root.index); }
@@ -579,8 +775,11 @@ component IdSwitcherRow inherits FocusScope {
     accessible-checked: root.item.chosen;
     accessible-label: root.item.name-said;
     accessible-description: root.item.description;
-    accessible-action-default => { root.chosen(root.index); }
+    // Drawn in the switcher alone, an overlay: layer 1 (`Layers`).
+    in property <int> layer: 1;
+    accessible-action-default => { if (Layers.acts(root.layer)) { root.chosen(root.index); } }
     key-pressed(event) => {
+        if (!Layers.acts(root.layer)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.chosen(root.index);
             return accept;
@@ -674,6 +873,9 @@ component IdSwitcherRow inherits FocusScope {
                 font-size: root.look.body-small;
                 color: root.look.on-surface-variant;
                 wrap: word-wrap;
+                // The state names the identity, whose name may be one word
+                // wider than the sheet.
+                min-width: 0px;
                 min-height: self.preferred-height;
                 horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                 accessible-role: none;
@@ -720,11 +922,9 @@ component IdSwitcherRow inherits FocusScope {
             }
         }
     }
-    TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
-        }
-        clicked => { root.chosen(root.index); }
+    PressArea {
+        down => { root.keyboard-mode(false); }
+        tapped => { root.chosen(root.index); }
     }
     FocusRing {
         x: -5px;
@@ -747,8 +947,9 @@ export component IdentitySwitcher inherits Rectangle {
     in property <IdSwitcherView> view;
     in property <bool> narrow;
     in property <bool> rtl;
-    // Where the wide dialog's top left corner is, in this element: under
-    // Chats' bar, the list pane's, where the switch is.
+    // Where the wide dialog's top corner at the start edge is, in this
+    // element: under Chats' bar, the list pane's, where the switch is. Its
+    // left corner left to right, its right corner right to left.
     in property <length> anchor-x;
     in property <length> anchor-y;
     callback closed();
@@ -764,14 +965,28 @@ export component IdentitySwitcher inherits Rectangle {
         root.seq += 1;
     }
     // A stop the window asks for from outside -- "row:<n>", the row that
-    // takes the place of one that left (identities F22) -- by a new
-    // `asked-seq`.
+    // takes the place of one that left (identities F22), or the row, or
+    // "try-again:<n>" the Try again, its identity is drawn on now when
+    // rows moved (identities section 7) --
+    // by a new `asked-seq`. A row made by the same pass takes it as it is
+    // made (its `focus-pending`), while the window's `focus-moves` is as it
+    // was when asked, as the window's own `pending(key)`.
     in property <string> asked;
     in property <int> asked-seq;
-    changed asked-seq => { root.go(root.asked); }
+    in property <int> focus-moves;
+    property <string> pending-key;
+    property <int> pending-at: -1;
+    pure function pending(key: string) -> bool {
+        return root.pending-key == key && root.focus-moves == root.pending-at;
+    }
+    changed asked-seq => {
+        root.pending-key = root.asked;
+        root.pending-at = root.focus-moves;
+        root.go(root.asked);
+    }
     // The scrim: a press on it closes the switcher.
-    TouchArea {
-        clicked => {
+    PressArea {
+        tapped => {
             root.keyboard-mode(false);
             root.closed();
         }
@@ -780,12 +995,13 @@ export component IdentitySwitcher inherits Rectangle {
     panel := FocusScope {
         focus-on-tab-navigation: false;
         focus-on-click: false;
-        x: root.narrow ? 0px : root.anchor-x;
+        x: root.narrow ? 0px : root.rtl ? root.anchor-x - self.width : root.anchor-x;
         y: root.narrow ? root.height - self.height : root.anchor-y;
         width: root.narrow ? root.width : min(360px, root.width - 16px);
         height: min(body.preferred-height,
             root.narrow ? root.height * 0.9 : root.height - root.anchor-y - 8px);
         key-pressed(event) => {
+            if (!Layers.acts(1)) { return reject; }
             if (event.text == Key.Escape) {
                 root.closed();
                 return accept;
@@ -801,11 +1017,21 @@ export component IdentitySwitcher inherits Rectangle {
             clip: true;
             // A press on the panel is the panel's, not the scrim's.
             TouchArea { }
-            Flickable {
+            sheet-flick := Flickable {
                 width: parent.width;
                 height: parent.height;
                 content-height: body.preferred-height;
                 interactive: body.preferred-height > self.height;
+                // A stop took focus, at `top` and `height` in the window:
+                // with its ring drawn it is shown with the ring's reach of
+                // room (`Reveal.room`), where the toolkit's reveal leaves it
+                // flush with the sheet's edge; a press leaves the sheet
+                // where it is.
+                function ring-room(top: length, height: length) {
+                    if (!root.look.keyboard) { return; }
+                    self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
+                        height, self.height, self.content-height);
+                }
                 // The rings reach 5 px past their controls: padded by that,
                 // so the Flickable does not cut them.
                 body := VerticalLayout {
@@ -814,13 +1040,17 @@ export component IdentitySwitcher inherits Rectangle {
                     padding-bottom: 16px;
                     spacing: root.look.ring-reach;
                     title := FocusScope {
+                        focus-on-click: false;
                         accessible-role: text;
                         accessible-label: root.view.title;
                         focus-gained(reason) => {
                             if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
                         }
                         changed has-focus => {
-                            if (self.has-focus) { root.focused("identity-switcher-title"); }
+                            if (self.has-focus) {
+                                sheet-flick.ring-room(self.absolute-position.y, self.height);
+                                root.focused("identity-switcher-title");
+                            }
                         }
                         property <int> seq: root.seq;
                         changed seq => {
@@ -828,6 +1058,7 @@ export component IdentitySwitcher inherits Rectangle {
                         }
                         // Shift+Tab from the first stop goes round to the last.
                         key-pressed(event) => {
+                            if (!Layers.acts(1)) { return reject; }
                             if (event.text == Key.Backtab) {
                                 root.keyboard-mode(true);
                                 root.go("identities");
@@ -879,11 +1110,12 @@ export component IdentitySwitcher inherits Rectangle {
                             rtl: root.rtl;
                             focus-seq: root.seq;
                             focus-wanted: root.want == "row:" + i;
+                            focus-pending: root.pending("row:" + i);
                             chosen(n) => { root.chosen(n); }
                             moved(n) => {
                                 if (n >= 0 && n < root.view.rows.length) { root.go("row:" + n); }
                             }
-                            focused(k) => { root.focused(k); }
+                            focused(k) => { sheet-flick.ring-room(self.absolute-position.y, self.height); root.focused(k); }
                             keyboard-mode(on) => { root.keyboard-mode(on); }
                         }
                         if item.try-again != "": HorizontalLayout {
@@ -891,14 +1123,18 @@ export component IdentitySwitcher inherits Rectangle {
                             padding-left: 16px;
                             padding-right: 16px;
                             IdTextButton {
+                                layer: 1;
                                 look: root.look;
                                 label: item.try-again;
                                 detail: item.name-said;
                                 focus-key: "identity-try-again:" + i;
                                 enabled-action: item.try-enabled;
                                 progress: item.try-progress;
+                                focus-seq: root.seq;
+                                focus-wanted: root.want == "try-again:" + i;
+                                focus-pending: root.pending("try-again:" + i);
                                 pressed => { root.try-again(i); }
-                                focused(k) => { root.focused(k); }
+                                focused(k) => { sheet-flick.ring-room(self.absolute-position.y, self.height); root.focused(k); }
                                 keyboard-mode(on) => { root.keyboard-mode(on); }
                             }
                         }
@@ -908,11 +1144,12 @@ export component IdentitySwitcher inherits Rectangle {
                         padding-left: 8px;
                         padding-right: 8px;
                         identities := IdTextButton {
+                            layer: 1;
                             look: root.look;
                             label: root.view.identities;
                             focus-key: "identity-your-identities";
                             pressed => { root.identities(); }
-                            focused(k) => { root.focused(k); }
+                            focused(k) => { sheet-flick.ring-room(self.absolute-position.y, self.height); root.focused(k); }
                             keyboard-mode(on) => { root.keyboard-mode(on); }
                             focus-seq: root.seq;
                             focus-wanted: root.want == "identities";
@@ -927,48 +1164,64 @@ export component IdentitySwitcher inherits Rectangle {
     }
 }
 
-// The "As" line above Send (cards 5.7.2 N2): text, not a control -- a
-// conversation never changes identity -- at the line's end side, with the
-// 24 px avatar; or the state's text in its place, with Try again at its
-// end (identities 5.2). It wraps rather than truncates (section 12).
-export component ComposerAs inherits HorizontalLayout {
+// Try again is declared once, after the line's text, and placed at the
+// line's end side -- the right, or the left right to left -- with a spacer
+// of its width in the layout, so a screen reader reads the line and then its
+// Try again in both directions (the `bar_tab_order_*` tests).
+export component ComposerAs inherits Rectangle {
     in property <IdLook> look;
     in property <IdComposer> view;
     in property <bool> rtl;
     callback try-again();
     callback focused(string);
     callback keyboard-mode(bool);
-    alignment: root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
-    spacing: 8px;
-    if root.rtl && root.view.try-again != "": IdTextButton {
-        look: root.look;
-        label: root.view.try-again;
-        detail: root.view.line-said;
-        focus-key: "identity-composer-try-again";
-        enabled-action: root.view.try-enabled;
-        progress: root.view.try-progress;
-        pressed => { root.try-again(); }
-        focused(k) => { root.focused(k); }
-        keyboard-mode(on) => { root.keyboard-mode(on); }
+    min-height: as-row.min-height;
+    preferred-height: as-row.preferred-height;
+    // Try again's width, from its label as IdTextButton draws it (its
+    // 48 px target, 8 px each side, 40 px with the progress ring); the
+    // spacers keep it free in the layout.
+    property <length> try-width: max(48px, try-measure.preferred-width
+        + (root.view.try-progress ? 40px : 16px));
+    try-measure := Text {
+        text: root.view.try-again;
+        font-size: root.look.label-large;
+        font-weight: 500;
+        visible: false;
+        accessible-role: none;
     }
-    VerticalLayout {
-        alignment: center;
-        IdAvatar { look: root.look; }
+    as-row := HorizontalLayout {
+        spacing: 8px;
+        if root.rtl && root.view.try-again != "": Rectangle {
+            width: root.try-width;
+            min-height: 48px;
+        }
+        VerticalLayout {
+            alignment: center;
+            IdAvatar { look: root.look; }
+        }
+        Text {
+            text: root.view.line;
+            font-size: root.look.body-small;
+            color: root.look.on-surface-variant;
+            wrap: word-wrap;
+            min-height: self.preferred-height;
+            min-width: 0px;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            horizontal-alignment: root.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
+            accessible-role: text;
+            accessible-label: root.view.line-said;
+        }
+        if !root.rtl && root.view.try-again != "": Rectangle {
+            width: root.try-width;
+            min-height: 48px;
+        }
     }
-    Text {
-        text: root.view.line;
-        font-size: root.look.body-small;
-        color: root.look.on-surface-variant;
-        wrap: word-wrap;
-        min-height: self.preferred-height;
-        min-width: 0px;
-        horizontal-stretch: 1;
-        vertical-alignment: center;
-        horizontal-alignment: root.rtl ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
-        accessible-role: text;
-        accessible-label: root.view.line-said;
-    }
-    if !root.rtl && root.view.try-again != "": IdTextButton {
+    if root.view.try-again != "": IdTextButton {
+        x: root.rtl ? 0px : parent.width - self.width;
+        y: 0px;
+        width: root.try-width;
+        height: parent.height;
         look: root.look;
         label: root.view.try-again;
         detail: root.view.line-said;
@@ -987,6 +1240,7 @@ export component ComposerAs inherits HorizontalLayout {
 // a word wider than the line breaks inside it, and its height is its own
 // (a wrapped Text under a conditional layout is measured a line short).
 export component IdNote inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <string> text;
     in property <string> said;
@@ -1003,7 +1257,6 @@ export component IdNote inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused(root.focus-key); }
@@ -1022,6 +1275,20 @@ export component IdNote inherits FocusScope {
             accessible-role: none;
         }
     }
+    // A press here is this stop's: the stop takes no focus on a press
+    // (focus-on-click) and the press ends keyboard mode, as
+    // a control's PressArea does at its down. Placed, so it sizes nothing.
+    // FocusHeading's is pressed by tests/press_focus.rs; this one is
+    // not pressed by a test.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
+        }
+    }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -1037,6 +1304,7 @@ export component IdNote inherits FocusScope {
 // on the default's row, the check mark on the identity in front, and the
 // lines that say what the row cannot do now.
 component IdListItem inherits FocusScope {
+    focus-on-click: false;
     in property <IdLook> look;
     in property <IdListRow> item;
     in property <int> index;
@@ -1051,7 +1319,6 @@ component IdListItem inherits FocusScope {
     }
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { root.keyboard-mode(true); }
-        if (reason == FocusReason.pointer-click) { root.keyboard-mode(false); }
     }
     changed has-focus => {
         if (self.has-focus) { root.focused("identities-row:" + root.index); }
@@ -1059,8 +1326,10 @@ component IdListItem inherits FocusScope {
     accessible-role: button;
     accessible-label: root.item.name-said;
     accessible-description: root.item.description;
-    accessible-action-default => { root.chosen(root.index); }
+    // Drawn in Your identities, a page: layer 0 (`Layers`).
+    accessible-action-default => { if (Layers.acts(0)) { root.chosen(root.index); } }
     key-pressed(event) => {
+        if (!Layers.acts(0)) { return reject; }
         if (event.text == Key.Return || event.text == " ") {
             root.chosen(root.index);
             return accept;
@@ -1174,11 +1443,9 @@ component IdListItem inherits FocusScope {
             IdAvatar { look: root.look; size: 40px; }
         }
     }
-    TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) { root.keyboard-mode(false); }
-        }
-        clicked => { root.chosen(root.index); }
+    PressArea {
+        down => { root.keyboard-mode(false); }
+        tapped => { root.chosen(root.index); }
     }
     FocusRing {
         x: -5px;
@@ -1205,6 +1472,9 @@ export component YourIdentities inherits VerticalLayout {
     callback try-again(int);
     callback add();
     callback focused(string);
+    // A stop in it took focus, at `top` and `height` in the window: for
+    // the scroll it is in, which gives a ring the reach of room it needs.
+    callback took(top: length, height: length);
     callback keyboard-mode(bool);
     spacing: 12px;
     IdNote {
@@ -1215,7 +1485,7 @@ export component YourIdentities inherits VerticalLayout {
         rtl: root.rtl;
         focus-seq: root.focus-seq;
         focus-wanted: root.focus-target == "identities-statement";
-        focused(k) => { root.focused(k); }
+        focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
         keyboard-mode(on) => { root.keyboard-mode(on); }
     }
     IdNote {
@@ -1227,7 +1497,7 @@ export component YourIdentities inherits VerticalLayout {
         rtl: root.rtl;
         focus-seq: root.focus-seq;
         focus-wanted: root.focus-target == "identities-unlisted";
-        focused(k) => { root.focused(k); }
+        focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
         keyboard-mode(on) => { root.keyboard-mode(on); }
     }
     if root.view.no-default != "": IdNote {
@@ -1238,7 +1508,7 @@ export component YourIdentities inherits VerticalLayout {
         rtl: root.rtl;
         focus-seq: root.focus-seq;
         focus-wanted: root.focus-target == "identities-no-default";
-        focused(k) => { root.focused(k); }
+        focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
         keyboard-mode(on) => { root.keyboard-mode(on); }
     }
     for item[i] in root.view.rows: VerticalLayout {
@@ -1251,7 +1521,7 @@ export component YourIdentities inherits VerticalLayout {
             focus-seq: root.focus-seq;
             focus-wanted: root.focus-target == "identities-row:" + i;
             chosen(n) => { root.chosen(n); }
-            focused(k) => { root.focused(k); }
+            focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
             keyboard-mode(on) => { root.keyboard-mode(on); }
         }
         if item.try-again != "": HorizontalLayout {
@@ -1268,7 +1538,7 @@ export component YourIdentities inherits VerticalLayout {
                 focus-seq: root.focus-seq;
                 focus-wanted: root.focus-target == "identities-try-again:" + i;
                 pressed => { root.try-again(i); }
-                focused(k) => { root.focused(k); }
+                focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
                 keyboard-mode(on) => { root.keyboard-mode(on); }
             }
         }
@@ -1287,7 +1557,7 @@ export component YourIdentities inherits VerticalLayout {
                 focus-seq: root.focus-seq;
                 focus-wanted: root.focus-target == "identities-add";
                 pressed => { root.add(); }
-                focused(k) => { root.focused(k); }
+                focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
                 keyboard-mode(on) => { root.keyboard-mode(on); }
             }
         }
@@ -1299,7 +1569,7 @@ export component YourIdentities inherits VerticalLayout {
             rtl: root.rtl;
             focus-seq: root.focus-seq;
             focus-wanted: root.focus-target == "identities-limit";
-            focused(k) => { root.focused(k); }
+            focused(k) => { root.took(self.absolute-position.y, self.height); root.focused(k); }
             keyboard-mode(on) => { root.keyboard-mode(on); }
         }
     }

@@ -1890,6 +1890,37 @@ pub enum KeyMissing {
     /// A file is there and its header could not be read: not private, too
     /// large, an I/O failure, or a record this build does not read.
     Unreadable(endpoint_key::KeyFileError),
+    /// An entry the overlay added whose key file's header derives another
+    /// id than its name's stem, or names an id its own key does not derive
+    /// (`RecordError::HeaderNotDerived`): the file was replaced after the
+    /// add, which judged the derivation. Loaded key-missing, not refused, since no
+    /// person wrote the overlay and none can correct it by editing a file
+    /// (architect-cto's ruling of 2026-12-13 on ADR-0067 A 2026-12-13);
+    /// `config.yaml`'s case is the header-mismatch refusal instead
+    /// (`EndpointKeyMismatch`), so only
+    /// [`EndpointOverlay::read_added_keys`](crate::endpoint_overlay::EndpointOverlay::read_added_keys)
+    /// sets it.
+    Mismatch,
+}
+
+impl KeyMissing {
+    /// The cause the start's key-missing line names, one of a closed set
+    /// (`ENDPOINTS.md` §Configured endpoint set, ADR-0067 A 2026-12-13):
+    /// `absent`, `not_private`, `unreadable`, `record` or, for an added
+    /// entry alone, `mismatch`. Matched without
+    /// a wildcard, so a new [`endpoint_key::KeyFileError`] is placed in
+    /// the set by whoever adds it, not by default.
+    #[must_use]
+    pub fn cause(&self) -> &'static str {
+        use endpoint_key::KeyFileError;
+        match self {
+            Self::Absent => "absent",
+            Self::Unreadable(KeyFileError::NotPrivate) => "not_private",
+            Self::Unreadable(KeyFileError::TooLarge | KeyFileError::Io(_)) => "unreadable",
+            Self::Unreadable(KeyFileError::Record(_)) => "record",
+            Self::Mismatch => "mismatch",
+        }
+    }
 }
 
 /// Why an endpoint entry was refused `EndpointIdNotDerived` (ADR-0067
@@ -2652,8 +2683,9 @@ pub enum ConfigError {
         endpoint: String,
     },
     /// An embedded-android START on a profile with no identity yet: no
-    /// `runtime.android.endpoint`, or no enabled endpoint once the
-    /// endpoint overlay is composed over `config.yaml`'s. Never a load's
+    /// `runtime.android.endpoint`, or no enabled identity -- the named
+    /// entry or one the endpoint overlay added -- once the overlay is
+    /// composed over `config.yaml`'s. Never a load's
     /// refusal -- the first-run document loads without one -- but the
     /// start's ([`runtime::RuntimeConfig::require_android_identity`]).
     AndroidNoIdentity,

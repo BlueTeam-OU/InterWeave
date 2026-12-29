@@ -982,6 +982,19 @@ async fn endpoint_trust_is_the_endpoints_own() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn endpoint_trust_on_the_local_peer_refuses_an_allow_not_a_revoke() {
+    let pair = Pair::start().await;
+    let (a, _b) = pair.bindings();
+    suite::endpoint_trust_on_the_local_peer_refuses_an_allow_not_a_revoke(
+        &a,
+        &pair.a_peer,
+        &human(),
+    )
+    .await;
+    pair.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn item_9_an_ended_session_answers_events_with_its_end() {
     use interweave_transport_api::TransportRuntime as _;
     let pair = Pair::start().await;

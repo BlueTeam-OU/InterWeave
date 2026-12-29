@@ -756,6 +756,7 @@ mod tests {
             .map(|(i, t)| HeldIdentity {
                 key: key(t),
                 card_name: Some(format!("Name {t}")),
+                card_saved: true,
                 alias: format!("alias-{t}"),
                 state: IdentityState::Ready,
                 is_first: i == 0,
@@ -925,7 +926,7 @@ mod tests {
         );
 
         let mut held = holding(&["a"], &[("a", KeyProblem::Missing)]);
-        held[0].card_name = None;
+        held[0].card_saved = false;
         let mut m = Identities::new();
         m.set_changes(true);
         m.set_replaces_first(true);
@@ -1634,7 +1635,13 @@ mod tests {
                 "{standing:?}"
             );
             assert_eq!(m.change_undo(), None, "{standing:?}: no Undo");
-            assert_eq!(focus(&m), Some(IdentityFocus::TitleIfOnOverflow));
+            assert_eq!(
+                focus(&m),
+                Some(IdentityFocus::ChangeEnded {
+                    button_left: false,
+                    undo: false
+                })
+            );
             assert!(m.overflow(&key("a")).is_empty(), "{standing:?}");
         }
         for standing in [
@@ -1652,7 +1659,7 @@ mod tests {
 
     /// §5.3 (Q12) and acceptance 46 (j): a Turn off's Undo still up when
     /// Replace starts on that identity is withdrawn with its snackbar;
-    /// the Turn off stands and the withdrawal moves no focus, which goes
+    /// the Turn off stands and the withdrawal asks no focus, which goes
     /// to the progress line as at any run's start. Mutation: the
     /// withdrawal dropped from `replace_told`.
     #[test]
@@ -1695,7 +1702,9 @@ mod tests {
     /// the button stays and so does the focus on it; the settle, started
     /// at a list moment, asks no focus as it starts or ends. A Turn off's
     /// Undo still up is withdrawn with its snackbar as the settle starts,
-    /// moving no focus. Once it ends, Turn on is enabled again.
+    /// asking no focus: it says the Undo went, which moves focus from the
+    /// Undo alone, to the button (§5.4; cards §5.2, "When a snackbar goes
+    /// while its Undo has focus"). Once it ends, Turn on is enabled again.
     /// Mutations: the settle counted unfinished (`first_unfinished`) --
     /// the overflow is empty; the standing left out of
     /// `replacement_runs` -- Turn on enabled while it runs; the
@@ -1735,11 +1744,12 @@ mod tests {
             crate::identity_default::DefaultEnding::Done,
         );
         assert!(m.change_undo().is_some(), "control: Undo offered");
-        let asked = m.focus_request();
+        let (asked, went) = (m.focus_request(), m.undo_went());
         m.replace_told(&key("a"), settling);
         assert_eq!(m.change_snackbar(), None, "the snackbar withdrawn");
         assert_eq!(m.change_undo(), None);
-        assert_eq!(m.focus_request(), asked, "the withdrawal moves no focus");
+        assert_eq!(m.focus_request(), asked, "the withdrawal asks no focus");
+        assert!(m.undo_went() > went, "but says the Undo went (cards §5.2)");
         assert_eq!(items_of(&m, "a"), [(PageItem::TurnOn, true)]);
         m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
         assert_eq!(items_of(&m, "a"), [(PageItem::TurnOn, false)]);
@@ -1783,7 +1793,15 @@ mod tests {
                 "settles {settles}"
             );
             assert_eq!(m.change_undo().is_some(), !settles, "settles {settles}");
-            assert_eq!(m.focus_request(), asked, "settles {settles}: no focus");
+            assert_ne!(m.focus_request(), asked, "settles {settles}: asked");
+            assert_eq!(
+                focus(&m),
+                Some(IdentityFocus::ChangeEnded {
+                    button_left: true,
+                    undo: !settles
+                }),
+                "settles {settles}"
+            );
             if settles {
                 m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
                 assert_eq!(m.change_undo(), None, "none after the settle");
@@ -1976,13 +1994,13 @@ mod tests {
     #[test]
     fn no_card_partly_removed_or_no_changes_offers_no_replace() {
         let mut held = holding(&["a", "b"], &[("b", KeyProblem::Missing)]);
-        held[1].card_name = None;
+        held[1].card_saved = false;
         let mut m = Identities::new();
         m.set_changes(true);
         m.set_replaces_first(true);
         m.held_changed(held.clone()).unwrap();
         assert_eq!(m.replace_block(&key("b")).unwrap().action, None, "no card");
-        held[1].card_name = Some("Name b".to_owned());
+        held[1].card_saved = true;
         held[1].state = IdentityState::PartlyRemoved;
         m.held_changed(held.clone()).unwrap();
         assert_eq!(m.replace_block(&key("b")).unwrap().action, None, "partly");
@@ -2025,9 +2043,12 @@ mod tests {
     /// Replace would otherwise be offered and Save is allowed, shows
     /// `KeyNoNewKey`, then `KeyReplaceNeedsName`, and no Replace -- on an
     /// added identity and on the first identity whose card was never
-    /// saved -- and once a name is saved (the held row told with it, as
-    /// the page opened again reads it) Replace in the line's place and no
-    /// line. "temporarily unusable": no `KeyNoNewKey`, the line (after Try
+    /// saved, whatever name its card reads (a replacement's copy of a
+    /// label never saved reads as a name) -- and once the card is saved,
+    /// the route label kept as the name included (the held row told with
+    /// its saved mark, as the page opened again reads it), Replace in the
+    /// line's place and no line: the offer reads the mark, never the
+    /// name. "temporarily unusable": no `KeyNoNewKey`, the line (after Try
     /// again, which the view draws). No line where Replace would not be
     /// offered with a name either: a root that does not replace the first
     /// identity (before and after a Save), a partly removed identity
@@ -2037,8 +2058,10 @@ mod tests {
     /// `offers_replace` -- no line; the line set whatever the offer
     /// (`offers == Offer::NeedsName` dropped, the line set before the
     /// `Offer::No` return) -- a line on the root that does not replace
-    /// the first; the name check dropped from `offers_replace` (`Yes`
-    /// for every replaceable identity) -- Replace with no name.
+    /// the first; the mark check dropped from `offers_replace` (`Yes`
+    /// for every replaceable identity) -- Replace with no name;
+    /// `offers_replace` asking `card_name` (non-empty) again in place of
+    /// the mark -- fails on "a name never saved is none".
     #[test]
     fn a_page_whose_card_has_no_name_says_a_saved_name_brings_replace() {
         assert_eq!(
@@ -2052,32 +2075,33 @@ mod tests {
         for tag in ["b", "a"] {
             let i = usize::from(tag == "b");
             let mut held = holding(&["a", "b"], &[(tag, KeyProblem::Missing)]);
-            held[i].card_name = None;
+            held[i].card_saved = false;
             let mut m = holding_model(held.clone(), true);
             assert_eq!(needs_name_parts(&m, tag), (no_new_key, line, None), "{tag}");
-            held[i].card_name = Some(String::new());
-            m.held_changed(held.clone()).unwrap();
-            assert_eq!(
-                needs_name_parts(&m, tag),
-                (no_new_key, line, None),
-                "{tag}: an empty name is none"
-            );
             held[i].card_name = Some(format!("Name {tag}"));
             m.held_changed(held.clone()).unwrap();
             assert_eq!(
                 needs_name_parts(&m, tag),
+                (no_new_key, line, None),
+                "{tag}: a name never saved is none"
+            );
+            held[i].card_name = None;
+            held[i].card_saved = true;
+            m.held_changed(held.clone()).unwrap();
+            assert_eq!(
+                needs_name_parts(&m, tag),
                 (no_new_key, None, replace.clone()),
-                "{tag}: saved"
+                "{tag}: the label saved as the name"
             );
             // "temporarily unusable": Try again, then the line.
-            held[i].card_name = None;
+            held[i].card_saved = false;
             held[i].key_problem = Some(KeyProblem::NotNow);
             m.held_changed(held).unwrap();
             assert_eq!(needs_name_parts(&m, tag), (None, line, None), "{tag}");
         }
         // The first identity held alone, its page the one Your card opens.
         let mut held = holding(&["a"], &[("a", KeyProblem::Missing)]);
-        held[0].card_name = None;
+        held[0].card_saved = false;
         let m = holding_model(held, true);
         assert_eq!(needs_name_parts(&m, "a"), (no_new_key, line, None));
 
@@ -2088,12 +2112,12 @@ mod tests {
             &["a", "b"],
             &[("a", KeyProblem::Missing), ("b", KeyProblem::Missing)],
         );
-        held[0].card_name = None;
-        held[1].card_name = None;
+        held[0].card_saved = false;
+        held[1].card_saved = false;
         let mut m = holding_model(held.clone(), false);
         assert_eq!(needs_name_parts(&m, "a"), (no_new_key, None, None));
         assert_eq!(needs_name_parts(&m, "b"), (no_new_key, line, None));
-        held[0].card_name = Some("Name a".to_owned());
+        held[0].card_saved = true;
         m.held_changed(held.clone()).unwrap();
         assert_eq!(needs_name_parts(&m, "a"), (no_new_key, None, None), "saved");
 
@@ -3269,5 +3293,50 @@ mod tests {
         assert_eq!(m.own_card(), Some(&key("a")), "control: the card told");
         assert_eq!(m.replace_refused_line(), None, "gone with the start");
         assert_eq!(refused_line(&m, "a"), None);
+    }
+
+    /// Cards §6.2 beside identity-key §8: Open {new} puts the new
+    /// identity's page in the old one's place, which leaves the old
+    /// one's page, and a change's snackbar shown there closes; Back to
+    /// the old page does not show it again; and so does a replacement
+    /// done, whose new identity's page takes the old one's place.
+    /// Mutations: `keep_change_snackbar_on_its_page` returning at once --
+    /// the snackbar kept over the new identity's page; its call in
+    /// `replaced` dropped -- kept over the new page until the next act.
+    #[test]
+    fn open_new_leaves_the_old_page_and_closes_its_change_snackbar() {
+        let lost = [("c", KeyProblem::Missing)];
+        let mut m = model(&["a", "b", "c"], &lost);
+        page_of(&mut m, "c");
+        act(&mut m, IdentityIntent::Remove(key("c")));
+        m.remove_count(&key("c"), 0);
+        act(&mut m, IdentityIntent::RemoveConfirm);
+        m.remove_ended(&key("c"), crate::RemoveEnding::Refused);
+        assert!(m.change_snackbar().is_some(), "control: on c's page");
+        m.replace_told(&key("c"), ReplaceStanding::NewKeyMissing { new: key("b") });
+        assert!(m.change_snackbar().is_some(), "control: told, still on it");
+        assert_eq!(
+            act(&mut m, IdentityIntent::ReplaceAction(key("c"))),
+            FrontOutcome::OpenPage(key("b"))
+        );
+        assert_eq!(m.change_snackbar(), None, "c's page left: closed");
+        assert_eq!(
+            act(&mut m, IdentityIntent::ClosePage),
+            FrontOutcome::OpenPage(key("c"))
+        );
+        assert_eq!(m.change_snackbar(), None, "not shown again");
+
+        // A replacement done puts the new identity's page, in front, in
+        // the old one's place: the same leaving, with no act after it.
+        let mut m = model(&["a", "b", "c"], &lost);
+        page_of(&mut m, "c");
+        act(&mut m, IdentityIntent::Remove(key("c")));
+        m.remove_count(&key("c"), 0);
+        act(&mut m, IdentityIntent::RemoveConfirm);
+        m.remove_ended(&key("c"), crate::RemoveEnding::Refused);
+        assert!(m.change_snackbar().is_some(), "control: on c's page");
+        m.replaced(&key("b"), &key("c"), "Name c".to_owned());
+        assert_eq!(m.identity_page().map(|p| p.key), Some(key("b")));
+        assert_eq!(m.change_snackbar(), None, "replaced: closed");
     }
 }

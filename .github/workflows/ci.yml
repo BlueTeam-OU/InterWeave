@@ -23,8 +23,9 @@
 #
 # Contexts reported here and required: `rust`, `tree checks`,
 # `tool self-tests`, `android check (aarch64-linux-android)` and
-# `android apk (assembleDebug)`; and one advisory, `desktop hooked
-# cases`, which the ruleset does not require (AGENTS.md §9).
+# `android apk (assembleDebug)`; and two advisory, which the ruleset
+# does not require (AGENTS.md §9): `desktop hooked cases`, and
+# `operator tool rules`, whose output the two guard jobs take.
 #
 # Deliberately NOT conditional-per-surface. The run's wall clock is
 # `rust`'s, ~10 minutes with its cargo cache warm (2026-10-16; the job's
@@ -115,8 +116,19 @@ jobs:
     # since #288), and the own-features clippy step that PR added 2m38s,
     # its first run, with none of its feature sets in the cache. A cold
     # cache plus a previous-builds miss on top of that no longer fit in
-    # 25 minutes, hence 35.
-    timeout-minutes: 35
+    # 25 minutes, hence 35. On #884, 2026-12-11, at a03f2da2f, the cargo
+    # cache restored: 35m13s and cancelled by that cap after every test
+    # had passed (Tests 1719 s, of which the test build 7m03s and 7561
+    # tests 1288 s; clippy 129 s and its own-features step 125 s), and
+    # main ran 27 to 31 minutes that week. The tests' summed time was
+    # 5174 s, 4.0 times the wall time, the runner's four CPUs: the run
+    # was bound by slots, so each slow case (#884's netns cases, 100 to
+    # 167 s each) lengthened the job. PR 893 runs the suite at eight
+    # test threads (.config/nextest.toml says why): on 7618 tests the
+    # job took 26 to 29 minutes against main's 35 at four. A cold cache and a previous-builds
+    # miss add about 12 minutes to a warm run by the figures above (4m26s
+    # and 7m38s, the second not yet timed on a runner), hence 50.
+    timeout-minutes: 50
     env:
       # Incremental compilation pays off only when a build is redone in
       # place. Here every run starts from a fresh checkout, so it is
@@ -227,7 +239,12 @@ jobs:
       #     the automated client's multi-network tests go through: `-rnm`
       #     with a private /run, named namespaces joined by veth pairs,
       #     ip_forward written through nsenter, nft nat and forward tables,
-      #     and a pivot_root into a tmpfs its --rbind mounts fill; and,
+      #     and a pivot_root into a tmpfs its --rbind mounts fill; its
+      #     in_nats adds a NAT mapping with `masquerade fully-random` and
+      #     an input chain that drops an unsolicited SYN, and its
+      #     watch_punches a counting table at prerouting -300, output and
+      #     postrouting 300 whose counters' comments punches() reads back
+      #     from `nft list table`; and,
       #     through its in_capped_medium, security-local's full-medium
       #     test in tests/security-local/tests/profile_state.rs: `-rnm`
       #     with a private /run and only lo up, the same pivot_root, then
@@ -256,11 +273,11 @@ jobs:
       # perform (the /run mount, two named namespaces and a veth pair
       # between them, a dummy link, an address on lo, an nsenter write of
       # ip_forward, netns.rs's kind of nft nat and forward tables, and
-      # what PR 884 adds to netns.rs ahead of its landing: masquerade
+      # in_nats' and watch_punches' additions to them: masquerade
       # fully-random, a SYN-dropping input chain, and a counting table at
       # prerouting -300, output and postrouting 300 whose counters'
-      # comments are read back from `nft list table` the way its punches()
-      # parses them; once 884 lands, the caller list above names them) and
+      # comments are read back from `nft list table` the way punches()
+      # parses them) and
       # full_filesystem.rs's mount operation (a tmpfs capped by size=,
       # remounted larger and read back at its new size), so a
       # runner-image change to any of those fails HERE, named, not as
@@ -380,7 +397,7 @@ jobs:
       # The timeout: the step measured 1m04s without the daemon build
       # (#238, run 37860086742), and that build is no larger than the
       # previous build's cold 3m24s; 10 minutes stops a hang well inside
-      # the job's 25 without failing a cold runner.
+      # the job's cap without failing a cold runner.
       - name: The upgrade matrix against the previous production builds
         timeout-minutes: 10
         env:
@@ -549,16 +566,30 @@ jobs:
     # merge.
     #
     # The desktop cases that need the client built with its `test-hooks`
-    # feature alone: moving_races.rs' six and identities_remove_live.rs'
-    # one (Stage 22's exit gate, plan §30), each #[ignore]d in the Tests run,
+    # feature alone: moving_races.rs' six, identities_remove_live.rs'
+    # one (Stage 22's exit gate, plan §30), damaged.rs' two (the
+    # SIGUSR2 relist hook, apps/human-desktop/src/relist.rs) and
+    # card_save.rs' five (contact-cards acceptance 28 (a)-(d3); the photo
+    # pick read from INTERWEAVE_TEST_PHOTO_PICK_FILE, ui-slint's
+    # test-hooks, which human-desktop's turns on) and card_share.rs'
+    # seven (acceptance 31 (a)-(f); the share holds and the payload limit
+    # read from INTERWEAVE_TEST_SHARE_HOLD_FILE,
+    # INTERWEAVE_TEST_SHARE_START_HOLD_FILE and
+    # INTERWEAVE_TEST_PAYLOAD_LIMIT_FILE, app-core's test-hooks, which
+    # human-desktop's turns on too) and peers_held.rs' four (a peer's
+    # Remove held by INTERWEAVE_TEST_PEERS_ANSWER_HOLD_FILE, app-core's
+    # test-hooks too) and identity_change_refused.rs' one (a Make default
+    # refused while INTERWEAVE_TEST_REFUSE_IDENTITY_CHANGES_FILE exists,
+    # transport-client's test-hooks, which app-core's turns on), each
+    # #[ignore]d in the Tests run,
     # which starts the shipped client, and panicking without
     # INTERWEAVE_HOOKED_DESKTOP (moving_races.rs, hooked_binary).
     # migrated.rs' two #[ignore]d cases read the same variable but need a
     # client built with `ui-trace` as well (its own hooked_binary), and
     # are not run here. A job
     # of its own, not steps of `rust`: that job ran 27 to 32 minutes on
-    # main on 2026-12-11 against its 35-minute cap, and a second build of
-    # the client plus seven windowed cases does not fit beside it.
+    # main on 2026-12-11 against its then 35-minute cap, and a second build of
+    # the client plus twenty-six windowed cases does not fit beside it.
     #
     # The hooked client is not a shipped one: tree-checks'
     # check_shipped_test_hooks.sh holds the release command lines to no
@@ -568,9 +599,18 @@ jobs:
     runs-on: ubuntu-26.04
     # Measured on #889, 2026-12-11, its first run, the cargo cache
     # restored from a pull request's fallback: 12m47s, of which the
-    # hooked build 4m04s (cold, every run) and the seven cases 7m55s
-    # (the workspace test build, then 3 to 16 s a case). The cap is for a
-    # hang, with room for a cold cargo cache (the rust job's note).
+    # hooked build 4m04s (cold, every run) and the seven cases it then
+    # ran 7m55s (the workspace test build, then 3 to 16 s a case). The
+    # cap is for a hang, with room for a cold cargo cache (the rust job's
+    # note). With nine cases, five runs on main on 2026-12-17/18 took
+    # 10m56s to 14m06s, the cases 6m56s to 8m40s of it; card_save.rs'
+    # five add about 2 min (its (d2) case waits past 30 s). With
+    # fourteen, main's run on 2026-12-19 took 13m09s, the cases 8m55s of
+    # it; card_share.rs' seven took 6 to 18 s each, about 90 s together,
+    # measured outside CI (not here), so 25 still leaves room.
+    # peers_held.rs' four took 9 to 16 s each, about 55 s together, also
+    # measured outside CI (develop-qzapp, Xvfb through with_display.sh,
+    # 2026-12-22), not on a runner.
     timeout-minutes: 25
     env:
       CARGO_INCREMENTAL: "0"
@@ -645,7 +685,7 @@ jobs:
         run: cargo build -p interweave-human-desktop --features test-hooks --target-dir target/hooked --locked
 
       # One run per case, each named whole: a filter matching nothing
-      # fails (--no-tests=fail), and in one filter ORing the seven a
+      # fails (--no-tests=fail), and in one filter ORing the twenty-six a
       # renamed case would leave the others matching and the step green
       # (the rust job's rollback row says the same). The selection is
       # Tests' own (--workspace --all-targets), so the first run builds
@@ -653,7 +693,7 @@ jobs:
       # A failing case does not stop the loop: every case runs and the
       # step names each one that failed, as .config/nextest.toml's
       # fail-fast = false does for Tests.
-      - name: The seven hooked desktop cases
+      - name: The twenty-six hooked desktop cases
         env:
           INTERWEAVE_HOOKED_DESKTOP: ${{ github.workspace }}/target/hooked/debug/human-desktop
         run: |
@@ -666,7 +706,26 @@ jobs:
             moving_races::the_route_removed_under_the_confirmation \
             moving_races::the_other_route_removed_under_the_confirmation \
             moving_races::the_last_route_stops_being_last_under_the_confirmation \
-            identities_remove_live::a_pending_message_of_a_removed_identity_never_reaches_a_live_peer_within_the_wait
+            identities_remove_live::a_pending_message_of_a_removed_identity_never_reaches_a_live_peer_within_the_wait \
+            damaged::a_relist_keeps_a_set_aside_card_out_of_the_badge \
+            damaged::a_card_delivered_on_a_damaged_route_counts_from_the_next_listing \
+            card_save::a_save_the_store_refuses_leaves_the_editor_open_with_its_line \
+            card_save::a_save_waits_for_its_photo_and_holds_back_until_it_ends \
+            card_save::a_save_whose_photo_cannot_be_used_writes_nothing_and_says_so_once \
+            card_save::a_save_whose_photo_is_slow_ends_at_30_seconds_and_not_before \
+            card_save::a_save_held_from_its_write_ends_at_5_seconds_and_is_never_written \
+            card_share::a_share_the_store_refuses_keeps_the_sheet_with_its_line_and_makes_no_row \
+            card_share::a_held_share_holds_the_sheet_until_its_row_is_made \
+            card_share::a_held_share_that_sent_nothing_focuses_its_line_in_the_form_before \
+            card_share::a_share_over_a_lowered_limit_shows_the_new_form_and_its_changed_line \
+            card_share::after_a_share_that_sent_nothing_cancel_returns_to_the_title_once_the_offer_went \
+            card_share::a_share_held_from_starting_ends_at_5_seconds_and_is_never_written \
+            card_share::a_kill_while_a_share_is_held_leaves_no_row_after_a_restart \
+            peers_held::a_held_remove_keeps_its_row_drawn_and_focus_on_its_menu_button \
+            peers_held::another_rows_remove_waits_while_a_removal_is_held_and_returns_in_place \
+            peers_held::an_add_page_opened_during_a_held_removal_says_its_wait_once \
+            peers_held::an_undo_pressed_during_a_held_removal_sends_nothing \
+            identity_change_refused::a_make_default_the_device_refuses_shows_the_failure_and_changes_nothing
           do
             bash tools/ci/with_display.sh cargo nextest run --workspace --all-targets --locked --profile ci \
               --run-ignored only --no-tests=fail \
@@ -931,6 +990,114 @@ jobs:
           path: ${{ env.CARGO_CACHE_PATHS }}
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+  # INTERWEAVE'S OWN TOOL RULES, from the operator (agent-fabric ADR-011
+  # §5 rule 9): the collisions.json and guards.json that
+  # scan_semantic_collisions.sh and check_guards_are_wired.sh read (and
+  # their suites, run by run_suite.sh) live only in the private operator
+  # repository, BlueTeam-OU/blueteam-fabric, under
+  # projects/interweave/integration/gh/, read through its read-only
+  # deploy key at the commit .agent-fabric/operator-ref pins.
+  #
+  # THIS JOB ALONE REFERENCES THE KEY, and it runs none of the branch's
+  # code and installs nothing. A secret a job references is handed to
+  # that job's runner for the whole job: removing a checkout and not
+  # persisting credentials only remove copies on disk, and a later step
+  # of the same job (the branch's tools/, a dependency's build script)
+  # could still reach it. So the guard jobs never reference it; they get
+  # the two files from here as job outputs, never an artifact (an
+  # artifact on a public repository is downloadable). An output is
+  # printed wherever a later job expands it (the evaluated env:, with:
+  # and run: of a step are in its log header), so it carries only
+  # ciphertext: each file encrypted under OPERATOR_RULES_KEY, a second
+  # secret that unlocks the rules alone, which the guard jobs hold to
+  # decrypt them and then hold in plaintext on disk for the branch's
+  # code anyway. The plaintext never leaves the step that encrypts it.
+  # The branch is checked out sparse to the pin's one file, and the
+  # operator beside it, sparse to that directory alone.
+  #
+  # A run without either key (a fork's pull request; a Dependabot run
+  # where a key is not also a Dependabot secret) or with a malformed pin is
+  # red here, and the reason is handed on as `refusal`, so both guard
+  # jobs fail saying why. tools/ci/test_operator_tool_rules.sh holds this
+  # job's shape and runs its two run blocks and the guard jobs' one.
+  #
+  # An advisory context: what gates main is the two guard jobs, which
+  # are red whenever this one is not green (AGENTS.md §9).
+  operator-rules:
+    name: operator tool rules
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      refusal: ${{ steps.read.outputs.refusal || steps.copy.outputs.refusal }}
+      collisions: ${{ steps.copy.outputs.collisions }}
+      guards: ${{ steps.copy.outputs.guards }}
+    steps:
+      # Pinned to a commit, for the reason given in the `rust` job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          # Not cone mode: a cone also checks out every file at the
+          # repository's root. Only the pin is read, and nothing of the
+          # branch is run.
+          sparse-checkout: /.agent-fabric/operator-ref
+          sparse-checkout-cone-mode: false
+          path: branch
+      - name: the operator's tool rules — the commit .agent-fabric/operator-ref pins, and its deploy key
+        id: read
+        env:
+          OPERATOR_DEPLOY_KEY: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+        # Each refusal is also written to GITHUB_OUTPUT, so the guard jobs
+        # can say it: a job's log is one click further than its own.
+        run: |
+          refuse() { echo "::error::$1"; echo "refusal=$1" >> "$GITHUB_OUTPUT"; exit 1; }
+          f=branch/.agent-fabric/operator-ref
+          # A link would make the read below print what it points at.
+          [ ! -L "$f" ] || refuse ".agent-fabric/operator-ref is a symbolic link; it must be a file holding one 40-hex blueteam-fabric commit"
+          [ -f "$f" ] || refuse ".agent-fabric/operator-ref is missing: InterWeave's tool rules are read from BlueTeam-OU/blueteam-fabric at the commit it pins"
+          # The file must be byte for byte the hash and one newline: $(cat)
+          # strips every trailing newline, and mapfile ends a line at a NUL,
+          # so either alone lets something else through.
+          mapfile -t lines < "$f"
+          ref="${lines[0]-}"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] && cmp -s "$f" <(printf '%s\n' "$ref") \
+            || refuse ".agent-fabric/operator-ref must hold one line, one 40-hex blueteam-fabric commit; it holds '$(head -c 80 "$f" | tr -c '0-9a-zA-Z' '?')'"
+          [ -n "$OPERATOR_DEPLOY_KEY" ] \
+            || refuse "the secret OPERATOR_DEPLOY_KEY (BlueTeam-OU/blueteam-fabric's read-only deploy key) is empty in this run, so InterWeave's collisions.json and guards.json cannot be read and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"
+          echo "operator pinned at $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BlueTeam-OU/blueteam-fabric
+          ref: ${{ steps.read.outputs.ref }}
+          ssh-key: ${{ secrets.OPERATOR_DEPLOY_KEY }}
+          persist-credentials: false
+          fetch-depth: 1
+          # Not cone mode, as above.
+          sparse-checkout: /projects/interweave/integration/gh/
+          sparse-checkout-cone-mode: false
+          path: operator
+      - name: the operator's tool rules — handed to the guard jobs, encrypted
+        id: copy
+        env:
+          OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
+        # The key reaches openssl through its environment (-pass env:),
+        # never its argv. pipefail: a failed openssl must not hand on the
+        # base64 of nothing (the self-test's stub openssl that fails).
+        run: |
+          set -o pipefail
+          refuse() { echo "::error::$1"; echo "refusal=$1" >> "$GITHUB_OUTPUT"; exit 1; }
+          [ -n "$OPERATOR_RULES_KEY" ] \
+            || refuse "the secret OPERATOR_RULES_KEY (the key InterWeave's tool rules travel under between jobs) is empty in this run, so collisions.json and guards.json cannot be handed to their guards: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"
+          src=operator/projects/interweave/integration/gh
+          for r in collisions guards; do
+            [ -f "$src/$r.json" ] && [ ! -L "$src/$r.json" ] \
+              || refuse "blueteam-fabric at .agent-fabric/operator-ref has no file projects/interweave/integration/gh/$r.json"
+            c="$(openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:OPERATOR_RULES_KEY -in "$src/$r.json" | base64 -w0)" \
+              || refuse "projects/interweave/integration/gh/$r.json could not be encrypted under OPERATOR_RULES_KEY (openssl failed; this job's log has its message)"
+            echo "$r=$c" >> "$GITHUB_OUTPUT"
+          done
+
   tree-checks:
     name: tree checks
     runs-on: ubuntu-26.04
@@ -944,6 +1111,12 @@ jobs:
         ~/.cargo/git
         ~/.rustup
         spikes/**/target
+    # The two files come from the operator tool rules job. !cancelled():
+    # without it a red reader job SKIPS this one, and a skipped required
+    # check reads as passed; with it this job runs, and its step above
+    # the guards fails, saying why.
+    needs: operator-rules
+    if: ${{ !cancelled() }}
     steps:
       # Pinned to a commit, for the reason given in the `rust` job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -965,6 +1138,46 @@ jobs:
           # the guard says so and exits 2 rather than passing, which
           # would turn this job red on every run.
           fetch-depth: 0
+
+      # INTERWEAVE'S OWN TOOL RULES, from the operator tool rules job,
+      # which alone holds the operator's deploy key (its comment says
+      # why). Written outside the workspace, so this repository's own
+      # guards never read them as its files, and named to the forwarders
+      # through their own settings; nothing else of the operator reaches
+      # this job, and the fabric's guards are never pointed at an
+      # operator checkout. That job not green is this job red, saying
+      # why (tools/ci/test_operator_tool_rules.sh runs this step).
+      - name: the operator's tool rules — from the operator tool rules job
+        env:
+          READER_RESULT: ${{ needs.operator-rules.result }}
+          READER_REFUSAL: ${{ needs.operator-rules.outputs.refusal }}
+          RULES_COLLISIONS: ${{ needs.operator-rules.outputs.collisions }}
+          RULES_GUARDS: ${{ needs.operator-rules.outputs.guards }}
+          OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
+        # The two RULES_ values are ciphertext, printed in this step's
+        # header like every env: value; the key is a secret and masked.
+        run: |
+          set -o pipefail
+          if [ "$READER_RESULT" != success ]; then
+            echo "::error::InterWeave's collisions.json and guards.json were not read, so their guards cannot run: the operator tool rules job ended ${READER_RESULT:-unknown}: ${READER_REFUSAL:-its log says why}"
+            exit 1
+          fi
+          [ -n "$OPERATOR_RULES_KEY" ] || { echo "::error::the secret OPERATOR_RULES_KEY is empty in this run, so InterWeave's collisions.json and guards.json cannot be decrypted and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"; exit 1; }
+          dst="$RUNNER_TEMP/interweave-tool-rules"
+          mkdir -p "$dst"
+          for r in collisions guards; do
+            v=RULES_${r^^}
+            [ -n "${!v}" ] || { echo "::error::the operator tool rules job was green but handed on no $r.json"; exit 1; }
+            printf '%s' "${!v}" | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -pass env:OPERATOR_RULES_KEY -out "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt under OPERATOR_RULES_KEY"; exit 1; }
+            # CBC padding is no authentication: a wrong key passes it about
+            # once in 256, so the plaintext must also be JSON.
+            python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt to JSON under OPERATOR_RULES_KEY"; exit 1; }
+          done
+          echo "AGENT_FABRIC_COLLISIONS_CONFIG=$dst/collisions.json" >> "$GITHUB_ENV"
+          echo "AGENT_FABRIC_GUARDS_CONFIG=$dst/guards.json" >> "$GITHUB_ENV"
+
 
       # AGENT-FABRIC, at the commit .agent-fabric/fabric-ref names: the
       # tools/checks forwarders hand over to it (the pinned-SHA check
@@ -1394,11 +1607,57 @@ jobs:
     # Measured 2.6 min over 12 runs, 2026-09-29; the cap is for a hang,
     # which otherwise runs to GitHub's six-hour default.
     timeout-minutes: 15
+    # The two files come from the operator tool rules job. !cancelled():
+    # without it a red reader job SKIPS this one, and a skipped required
+    # check reads as passed; with it this job runs, and its step above
+    # the guards fails, saying why.
+    needs: operator-rules
+    if: ${{ !cancelled() }}
     steps:
       # Pinned to a commit, for the reason given in the `rust` job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # INTERWEAVE'S OWN TOOL RULES, from the operator tool rules job,
+      # which alone holds the operator's deploy key (its comment says
+      # why). Written outside the workspace, so this repository's own
+      # guards never read them as its files, and named to the forwarders
+      # through their own settings; nothing else of the operator reaches
+      # this job, and the fabric's guards are never pointed at an
+      # operator checkout. That job not green is this job red, saying
+      # why (tools/ci/test_operator_tool_rules.sh runs this step).
+      - name: the operator's tool rules — from the operator tool rules job
+        env:
+          READER_RESULT: ${{ needs.operator-rules.result }}
+          READER_REFUSAL: ${{ needs.operator-rules.outputs.refusal }}
+          RULES_COLLISIONS: ${{ needs.operator-rules.outputs.collisions }}
+          RULES_GUARDS: ${{ needs.operator-rules.outputs.guards }}
+          OPERATOR_RULES_KEY: ${{ secrets.OPERATOR_RULES_KEY }}
+        # The two RULES_ values are ciphertext, printed in this step's
+        # header like every env: value; the key is a secret and masked.
+        run: |
+          set -o pipefail
+          if [ "$READER_RESULT" != success ]; then
+            echo "::error::InterWeave's collisions.json and guards.json were not read, so their guards cannot run: the operator tool rules job ended ${READER_RESULT:-unknown}: ${READER_REFUSAL:-its log says why}"
+            exit 1
+          fi
+          [ -n "$OPERATOR_RULES_KEY" ] || { echo "::error::the secret OPERATOR_RULES_KEY is empty in this run, so InterWeave's collisions.json and guards.json cannot be decrypted and their guards cannot run: a fork's pull request is given no secrets, and a Dependabot run needs the key as a Dependabot secret too"; exit 1; }
+          dst="$RUNNER_TEMP/interweave-tool-rules"
+          mkdir -p "$dst"
+          for r in collisions guards; do
+            v=RULES_${r^^}
+            [ -n "${!v}" ] || { echo "::error::the operator tool rules job was green but handed on no $r.json"; exit 1; }
+            printf '%s' "${!v}" | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -pass env:OPERATOR_RULES_KEY -out "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt under OPERATOR_RULES_KEY"; exit 1; }
+            # CBC padding is no authentication: a wrong key passes it about
+            # once in 256, so the plaintext must also be JSON.
+            python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$dst/$r.json" 2>/dev/null \
+              || { rm -f "$dst/$r.json"; echo "::error::the operator tool rules job handed on a $r.json that does not decrypt to JSON under OPERATOR_RULES_KEY"; exit 1; }
+          done
+          echo "AGENT_FABRIC_COLLISIONS_CONFIG=$dst/collisions.json" >> "$GITHUB_ENV"
+          echo "AGENT_FABRIC_GUARDS_CONFIG=$dst/guards.json" >> "$GITHUB_ENV"
+
 
       # AGENT-FABRIC, as in tree-checks and for the same reasons: every
       # self-test below runs through tools/checks/run_suite.sh, which hands

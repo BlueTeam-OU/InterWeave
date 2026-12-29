@@ -14,8 +14,8 @@ use interweave_human_client_api::{
 use interweave_human_store::RowId;
 use interweave_human_ui_model::{
     CardOutcome, ContactChange, ConversationKey, DirectoryContact, IdentityView, ItemKey,
-    ListedOutbound, MigratedCounts, PageAsk, PageRows, Photo, PhotoAsk, PhotoEdit, Proposal,
-    ProposalContext, ReplyAsk, StoredSummary, Table, TrustChange,
+    ListedOutbound, MigratedCounts, NewestAsk, NewestRow, PageAsk, PageRows, Photo, PhotoAsk,
+    PhotoEdit, Proposal, ProposalContext, ReplyAsk, StoredSummary, Table, TrustChange,
 };
 use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 
@@ -145,8 +145,18 @@ pub enum Command {
     /// Let go of what the Undo of this row's Accept or Decline would have
     /// needed: its snackbar closed.
     ForgetCard(RowId),
-    /// Send this identity's own card on a direct conversation's route.
+    /// Send this identity's own card on a direct conversation's route,
+    /// its photo with it when it has one: over the payload limit, nothing
+    /// is sent ([`Failure::CardNotSent`]). Queued as the own card's Save
+    /// is, and told `Done` only once its row is made, or `Failed` with
+    /// nothing written, once: one not started
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] after its press is dropped
+    /// ([`Failure::NotStarted`]); the share sheet stays up until then
+    /// (contact-cards design 5.3, "While Share runs").
     ShareCard(ConversationKey),
+    /// The same card without its photo, as the share sheet's Share
+    /// without the photo confirmed it.
+    ShareCardWithoutPhoto(ConversationKey),
     /// Prepare a photo chosen for the own card, as its file holds it, off
     /// the facade's own task, and hold it for the Save that names it
     /// ([`PhotoEdit::Prepared`](interweave_human_ui_model::PhotoEdit)).
@@ -838,6 +848,10 @@ pub enum WindowCommand {
     /// Whether a conversation stores a reply's target the model does not
     /// hold ([`UiModel::take_reply_asks`](interweave_human_ui_model::UiModel::take_reply_asks)).
     ReadReplyTarget(ReplyAsk),
+    /// The newest row a conversation stores now, after the one its summary
+    /// previewed left the store
+    /// ([`UiModel::take_newest_asks`](interweave_human_ui_model::UiModel::take_newest_asks)).
+    ReadNewest(NewestAsk),
 }
 
 /// The store at a windowed start (design/2026-10-27-start-window.md
@@ -858,6 +872,14 @@ pub struct Start {
     pub undecodable_unread: usize,
     /// Kept rows likewise, and pending rows that do not decode.
     pub undecodable_other: usize,
+    /// The unread cards pages of this facade set aside as corrupt, each
+    /// with its conversation, which the model takes out of that
+    /// conversation's unread count and counts among the rows not shown
+    /// ([`Update::CardSetAside`]): carried by every start, so a model made
+    /// again over the same facade (Android's window, made again in the
+    /// same process) keeps what the facade will not tell a second time.
+    /// At most [`crate::facade::TOLD_SET_ASIDE_CAP`].
+    pub set_aside: Vec<(ConversationKey, RowId)>,
     /// Kept rows of a kind this build shows, counted in the store with
     /// the hidden ones: what a command line's `status` says, held rows or
     /// not (architect-cto's 01a18ecf Q1).
@@ -882,6 +904,12 @@ pub struct Start {
     /// The identity's channels as the start reads them
     /// ([`interweave_human_ui_model::UiModel::channels_listed`]).
     pub channels: ChannelsStart,
+    /// Each direct conversation whose `card_shared_at` holds a value, with
+    /// it: a share is told once its Accepted writes it
+    /// ([`Update::CardShared`]), and a start tells those written before,
+    /// which Details shows and which keeps the empty conversation's offer
+    /// away (contact-cards section 5.3).
+    pub cards_shared: Vec<(ConversationKey, u64)>,
 }
 
 /// An identity's channels at a start (STATE.md, "An identity's joined
@@ -918,6 +946,15 @@ pub enum Update {
         /// can show.
         stored: bool,
     },
+    /// The store's answer to a [`WindowCommand::ReadNewest`]: a failed read
+    /// is that command's [`Update::Failed`].
+    Newest {
+        /// The ask it answers.
+        ask: NewestAsk,
+        /// The conversation's newest unread or kept row the app can show,
+        /// `None` when it holds none.
+        newest: Option<NewestRow>,
+    },
     /// Every contact, without their photos, read again: or why not, and
     /// none is then known.
     ContactDirectory(Result<Vec<DirectoryContact>, Failure>),
@@ -953,6 +990,17 @@ pub enum Update {
     /// refuses as corrupt, which no later page shows while that damage
     /// stands.
     UnreadNotListed(Failure),
+    /// An unread card a page set aside as corrupt, told once per row in a
+    /// run beside [`Update::UnreadNotListed`]: the session takes it out of
+    /// its conversation's unread count and into the count of rows not
+    /// shown. Nothing is written, so it is counted as a card again at the
+    /// next start.
+    CardSetAside {
+        /// The conversation whose page set it aside.
+        conversation: ConversationKey,
+        /// The card's row.
+        row: RowId,
+    },
     /// A message committed unread and handed over.
     Received(Received),
     /// A contact card committed unread and handed over: a proposal, which
@@ -1056,6 +1104,12 @@ pub enum Update {
     CardUndosWithdrawn,
     /// The identity in front, after its own card changed.
     IdentityShown(IdentityView),
+    /// Whether the identity's own card fits the payload limit, with its
+    /// photo, without it, or not at all: measured on a card built and
+    /// signed as a share builds it, through the encoding a share sends,
+    /// whenever the card, the key or this node's `PeerId` changed
+    /// (contact-cards design 5.3, "Too large for this profile").
+    CardFit(interweave_human_ui_model::CardFit),
     /// What preparing the own card's chosen photo `seq` came to: the photo
     /// as a share sends it, decoded for the preview, or `None` when it
     /// could not be read or prepared.
@@ -1245,6 +1299,29 @@ pub enum Failure {
     /// No facade took the command: the service was not running, or was
     /// stopping. Nothing was carried out (owner's finding P2-2).
     ServiceStopped,
+    /// A facade took the command and stopped before it answered: it may
+    /// have been carried out or not, and the store says which. Told only
+    /// of a Share in flight at a stop (`ModelSide::stopped`,
+    /// `fail_in_flight`), whose row is written in one transaction, so the
+    /// share sheet says neither made nor not sent
+    /// (`a_share_in_flight_at_a_stop_closes_the_sheet_and_says_nothing`).
+    AnswerLost,
+    /// A Save of the own card whose write had not started
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] after its photo was ready, or a
+    /// Share not started that long after its press: dropped from the
+    /// queue before its first statement. Nothing was written.
+    NotStarted,
+    /// A Save of the own card that waited for its new photo, which proved
+    /// unusable: nothing was written, the name included (contact-cards
+    /// design 5.2, "A photo that cannot be used, found while Save waits
+    /// for it"). The editor's photo is what it showed before that choice.
+    PhotoUnusable,
+    /// A Save of the own card whose new photo was not ready
+    /// [`crate::OWN_PHOTO_WAIT_MS`] after the press: nothing was written,
+    /// and nothing it carried ever will be; the photo's preparation goes
+    /// on for the editor (design 5.2, "A photo not ready within 30
+    /// seconds").
+    PhotoNotReady,
 }
 
 #[cfg(test)]

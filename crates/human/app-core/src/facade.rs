@@ -58,6 +58,71 @@ pub const READ_COPY_CAP: usize = 256;
 /// limit, so this is about 3 MiB at most.
 pub const CANCELLED_CAP: usize = 65;
 
+/// How many set-aside card rows a run moves out of its counts and tells
+/// ([`ToldRows`]): 256 per facade. Past it the 257th and later rows of a run
+/// are neither moved nor told; they stay in their conversations' unread
+/// counts as at a start. The memory is bounded (AGENTS.md section 6) and never
+/// evicts: a row is moved once per session, and forgetting one would move
+/// it a second time, taking a second card off the count. It is emptied whole
+/// only by the identity's Remove, once its rows are deleted and no page can
+/// meet them again (`FacadeSide::close_for_remove`,
+/// `a_start_after_a_remove_carries_no_set_aside_rows`). Once it is full a
+/// NEW row is not moved and not told: it stays counted as at a start, in
+/// its conversation's unread count, the safe state
+/// (`the_told_memory_is_bounded_and_never_forgets`).
+pub const TOLD_SET_ASIDE_CAP: usize = 256;
+
+/// The set-aside rows moved and told in this run, in the order met.
+#[derive(Default)]
+struct ToldRows(Vec<(ConversationKey, RowId)>);
+
+impl ToldRows {
+    /// Whether `row` is met now for the first time and there is room: it is
+    /// kept from now on. False for a row held, and for any row once full.
+    fn remember(&mut self, conversation: &ConversationKey, row: RowId) -> bool {
+        if self.0.len() >= TOLD_SET_ASIDE_CAP || self.0.iter().any(|(_, r)| *r == row) {
+            return false;
+        }
+        self.0.push((conversation.clone(), row));
+        true
+    }
+}
+
+#[cfg(test)]
+mod told_rows_tests {
+    use super::*;
+
+    /// The memory never grows past its cap, a row held is not new, and a
+    /// row met once full is not remembered and not new, nor is a held one
+    /// forgotten. Mutations: the cap check removed -- the length passes the
+    /// cap; the `contains` check removed -- a row is new twice.
+    #[test]
+    fn the_told_memory_is_bounded_and_never_forgets() {
+        let mut told = ToldRows::default();
+        let key = ConversationKey::Channel(
+            interweave_transport_api::ChannelId::parse("general").expect("a channel"),
+        );
+        let cap = i64::try_from(TOLD_SET_ASIDE_CAP).unwrap();
+        for n in 1..=cap {
+            assert!(told.remember(&key, RowId::from_stored(n)), "first time");
+        }
+        assert!(
+            !told.remember(&key, RowId::from_stored(1)),
+            "held, so not new"
+        );
+        assert!(!told.remember(&key, RowId::from_stored(cap + 1)), "full");
+        assert!(
+            !told.remember(&key, RowId::from_stored(cap + 1)),
+            "still not"
+        );
+        assert_eq!(told.0.len(), TOLD_SET_ASIDE_CAP);
+        assert!(
+            !told.remember(&key, RowId::from_stored(1)),
+            "never forgotten"
+        );
+    }
+}
+
 /// How many received messages one turn hands over, at most.
 const DRAIN_PER_TURN: usize = 64;
 
@@ -177,6 +242,11 @@ struct HeldAct {
     /// Whether it has been polled, so has run: an act not yet polled has
     /// sent nothing and opened no connection, since its future is lazy.
     running: bool,
+    /// TEST/DEBUG BUILDS ONLY: an address change's answer the hook holds
+    /// ([`crate::test_hooks::PEERS_ANSWER_HOLD_FILE_VARIABLE`]), and the
+    /// turn's clock when it came.
+    #[cfg(feature = "test-hooks")]
+    answered: Option<(Update, u64)>,
 }
 
 /// The facade side of the root.
@@ -248,6 +318,11 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// changed it: told at the next turn, and again at each turn while the
     /// store cannot read it.
     key_view_owed: bool,
+    /// Whether the own card's fit is owed to the model
+    /// ([`Self::card_fit_due`]): from the start, and again whenever the
+    /// card, the key or the session's `PeerId` -- each a part of the
+    /// signed card the fit is measured on -- may have changed.
+    card_fit: FitDue,
     /// What the identity's row read of its key when [`Self::key_removed`]
     /// or [`Self::retry_key`] changed it, held while the view it owes is
     /// untold: the row follows the page in the act that tells it, never a
@@ -274,8 +349,36 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// an earlier one and none is dropped (contact-cards design 5.2:
     /// "Save waits for it"; #449 F3).
     own_saves: VecDeque<OwnSave>,
+    /// How many times the editor's photo changed hands: each photo
+    /// command and each Save that takes it counts one. A Save that wrote
+    /// nothing gives its photo back only while this is still the count it
+    /// took it at, so no later choice is overwritten.
+    own_photo_epoch: u64,
+    /// TEST/DEBUG BUILDS ONLY: the file whose existence holds the own
+    /// photo's preparations ([`crate::test_hooks::OWN_PHOTO_HOLD_FILE_VARIABLE`]).
+    #[cfg(feature = "test-hooks")]
+    own_photo_hold: Option<std::path::PathBuf>,
+    /// TEST/DEBUG BUILDS ONLY: the file whose existence holds the own
+    /// card's Saves from starting their write
+    /// ([`crate::test_hooks::OWN_SAVE_HOLD_FILE_VARIABLE`]).
+    #[cfg(feature = "test-hooks")]
+    own_save_hold: Option<std::path::PathBuf>,
+    /// The share sheet's Shares not yet ended, in the order chosen: the
+    /// front is taken up at once when it can be, else by the turns, and
+    /// each ends once (`share_asks_due`).
+    share_asks: VecDeque<ShareAsk>,
+    /// TEST/DEBUG BUILDS ONLY: the share sheet's hook files. Boxed: the
+    /// side is held inside futures that clippy's `large_futures` bounds.
+    #[cfg(feature = "test-hooks")]
+    share_hooks: Box<ShareHooks>,
     /// How many stored rows have been read and decoded ([`Self::rows_read`]).
     rows_read: u64,
+    /// The card rows a page set aside that were already told as
+    /// `UnreadNotListed`, oldest first, at most [`TOLD_SET_ASIDE_CAP`]. A
+    /// row id is local and never reused (the unread table's AUTOINCREMENT,
+    /// store `the_unique_key_and_the_autoincrement_are_part_of_the_verified_shape`),
+    /// so it names the same card for the run.
+    told_set_aside: ToldRows,
     /// The settings acts the daemon has not answered yet, in the order
     /// their commands were carried out. One runs at a time, the front: it
     /// alone is polled, at every turn and never awaited, so a daemon that
@@ -288,6 +391,10 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// admitted in. At most [`SETTINGS_ACT_CAP`], running and queued; all
     /// dropped -- the running one's connection with it -- by a close.
     settings_acts: VecDeque<HeldAct>,
+    /// TEST/DEBUG BUILDS ONLY: the file whose existence holds an address
+    /// change's answer ([`crate::test_hooks::PEERS_ANSWER_HOLD_FILE_VARIABLE`]).
+    #[cfg(feature = "test-hooks")]
+    peers_answer_hold: Option<std::path::PathBuf>,
     /// [`Command::ForgetMigrated`] was carried out here, or by another
     /// side the same roster holds ([`Self::acknowledge_migrated`]): the
     /// person pressed OK, so a later start of this side carries no counts,
@@ -315,15 +422,18 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// What came of the identity acts this side carries out alone
     /// ([`crate::Facade::change`] on a side alone), until taken.
     change_told: Vec<crate::protocol::IdentityTold>,
-    /// TEST BUILDS ONLY: the faults a test lays on the windowed reads.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
+    /// faults a test lays on the windowed reads.
     #[cfg(feature = "test-hooks")]
     faults: Option<std::sync::Arc<crate::test_hooks::StoreFaults>>,
-    /// TEST BUILDS ONLY: the posts a Leave's race committed where nothing
-    /// could be told ([`Self::change_alone`]), told by the next turn.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
+    /// posts a Leave's race committed where nothing could be told
+    /// ([`Self::change_alone`]), told by the next turn.
     #[cfg(feature = "test-hooks")]
     raced: Vec<Update>,
-    /// TEST BUILDS ONLY: the channel a `post-held` race posts to at the
-    /// first moment the attempts are held.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
+    /// channel a `post-held` race posts to at the first moment the attempts are
+    /// held.
     #[cfg(feature = "test-hooks")]
     race_held: Option<ChannelId>,
 }
@@ -449,12 +559,104 @@ enum OwnPhoto {
     Preparing(Preparing),
 }
 
+/// A Share of the own card (contact-cards design 5.3, "While Share
+/// runs"), not yet ended.
+///
+/// Its queue bound is decided at take-up, as a Save's is: one not
+/// started [`crate::CHANGE_QUEUE_WAIT_MS`] after its press is dropped
+/// before anything is written and ends [`Failure::NotStarted`]
+/// (`a_share_not_started_within_its_bound_is_dropped_and_writes_nothing`).
+/// Once started, it ends when its work does: its row made and told
+/// `Done`, or nothing sent and told `Failed`.
+struct ShareAsk {
+    /// [`Command::ShareCard`] or [`Command::ShareCardWithoutPhoto`].
+    command: Command,
+    /// When the person chose it, on the caller's clock.
+    asked_at: u64,
+    /// When its work started, once it has: its bound no longer applies.
+    started_at: Option<u64>,
+}
+
+/// TEST/DEBUG BUILDS ONLY: the files the share sheet's hooks read.
+#[cfg(feature = "test-hooks")]
+struct ShareHooks {
+    /// Holds the Shares from starting while it exists
+    /// ([`crate::test_hooks::SHARE_START_HOLD_FILE_VARIABLE`]).
+    start_hold: Option<std::path::PathBuf>,
+    /// Holds a started Share's work and says how it ends
+    /// ([`crate::test_hooks::SHARE_HOLD_FILE_VARIABLE`]).
+    work_hold: Option<std::path::PathBuf>,
+    /// Names a lower payload limit, read at each turn and each command
+    /// ([`crate::test_hooks::PAYLOAD_LIMIT_FILE_VARIABLE`]).
+    payload_limit: Option<std::path::PathBuf>,
+}
+
+/// What a started Share's work does now, under a test's hold: always
+/// [`Self::Run`] in a build without the hooks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShareWork {
+    /// It runs: its row is made, or it sends nothing as the client says.
+    Run,
+    /// It waits, nothing written.
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+    Held,
+    /// It ends having sent nothing, nothing written.
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+    Nothing,
+}
+
 /// A Save of the own card, not yet written.
+///
+/// Its queue bound (contact-cards design 5.2) is decided once, at the
+/// take-up that would start its write (`own_saves_due`): a Save
+/// whose write has not started [`crate::CHANGE_QUEUE_WAIT_MS`] after its
+/// photo was ready is dropped before its first statement and ends
+/// [`Failure::NotStarted`]. The bound is the queue's, so it is kept here
+/// and no timer in a view can fire while the write still lands. Two
+/// limits: the drop is decided at take-up, so on this one task a Save
+/// behind a long command learns its ending only when that command ends;
+/// and a photo that was still being prepared counts as ready at the
+/// `now` of the call that first saw it arrive, not at its true moment.
+///
+/// Every Save ends exactly once, told as `Done` when its write landed
+/// and as `Failed` otherwise, never `Done` at the press
+/// (`a_saves_done_comes_once_and_only_once_it_is_written`): before its
+/// photo, a photo still being prepared [`crate::OWN_PHOTO_WAIT_MS`] after
+/// the press ends it [`Failure::PhotoNotReady`] at the first turn at or
+/// past that bound, and one that comes back unusable ends it
+/// [`Failure::PhotoUnusable`]; nothing is written in either. One limit: a
+/// preparation whose unusable answer this side had taken, but the model
+/// not yet, when the person pressed Save is the editor's fallback
+/// already, so that Save writes the card without the new photo.
 struct OwnSave {
     command: Command,
     /// The editor's photo as the Save took it: held, or still being
     /// prepared.
     photo: OwnPhoto,
+    /// The photo it waited for came back unusable: `photo` holds what it
+    /// fell back to, which goes back to the editor.
+    unusable: bool,
+    /// [`FacadeSide::own_photo_epoch`] once it took the photo.
+    epoch: u64,
+    /// When the person pressed Save, on the caller's clock.
+    asked_at: u64,
+    /// When the photo was ready: the press for a held photo, the call that
+    /// saw a prepared one arrive otherwise.
+    ready_at: Option<u64>,
+}
+
+/// What a Save writes for the own card's photo, resolved against what the
+/// editor held.
+#[derive(Clone, Copy)]
+enum OwnCardPhoto<'a> {
+    /// The card's, as it is.
+    Keep,
+    /// None.
+    Remove,
+    /// These bytes, which this side prepared.
+    Prepared(&'a [u8]),
+    /// An image as its file holds it, prepared as the write starts.
+    Chosen(&'a [u8]),
 }
 
 /// A contact's change held for its Undo, by the hold the model names it by.
@@ -545,14 +747,30 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             key_source: None,
             key_problem: None,
             key_view_owed: false,
+            card_fit: FitDue::Owed,
             key_row_before: None,
             card_undo: None,
             contact_undo: None,
             contact_holds: 0,
             own_photo: OwnPhoto::Held(Held::Card),
             own_saves: VecDeque::new(),
+            own_photo_epoch: 0,
+            #[cfg(feature = "test-hooks")]
+            own_photo_hold: crate::test_hooks::env_own_photo_hold_file(),
+            #[cfg(feature = "test-hooks")]
+            own_save_hold: crate::test_hooks::env_own_save_hold_file(),
+            share_asks: VecDeque::new(),
+            #[cfg(feature = "test-hooks")]
+            share_hooks: Box::new(ShareHooks {
+                start_hold: crate::test_hooks::env_share_start_hold_file(),
+                work_hold: crate::test_hooks::env_share_hold_file(),
+                payload_limit: crate::test_hooks::env_payload_limit_file(),
+            }),
             rows_read: 0,
+            told_set_aside: ToldRows::default(),
             settings_acts: VecDeque::new(),
+            #[cfg(feature = "test-hooks")]
+            peers_answer_hold: crate::test_hooks::env_peers_answer_hold_file(),
             migrated_acknowledged: false,
             configured: Vec::new(),
             joins_asked: BTreeMap::new(),
@@ -579,7 +797,67 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self
     }
 
-    /// TEST BUILDS ONLY: lay `faults` on this side's windowed reads.
+    /// TEST/DEBUG BUILDS ONLY: hold every own photo preparation made from
+    /// now on while `file` exists, as
+    /// [`crate::test_hooks::OWN_PHOTO_HOLD_FILE_VARIABLE`] names one; `None`
+    /// lifts it for the preparations after.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_own_photos_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.own_photo_hold = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: hold the own card's Saves from starting
+    /// their write while `file` exists, as
+    /// [`crate::test_hooks::OWN_SAVE_HOLD_FILE_VARIABLE`] names one; `None`
+    /// lifts it.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_own_saves_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.own_save_hold = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: hold the Shares from starting while `file`
+    /// exists, as [`crate::test_hooks::SHARE_START_HOLD_FILE_VARIABLE`]
+    /// names one; `None` lifts it.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_share_starts_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.share_hooks.start_hold = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: hold a started Share's work while `file`
+    /// exists, ended as it says, as
+    /// [`crate::test_hooks::SHARE_HOLD_FILE_VARIABLE`] names one; `None`
+    /// lifts it.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_shares_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.share_hooks.work_hold = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: read the payload limit from `file` at each
+    /// turn and each command, as
+    /// [`crate::test_hooks::PAYLOAD_LIMIT_FILE_VARIABLE`] names one; `None`
+    /// lifts it at the next of either.
+    #[cfg(feature = "test-hooks")]
+    pub fn limit_payload_from(&mut self, file: Option<std::path::PathBuf>) {
+        self.share_hooks.payload_limit = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY: the payload limit read from its file
+    /// ([`Self::limit_payload_from`]) and handed to the client. Read at the
+    /// top of each entry that can measure or send a payload -- every turn
+    /// and every command ([`Self::execute_asked`]) -- so a Share taken up
+    /// before the next turn is measured under the limit the file says
+    /// now, not the one the last turn read
+    /// (`a_share_executed_before_a_turn_is_measured_under_the_limit_written_since`).
+    /// The fit is left as it was told: the sheet keeps the form it showed,
+    /// as under a limit lowered while it is open (acceptance 31 (d)).
+    #[cfg(feature = "test-hooks")]
+    fn read_test_payload_limit(&mut self) {
+        let limit = crate::test_hooks::payload_limit(self.share_hooks.payload_limit.as_deref());
+        self.client.limit_payload_for_test(limit);
+    }
+
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): lay
+    /// `faults` on this side's windowed reads.
     #[cfg(feature = "test-hooks")]
     #[must_use]
     pub fn with_store_faults(
@@ -590,30 +868,60 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self
     }
 
-    /// TEST BUILDS ONLY: lay `faults` on a side a roster already holds.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): lay
+    /// `faults` on a side a roster already holds.
     #[cfg(feature = "test-hooks")]
     pub fn lay_store_faults(&mut self, faults: std::sync::Arc<crate::test_hooks::StoreFaults>) {
         self.faults = Some(faults);
     }
 
-    /// TEST/DEBUG BUILDS ONLY: while a file exists at `file`, this side's turns
-    /// attempt no pending post; `None` lifts it. What
-    /// [`crate::test_hooks::SEND_HOLD_FILE_VARIABLE`], or
-    /// [`crate::test_hooks::name_send_hold_file`], sets when the side is
-    /// built.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while a
+    /// file exists at `file`, an address change's answer and `Done` are
+    /// not handed over; `None` lifts it. What
+    /// [`crate::test_hooks::PEERS_ANSWER_HOLD_FILE_VARIABLE`] sets when the
+    /// side is built.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_peers_answers_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.peers_answer_hold = file;
+    }
+
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while
+    /// a file exists at `file`, this side's turns attempt no pending post;
+    /// `None` lifts it. What [`crate::test_hooks::SEND_HOLD_FILE_VARIABLE`], or
+    /// [`crate::test_hooks::name_send_hold_file`], sets when the side is built.
     #[cfg(feature = "test-hooks")]
     pub fn hold_attempts_while(&mut self, file: Option<std::path::PathBuf>) {
         self.client.hold_attempts_while(file);
     }
 
-    /// TEST BUILDS ONLY: the race of Move's dialog at `moment` -- laid by
-    /// the test's faults, else the environment's, once in the process, at
-    /// a moment of its kind -- carried out through the store's own calls,
-    /// then the contacts read again and the proposals judged again, as
-    /// after any change to them. `None` when no race acts at this moment;
-    /// else the updates and the line the client says on its standard
-    /// error: what the race did, or `nothing:` and the state it needed,
-    /// with nothing written (identities design F33; acceptance 18;
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): what a
+    /// real [`ClientEvent::UnreadInStore`] does, raised here because the
+    /// client raises it only when a session closes over more handed-back
+    /// rows than it holds, which no test can bring about in a running
+    /// app: the event itself handed to [`Self::on_event`], so the updates
+    /// are the event and the conversation summaries listed again (or
+    /// [`Update::UnreadNotListed`]) exactly as the real one gives them --
+    /// what a start-window step that lists the summaries again needs
+    /// (design/2026-10-27-start-window.md section 10, 13b (c) and (g);
+    /// `the_relist_hook_hands_on_what_a_real_unread_in_store_does`).
+    #[cfg(feature = "test-hooks")]
+    pub fn relist_as_unread_in_store(&mut self) -> Vec<Update> {
+        let mut updates = Vec::new();
+        self.on_event(
+            ClientEvent::UnreadInStore { not_handed_over: 0 },
+            &mut updates,
+        );
+        updates
+    }
+
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
+    /// race of Move's dialog at `moment` -- laid by the test's faults, else the
+    /// environment's, once in the process, at a moment of its kind -- carried
+    /// out through the store's own calls, then the contacts read again and the
+    /// proposals judged again, as after any change to them. `None` when no race
+    /// acts at this moment; else the updates and the line the client says on
+    /// its standard error: what the race did, or `nothing:` and the state it
+    /// needed, with nothing written (identities design F33; acceptance 18;
     /// `each_move_race_makes_its_change_through_the_store`,
     /// `a_move_race_whose_state_is_missing_writes_nothing_and_says_so`).
     #[cfg(feature = "test-hooks")]
@@ -796,9 +1104,10 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// TEST BUILDS ONLY: the race of a Leave dialog whose counts were just
-    /// read for `channel` -- laid by the test's faults, else the
-    /// environment's, once in the process -- carried out
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
+    /// race of a Leave dialog whose counts were just read for `channel` -- laid
+    /// by the test's faults, else the environment's, once in the process --
+    /// carried out
     /// (`a_post_raced_after_the_count_refuses_the_leave_it_was_not_told_of`,
     /// `an_attempt_raced_after_the_count_refuses_the_leave_it_was_not_told_of`,
     /// `a_held_race_posts_once_the_hold_begins_and_never_attempts_it`).
@@ -832,8 +1141,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// TEST BUILDS ONLY: a `post-held` race's post, committed once the
-    /// attempts are held, and not before.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): a
+    /// `post-held` race's post, committed once the attempts are held, and not
+    /// before.
     #[cfg(feature = "test-hooks")]
     fn race_held_due(&mut self, now: u64) {
         if !self.client.attempts_held() {
@@ -844,8 +1154,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// TEST BUILDS ONLY: one pending post to `channel`, committed as a
-    /// Send commits one and told by the next turn as a Send's is.
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): one
+    /// pending post to `channel`, committed as a Send commits one and told by
+    /// the next turn as a Send's is.
     #[cfg(feature = "test-hooks")]
     fn race_post(&mut self, channel: &ChannelId, now: u64) {
         let destination = Destination::Broadcast(channel.clone());
@@ -899,6 +1210,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     pub fn set_identity_key(&mut self, key: IdentityKey) {
         self.identity = Some(key);
         self.key_problem = None;
+        self.card_fit = FitDue::Owed;
     }
 
     /// Where the identity's key lives: it is opened now, by the root's
@@ -986,6 +1298,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         let Some(source) = &self.key_source else {
             return;
         };
+        self.card_fit = FitDue::Owed;
         match source.open(self.client.store_mut()) {
             Ok(key) => {
                 self.identity = Some(key);
@@ -1146,11 +1459,33 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         let rows = pending.len() + undecodable_pending;
         self.rows_read += u64::try_from(rows).unwrap_or(u64::MAX) + summarised.read;
         let channels = self.channels_start()?;
+        let cards_shared = self
+            .client
+            .store_mut()
+            .cards_shared()?
+            .into_iter()
+            .map(|(peer, endpoint, at)| {
+                (
+                    ConversationKey::Direct {
+                        peer,
+                        endpoint: Some(endpoint),
+                    },
+                    at,
+                )
+            })
+            .collect();
         self.read_card_rows()?;
         let identity = self.own_view()?;
         // The start tells the page its own view: the row reads the key as
         // that view does (`the_row_follows_a_start_after_a_stopped_remove`).
         self.own_view_told();
+        // A start may be a new model's first word -- the Android root
+        // makes one for a view attaching late -- and the fit told to the
+        // model before it went with that model: owed again, told by the
+        // next turn. Not in the start itself, which a store open makes
+        // before the session's `PeerId` the measure needs is known
+        // (`a_view_attaching_after_the_fit_is_told_it_at_its_start`).
+        self.card_fit = FitDue::Owed;
         Ok(Start {
             pending,
             summaries: summarised.summaries,
@@ -1159,12 +1494,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             undecodable_other: usize::try_from(counts.hidden_kept)
                 .unwrap_or(usize::MAX)
                 .saturating_add(undecodable_pending),
+            set_aside: self.told_set_aside.0.clone(),
             kept: usize::try_from(counts.kept).unwrap_or(usize::MAX),
             contacts,
             identity,
             migrated,
             migrated_unread,
             channels,
+            cards_shared,
         })
     }
 
@@ -1236,15 +1573,26 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 self.rows_read += read;
                 updates.push(Update::Page(Box::new(rows)));
                 // A card the page set aside stays unread and unshown: told
-                // as an arriving card's failure is.
-                if let Some(e) = set_aside {
-                    updates.push(Update::UnreadNotListed(store_failure(&e)));
-                }
+                // as an arriving card's failure is, once per row.
+                Self::tell_set_aside(
+                    &ask.conversation,
+                    &mut self.told_set_aside,
+                    set_aside,
+                    updates,
+                );
             }
             WindowCommand::ReadReplyTarget(ask) => updates.push(Update::ReplyTarget {
                 stored: listing::reply_target(store, ask).map_err(|e| store_failure(&e))?,
                 ask: ask.clone(),
             }),
+            WindowCommand::ReadNewest(ask) => {
+                let (newest, read) = listing::newest(store, ask).map_err(|e| store_failure(&e))?;
+                self.rows_read += read;
+                updates.push(Update::Newest {
+                    ask: ask.clone(),
+                    newest,
+                });
+            }
             // A failed read is the list's to say, as the start's is: the
             // command is done either way.
             WindowCommand::ReadContacts => updates.push(Update::ContactDirectory(
@@ -1272,6 +1620,31 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         Ok(())
     }
 
+    /// Tell the rows of `set_aside` not told before in this run: the first
+    /// one's failure as unread content not listed, and each row's move out
+    /// of its conversation's counts. Told again at no later page (a card
+    /// set aside stays unread, so every page sets it aside again).
+    fn tell_set_aside(
+        conversation: &ConversationKey,
+        told: &mut ToldRows,
+        set_aside: Vec<(RowId, StoreError)>,
+        updates: &mut Vec<Update>,
+    ) {
+        let mut first = None;
+        for (row, error) in set_aside {
+            if told.remember(conversation, row) {
+                first.get_or_insert(error);
+                updates.push(Update::CardSetAside {
+                    conversation: conversation.clone(),
+                    row,
+                });
+            }
+        }
+        if let Some(e) = first {
+            updates.push(Update::UnreadNotListed(store_failure(&e)));
+        }
+    }
+
     /// How many stored rows this side has read and decoded so far --
     /// classified, listed (the pending rows), summarised, paged, or read
     /// to judge the proposals again: what a start's cost, and a contact
@@ -1293,7 +1666,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// change in its counters; first, the own view a Remove stopped after
     /// its key step, or a Try again or a Save whose view could not be
     /// read, owes
-    /// (`key_view_due`).
+    /// (`key_view_due`); and the own card's queued Saves, each ending
+    /// once, written or dropped (`own_saves_due`).
     /// `now` is the caller's monotonic clock in milliseconds.
     pub async fn turn(&mut self, now: u64) -> Vec<Update> {
         let mut updates = Vec::new();
@@ -1301,6 +1675,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         {
             self.race_held_due(now);
             updates.append(&mut self.raced);
+            self.read_test_payload_limit();
         }
         self.key_view_due(&mut updates);
         self.card_rows_due(&mut updates);
@@ -1334,7 +1709,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             self.reported = Some(diagnostics);
             updates.push(Update::Diagnostics(diagnostics));
         }
-        self.own_photo_turn(&mut updates);
+        self.own_photo_turn(now, &mut updates);
+        Box::pin(self.share_asks_due(now, &mut updates)).await;
+        // After the events, so a session that became ready in this turn
+        // measures on its PeerId now.
+        self.card_fit_due(&mut updates);
         updates
     }
 
@@ -1347,12 +1726,39 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// (`a_queued_act_whose_bound_passed_in_line_is_answered_not_sent`).
     fn settings_acts_due(&mut self, now: u64, updates: &mut Vec<Update>) {
         while let Some(front) = self.settings_acts.front_mut() {
+            #[cfg(feature = "test-hooks")]
+            let mut released = None;
+            #[cfg(feature = "test-hooks")]
+            if let Some((_, came)) = &front.answered {
+                if crate::test_hooks::peers_answer_held(
+                    self.peers_answer_hold.as_deref(),
+                    now.saturating_sub(*came),
+                ) {
+                    return;
+                }
+                released = front.answered.take().map(|(answer, _)| answer);
+            }
+            #[cfg(feature = "test-hooks")]
+            let ended = released;
+            #[cfg(not(feature = "test-hooks"))]
+            let ended: Option<Update> = None;
             // `None`: queued past its bound, never to be polled.
-            let answer = if front.running || now.saturating_sub(front.asked) < ADD_WAIT_MS {
+            let answer = if ended.is_some() {
+                ended
+            } else if front.running || now.saturating_sub(front.asked) < ADD_WAIT_MS {
                 front.running = true;
                 let Some(answer) = front.act.poll(&self.client, now) else {
                     return;
                 };
+                #[cfg(feature = "test-hooks")]
+                if matches!(
+                    answer,
+                    Update::AddressesAdded { .. } | Update::AddressRemoved { .. }
+                ) && crate::test_hooks::peers_answer_held(self.peers_answer_hold.as_deref(), 0)
+                {
+                    front.answered = Some((answer, now));
+                    return;
+                }
                 Some(answer)
             } else {
                 None
@@ -1389,6 +1795,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             act,
             asked: now,
             running: false,
+            #[cfg(feature = "test-hooks")]
+            answered: None,
         });
         // With one running, the new act waits for the turns: polling the
         // running one here would tell a command's answer by another's
@@ -1398,9 +1806,27 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// The own card's photo, once a preparation is over: the editor's
-    /// preview, and the Saves that waited for theirs, in their order.
-    fn own_photo_turn(&mut self, updates: &mut Vec<Update>) {
+    /// The own card's photo, once a preparation is over: the Saves that
+    /// waited for theirs, in their order, then the editor's preview --
+    /// after the Saves, so a photo a Save that wrote nothing gave back is
+    /// polled in the same turn.
+    fn own_photo_turn(&mut self, now: u64, updates: &mut Vec<Update>) {
+        for save in &mut self.own_saves {
+            if let OwnPhoto::Preparing(preparing) = &save.photo
+                && let Answer::Came(prepared) = preparing.answer()
+            {
+                let OwnPhoto::Preparing(preparing) =
+                    std::mem::replace(&mut save.photo, OwnPhoto::Held(Held::Card))
+                else {
+                    continue;
+                };
+                let seq = preparing.seq;
+                save.unusable = prepared.is_none();
+                save.photo = OwnPhoto::Held(Held::prepared(prepared, seq, preparing.fallback));
+                save.ready_at = Some(now);
+            }
+        }
+        self.own_saves_due(now, updates);
         if let OwnPhoto::Preparing(preparing) = &self.own_photo
             && let Answer::Came(prepared) = preparing.answer()
         {
@@ -1416,64 +1842,242 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             };
             self.own_photo = OwnPhoto::Held(Held::prepared(prepared, seq, preparing.fallback));
         }
-        for save in &mut self.own_saves {
-            if let OwnPhoto::Preparing(preparing) = &save.photo
-                && let Answer::Came(prepared) = preparing.answer()
-            {
-                let OwnPhoto::Preparing(preparing) =
-                    std::mem::replace(&mut save.photo, OwnPhoto::Held(Held::Card))
-                else {
-                    continue;
-                };
-                let seq = preparing.seq;
-                save.photo = OwnPhoto::Held(Held::prepared(prepared, seq, preparing.fallback));
-            }
-        }
-        self.own_saves_due(updates);
     }
 
-    /// Write the Saves at the queue's front whose photo is known, in their
-    /// order; one still waiting for its photo holds the rest.
-    fn own_saves_due(&mut self, updates: &mut Vec<Update>) {
-        while self
-            .own_saves
-            .front()
-            .is_some_and(|save| matches!(save.photo, OwnPhoto::Held(_)))
-        {
+    /// Decide the Saves at the queue's front, in their order, each ending
+    /// once: written and told `Done`, or told `Failed` with nothing
+    /// written. One still waiting for its photo holds the rest until
+    /// [`crate::OWN_PHOTO_WAIT_MS`] after its press, when it ends
+    /// [`Failure::PhotoNotReady`]; one whose photo came back unusable ends
+    /// [`Failure::PhotoUnusable`]; one whose photo was ready
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] or more before `now` (counted from
+    /// the later of the press and the photo's readiness) is dropped and
+    /// ends [`Failure::NotStarted`]. A Save that wrote nothing gives the
+    /// editor back the photo it took. The ones behind are judged in turn.
+    fn own_saves_due(&mut self, now: u64, updates: &mut Vec<Update>) {
+        while let Some(front) = self.own_saves.front() {
+            let why = match &front.photo {
+                OwnPhoto::Preparing(_)
+                    if now.saturating_sub(front.asked_at) >= crate::OWN_PHOTO_WAIT_MS =>
+                {
+                    Some(Failure::PhotoNotReady)
+                }
+                OwnPhoto::Preparing(_) => break,
+                OwnPhoto::Held(_) if front.unusable => Some(Failure::PhotoUnusable),
+                OwnPhoto::Held(_) => {
+                    let ready = front
+                        .ready_at
+                        .map_or(front.asked_at, |at| at.max(front.asked_at));
+                    if now.saturating_sub(ready) >= crate::CHANGE_QUEUE_WAIT_MS {
+                        Some(Failure::NotStarted)
+                    } else if self.own_save_held() {
+                        break;
+                    } else {
+                        None
+                    }
+                }
+            };
             let Some(OwnSave {
                 command,
-                photo: OwnPhoto::Held(held),
+                photo,
+                epoch,
+                ..
             }) = self.own_saves.pop_front()
             else {
-                continue;
+                break;
             };
-            let Command::SetOwnCard {
-                name,
-                surname,
-                photo,
-            } = &command
-            else {
-                continue;
+            let ended = match (why, &photo) {
+                (Some(why), _) => Err(why),
+                (None, OwnPhoto::Held(held)) => self.write_own_save(&command, held, updates),
+                // Decided above: a Save still waiting is never written.
+                (None, OwnPhoto::Preparing(_)) => Err(Failure::NotStarted),
             };
-            // The prepared photo names what the editor held: its bytes, no
-            // photo after a removal, or the card's own.
-            let (edit, prepared) = match (photo, held) {
-                (PhotoEdit::Prepared, Held::Photo { bytes, .. }) => {
-                    (PhotoEdit::Prepared, Some(bytes))
+            match ended {
+                Ok(()) => {
+                    // Measured with what it wrote, so the sheet it returns
+                    // to shows the new card's fit with the card.
+                    self.card_fit_due(updates);
+                    updates.push(Update::Done(command));
                 }
-                (PhotoEdit::Prepared, Held::Removed) => (PhotoEdit::Remove, None),
-                (PhotoEdit::Prepared, Held::Card) => (PhotoEdit::Keep, None),
-                (edit, _) => (edit.clone(), None),
-            };
-            if let Err(why) = self.set_own_card(name, surname.as_deref(), &edit, prepared, updates)
-            {
-                updates.push(Update::Failed { command, why });
+                Err(why) => {
+                    if self.own_photo_epoch == epoch {
+                        self.own_photo = photo;
+                    }
+                    updates.push(Update::Failed { command, why });
+                }
             }
         }
+    }
+
+    /// Write a Save of the own card, its photo resolved against `held`,
+    /// what the editor held when it took it: the prepared photo's bytes,
+    /// no photo after a removal, or the card's own.
+    fn write_own_save(
+        &mut self,
+        command: &Command,
+        held: &Held,
+        updates: &mut Vec<Update>,
+    ) -> Result<(), Failure> {
+        let Command::SetOwnCard {
+            name,
+            surname,
+            photo,
+        } = command
+        else {
+            return Err(Failure::Refused);
+        };
+        let photo = match (photo, held) {
+            (PhotoEdit::Prepared, Held::Photo { bytes, .. }) => OwnCardPhoto::Prepared(bytes),
+            (PhotoEdit::Prepared, Held::Removed) | (PhotoEdit::Remove, _) => OwnCardPhoto::Remove,
+            (PhotoEdit::Prepared, Held::Card) | (PhotoEdit::Keep, _) => OwnCardPhoto::Keep,
+            (PhotoEdit::Chosen(chosen), _) => OwnCardPhoto::Chosen(chosen),
+        };
+        self.set_own_card(name, surname.as_deref(), photo, updates)
+    }
+
+    /// Whether a test holds the own card's Saves from starting their
+    /// write ([`crate::test_hooks::OWN_SAVE_HOLD_FILE_VARIABLE`]): never in
+    /// a build without the hooks.
+    #[cfg(feature = "test-hooks")]
+    fn own_save_held(&self) -> bool {
+        self.own_save_hold
+            .as_ref()
+            .is_some_and(|file| file.exists())
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    #[allow(clippy::unused_self, reason = "the hooked build reads its own")]
+    const fn own_save_held(&self) -> bool {
+        false
+    }
+
+    /// A Share chosen at `asked_at`, queued behind any not yet ended and
+    /// decided now as far as it can be (`share_asks_due`); a fit still
+    /// owed is told with it.
+    async fn share_command(
+        &mut self,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+        updates: &mut Vec<Update>,
+    ) {
+        self.share_asks.push_back(ShareAsk {
+            command,
+            asked_at,
+            started_at: None,
+        });
+        Box::pin(self.share_asks_due(now, updates)).await;
+        self.card_fit_due(updates);
+    }
+
+    /// Decide the Shares at the queue's front, in their order, each ending
+    /// once (contact-cards design 5.3, "While Share runs"). One not
+    /// started [`crate::CHANGE_QUEUE_WAIT_MS`] or more after its press is
+    /// dropped, nothing written, and ends [`Failure::NotStarted`] -- the
+    /// bound judged before any hold, so a held one is dropped at it too;
+    /// one held from starting waits, and the ones behind it; one started
+    /// runs its work, `Done` once its row is made. A Share that sent
+    /// nothing has the card measured again before its `Failed`, so the
+    /// form the sheet shows next and the line its ending gives come from
+    /// one answer
+    /// (`a_share_that_sends_nothing_is_told_its_fit_before_its_failure`).
+    async fn share_asks_due(&mut self, now: u64, updates: &mut Vec<Update>) {
+        loop {
+            let start_held = self.share_start_held();
+            let Some(front) = self.share_asks.front_mut() else {
+                break;
+            };
+            let mut why = None;
+            if front.started_at.is_none() {
+                if now.saturating_sub(front.asked_at) >= crate::CHANGE_QUEUE_WAIT_MS {
+                    why = Some(Failure::NotStarted);
+                } else if start_held {
+                    break;
+                } else {
+                    front.started_at = Some(now);
+                }
+            }
+            if why.is_none() {
+                let started_at = self
+                    .share_asks
+                    .front()
+                    .and_then(|ask| ask.started_at)
+                    .unwrap_or(now);
+                match self.share_work_held(started_at, now) {
+                    ShareWork::Held => break,
+                    ShareWork::Nothing => why = Some(Failure::CardNotSent),
+                    ShareWork::Run => {}
+                }
+            }
+            let Some(ShareAsk { command, .. }) = self.share_asks.pop_front() else {
+                break;
+            };
+            let ended = match (why, &command) {
+                (Some(why), _) => Err(why),
+                (None, Command::ShareCard(key)) => {
+                    Box::pin(self.share_card(key, true, now, updates)).await
+                }
+                (None, Command::ShareCardWithoutPhoto(key)) => {
+                    Box::pin(self.share_card(key, false, now, updates)).await
+                }
+                (None, _) => Err(Failure::Refused),
+            };
+            match ended {
+                Ok(()) => {
+                    self.card_fit_due(updates);
+                    updates.push(Update::Done(command));
+                }
+                Err(why) => {
+                    self.card_fit = FitDue::Owed;
+                    self.card_fit_due(updates);
+                    updates.push(Update::Failed { command, why });
+                }
+            }
+        }
+    }
+
+    /// Whether a test holds the Shares from starting
+    /// ([`crate::test_hooks::SHARE_START_HOLD_FILE_VARIABLE`]): never in a
+    /// build without the hooks.
+    #[cfg(feature = "test-hooks")]
+    fn share_start_held(&self) -> bool {
+        self.share_hooks
+            .start_hold
+            .as_ref()
+            .is_some_and(|file| file.exists())
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    #[allow(clippy::unused_self, reason = "the hooked build reads its own")]
+    const fn share_start_held(&self) -> bool {
+        false
+    }
+
+    /// What a test's hold says of a Share started at `started_at`
+    /// ([`crate::test_hooks::SHARE_HOLD_FILE_VARIABLE`]): always run in a
+    /// build without the hooks.
+    #[cfg(feature = "test-hooks")]
+    fn share_work_held(&self, started_at: u64, now: u64) -> ShareWork {
+        crate::test_hooks::share_released(
+            self.share_hooks.work_hold.as_deref(),
+            now.saturating_sub(started_at),
+        )
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    #[allow(clippy::unused_self, reason = "the hooked build reads its own")]
+    const fn share_work_held(&self, _started_at: u64, _now: u64) -> ShareWork {
+        ShareWork::Run
     }
 
     /// The own card's photo and its Save (contact-cards design 5.2).
-    fn own_card_command(&mut self, command: &Command, updates: &mut Vec<Update>) {
+    fn own_card_command(
+        &mut self,
+        command: &Command,
+        asked_at: u64,
+        now: u64,
+        updates: &mut Vec<Update>,
+    ) {
         match command {
             Command::PrepareOwnPhoto { chosen, seq, basis } => {
                 // A choice not yet saved is replaced: its thread runs out
@@ -1488,13 +2092,23 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                     OwnPhoto::Preparing(preparing) => preparing.fallback,
                 };
                 let fallback = held.named(*basis);
+                self.own_photo_epoch += 1;
                 let chosen = chosen.clone();
                 let (answer, done) = std::sync::mpsc::channel();
+                #[cfg(feature = "test-hooks")]
+                let release_file = self.own_photo_hold.clone();
                 let spawned = std::thread::Builder::new()
                     .name("own-photo".to_owned())
                     .spawn(move || {
-                        let prepared = crate::card_photo::prepare_photo(&chosen).ok();
-                        let _ = answer.send(prepared.map(|p| p.bytes));
+                        let prepared = crate::card_photo::prepare_photo(&chosen)
+                            .ok()
+                            .map(|p| p.bytes);
+                        #[cfg(feature = "test-hooks")]
+                        let prepared = crate::test_hooks::own_photo_released(
+                            release_file.as_deref(),
+                            prepared,
+                        );
+                        let _ = answer.send(prepared);
                     });
                 self.own_photo = if spawned.is_ok() {
                     OwnPhoto::Preparing(Preparing {
@@ -1512,26 +2126,37 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 };
             }
             Command::ForgetOwnPhoto => {
+                self.own_photo_epoch += 1;
                 self.own_photo = OwnPhoto::Held(Held::Card);
             }
             Command::RemoveOwnPhoto => {
+                self.own_photo_epoch += 1;
                 self.own_photo = OwnPhoto::Held(Held::Removed);
             }
             Command::SetOwnCard { photo, .. } => {
                 // The editor's photo goes with the Save that names it; after
-                // any Save the editor starts again from the card, as the
-                // model's does.
+                // a Save that wrote the editor starts again from the card,
+                // as the model's does, and one that wrote nothing gives it
+                // back (`own_saves_due`).
+                self.own_photo_epoch += 1;
                 let held = std::mem::replace(&mut self.own_photo, OwnPhoto::Held(Held::Card));
                 let photo = if matches!(photo, PhotoEdit::Prepared) {
                     held
                 } else {
                     OwnPhoto::Held(Held::Card)
                 };
+                // A held photo is ready at the press; a preparing one when a
+                // turn sees it arrive.
+                let ready_at = matches!(photo, OwnPhoto::Held(_)).then_some(asked_at);
                 self.own_saves.push_back(OwnSave {
                     command: command.clone(),
                     photo,
+                    unusable: false,
+                    epoch: self.own_photo_epoch,
+                    asked_at,
+                    ready_at,
                 });
-                self.own_saves_due(updates);
+                self.own_saves_due(now, updates);
             }
             _ => {}
         }
@@ -1559,6 +2184,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             && let Some(peer) = self.client.local_peer()
         {
             updates.push(Update::ThisDevice(peer.clone()));
+            // The card a share signs names this node's PeerId.
+            self.card_fit = FitDue::Owed;
         }
         updates.push(Update::Client(event));
         if relist {
@@ -1601,8 +2228,32 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// so a daemon that stops answering holds no command and no turn
     /// (`a_settings_command_never_answered_holds_nothing_and_ends_at_its_bound`).
     /// A close drops what is held, and tells nothing of it.
+    /// [`Command::SetOwnCard`] is queued in the same way: its `Done` or
+    /// `Failed` is told here when its turn comes at once, else by the
+    /// later [`Self::turn`] that writes it or drops it
+    /// (`own_saves_due`; app-core `tests/cards.rs`
+    /// `a_save_that_waited_past_its_bound_is_dropped_and_writes_nothing`),
+    /// and so are [`Command::ShareCard`] and
+    /// [`Command::ShareCardWithoutPhoto`] (`share_asks_due`;
+    /// `a_share_not_started_within_its_bound_is_dropped_and_writes_nothing`).
     pub async fn execute(&mut self, command: Command, now: u64) -> Vec<Update> {
+        self.execute_asked(command, now, now).await
+    }
+
+    /// [`Self::execute`] for a command pressed at `asked_at` and taken up
+    /// at `now`, on the caller's clock: the own card's Save is bound to
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] from the press, as an identity act is
+    /// (`OwnSave`), and so is a Share (`ShareAsk`). Every other command
+    /// ignores `asked_at`.
+    pub async fn execute_asked(
+        &mut self,
+        command: Command,
+        asked_at: u64,
+        now: u64,
+    ) -> Vec<Update> {
         let mut updates = Vec::new();
+        #[cfg(feature = "test-hooks")]
+        self.read_test_payload_limit();
         self.card_rows_due(&mut updates);
         if let Some(act) = SettingsAct::start(&self.client, &command, now) {
             self.settings_command(command, act, now, &mut updates);
@@ -1760,12 +2411,21 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 }
                 Ok(())
             }
-            Command::ShareCard(key) => Box::pin(self.share_card(key, now, &mut updates)).await,
-            Command::PrepareOwnPhoto { .. }
-            | Command::ForgetOwnPhoto
-            | Command::RemoveOwnPhoto
-            | Command::SetOwnCard { .. } => {
-                self.own_card_command(&command, &mut updates);
+            // A Share is told `Done` or `Failed` where it ends, once
+            // (`share_asks_due`): here when it can start and end now, else
+            // by the turn that ends it.
+            Command::ShareCard(_) | Command::ShareCardWithoutPhoto(_) => {
+                Box::pin(self.share_command(command.clone(), asked_at, now, &mut updates)).await;
+                return updates;
+            }
+            // A Save is told `Done` or `Failed` where it ends, once
+            // (`own_saves_due`): never here, at the press, before its write.
+            Command::SetOwnCard { .. } => {
+                self.own_card_command(&command, asked_at, now, &mut updates);
+                return updates;
+            }
+            Command::PrepareOwnPhoto { .. } | Command::ForgetOwnPhoto | Command::RemoveOwnPhoto => {
+                self.own_card_command(&command, asked_at, now, &mut updates);
                 Ok(())
             }
             Command::RenameContact { contact_id, name } => {
@@ -1802,6 +2462,10 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 self.move_route(source, peer, endpoint, target, *said_last, &mut updates)
             }
         };
+        // A fit still owed is told with this command's ending, at the
+        // first command that can measure it; the own card's Save measures
+        // its own after its write, in `own_saves_due`.
+        self.card_fit_due(&mut updates);
         updates.push(match outcome {
             Ok(()) => Update::Done(command),
             Err(why) => Update::Failed { command, why },
@@ -2195,6 +2859,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             outcome: CardOutcome::Accepted {
                 contact_id: accepted.contact_id,
                 created: accepted.created,
+                name: accepted.name,
                 photo_dropped,
                 photo_removed: accepted.photo == PhotoAccepted::Removed,
             },
@@ -2340,13 +3005,88 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// Share: the identity's own card, signed by its key for the route it
-    /// leaves on, this node's `PeerId` and the leased endpoint, sent to
-    /// the conversation's route; the share is recorded when its row is
-    /// accepted ([`Self::card_accepted`]).
+    /// The own card's fit, told once owed and measurable: with no key, no
+    /// session's `PeerId` or the store unread it stays owed, and is
+    /// measured at the next turn or command that can.
+    fn card_fit_due(&mut self, updates: &mut Vec<Update>) {
+        if self.card_fit == FitDue::Settled {
+            return;
+        }
+        match self.measure_card_fit() {
+            Measured::Fit(fit) => {
+                self.card_fit = FitDue::Settled;
+                updates.push(Update::CardFit(fit));
+            }
+            // A card the build refuses is sent by no Share either, which
+            // says so (`Failure::CardNotSent`): no fit to tell, and no
+            // build tried again at every turn.
+            Measured::Unbuildable => self.card_fit = FitDue::Settled,
+            Measured::NotYet => {}
+        }
+    }
+
+    /// Whether the own card fits the payload limit, with its photo,
+    /// without it, or not at all: each built and signed as
+    /// [`Self::share_card`] builds it, and asked of the encoding a share
+    /// sends ([`TransportClient::card_fits`]), never an estimate
+    /// (`the_sheet_knows_the_cards_fit_before_any_send`).
+    fn measure_card_fit(&mut self) -> Measured {
+        use interweave_human_ui_model::CardFit;
+        let (Some(identity), Some(own), Some(from)) = (
+            self.identity.as_ref(),
+            self.client.local_peer().cloned(),
+            self.client.endpoint().cloned(),
+        ) else {
+            return Measured::NotYet;
+        };
+        if &from != identity.endpoint() {
+            return Measured::NotYet;
+        }
+        let Ok(card) = self
+            .client
+            .store_mut()
+            .ensure_own_card(&from, (self.wall)())
+        else {
+            return Measured::NotYet;
+        };
+        let app_message_id = format!("{:032x}", rand::random::<u128>());
+        let fits = |with_photo: bool| {
+            own_card_text(
+                identity,
+                &own,
+                &from,
+                &card,
+                with_photo,
+                &app_message_id,
+                (self.wall)(),
+            )
+            .map(|text| self.client.card_fits(&text))
+        };
+        let Ok(whole) = fits(true) else {
+            return Measured::Unbuildable;
+        };
+        if whole {
+            return Measured::Fit(CardFit::Fits);
+        }
+        match (card.photo.is_some(), fits(false)) {
+            (true, Ok(true)) => Measured::Fit(CardFit::WithoutPhoto),
+            (_, Ok(_)) => Measured::Fit(CardFit::TooLarge),
+            (_, Err(_)) => Measured::Unbuildable,
+        }
+    }
+
+    /// Share: the identity's own card -- with its photo, or without it as
+    /// the share sheet's Share without the photo confirmed -- signed by
+    /// its key for the route it leaves on, this node's `PeerId` and the
+    /// leased endpoint, sent to the conversation's route; the share is
+    /// recorded when its row is accepted ([`Self::card_accepted`]). The
+    /// form confirmed is the form sent: a card with its photo that no
+    /// longer fits sends nothing, never the card without it
+    /// (`a_share_confirmed_with_the_photo_that_no_longer_fits_sends_nothing`).
     async fn share_card(
         &mut self,
         key: &ConversationKey,
+        with_photo: bool,
         now: u64,
         updates: &mut Vec<Update>,
     ) -> Result<(), Failure> {
@@ -2374,20 +3114,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             .ensure_own_card(&from, at)
             .map_err(|e| store_failure(&e))?;
         let app_message_id = format!("{:032x}", rand::random::<u128>());
-        let text = interweave_human_chat_protocol::build_card(
+        let text = own_card_text(
+            identity,
+            &own,
+            &from,
+            &own_card,
+            with_photo,
             &app_message_id,
-            interweave_human_chat_protocol::CardDraft {
-                name: &own_card.name,
-                surname: own_card.surname.as_deref(),
-                photo: own_card.photo.as_deref().map(|p| ("image/jpeg", p)),
-            },
-            identity.public_key(),
-            interweave_human_chat_protocol::CardRoute {
-                source_peer: &own,
-                source_endpoint: &from,
-            },
-            Some(at),
-            |message| identity.sign(message),
+            at,
         )
         .map_err(|_| Failure::CardNotSent)?;
         let row = Box::pin(self.client.send_card(peer.clone(), to.clone(), &text, now))
@@ -2396,11 +3130,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.card_rows.insert(row, key.clone());
         // What went, for its own card row: never the card as edited later
         // (contact-cards section 5.5, `CardSharedStays`; tests/cards.rs
-        // `a_shared_card_is_its_own_card_row_as_it_went`).
+        // `a_shared_card_is_its_own_card_row_as_it_went`), and without
+        // its photo when it went without
+        // (`share_without_the_photo_sends_and_shows_the_card_without_it`).
         let card = cards::sent_card(
             &own_card.name,
             own_card.surname.as_deref(),
-            own_card.photo.as_deref(),
+            own_card.photo.as_deref().filter(|_| with_photo),
         );
         updates.push(Update::CardQueued {
             key: key.clone(),
@@ -2600,8 +3336,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         &mut self,
         name: &str,
         surname: Option<&str>,
-        photo: &PhotoEdit,
-        prepared: Option<Vec<u8>>,
+        photo: OwnCardPhoto<'_>,
         updates: &mut Vec<Update>,
     ) -> Result<(), Failure> {
         // The card is signed when it is shared, not when it is saved:
@@ -2618,12 +3353,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             .ensure_own_card(&endpoint, at)
             .map_err(|e| store_failure(&e))?;
         let photo = match photo {
-            PhotoEdit::Keep => current.photo,
-            // The photo this side prepared; one that could not be, or none
-            // held, leaves the card's as it was (design 5.2, "The photo").
-            PhotoEdit::Prepared => prepared.or(current.photo),
-            PhotoEdit::Remove => None,
-            PhotoEdit::Chosen(chosen) => Some(
+            OwnCardPhoto::Keep => current.photo,
+            // The photo this side prepared: a Save whose photo could not
+            // be prepared ended before this, having written nothing
+            // (`own_saves_due`), never falling back to the card's here.
+            OwnCardPhoto::Prepared(prepared) => Some(prepared.to_vec()),
+            OwnCardPhoto::Remove => None,
+            OwnCardPhoto::Chosen(chosen) => Some(
                 crate::card_photo::prepare_photo(chosen)
                     .map_err(|_| Failure::OutOfBounds)?
                     .bytes,
@@ -2642,10 +3378,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                     name: name.to_owned(),
                     surname: surname.map(str::to_owned),
                     photo,
+                    // The editor's Save: a name the person typed, whatever
+                    // it is, the label included, ends "No name yet".
+                    person_saved: true,
                 },
                 at,
             )
             .map_err(|e| store_failure(&e))?;
+        self.card_fit = FitDue::Owed;
         // The card is written, so the Save is done whatever the view's
         // read does: a failed command must have changed nothing. A view
         // that cannot be read now is owed, and the next turn that reads it
@@ -3021,9 +3761,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// A 2026-11-28;
     /// `what_the_close_hands_back_is_committed_nowhere_and_told_to_no_view`).
     /// The side does nothing more until dropped. Its settings acts held
-    /// are dropped as [`Self::close`] drops them.
+    /// are dropped as [`Self::close`] drops them, and the cards it told set
+    /// aside with them: their rows are deleted, and a stopped Remove leaves
+    /// the side held, so a later start would otherwise count rows gone
+    /// among those not shown
+    /// (`a_start_after_a_remove_carries_no_set_aside_rows`).
     pub async fn close_for_remove(&mut self) {
         self.settings_acts.clear();
+        self.told_set_aside = ToldRows::default();
         Box::pin(self.client.close_for_remove()).await;
     }
 
@@ -3095,6 +3840,62 @@ const fn migrated_counts(
         contacts,
         combined: contacts_combined,
     }
+}
+
+/// Whether the own card's fit is owed to the model
+/// ([`FacadeSide::card_fit_due`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FitDue {
+    /// To be measured and told at the next turn or command that can.
+    Owed,
+    /// Told, or not measurable for good (the card cannot be built).
+    Settled,
+}
+
+/// What measuring the own card's fit came to
+/// ([`FacadeSide::card_fit_due`]).
+enum Measured {
+    /// The fit.
+    Fit(interweave_human_ui_model::CardFit),
+    /// The card cannot be built: no share could send it.
+    Unbuildable,
+    /// Not measurable now: no key, no session's `PeerId`, a lease that is
+    /// not the key's, or the card not read.
+    NotYet,
+}
+
+/// The own card's text as a share sends it: its name and surname, its
+/// photo when `with_photo` and it has one, signed by the identity's key
+/// for the route `own` / `from`. Both the share and the fit build through
+/// this, so the fit is measured on the card a share would send.
+fn own_card_text(
+    identity: &IdentityKey,
+    own: &TransportIdentity,
+    from: &EndpointId,
+    card: &interweave_human_store::OwnCard,
+    with_photo: bool,
+    app_message_id: &str,
+    at: u64,
+) -> Result<String, interweave_human_chat_protocol::CardBuildError> {
+    interweave_human_chat_protocol::build_card(
+        app_message_id,
+        interweave_human_chat_protocol::CardDraft {
+            name: &card.name,
+            surname: card.surname.as_deref(),
+            photo: card
+                .photo
+                .as_deref()
+                .filter(|_| with_photo)
+                .map(|p| ("image/jpeg", p)),
+        },
+        identity.public_key(),
+        interweave_human_chat_protocol::CardRoute {
+            source_peer: own,
+            source_endpoint: from,
+        },
+        Some(at),
+        |message| identity.sign(message),
+    )
 }
 
 /// A store error's class: what a person or a log may be told.
@@ -3343,6 +4144,40 @@ mod tests {
     use interweave_profile_identity::ProfileIdentity;
     use interweave_transport_api::MediaType;
 
+    /// The own card's saved mark is local (contact-cards §5.7.6;
+    /// architect-cto's ruling of 2026-12-16): the card a share sends is
+    /// the same text, signature included, whether the person saved it or
+    /// not, so no receiver can learn the mark. Mutation (as run):
+    /// `own_card_text` giving the draft a surname when the mark is set --
+    /// the texts differ.
+    #[test]
+    fn the_card_as_sent_is_the_same_whatever_the_saved_mark() {
+        let key = IdentityKey::generate().expect("a key");
+        let own = ProfileIdentity::generate()
+            .transport_identity()
+            .expect("peer");
+        let from = key.endpoint().clone();
+        let text = |person_saved: bool| {
+            own_card_text(
+                &key,
+                &own,
+                &from,
+                &interweave_human_store::OwnCard {
+                    endpoint: from.clone(),
+                    name: from.as_str().to_owned(),
+                    surname: None,
+                    photo: None,
+                    person_saved,
+                },
+                true,
+                &"0".repeat(32),
+                1,
+            )
+            .expect("built")
+        };
+        assert_eq!(text(false), text(true));
+    }
+
     /// The session's start classifies rows no client has classified --
     /// every row `other`, as schema v10 leaves them -- before anything
     /// counts them. Mutation: `start` without the reclassification.
@@ -3469,6 +4304,33 @@ mod tests {
                 Connectivity::Unknown
             ))]
         );
+    }
+
+    /// The test build's relist hook hands on the event itself and the
+    /// summaries read again from the store, as a real report does: the
+    /// unread message is counted in its conversation, and the row it
+    /// cannot show is counted as such. Mutations (as run): the hook returning
+    /// no updates -- the match fails; the hook pushing the event alone,
+    /// without `on_event` -- no summaries.
+    #[test]
+    fn the_relist_hook_hands_on_what_a_real_unread_in_store_does() {
+        let mut side = held_back_side();
+        side.start().expect("started");
+        match side.relist_as_unread_in_store().as_slice() {
+            [
+                Update::Client(ClientEvent::UnreadInStore { not_handed_over: 0 }),
+                Update::SummariesListed {
+                    summaries,
+                    undecodable,
+                    ..
+                },
+            ] => {
+                assert_eq!(summaries.len(), 1);
+                assert_eq!(summaries[0].unread, 1);
+                assert_eq!(*undecodable, 1);
+            }
+            other => panic!("expected the event and the summaries: {other:?}"),
+        }
     }
 
     /// The start and each relist count the kept rows of a kind shown,

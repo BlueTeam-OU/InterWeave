@@ -18,9 +18,9 @@ use i_slint_backend_testing::ElementHandle;
 use interweave_human_chat_protocol::{Card, CardPhoto, CardRoute, Classified, classify};
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
-    CardOutcome, ContactRef, ContactView, ConversationKey, IdentityView, Intent, KeyView, Photo,
-    PhotoEdit, Proposal, ProposalContext, RouteView, RuntimeHost, UiModel, UiText, fill, isolated,
-    placeholder_en,
+    CardOutcome, ContactRef, ContactView, ConversationKey, IdentityView, Intent, KeyView,
+    OwnSaveEnd, Photo, PhotoEdit, Proposal, ProposalContext, RouteView, RuntimeHost, UiModel,
+    UiText, fill, isolated, placeholder_en,
 };
 use interweave_human_ui_slint::{PhotoPick, PhotoRequest, View, ViewEvent};
 use interweave_test_support::endpoint_keys::endpoint_id;
@@ -53,7 +53,7 @@ fn text(t: UiText) -> &'static str {
 }
 
 fn view() -> View {
-    i_slint_backend_testing::init_no_event_loop();
+    common::init_platform_once();
     let mut view = View::new(RuntimeHost::Daemon).expect("a window");
     view.set_clock(|| NOW, |_| 0);
     view.window().show().expect("shown");
@@ -112,6 +112,31 @@ fn intents(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                     if let Intent::MarkRead(row) = &intent {
                         model.read(*row);
                     }
+                    // A Save starts in the model as model_side starts it;
+                    // how it ends is each test's to say (`save_ends`).
+                    if matches!(intent, Intent::SetOwnCard { .. }) {
+                        assert!(model.own_save_started(), "no Save under way");
+                    }
+                    // A Share starts in the model as model_side starts it,
+                    // a second refused there; how it ends is each test's
+                    // (`share_ends`).
+                    match &intent {
+                        Intent::ShareCard(key) | Intent::ShareCardWithoutPhoto(key) => {
+                            let without = matches!(intent, Intent::ShareCardWithoutPhoto(_));
+                            if !model.share_started(key, without) {
+                                continue;
+                            }
+                        }
+                        Intent::ShareSheetLeft => {
+                            model.share_sheet_left();
+                            continue;
+                        }
+                        Intent::ShareSheetOpened(key) => {
+                            model.share_sheet_opened(key);
+                            continue;
+                        }
+                        _ => {}
+                    }
                     out.push(intent);
                 }
                 ViewEvent::DraftChanged { key, draft } => model.draft_changed(key, draft),
@@ -148,6 +173,19 @@ fn shows(view: &View, label: &str) -> bool {
 fn press(view: &View, label: &str) {
     let found = labelled(view, label);
     assert!(!found.is_empty(), "a control labelled {label:?}");
+    found[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+}
+
+/// The overflow menu's Share a card, open: in an empty conversation the
+/// offer's button reads the same (contact-cards section 5.3), and this is
+/// the menu's.
+fn press_overflow_share(view: &View) {
+    let found: Vec<ElementHandle> = labelled(view, text(UiText::ShareCard))
+        .into_iter()
+        .filter(|e| e.type_name().as_deref() == Some("MenuItem"))
+        .collect();
+    assert_eq!(found.len(), 1, "the overflow's Share a card");
     found[0].invoke_accessible_default_action();
     slint::platform::update_timers_and_animations();
 }
@@ -279,6 +317,7 @@ fn a_proposal_names_the_claim_beside_the_full_peer_id_and_draws_no_image_before_
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -302,6 +341,46 @@ fn a_proposal_names_the_claim_beside_the_full_peer_id_and_draws_no_image_before_
     press(&view, text(UiText::ContactsTitle));
     let _ = intents(&mut view, &mut model);
     assert!(images(&view) >= 1, "the accepted photo is drawn");
+}
+
+/// An Accept's answer row is drawn from the `CardResolved` on, before the
+/// contacts it wrote are listed: the desktop draws between the facade's
+/// updates, and a conversation whose proposal went and whose row did not
+/// come is blank. A listing that holds the contact keeps the one row.
+/// Mutation: `card_answers` keeps only answers whose contact is held (the
+/// first render has no confirmation row).
+#[test]
+fn the_confirmation_row_is_drawn_before_the_contacts_are_listed() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.card_received(proposal(1, P, card("Ada", false), context()));
+    let _ = shown(&mut view, &mut model, P);
+    press(&view, text(UiText::CardAccept));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::AcceptCard(row(1))]
+    );
+    model.card_resolved(
+        row(1),
+        CardOutcome::Accepted {
+            contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
+            created: true,
+            photo_dropped: false,
+            photo_removed: false,
+        },
+    );
+    let heading = fill(text(UiText::CardProposal), &[("name", &isolated("Ada"))]);
+    let saved = fill(text(UiText::CardAccepted), &[("name", &isolated("Ada"))]);
+    view.render(&model);
+    assert!(!shows(&view, &heading), "the proposal is gone");
+    assert!(shows(&view, &saved), "the row stands with no contact held");
+    model.contacts_listed(vec![contact("c1", "Ada", P)]);
+    view.render(&model);
+    assert!(
+        shows(&view, &saved),
+        "and stands once the contact is listed"
+    );
 }
 
 /// Section 13 bullets 2 and 4: Accept's label and context line say what it
@@ -361,7 +440,7 @@ fn accepts_label_and_context_say_what_it_will_do_and_decline_answers_its_row() {
 fn received_noon() -> String {
     fill(
         text(UiText::CardReceivedAt),
-        &[("date", "Oct 24"), ("time", "12:00")],
+        &[("date", "Saturday, 24 October 2026"), ("time", "12:00")],
     )
 }
 
@@ -495,6 +574,74 @@ fn spoken(drawn: &str) -> String {
     interweave_human_ui_model::cluster::spoken(drawn, text(UiText::ReplacedCharacter)).into_owned()
 }
 
+/// Contact-cards section 6.3 and acceptance 30's two states no step on a
+/// device reaches, through the model's state: a name or photo whose time
+/// the store does not hold draws no provenance line, never one ending in
+/// ", ", and a photo whose source the store did not record draws no photo
+/// line. The control first: the same contact with its times and a recorded
+/// source draws both. With no name line, Save moves up by at least the
+/// page's 12 px spacing: the line takes no room. Mutations: the missing
+/// time filled with nothing; the unrecorded source read as the person's
+/// choice; the name line drawn empty rather than not at all.
+#[test]
+fn a_provenance_line_with_no_time_or_source_is_not_drawn() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let mut ada = contact("c1", "Ada", P);
+    ada.name_from_card = false;
+    ada.photo = Some(photo());
+    ada.photo_from_card = Some(false);
+    ada.photo_at = Some(NOW);
+    model.contacts_listed(vec![ada.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    let date = [("date", "Saturday, 24 October 2026")];
+    let typed = fill(text(UiText::ContactNameTyped), &date);
+    let chosen = fill(text(UiText::ContactPhotoChosen), &date);
+    assert_eq!(view.window().get_contact_name_source(), typed, "control");
+    assert_eq!(view.window().get_contact_photo_source(), chosen, "control");
+    assert!(shows(&view, &typed), "control: the name's line drawn");
+    let save_at = |view: &View| labelled(view, text(UiText::Save))[0].absolute_position().y;
+    let with_line = save_at(&view);
+
+    // No time held for either value.
+    model.contacts_listed(vec![ContactView {
+        name_at: None,
+        photo_at: None,
+        ..ada.clone()
+    }]);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(view.window().get_contact_name_source(), "");
+    assert_eq!(view.window().get_contact_photo_source(), "");
+    settle();
+    assert!(
+        save_at(&view) <= with_line - 12.0,
+        "no room kept: Save at {} against {with_line} with the line",
+        save_at(&view)
+    );
+    let empty = [("date", "")];
+    for line in [
+        fill(text(UiText::ContactNameTyped), &empty),
+        fill(text(UiText::ContactPhotoChosen), &empty),
+    ] {
+        assert!(!shows(&view, &line), "never drawn as {line:?}");
+    }
+
+    // A photo whose source the store did not record, its time held.
+    model.contacts_listed(vec![ContactView {
+        photo_from_card: None,
+        ..ada
+    }]);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(view.window().get_contact_photo_source(), "");
+    assert!(!shows(&view, &chosen), "not the person's choice");
+    assert_eq!(
+        view.window().get_contact_name_source(),
+        typed,
+        "the name's line stays"
+    );
+}
+
 /// Plan section 29's exit gate and section 13 bullet 8: the contact page
 /// says where each value came from and when -- a card's name and photo,
 /// or the person's -- and a later card's Accept, as the facade lists the
@@ -514,7 +661,10 @@ fn the_contact_page_says_where_each_value_came_from_and_a_local_edit_stands() {
     // `{date}` is the calendar date, never the list's "12:00".
     assert_eq!(
         view.window().get_contact_name_source(),
-        fill(text(UiText::ContactNameFromCard), &[("date", "Oct 24")])
+        fill(
+            text(UiText::ContactNameFromCard),
+            &[("date", "Saturday, 24 October 2026")]
+        )
     );
     assert!(
         view.window()
@@ -551,6 +701,7 @@ fn the_contact_page_says_where_each_value_came_from_and_a_local_edit_stands() {
         row(2),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: false,
             photo_dropped: false,
             photo_removed: false,
@@ -746,13 +897,7 @@ fn two_same_name_contacts_are_drawn_told_apart_by_their_short_peer_ids() {
     let _ = intents(&mut view, &mut model);
     let mut titles = Vec::new();
     for (p, other) in [(P, Q), (Q, P)] {
-        let title = fill(
-            text(UiText::ContactTitle),
-            &[
-                ("name", &isolated("Ada")),
-                ("peer", &interweave_human_ui_model::short_peer(p)),
-            ],
-        );
+        let title = conversation_twin_title("Ada", p);
         assert!(
             !title.contains(&interweave_human_ui_model::short_peer(other)),
             "the other's short PeerId differs from this one's"
@@ -799,6 +944,19 @@ fn twin_title(name: &str, p: &str) -> String {
         &[
             ("name", &isolated(name)),
             ("peer", &interweave_human_ui_model::short_peer(p)),
+        ],
+    )
+}
+
+/// [`twin_title`] as a conversation's title is drawn: its short `PeerId`,
+/// a machine string, in a left-to-right isolate too.
+fn conversation_twin_title(name: &str, p: &str) -> String {
+    let short = interweave_human_ui_model::short_peer(p);
+    fill(
+        text(UiText::ContactTitle),
+        &[
+            ("name", &isolated(name)),
+            ("peer", &format!("\u{2066}{short}\u{2069}")),
         ],
     )
 }
@@ -1189,6 +1347,7 @@ fn an_answered_card_between_messages_is_whole_with_large_text() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: true,
             photo_removed: false,
@@ -1238,6 +1397,155 @@ fn a_card_on_a_new_day_heads_it_and_the_message_after_it_does_not() {
     assert!(today < card + 40.0 && card < top_of(&view, "today's message"));
     let proposal_heading = top_of(&view, "This peer says they are");
     assert!(today < proposal_heading, "the separator above the card");
+}
+
+/// Look acceptance 8 where a card meets a day change: a card that opens a
+/// day before yesterday draws the whole date above it, and the next
+/// message, a day later, draws its own whole date. Mutations: either
+/// separator site (`card_places`, the message after a card) through a
+/// weekday alone.
+#[test]
+fn a_card_before_yesterday_and_the_message_after_it_read_whole_dates() {
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW - 4 * DAY,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    model.received(message(11, "wednesday's message", NOW - 3 * DAY));
+    let view = conversation(&mut model);
+    // NOW is Saturday 24 October 2026.
+    let tuesday = labelled(&view, "Tuesday, 20 October 2026");
+    let wednesday = labelled(&view, "Wednesday, 21 October 2026");
+    assert_eq!((tuesday.len(), wednesday.len()), (1, 1));
+    assert!(tuesday[0].absolute_position().y < card_top(&view) + 40.0);
+    assert!(wednesday[0].absolute_position().y < top_of(&view, "wednesday's message"));
+}
+
+/// Look note section 9 and contact-cards acceptance 30: a card's
+/// `CardReceivedAt` time of day is filled with a no-break space, so its
+/// line holds it as one unit, and its date is whole, `DateFull`, for a
+/// card received today too: received at NOW, 12:00 UTC, set to 12 hours
+/// before the 900 px conversation is drawn, its row draws "Card received
+/// Saturday, 24 October 2026 at 12:00\u{a0}PM", and a screen reader is given
+/// it with a plain space, "... at 12:00 PM". It holds the filled value, not a
+/// drawn wrap. Mutations: the `{time}` without `unbroken`; `Drawn.spoken`
+/// passing the no-break space on.
+#[test]
+fn a_cards_received_time_is_drawn_unbroken() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    // The phone's 12-hour setting before the conversation is drawn.
+    let mut view = view();
+    view.set_touch_settings(TouchSettings {
+        hour24: false,
+        ..TouchSettings::default()
+    });
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(900.0, 2400.0));
+    let _ = shown(&mut view, &mut model, P);
+    settle();
+    let line = |time: &str| {
+        fill(
+            text(UiText::CardReceivedAt),
+            &[("date", "Saturday, 24 October 2026"), ("time", time)],
+        )
+    };
+    let row = view
+        .window()
+        .get_proposals()
+        .row_data(0)
+        .expect("a card row");
+    assert_eq!(row.received.as_str(), line("12:00\u{a0}PM"), "drawn");
+    assert!(shows(&view, &line("12:00 PM")), "read plain");
+    assert!(!shows(&view, &line("12:00\u{a0}PM")), "never read unbroken");
+}
+
+/// Contact-cards section 5.4 and look note section 9: a card row's
+/// `CardReceivedAt` time is the time of day as a bubble shows it, so it
+/// follows the platform's 12- or 24-hour setting at the next render, as
+/// the list's times do -- there and back -- never keeping the form it was
+/// first drawn in: received at NOW, 12:00 UTC, in the 900 px conversation,
+/// it is read "Card received Saturday, 24 October 2026 at 12:00", then "...
+/// at 12:00 PM", then "... at 12:00" again. Mutation: the proposal rows
+/// rebuilt only when the cards or their places change.
+#[test]
+fn a_cards_received_time_follows_the_hour_setting() {
+    use interweave_human_ui_slint::TouchSettings;
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    let mut view = conversation(&mut model);
+    let line = |time: &str| {
+        fill(
+            text(UiText::CardReceivedAt),
+            &[("date", "Saturday, 24 October 2026"), ("time", time)],
+        )
+    };
+    assert!(shows(&view, &line("12:00")), "24-hour until told");
+    for (hour24, time) in [(false, "12:00 PM"), (true, "12:00")] {
+        view.set_touch_settings(TouchSettings {
+            hour24,
+            ..TouchSettings::default()
+        });
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(
+            shows(&view, &line(time)),
+            "{time:?} once the setting is {hour24}"
+        );
+    }
+}
+
+/// A card's whole-date separator at a large text size in a narrow window
+/// keeps the room of its wrapped lines inside the window, above the card:
+/// its space is measured at the width it is drawn at. Mutation: its
+/// `day-measure` without `width: root.width`, which leaves one line's
+/// room for two. That the drawn Text wraps in that room is seen
+/// rendered, not here: the testing backend gives no drawn text's extent.
+#[test]
+fn a_cards_separator_wraps_above_it_at_a_large_text_size() {
+    const WIDTH: f32 = 360.0;
+    let mut model = UiModel::new();
+    model.card_received(Proposal {
+        received_at: NOW - 4 * DAY,
+        ..proposal(1, P, card("Ada", false), context())
+    });
+    let view = conversation(&mut model);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(WIDTH, 2400.0));
+    settle();
+    let one_line = labelled(&view, "Tuesday, 20 October 2026")[0].size().height;
+    // 300 % of the default 14 px.
+    i_slint_core::window::WindowInner::from_pub(view.window().window())
+        .context()
+        .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(42.0)));
+    settle();
+    let day = labelled(&view, "Tuesday, 20 October 2026");
+    assert_eq!(day.len(), 1, "one separator");
+    let (at, size) = (day[0].absolute_position(), day[0].size());
+    assert!(
+        at.x >= -0.5 && at.x + size.width <= WIDTH + 0.5,
+        "inside the window: {at:?} {size:?}"
+    );
+    // Three times the text on one line is three times the height: more
+    // than four is a second line's room.
+    assert!(
+        size.height > 4.0 * one_line,
+        "two lines' room: {size:?} against {one_line} at 100 %"
+    );
+    assert!(
+        at.y + size.height <= card_top(&view) + 0.5,
+        "above the card: {at:?} {size:?}, card at {}",
+        card_top(&view)
+    );
 }
 
 /// A card that arrived before every message is drawn above them, and the
@@ -1319,6 +1627,12 @@ fn saving_your_card_closes_it_back_to_the_list() {
             .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
         "saved: {raised:?}"
     );
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "open until the store has written it"
+    );
+    let raised = save_ends(&mut view, &mut model, OwnSaveEnd::Written);
     // The page left as Back leaves it: its key step closed too.
     assert!(raised.contains(&Intent::CloseKeyStep), "{raised:?}");
     assert_eq!(
@@ -1768,7 +2082,7 @@ fn closing_without_saving_after_a_pick_opens_no_share_sheet() {
     });
     let _ = shown(&mut view, &mut model, P);
     press(&view, text(UiText::MoreOptions));
-    press(&view, text(UiText::ShareCard));
+    press_overflow_share(&view);
     let _ = intents(&mut view, &mut model);
     settle();
     press(&view, text(UiText::KeyOpenCard));
@@ -1801,32 +2115,50 @@ fn closing_without_saving_after_a_pick_opens_no_share_sheet() {
     assert!(!view.window().get_share_open(), "no share sheet over it");
 }
 
-/// #463 F3: Escape and Back do the same on the card pages (design
-/// section 4): with Delete contact's confirmation showing, Escape cancels
-/// it and the contact's page stays, as Back does. Mutation: Escape closing
-/// the page whatever is open over it.
+/// #463 F3 on a contact's overflow (contact-cards design sections 4 and
+/// 6.3, identities section 11's keys): Escape, Back and a press outside
+/// close its menu with nothing chosen, the contact's page stays, and focus
+/// goes back to the overflow button. Mutations: Back closing the page
+/// under the open menu; Escape leaving focus in the closed menu; the
+/// scrim's press not closing it.
 #[test]
-fn escape_on_a_contacts_delete_confirmation_cancels_it() {
+fn a_contacts_overflow_menu_closes_on_escape_back_and_a_press_outside() {
     let mut view = view();
     let mut model = UiModel::new();
     model.contacts_listed(vec![contact("c1", "Ada", P)]);
     view.render(&model);
     open_contact(&mut view, &mut model, "Ada");
-    press(&view, text(UiText::DeleteContact));
-    settle();
-    assert!(
-        view.window().get_contact_confirming_delete(),
-        "control: asked"
-    );
-    key(&view, slint::platform::Key::Escape);
-    let _ = intents(&mut view, &mut model);
-    settle();
-    assert!(!view.window().get_contact_confirming_delete(), "cancelled");
-    assert_eq!(
-        view.window().get_cards_page(),
-        interweave_human_ui_slint::CardsPage::Contact,
-        "the contact's page stays"
-    );
+    for how in ["escape", "back", "a press outside"] {
+        press(&view, text(UiText::ContactOptions));
+        settle();
+        assert!(
+            view.window().get_contact_menu_open(),
+            "{how}: control: open"
+        );
+        assert_eq!(focus(&view), "contact-delete", "{how}: its first item");
+        match how {
+            "escape" => key(&view, slint::platform::Key::Escape),
+            "back" => assert!(view.window().invoke_handle_back()),
+            // Beside the menu, over the page: the scrim takes it.
+            _ => tap_at(&view, (4.0, 200.0)),
+        }
+        assert!(
+            intents(&mut view, &mut model).is_empty(),
+            "{how}: nothing done"
+        );
+        settle();
+        assert!(!view.window().get_contact_menu_open(), "{how}: closed");
+        assert!(
+            !shows(&view, text(UiText::DeleteContact)),
+            "{how}: its item gone"
+        );
+        assert_eq!(
+            view.window().get_cards_page(),
+            interweave_human_ui_slint::CardsPage::Contact,
+            "{how}: the contact's page stays"
+        );
+        assert_eq!(focus(&view), "contact-options", "{how}: on its button");
+    }
 }
 
 /// #463 F2: the no-reach notice's Peers action asks too, and Continue
@@ -1960,6 +2292,7 @@ fn the_fingerprint_shows_beside_the_peer_id_and_a_typed_route_shows_none() {
             fingerprint: fingerprint.clone(),
         },
         peer: Some(peer(P)),
+        person_saved: true,
     });
     let mut carded = contact("c1", "Ada", Q);
     carded.routes[0].fingerprint = Some(fingerprint.clone());
@@ -2002,11 +2335,985 @@ fn the_fingerprint_shows_beside_the_peer_id_and_a_typed_route_shows_none() {
     assert!(found.is_empty(), "nothing shaped like one: {found:?}");
 }
 
+/// The Share under way ended as the facade side tells it, `made` or not,
+/// and the root's loop run: the view draws the ending, then the take its
+/// wake asks for runs.
+fn share_ends(view: &mut View, model: &mut UiModel, made: bool) {
+    model.share_ended(made);
+    let _ = intents(view, model);
+    settle();
+    let _ = intents(view, model);
+}
+
+/// The sheet's primary, by its focus key: what it is read as.
+fn primary_label(view: &View) -> String {
+    ElementHandle::find_by_element_type_name(view.window(), "ActionButton")
+        .find(|e| {
+            e.accessible_label().is_some_and(|l| {
+                l == text(UiText::ShareCardAction) || l == text(UiText::ShareCardSending)
+            })
+        })
+        .and_then(|e| e.accessible_label())
+        .map(|l| l.to_string())
+        .unwrap_or_default()
+}
+
+/// Contact-cards §5.3, "After Share", and section 9 item 31 (b)'s end: the
+/// sheet stays up from Share's press until the Share's row is made, then
+/// closes, focus back on the overflow button that opened it, and what the
+/// Share left goes with it (`ShareSheetLeft`). Mutations (as run):
+/// `render_share_run` not closing on `Made` (`invoke_share_made` dropped)
+/// -- fails on "made: closed"; the Slint press closing the sheet as
+/// before (`close-share-to(true)` back in `pressed`) -- fails on "held
+/// until it ends"; the owed `ShareSheetLeft` not raised -- fails on "the
+/// model let go".
+#[test]
+fn the_sheet_closes_only_once_the_shares_row_is_made() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::ShareCard(direct(P))]
+    );
+    settle();
+    assert!(view.window().get_share_open(), "held until it ends");
+    assert!(view.window().get_share_running());
+    share_ends(&mut view, &mut model, true);
+    assert!(!view.window().get_share_open(), "made: closed");
+    assert!(!view.window().get_share_running());
+    assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
+    assert_eq!(
+        model.share_state(),
+        &interweave_human_ui_model::ShareState::Idle,
+        "the model let go"
+    );
+}
+
+/// Section 5.3, "While Share runs", and section 9 item 1's row for it: the
+/// sheet is held -- Escape, Back, a tap on the scrim and Cancel leave it
+/// up, a second Enter on Share asks nothing, Tab and Shift+Tab leave focus
+/// where it was -- and drawn as it was when Share was chosen: a fit told
+/// meanwhile changes nothing on it until the ending, which draws the new
+/// form and its line together. Mutations (as run): the `share-running`
+/// guard (`share-held` since) dropped from `close-share` -- fails on "Escape"; the sheet's Tab
+/// interception dropped -- fails on "Tab" (focus leaves the sheet for
+/// what is under the scrim); `render_share` drawing the form while
+/// running -- fails on "a fit told mid-run draws nothing".
+#[test]
+fn a_running_share_holds_the_sheet() {
+    use interweave_human_ui_model::CardFit;
+    use slint::platform::Key;
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(ada(true, ready_key()));
+    model.card_fit_told(CardFit::Fits);
+    sheet_from_the_overflow(&mut view, &mut model);
+    key(&view, Key::Tab);
+    key(&view, Key::Tab);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-confirm", "control");
+    key(&view, Key::Return);
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::ShareCard(direct(P))]
+    );
+    settle();
+    key(&view, Key::Return);
+    assert!(intents(&mut view, &mut model).is_empty(), "a second Enter");
+    key(&view, Key::Escape);
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "Escape");
+    assert!(view.back(), "Back is taken");
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "Back");
+    tap_at(&view, (2.0, 2.0));
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "a tap on the scrim");
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "Cancel");
+    for k in [Key::Tab, Key::Backtab, Key::Tab] {
+        key(&view, k);
+        settle();
+        assert_eq!(view.window().get_focus_id(), "share-confirm", "Tab: {k:?}");
+    }
+    model.card_fit_told(CardFit::WithoutPhoto);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_share_action(),
+        text(UiText::ShareCardAction),
+        "a fit told mid-run draws nothing"
+    );
+    assert!(view.window().get_share_photo_goes());
+    share_ends(&mut view, &mut model, false);
+    assert!(view.window().get_share_open(), "not sent: still up");
+    assert_eq!(
+        view.window().get_share_action(),
+        text(UiText::ShareCardWithoutPhoto),
+        "the new form with the ending"
+    );
+    assert!(shows(&view, text(UiText::ShareCardNoPhoto)));
+    assert_eq!(
+        view.window().get_share_not_sent(),
+        text(UiText::ShareCardNotSentChanged),
+        "and its line"
+    );
+    assert_eq!(view.window().get_focus_id(), "share-not-sent");
+}
+
+/// Section 5.3, "While Share runs": the sheet is held from the press of
+/// Share itself, not from the render after the root's wake has taken it.
+/// Both roots take on a deferred wake (`ui_slint::defer`, a zero timer),
+/// so an Escape, a Back, a tap on the scrim, Cancel or Edit your card the
+/// window handles first must leave the sheet up, the Share going ahead,
+/// and Tab must leave focus where it was. The hold passes to the running
+/// Share and goes with its ending, and a sheet the root closed before the
+/// take sends nothing, so a sheet is never left held with nothing
+/// running. Mutations (as run): the press's `share-pressed = true`
+/// dropped from the primary -- fails on "Escape before the take";
+/// `render_share_run` not clearing `share-pressed` -- fails on "closable
+/// once it ended"; `take_cards` not refusing a Share whose sheet is
+/// closed -- fails on "closed before the take: nothing sent".
+#[test]
+fn the_sheet_is_held_from_the_press_before_the_take() {
+    use slint::platform::Key;
+    type Closer = (&'static str, fn(&mut View));
+    let closers: [Closer; 5] = [
+        ("Escape", |v| key(v, Key::Escape)),
+        ("Back", |v| assert!(v.back(), "Back is taken")),
+        ("a tap on the scrim", |v| tap_at(v, (2.0, 2.0))),
+        ("Cancel", |v| press(v, text(UiText::Cancel))),
+        ("Edit your card", |v| press(v, text(UiText::EditCard))),
+    ];
+    for (name, close) in closers {
+        let mut view = view();
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        sheet_from_the_overflow(&mut view, &mut model);
+        press(&view, text(UiText::ShareCardAction));
+        close(&mut view);
+        assert!(
+            view.window().get_share_open(),
+            "{name} before the take: the sheet stays up"
+        );
+        assert_eq!(
+            intents(&mut view, &mut model),
+            vec![Intent::ShareCard(direct(P))],
+            "{name} before the take: the Share goes ahead, and nothing else"
+        );
+        assert!(
+            view.window().get_share_open(),
+            "{name}: held after the take"
+        );
+        assert!(view.window().get_share_running(), "{name}: running");
+        share_ends(&mut view, &mut model, false);
+        assert!(view.window().get_share_open(), "{name}: not sent, still up");
+        assert_eq!(
+            view.window().get_share_not_sent(),
+            text(UiText::ShareCardNotSent),
+            "{name}: and its line"
+        );
+    }
+    // Tab before the take: focus stays on the primary.
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    key(&view, Key::Tab);
+    key(&view, Key::Tab);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-confirm", "control");
+    key(&view, Key::Return);
+    key(&view, Key::Tab);
+    settle();
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-confirm",
+        "Tab before the take"
+    );
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::ShareCard(direct(P))],
+        "Tab before the take: the Share goes ahead"
+    );
+    share_ends(&mut view, &mut model, false);
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+    assert!(!view.window().get_share_open(), "closable once it ended");
+    // A sheet the root closes between the press and the take -- a stop
+    // -- sends nothing, and the sheet opened next is not held.
+    let mut view = crate::view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    view.close_share_at_stop();
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "closed before the take: nothing sent"
+    );
+    assert!(!view.window().get_share_open());
+    press(&view, text(UiText::MoreOptions));
+    press_overflow_share(&view);
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "opened again");
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+    assert!(
+        !view.window().get_share_open(),
+        "not held: Cancel closes it"
+    );
+}
+
+/// Section 5.3, "The network service stopping or starting under the
+/// sheet", as ux-designer ruled on 2026-12-20: "closes at every stop"
+/// covers a sheet behind the card page its own control opened. After a
+/// stop -- the lock's, whose set-aside model shows the conversation
+/// again, included -- Back from that page shows the conversation without
+/// the sheet, focus never on the composer; and an opening the stop finds
+/// still queued opens the page with no way back to the sheet. Mutations
+/// (as run): `close_share_at_stop` keeping `return_to_share` -- fails on
+/// "page open: no sheet after Back"; keeping a queued opening as it was
+/// -- fails on "queued: no sheet after Back".
+#[test]
+fn a_stop_behind_the_card_page_lets_the_sheet_go() {
+    for queued in [false, true] {
+        for lock in [false, true] {
+            let case = format!(
+                "{}{}",
+                if queued { "queued" } else { "page open" },
+                if lock { ", lock" } else { "" }
+            );
+            let mut view = view();
+            view.window()
+                .window()
+                .set_size(slint::PhysicalSize::new(900, 1600));
+            let mut model = UiModel::new();
+            model.identity_shown(nameless());
+            sheet_from_the_overflow(&mut view, &mut model);
+            press(&view, text(UiText::CreateCard));
+            if !queued {
+                let _ = intents(&mut view, &mut model);
+                settle();
+                assert_eq!(
+                    view.window().get_cards_page(),
+                    interweave_human_ui_slint::CardsPage::OwnCard,
+                    "{case}: control: the card page"
+                );
+            }
+            view.close_share_at_stop();
+            let mut stopped = UiModel::new();
+            stopped.identity_shown(nameless());
+            let shown = if lock { &mut model } else { &mut stopped };
+            let _ = intents(&mut view, shown);
+            settle();
+            assert_eq!(
+                view.window().get_cards_page(),
+                interweave_human_ui_slint::CardsPage::OwnCard,
+                "{case}: the card page"
+            );
+            press(&view, text(UiText::BackToConversations));
+            let _ = intents(&mut view, shown);
+            settle();
+            let _ = intents(&mut view, shown);
+            assert!(
+                !view.window().get_share_open(),
+                "{case}: no sheet after Back"
+            );
+            assert_eq!(
+                view.window().get_cards_page(),
+                interweave_human_ui_slint::CardsPage::None,
+                "{case}: the page left"
+            );
+            assert_ne!(
+                view.window().get_focus_id(),
+                "composer",
+                "{case}: never the composer"
+            );
+        }
+    }
+}
+
+/// Section 5.3: from 400 ms after Share is chosen, and not before, the
+/// primary shows its progress and is read as `ShareCardSending`, until the
+/// Share ends; an ending sooner shows none. Mutations (as run): the
+/// threshold made 300 (`SHARE_PROGRESS_AFTER_MS`) -- fails at 399 ms; the
+/// indicator kept after the ending (`late` not cleared) -- fails on "the
+/// next Share starts without it".
+#[test]
+fn the_share_indicator_shows_from_400_ms() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    let _ = intents(&mut view, &mut model);
+    slint::platform::update_timers_and_animations();
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(399));
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        primary_label(&view),
+        text(UiText::ShareCardAction),
+        "at 399 ms"
+    );
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(1));
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        primary_label(&view),
+        text(UiText::ShareCardSending),
+        "at 400 ms"
+    );
+    share_ends(&mut view, &mut model, false);
+    assert_eq!(primary_label(&view), text(UiText::ShareCardAction), "ended");
+    focus_on(&view, "share-confirm");
+    key(&view, slint::platform::Key::Return);
+    let _ = intents(&mut view, &mut model);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        primary_label(&view),
+        text(UiText::ShareCardAction),
+        "the next Share starts without it"
+    );
+}
+
+/// Section 5.3, "A Share that sent nothing", and section 9 item 31 (a)
+/// and (c): the sheet stays in its form, `ShareCardNotSent` shows above
+/// the actions and has focus, and Enter there sends nothing; the line
+/// stays across a visit to Edit your card and back, and goes when the
+/// sheet closes by Cancel -- a sheet opened again shows none. Mutations
+/// (as run): the line's focus request dropped -- fails on "focus on the
+/// line"; `ShareSheetLeft` owed with the card page's way back held --
+/// fails on "back from Edit your card: the line stays".
+#[test]
+fn a_share_that_sent_nothing_says_so_on_the_sheet_until_it_closes() {
+    use slint::platform::Key;
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::PhysicalSize::new(900, 1600));
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    let _ = intents(&mut view, &mut model);
+    share_ends(&mut view, &mut model, false);
+    assert!(view.window().get_share_open(), "the sheet stays");
+    assert_eq!(
+        view.window().get_share_action(),
+        text(UiText::ShareCardAction),
+        "in its form"
+    );
+    assert!(shows(&view, text(UiText::ShareCardNotSent)));
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-not-sent",
+        "focus on the line"
+    );
+    key(&view, Key::Return);
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "Enter sends nothing"
+    );
+    assert!(view.window().get_share_open());
+
+    press(&view, text(UiText::EditCard));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    press(&view, text(UiText::BackToConversations));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(view.window().get_share_open(), "control: back on the sheet");
+    assert!(
+        shows(&view, text(UiText::ShareCardNotSent)),
+        "back from Edit your card: the line stays"
+    );
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+    assert!(!view.window().get_share_open());
+    assert_eq!(
+        model.share_state(),
+        &interweave_human_ui_model::ShareState::Idle,
+        "it goes with the sheet"
+    );
+    press(&view, text(UiText::MoreOptions));
+    press_overflow_share(&view);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(
+        !shows(&view, text(UiText::ShareCardNotSent)),
+        "none on a new sheet"
+    );
+}
+
+/// The coordinator's correction to j343: a Share whose answer a stop took
+/// away closes the sheet as Cancel does, focus on its opener, with no
+/// line -- the store decides what the conversation shows. Mutation (as
+/// run): `Lost` drawn as `NotSent` (the arm dropped from
+/// `render_share_run`) -- fails on "closed".
+#[test]
+fn a_share_whose_answer_was_lost_closes_the_sheet_with_no_line() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    let _ = intents(&mut view, &mut model);
+    model.share_lost();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    let _ = intents(&mut view, &mut model);
+    assert!(!view.window().get_share_open(), "closed");
+    assert_eq!(view.window().get_share_not_sent(), "", "no line");
+    assert_eq!(view.window().get_focus_id(), "more-options");
+    assert_eq!(
+        model.share_state(),
+        &interweave_human_ui_model::ShareState::Idle
+    );
+}
+
+/// The coordinator's correction to j343: the sheet names one
+/// conversation, so when another is shown under it -- one that offers a
+/// card too, as an Android notification opens -- it closes as Cancel
+/// closes it, and its Share never goes to the conversation now shown.
+/// Mutation (as run): the key check dropped from `render_share` -- fails
+/// on "closed".
+#[test]
+fn the_sheet_closes_when_another_conversation_is_shown() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    view.select(direct(Q));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(!view.window().get_share_open(), "closed");
+    assert!(!view.window().get_share_from_offer());
+    assert!(
+        !shows(&view, text(UiText::ShareCardAction)),
+        "no Share left to send to the conversation shown"
+    );
+}
+
+/// Section 5.3, "The network service stopping or starting under the
+/// sheet", and section 9 item 1's row and item 31 (i): at every stop the
+/// root closes the sheet (`View::close_share_at_stop`, Android's
+/// `ViewSide::take_stopped`) as Cancel closes it -- with no Share chosen,
+/// with a Share running, and with `ShareCardNotSent` showing -- its line
+/// going with it and focus on its opener, never the composer; the Share's
+/// outcome is not told. After the lock's stop the set-aside model is
+/// shown again, its Share lost or its line held: the sheet stays closed,
+/// with no line, and what the model held of it is let go of. Mutation (as
+/// run): `close_share_at_stop` closing nothing -- fails on "no Share: the
+/// stop closes it" and on "the line: the stop closes it".
+#[test]
+fn the_sheet_closes_at_every_stop_and_the_kept_model_shows_none() {
+    use interweave_human_ui_model::ShareState;
+    for share in ["no Share", "running", "the line"] {
+        for lock in [false, true] {
+            let mut view = view();
+            let mut model = UiModel::new();
+            model.identity_shown(sharer());
+            sheet_from_the_overflow(&mut view, &mut model);
+            match share {
+                "running" => {
+                    press(&view, text(UiText::ShareCardAction));
+                    let _ = intents(&mut view, &mut model);
+                    settle();
+                    assert!(view.window().get_share_running(), "control: running");
+                }
+                "the line" => {
+                    press(&view, text(UiText::ShareCardAction));
+                    let _ = intents(&mut view, &mut model);
+                    share_ends(&mut view, &mut model, false);
+                    assert!(
+                        shows(&view, text(UiText::ShareCardNotSent)),
+                        "control: the line"
+                    );
+                }
+                _ => {}
+            }
+            // The stop: the stopped model's Share loses its answer
+            // (`ModelSide::stopped`), the root closes the sheet, and the
+            // window shows the model the stop makes.
+            model.share_lost();
+            view.close_share_at_stop();
+            let mut stopped = UiModel::new();
+            stopped.identity_shown(sharer());
+            let _ = intents(&mut view, &mut stopped);
+            settle();
+            let _ = intents(&mut view, &mut stopped);
+            assert!(
+                !view.window().get_share_open(),
+                "{share}: the stop closes it"
+            );
+            assert!(!view.window().get_share_running(), "{share}");
+            assert_eq!(view.window().get_share_not_sent(), "", "{share}: no line");
+            assert_eq!(
+                view.window().get_focus_id(),
+                "more-options",
+                "{share}: its opener, never the composer"
+            );
+            if lock {
+                // The lock's stop: the model set aside shown again.
+                let _ = intents(&mut view, &mut model);
+                settle();
+                let _ = intents(&mut view, &mut model);
+                assert!(
+                    !view.window().get_share_open(),
+                    "{share}: the kept model opens none"
+                );
+                assert_eq!(view.window().get_share_not_sent(), "", "{share}");
+                assert!(!shows(&view, text(UiText::ShareCardNotSent)), "{share}");
+                assert!(!view.window().get_own_discard_open(), "nothing asked");
+                assert_eq!(
+                    view.window().get_focus_id(),
+                    "more-options",
+                    "{share}: focus stays, never the composer"
+                );
+                assert_eq!(model.share_state(), &ShareState::Idle, "{share}: let go");
+            }
+        }
+    }
+}
+
+/// A model made again under the sheet that no longer holds its running
+/// Share -- the one a reattach to the hub makes, with no stop told --
+/// closes the sheet as Cancel closes it, focus on its opener, telling
+/// nothing (section 5.3). Mutation (as run): the arm closing the sheet
+/// for a model that holds no Share dropped from `render_share_run` --
+/// fails on "a model made again: closed".
+#[test]
+fn a_model_made_again_without_the_running_share_closes_the_sheet() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(view.window().get_share_running(), "control: running");
+    let mut made = UiModel::new();
+    made.identity_shown(sharer());
+    let _ = intents(&mut view, &mut made);
+    settle();
+    let _ = intents(&mut view, &mut made);
+    assert!(
+        !view.window().get_share_open(),
+        "a model made again: closed"
+    );
+    assert!(!view.window().get_share_running());
+    assert_eq!(view.window().get_share_not_sent(), "", "no line");
+    assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
+}
+
+/// The sheet opened from the overflow of the conversation with `p`, its
+/// first focus taken, as [`sheet_from_the_overflow`] opens P's.
+fn sheet_over(view: &mut View, model: &mut UiModel, p: &str) {
+    let _ = shown(view, model, p);
+    press(view, text(UiText::MoreOptions));
+    press_overflow_share(view);
+    let _ = intents(view, model);
+    settle();
+    let _ = intents(view, model);
+    assert!(view.window().get_share_open(), "the sheet is up");
+}
+
+/// Item 31 (l), the view's part: contact-cards §5.3, "One Share at a
+/// time in an identity", the sheet opened over the conversation whose
+/// Share still runs after its earlier sheet closed (a window made again,
+/// whose model was told of the Share: `UiModel::share_carried`; §9's
+/// acceptance row for it). The sheet shows that Share as "While Share
+/// runs" says: its form drawn, held -- Escape and Back leave it up --
+/// with focus on Share, which Enter cannot activate again; the model is
+/// told the sheet shows it, so it holds what the app changes on its own;
+/// and its ending is told there, as for any Share: made, the sheet
+/// closes to its opener; not sent, the line, focused.
+///
+/// The form is the one drawn over the conversation before the sheet
+/// opened: `render_share` draws it at every render while no Share is
+/// followed, so a Share found under way needs no draw of its own.
+///
+/// Mutations (as run): `take_share_left_owed` not owing
+/// `ShareSheetOpened` -- fails on "the model knows the sheet shows it";
+/// the share-confirm button's `focus-wanted` removed from app.slint --
+/// fails on "focus on Share". Not load-bearing here, as run: the focus
+/// request of `render_share_run` and the opening timer's share-confirm
+/// branch in app.slint, each dropped alone and both dropped, all pass --
+/// with no request for Share, the timer asks for Cancel, which is
+/// disabled while held and unfocused, and focus goes on to Share. They
+/// stay so that focus on Share does not rest on that.
+#[test]
+fn a_sheet_opened_over_a_running_share_shows_it_held_with_focus_on_share() {
+    use slint::platform::Key;
+    for made in [true, false] {
+        let mut view = view();
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        model.share_carried(&direct(P), false);
+        sheet_over(&mut view, &mut model, P);
+        assert!(view.window().get_share_running(), "made {made}: held");
+        assert!(
+            model.share_state().shown_running(),
+            "made {made}: the model knows the sheet shows it"
+        );
+        assert_eq!(
+            view.window().get_share_action(),
+            text(UiText::ShareCardAction),
+            "made {made}: its form drawn"
+        );
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-confirm",
+            "made {made}: focus on Share"
+        );
+        key(&view, Key::Return);
+        assert!(
+            intents(&mut view, &mut model).is_empty(),
+            "made {made}: Enter sends nothing more"
+        );
+        key(&view, Key::Escape);
+        let _ = intents(&mut view, &mut model);
+        assert!(view.back(), "Back is taken");
+        let _ = intents(&mut view, &mut model);
+        assert!(view.window().get_share_open(), "made {made}: Escape, Back");
+        share_ends(&mut view, &mut model, made);
+        if made {
+            assert!(!view.window().get_share_open(), "made: closed");
+            assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
+        } else {
+            assert!(view.window().get_share_open(), "not sent: still up");
+            assert_eq!(
+                view.window().get_share_not_sent(),
+                text(UiText::ShareCardNotSent)
+            );
+            assert_eq!(view.window().get_focus_id(), "share-not-sent");
+        }
+    }
+}
+
+/// Contact-cards §5.3, "One Share at a time in an identity", with the
+/// Share's answer applied between the render that finds the sheet over
+/// it and the take that tells the model the sheet shows it
+/// (`ShareSheetOpened`, asked at a zero-delay wake): the sheet showed the
+/// Share running, so its ending is told there as for any Share -- made,
+/// the sheet closes to its opener; not sent, it stays with the line
+/// focused -- and not closed as Cancel closes it. As #954's head did:
+/// the model, not yet told, ended the Share with nothing to tell, and the
+/// next render closed the sheet as Cancel closes it.
+///
+/// Mutations (as run, 2026-12-21): `take_share_left_owed` not owing
+/// `ShareSheetOpened` for an ending kept unshown -- fails on "made:
+/// closed"; `render_share_run` not holding a found sheet until that take
+/// -- fails on "not sent: still up"; the opening timer's branch for the
+/// line dropped from app.slint -- fails on focus, `share-cancel` for
+/// `share-not-sent` (the line was drawn before the sheet's first focus
+/// was taken, which then asked for Cancel).
+#[test]
+fn a_share_answered_before_the_sheet_over_it_is_told_is_told_its_ending() {
+    for made in [true, false] {
+        let mut view = view();
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        model.share_carried(&direct(P), false);
+        let _ = shown(&mut view, &mut model, P);
+        press(&view, text(UiText::MoreOptions));
+        press_overflow_share(&view);
+        // The root's turn: its take, with no sheet rendered yet to owe
+        // anything, then the render that finds the Share under way.
+        assert!(
+            view.take_events(&model).is_empty(),
+            "made {made}: the take before the opening render owes nothing"
+        );
+        view.render(&model);
+        assert!(
+            view.window().get_share_open(),
+            "made {made}: the sheet is up"
+        );
+        assert!(
+            view.window().get_share_running(),
+            "made {made}: control: the sheet shows the Share running"
+        );
+        assert!(
+            !model.share_state().shown_running(),
+            "made {made}: control: the model not yet told"
+        );
+        // The answer, applied before the wake's take.
+        model.share_ended(made);
+        view.render(&model);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        let _ = intents(&mut view, &mut model);
+        settle();
+        let _ = intents(&mut view, &mut model);
+        if made {
+            assert!(!view.window().get_share_open(), "made: closed");
+            assert_eq!(view.window().get_focus_id(), "more-options", "its opener");
+            assert!(
+                !model.share_sheet_holds(),
+                "made: the ending let go of with the sheet"
+            );
+        } else {
+            assert!(view.window().get_share_open(), "not sent: still up");
+            assert_eq!(
+                view.window().get_share_not_sent(),
+                text(UiText::ShareCardNotSent),
+                "not sent: the line"
+            );
+            assert_eq!(view.window().get_focus_id(), "share-not-sent");
+        }
+    }
+}
+
+/// Item 31 (l), the view's part: contact-cards §5.3, "One Share at a
+/// time in an identity", a sheet opened over Q's conversation while the
+/// identity's Share in P's runs. It shows its form as usual, with no
+/// line and focus on Cancel; Share chosen there sends nothing and ends
+/// at once as a Share that sent nothing: the sheet stays, with
+/// `ShareCardNotSent` focused. P's Share ending changes nothing on Q's
+/// sheet, and Share chosen on it after that runs as any Share does.
+///
+/// Mutations (as run): `render_share_run`'s arm for a line beside a
+/// running Share removed -- fails on "the sheet stays" (the sheet closes
+/// as Cancel closes it, as #941's head did); the line read from the
+/// Share's own state alone (`ShareState::not_sent_line`) -- fails on
+/// "the line".
+#[test]
+fn a_share_chosen_over_another_conversation_while_one_runs_shows_the_line() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.share_carried(&direct(P), false);
+    sheet_over(&mut view, &mut model, Q);
+    assert!(!view.window().get_share_running(), "Q's sheet is not held");
+    assert_eq!(view.window().get_share_not_sent(), "", "no line");
+    assert_eq!(view.window().get_focus_id(), "share-cancel");
+    press(&view, text(UiText::ShareCardAction));
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "nothing sent while P's Share runs"
+    );
+    settle();
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "the sheet stays");
+    assert_eq!(
+        view.window().get_share_not_sent(),
+        text(UiText::ShareCardNotSent),
+        "the line"
+    );
+    assert_eq!(view.window().get_focus_id(), "share-not-sent");
+    assert!(model.share_state().running_in(&direct(P)), "P's goes on");
+
+    model.share_ended(true);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    let _ = intents(&mut view, &mut model);
+    assert!(
+        view.window().get_share_open(),
+        "nothing changes on Q's sheet"
+    );
+    assert_eq!(
+        view.window().get_share_not_sent(),
+        text(UiText::ShareCardNotSent)
+    );
+    press(&view, text(UiText::ShareCardAction));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::ShareCard(direct(Q))],
+        "then Share runs"
+    );
+    settle();
+    assert!(view.window().get_share_running());
+    share_ends(&mut view, &mut model, true);
+    assert!(!view.window().get_share_open(), "and closes once made");
+}
+
+/// Item 31 (l), the view's part: contact-cards §5.3, "A Share's ending
+/// is told only on a sheet that showed that Share running". P's Share
+/// ends as one that sent nothing while no sheet shows it; a sheet opened
+/// over P afterwards shows its form with no line and focus on Cancel.
+/// Two rules each hold it alone, so this view test is not the proof of
+/// either: `UiModel::share_ended` ending an unshown Share with nothing to
+/// tell (its own mutation fails ui-model's
+/// `a_share_chosen_over_another_conversation_while_one_runs_sends_nothing_beside_it`),
+/// and `take_share_left_owed` letting go of an ending while no sheet is
+/// up. Mutation (as run): the first alone dropped -- passes here.
+#[test]
+fn a_share_that_ended_while_no_sheet_showed_it_leaves_no_line() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.share_carried(&direct(P), false);
+    model.share_ended(false);
+    sheet_over(&mut view, &mut model, P);
+    assert!(!view.window().get_share_running());
+    assert_eq!(view.window().get_share_not_sent(), "", "no line");
+    assert_eq!(view.window().get_focus_id(), "share-cancel");
+}
+
+/// Contact-cards §5.3, ux's ruling on a sheet opened over a Share already
+/// running (REPLY 01a296e3): Share shows its progress at once, named
+/// `ShareCardSending`, from the opening render with no timer advanced --
+/// never Share's label meanwhile, which would read as an offer of a
+/// second Share. The 400 ms wait belongs to a press on the sheet alone:
+/// a Share pressed on a sheet still shows Share's label at its first
+/// render.
+///
+/// Mutations (as run): `render_share_run` not setting `share-found` --
+/// fails on "at once"; app.slint's primary reading `share.late` alone for
+/// its name -- fails on "at once" too; `take_cards` following a press as
+/// `SheetShare::Found` -- fails on "a press waits".
+#[test]
+fn a_sheet_opened_over_a_running_share_shows_its_progress_at_once() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.share_carried(&direct(P), false);
+    let _ = shown(&mut view, &mut model, P);
+    press(&view, text(UiText::MoreOptions));
+    press_overflow_share(&view);
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_share_running(), "control: held");
+    assert_eq!(
+        primary_label(&view),
+        text(UiText::ShareCardSending),
+        "at once"
+    );
+
+    // A press on a sheet: Share's label until the wait has run.
+    let mut view = self::view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    press(&view, text(UiText::ShareCardAction));
+    let _ = intents(&mut view, &mut model);
+    assert!(
+        view.window().get_share_running(),
+        "control: pressed and held"
+    );
+    assert_eq!(
+        primary_label(&view),
+        text(UiText::ShareCardAction),
+        "a press waits"
+    );
+}
+
+/// Item 31 (l), the view's part: contact-cards §5.3 at 32b71d390, "A line
+/// holds no change by itself". With P's Share running and no sheet
+/// showing it, and Q's sheet showing the line of a Share chosen there, a
+/// notification of the identity in front is carried out at once (the
+/// model side holds nothing: app-core's
+/// `a_notification_opened_while_a_beside_line_shows_goes_at_once`), and
+/// the sheet closes only where the change takes Q's conversation away:
+/// on a phone, where the identity's Chats take the conversation's place,
+/// it closes with its line; beside the list, where the conversation
+/// stays, the sheet and its line stay as they are.
+///
+/// Mutation (as run): `show_front_chats` closing the sheet as it queues
+/// the opening, whatever the layout -- fails on "beside the list: it
+/// stays".
+#[test]
+fn a_beside_sheet_closes_at_an_opening_only_when_its_conversation_goes() {
+    for phone in [true, false] {
+        let mut view = view();
+        if phone {
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        }
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        model.share_carried(&direct(P), false);
+        sheet_over(&mut view, &mut model, Q);
+        press(&view, text(UiText::ShareCardAction));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        let _ = intents(&mut view, &mut model);
+        assert_eq!(
+            view.window().get_share_not_sent(),
+            text(UiText::ShareCardNotSent),
+            "phone {phone}: control: Q's line"
+        );
+        view.show_front_chats();
+        let _ = intents(&mut view, &mut model);
+        settle();
+        let _ = intents(&mut view, &mut model);
+        if phone {
+            assert!(!view.window().get_share_open(), "its Chats: closed");
+            assert_eq!(view.window().get_share_not_sent(), "", "with its line");
+        } else {
+            assert!(view.window().get_share_open(), "beside the list: it stays");
+            assert_eq!(
+                view.window().get_share_not_sent(),
+                text(UiText::ShareCardNotSent),
+                "with its line"
+            );
+        }
+    }
+}
+
+/// Section 5.3: the sheet is never shown over another identity's screen
+/// -- a switch, a notification of another identity, or the identity in
+/// front leaving the held list -- and it closes with its line, which the
+/// new front's model knows nothing of and no later sheet shows. The
+/// identity in front's own notification, which shows its Chats in the
+/// conversation's place on a phone, closes it too. Two closes in
+/// `render_share` each hold it alone -- the sheet closed when no
+/// conversation offering it is shown, and the key check -- so dropping
+/// one passes (as run); mutation (as run): both dropped -- fails on
+/// "another identity: closed".
+#[test]
+fn the_sheet_closes_with_its_line_when_another_identity_or_chats_shows() {
+    for front_chats in [false, true] {
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        sheet_from_the_overflow(&mut view, &mut model);
+        press(&view, text(UiText::ShareCardAction));
+        let _ = intents(&mut view, &mut model);
+        share_ends(&mut view, &mut model, false);
+        assert!(
+            shows(&view, text(UiText::ShareCardNotSent)),
+            "control: the line"
+        );
+        if front_chats {
+            view.show_front_chats();
+            let _ = intents(&mut view, &mut model);
+            settle();
+            assert!(!view.window().get_share_open(), "its Chats: closed");
+            assert_eq!(view.window().get_share_not_sent(), "");
+            continue;
+        }
+        let _ = view.front_changed(&model);
+        let mut other = UiModel::new();
+        other.identity_shown(sharer());
+        let _ = intents(&mut view, &mut other);
+        settle();
+        assert!(!view.window().get_share_open(), "another identity: closed");
+        assert_eq!(view.window().get_share_not_sent(), "", "no line");
+        // A sheet the new front opens shows none.
+        sheet_from_the_overflow(&mut view, &mut other);
+        assert!(!shows(&view, text(UiText::ShareCardNotSent)));
+    }
+}
+
+/// A key that opened.
+fn ready_key() -> interweave_human_ui_model::OwnKey {
+    interweave_human_ui_model::OwnKey::Ready {
+        fingerprint: "0123456789abcdef".to_owned(),
+    }
+}
+
 /// Section 13 bullet 6: Share is offered in a direct conversation's menu
 /// and never in a channel's; the sheet shows what goes and who gets it,
 /// focus starts on Cancel, Cancel sends nothing, and Share sends this
-/// conversation's card. Mutation: Share offered in a channel, or the
-/// sheet's Share sent on open.
+/// conversation's card, the sheet closing once its row is made. Mutation:
+/// Share offered in a channel, or the sheet's Share sent on open.
 #[test]
 fn share_shows_what_goes_first_and_sends_only_on_share_in_a_direct_conversation() {
     let mut view = view();
@@ -2022,10 +3329,11 @@ fn share_shows_what_goes_first_and_sends_only_on_share_in_a_direct_conversation(
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     let _ = shown(&mut view, &mut model, P);
     press(&view, text(UiText::MoreOptions));
-    press(&view, text(UiText::ShareCard));
+    press_overflow_share(&view);
     assert!(
         intents(&mut view, &mut model).is_empty(),
         "opening the sheet sends nothing"
@@ -2045,7 +3353,7 @@ fn share_shows_what_goes_first_and_sends_only_on_share_in_a_direct_conversation(
     );
 
     press(&view, text(UiText::MoreOptions));
-    press(&view, text(UiText::ShareCard));
+    press_overflow_share(&view);
     assert!(
         intents(&mut view, &mut model).is_empty(),
         "opening the sheet sends nothing"
@@ -2055,12 +3363,19 @@ fn share_shows_what_goes_first_and_sends_only_on_share_in_a_direct_conversation(
         intents(&mut view, &mut model),
         vec![Intent::ShareCard(direct(P))]
     );
+    settle();
+    assert!(view.window().get_share_open(), "held while it runs");
+    share_ends(&mut view, &mut model, true);
+    assert!(!view.window().get_share_open(), "closed once made");
     // The facade says it went; Details says when, as a date.
     model.card_shared(direct(P), NOW);
     view.render(&model);
     assert_eq!(
         view.window().get_details_card(),
-        fill(text(UiText::DetailsCardShared), &[("date", "Oct 24")])
+        fill(
+            text(UiText::DetailsCardShared),
+            &[("date", "Saturday, 24 October 2026")]
+        )
     );
 
     let room = ConversationKey::Channel(ChannelId::parse("room").expect("a channel"));
@@ -2089,6 +3404,7 @@ fn the_own_card_refuses_an_empty_name_in_place_and_saves_a_valid_one() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     press(&view, text(UiText::AppOptions));
@@ -2121,61 +3437,1191 @@ fn the_own_card_refuses_an_empty_name_in_place_and_saves_a_valid_one() {
     press(&view, text(UiText::Save));
     assert_eq!(
         intents(&mut view, &mut model),
-        vec![
-            Intent::SetOwnCard {
-                name: "Ada".to_owned(),
-                surname: Some("Lovelace".to_owned()),
-                photo: PhotoEdit::Remove,
-            },
-            Intent::CloseKeyStep,
-        ],
+        vec![Intent::SetOwnCard {
+            name: "Ada".to_owned(),
+            surname: Some("Lovelace".to_owned()),
+            photo: PhotoEdit::Remove,
+        }],
         "the names and the removal, written together"
+    );
+    // The page and its key step close once the Save is written.
+    let raised = save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+    assert!(raised.contains(&Intent::CloseKeyStep), "{raised:?}");
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::None
     );
 }
 
-/// Delete contact asks first, with focus on Cancel, deletes only on its
-/// confirmation, and the page goes back to the list.
-/// Mutation: the delete sent on the first press.
-#[test]
-fn delete_contact_asks_first_and_deletes_only_on_its_confirmation() {
+/// The Save under way ended as `end` says, as the facade side tells it,
+/// and the root's turn after the update: the view drawn, then what it
+/// raised taken and applied -- a letting go of the editor applied as
+/// `model_side` applies it.
+fn save_ends(view: &mut View, model: &mut UiModel, end: OwnSaveEnd) -> Vec<Intent> {
+    model.own_save_ended(end);
+    view.render(model);
+    let raised = intents(view, model);
+    if raised.contains(&Intent::ForgetOwnPhoto) {
+        model.own_photo_forgotten();
+    }
+    settle();
+    raised
+}
+
+fn ready() -> interweave_human_ui_model::OwnKey {
+    interweave_human_ui_model::OwnKey::Ready {
+        fingerprint: "0123456789abcdef".to_owned(),
+    }
+}
+
+/// The front's own editor, one identity held on a root that can add (so
+/// its overflow offers Add another identity), "Ada" with a photo, her
+/// given name changed to "Bianca" and, with `photo`, a picture chosen and
+/// still being prepared (its choice number returned); then Save, the
+/// Save under way in the model.
+fn saving_editor(photo: bool) -> (View, UiModel, Option<u64>) {
+    saving_editor_of(photo, 1)
+}
+
+/// [`saving_editor`] with `held` identities held, the front's own editor
+/// opened as the share sheet's Edit your card opens it.
+fn saving_editor_of(photo: bool, held: usize) -> (View, UiModel, Option<u64>) {
     let mut view = view();
-    let mut model = UiModel::new();
-    model.contacts_listed(vec![contact("c1", "Ada", P)]);
-    view.render(&model);
-    open_contact(&mut view, &mut model, "Ada");
-    press(&view, text(UiText::DeleteContact));
-    assert!(intents(&mut view, &mut model).is_empty(), "asked, not done");
-    let confirm = fill(
-        text(UiText::ContactDeleteConfirm),
-        &[("name", &isolated("Ada"))],
-    );
-    assert!(shows(&view, &confirm));
-    settle();
-    assert_eq!(view.window().get_focus_id(), "contact-delete-cancel");
-    press(&view, text(UiText::Cancel));
-    assert!(intents(&mut view, &mut model).is_empty());
-    settle();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    record_picks(&mut view);
+    let mut model = held_model(held);
+    model.identity_shown(if held == 1 {
+        ada(true, ready())
+    } else {
+        // The identity in front, as `held_model` names it.
+        IdentityView {
+            endpoint: endpoint_id("id0"),
+            ..ada(true, ready())
+        }
+    });
+    if held == 1 {
+        own_card(&mut view, &mut model);
+    } else {
+        view.render(&model);
+        // As the share sheet's Edit your card opens it, in the list's
+        // place on a phone.
+        view.window().set_list_shown(false);
+        view.window().invoke_open_own_card();
+        let _ = intents(&mut view, &mut model);
+        for intent in view.take_identity_intents() {
+            model.identities_mut().act(intent, false);
+        }
+        view.render(&model);
+        settle();
+    }
     assert_eq!(
-        view.window().get_focus_id(),
-        "contact-delete",
-        "focus back on Delete"
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "control: the editor"
+    );
+    let seq = photo.then(|| {
+        pick(&mut view, &mut model, Some(vec![1, 2, 3]));
+        let raised = intents(&mut view, &mut model);
+        assert!(
+            raised
+                .iter()
+                .any(|i| matches!(i, Intent::ChooseOwnPhoto(_))),
+            "{raised:?}"
+        );
+        // As model_side applies the choice.
+        let seq = model.own_photo_chosen();
+        view.render(&model);
+        seq
+    });
+    view.window().set_own_given("Bianca".into());
+    press(&view, text(UiText::Save));
+    let raised = intents(&mut view, &mut model);
+    settle();
+    assert!(
+        raised
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Bianca")),
+        "{raised:?}"
+    );
+    (view, model, seq)
+}
+
+/// Contact-cards design 5.2, "While Save runs", and section 9 item 1's
+/// row for it: a valid Save leaves the editor open, Save showing its
+/// progress and named `CardSaving`, focus on it; the fields, the photo's
+/// buttons and the overflow button are inert and Tab does not reach them;
+/// a second Save, by its button or by Enter in a field, and the photo's
+/// buttons ask nothing. Once the Save is written the editor closes as a
+/// valid Save closed it, and the model is owed the key step's close and
+/// the editor's letting go. Mutations (as run): `save_own` closing at the
+/// press again; the second-activation guard dropped; a name field not
+/// inert; the overflow button left active; a pick opened while saving.
+#[test]
+fn a_save_keeps_the_editor_open_until_it_is_written() {
+    let (mut view, mut model, _) = saving_editor(false);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "open while it runs"
+    );
+    assert!(view.window().get_own_saving());
+    assert!(
+        shows(&view, text(UiText::CardSaving)),
+        "Save named CardSaving"
+    );
+    assert_eq!(focus(&view), "own-save", "focus on Save");
+    assert_eq!(view.window().get_own_given(), "Bianca", "as chosen");
+
+    // Tab goes round the page and never stops on an inert control.
+    let inert = [
+        "own-given",
+        "own-surname",
+        "own-choose-photo",
+        "own-remove-photo",
+        "own-options",
+    ];
+    let mut stops = Vec::new();
+    for _ in 0..30 {
+        let on = tab_stops(&view, 1).remove(0);
+        if on == "own-save" {
+            break;
+        }
+        stops.push(on);
+    }
+    assert!(
+        stops.iter().any(|s| s == "cards-title"),
+        "Tab went round: {stops:?}"
+    );
+    assert!(
+        !stops.iter().any(|s| inert.contains(&s.as_str())),
+        "{stops:?}"
     );
 
-    press(&view, text(UiText::DeleteContact));
+    // Nothing asks anything while it runs.
+    let picks_before = picks().len();
+    press(&view, text(UiText::CardSaving));
+    view.window().invoke_own_card_save();
+    view.window().invoke_own_card_choose_photo();
+    view.window().invoke_own_card_remove_photo();
+    labelled(&view, text(UiText::IdentityOptions))[0].invoke_accessible_default_action();
+    settle();
+    assert!(intents(&mut view, &mut model).is_empty(), "nothing asked");
+    assert_eq!(picks().len(), picks_before, "no picker opened");
+    assert!(!view.window().get_own_menu_open(), "no menu");
+    assert!(view.window().get_own_saving(), "still saving");
+    assert_eq!(focus(&view), "own-save", "focus kept");
+
+    // Written: the card as written, then Done.
+    model.identity_shown(IdentityView {
+        given: "Bianca".to_owned(),
+        name: "Bianca".to_owned(),
+        ..ada(true, ready())
+    });
+    let raised = save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None,
+        "closed once written"
+    );
+    assert!(view.window().get_list_shown(), "the Chats list");
+    assert_eq!(focus(&view), "app-options");
+    assert!(raised.contains(&Intent::CloseKeyStep), "{raised:?}");
+    assert!(raised.contains(&Intent::ForgetOwnPhoto), "{raised:?}");
+    assert_eq!(
+        model.own_save(),
+        interweave_human_ui_model::OwnSaveState::Idle,
+        "let go"
+    );
+}
+
+/// The line above Save, as the window draws it.
+fn line_above_save(view: &View) -> String {
+    view.window().get_own_not_saved().to_string()
+}
+
+/// The line above Save is made by the window when it next lays out, not by
+/// the render that sets it; on the desktop's event loop the ending's focus
+/// timers can all run first, as they did on every CI run of desktop-e2e's
+/// `card_save.rs` from bdd6b118 on. Here the timers run with nothing laying
+/// the window out, then the window is drawn: focus still reaches the line.
+/// Mutation (as run): `focus_key_after_draw` in place of
+/// `focus_new_control` for the line, and focus stays on Save.
+#[test]
+fn the_line_above_save_takes_focus_when_drawn_after_the_request() {
+    let (mut view, mut model, _) = saving_editor(false);
+    model.own_save_ended(OwnSaveEnd::NotWritten);
+    view.render(&model);
+    view.render(&model);
+    for _ in 0..4 {
+        slint::platform::update_timers_and_animations();
+    }
+    assert_ne!(focus(&view), "own-not-saved", "the premise: not drawn yet");
+    // Drawn: the testing backend lays the window out for a query.
+    assert!(shows(&view, text(UiText::CardNotSaved)));
+    for _ in 0..4 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(30));
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(focus(&view), "own-not-saved");
+}
+
+/// Design 5.2, "A Save that wrote nothing", and acceptance 28 (a): the
+/// store's refusal (or the queue's 5 s bound) leaves the editor open with
+/// what it held, `CardNotSaved` above Save, in a stop focus moves to, no
+/// announcement; Back then asks `CardDiscardChanges`; and the next Save
+/// takes the line away while it runs. Mutations (as run): focus left on
+/// Save; the line announced; the line kept while the next Save runs.
+#[test]
+fn a_save_the_store_refused_says_so_above_save_and_focuses_it() {
+    let (mut view, mut model, _) = saving_editor(false);
+    let said = announced(&view);
+    save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    assert!(!view.window().get_own_saving(), "operable again");
+    assert_eq!(view.window().get_own_given(), "Bianca", "the change kept");
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSaved));
+    assert!(shows(&view, text(UiText::CardNotSaved)), "a stop, read");
+    assert_eq!(focus(&view), "own-not-saved", "focus on the line");
+    assert_eq!(announced(&view), said, "nothing announced");
+    let line = bounds(&view, text(UiText::CardNotSaved));
+    let save = bounds(&view, text(UiText::Save));
+    assert!(line.3 <= save.1, "the line above Save");
+
+    // Still unsaved: Back asks.
+    assert!(view.window().invoke_handle_back());
+    settle();
+    assert!(view.window().get_own_discard_open(), "Back asks");
+    press(&view, text(UiText::KeepEditing));
+    settle();
+
+    // The next Save takes the line while it runs.
+    press(&view, text(UiText::Save));
+    let raised = intents(&mut view, &mut model);
+    assert!(
+        raised
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { .. })),
+        "Save is the way on: {raised:?}"
+    );
+    assert_eq!(line_above_save(&view), "", "gone while it runs");
+    assert!(view.window().get_own_saving());
+}
+
+/// Design 5.2, "A photo that cannot be used, found while Save waits for
+/// it", and acceptance 28 (d): the line is `CardNotSavedPhoto`, focus
+/// goes to the photo's button (Change photo, the card having one), and
+/// `CardNotSavedPhoto` is announced once, `PhotoUnusable` never, though
+/// it shows under the circle; a second render says nothing again.
+/// Mutations (as run): focus on the line; the view announcing the photo
+/// step's own `PhotoUnusable` beside the model's.
+#[test]
+fn a_save_an_unusable_photo_stopped_focuses_the_photos_button_and_says_why_once() {
+    let (mut view, mut model, _) = saving_editor(true);
+    save_ends(&mut view, &mut model, OwnSaveEnd::PhotoUnusable);
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSavedPhoto));
+    assert!(
+        shows(&view, text(UiText::PhotoUnusable)),
+        "under the circle"
+    );
+    assert_eq!(focus(&view), "own-choose-photo");
+    assert!(shows(&view, text(UiText::ChangePhoto)), "Change photo");
+    let said = announced(&view);
+    assert!(
+        said.iter().any(|s| s == text(UiText::CardNotSavedPhoto)),
+        "{said:?}"
+    );
+    assert!(
+        !said.iter().any(|s| s.contains(text(UiText::PhotoUnusable))),
+        "{said:?}"
+    );
+    view.render(&model);
+    settle();
+    assert_eq!(announced(&view), said, "once");
+}
+
+/// Design 5.2, "A photo not ready within 30 seconds" and "The line above
+/// Save", acceptance 28 (d2): the line is `CardNotSavedPhotoSlow`, focus
+/// on it, nothing announced, the circle still preparing and the editor
+/// operable; the picture then prepared makes the line `CardNotSaved` in
+/// place, focus staying on it, and `PhotoAdded` alone is announced.
+/// Mutations (as run): the slow ending focusing the photo's button; the
+/// line drawn from the ending once and not the model's line.
+#[test]
+fn a_save_whose_photo_was_slow_says_so_and_the_line_follows_the_photo() {
+    let (mut view, mut model, seq) = saving_editor(true);
+    let said = announced(&view);
+    save_ends(&mut view, &mut model, OwnSaveEnd::PhotoNotReady);
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSavedPhotoSlow));
+    assert_eq!(focus(&view), "own-not-saved");
+    assert_eq!(announced(&view), said, "nothing announced");
+    assert!(view.window().get_own_photo_preparing(), "still preparing");
+    assert!(!view.window().get_own_saving(), "operable");
+
+    model.own_photo_prepared(seq.expect("a choice"), Some(photo()));
+    view.render(&model);
+    settle();
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSaved));
+    assert_eq!(focus(&view), "own-not-saved", "focus stays on it");
+    let now = announced(&view);
+    assert!(now.iter().any(|s| s == text(UiText::PhotoAdded)), "{now:?}");
+    assert!(
+        !now.iter().any(|s| s.contains(text(UiText::CardNotSaved))),
+        "the change of text not announced: {now:?}"
+    );
+}
+
+/// Design 5.2, "A way of leaving chosen while Save runs", and section 9
+/// item 1's row for it: Back while Save runs does nothing then; after a
+/// Save that wrote it acts at once, in place of Save's own closing, with
+/// no `CardDiscardChanges`; after one that wrote nothing the dialog opens
+/// over the editor and its line, and Continue editing puts focus on the
+/// line -- or on the photo's button after a photo that cannot be used.
+/// Close without saving then lets the editor go, its line with it. A
+/// switch the model holds meanwhile (`ask-for-switch`) is held the same
+/// way. Mutations (as run): the hold dropped (Back closing at once); a
+/// held way acting after a Save that wrote nothing without asking;
+/// Continue editing returning focus to Save.
+#[test]
+fn a_way_of_leaving_chosen_while_save_runs_acts_when_it_ends() {
+    // Written: Back acts at once when it ends, nothing asked.
+    let (mut view, mut model, _) = saving_editor(false);
+    assert!(view.window().invoke_handle_back(), "Back taken");
     let _ = intents(&mut view, &mut model);
-    let buttons = labelled(&view, text(UiText::DeleteContact));
-    assert_eq!(buttons.len(), 1, "the confirmation's own Delete");
-    buttons[0].invoke_accessible_default_action();
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "nothing while it runs"
+    );
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    let raised = save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(!view.window().get_own_discard_open(), "nothing asked after");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None,
+        "Back closed it"
+    );
+    assert_eq!(focus(&view), "app-options", "where Back puts it");
+    assert!(raised.contains(&Intent::ForgetOwnPhoto), "{raised:?}");
+
+    // Not written: the dialog, then Continue editing on the line.
+    let (mut view, mut model, _) = saving_editor(false);
+    assert!(view.window().invoke_handle_back());
+    settle();
+    save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+    assert!(view.window().get_own_discard_open(), "asked");
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSaved));
+    press(&view, text(UiText::KeepEditing));
+    settle();
+    assert_eq!(focus(&view), "own-not-saved");
+    assert_eq!(line_above_save(&view), text(UiText::CardNotSaved));
+    // Back again, Close without saving: the editor goes with its line.
+    assert!(view.window().invoke_handle_back());
+    settle();
+    press(&view, text(UiText::DiscardChanges));
+    let raised = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert!(raised.contains(&Intent::ForgetOwnPhoto), "{raised:?}");
+
+    // A photo that cannot be used: Continue editing on its button.
+    let (mut view, mut model, _) = saving_editor(true);
+    assert!(view.window().invoke_handle_back());
+    settle();
+    save_ends(&mut view, &mut model, OwnSaveEnd::PhotoUnusable);
+    assert!(view.window().get_own_discard_open(), "asked");
+    press(&view, text(UiText::KeepEditing));
+    settle();
+    assert_eq!(focus(&view), "own-choose-photo");
+
+    // A switch the model holds: held, then asked.
+    let (mut view, mut model, _) = saving_editor_of(false, 2);
+    let other = interweave_human_ui_model::IdentityKey::new(endpoint_id("id1").as_str());
+    // The fields as saved: only the Save under way makes it unsaved.
+    view.window().set_own_given("Ada".into());
+    assert_eq!(
+        model.identities_mut().switch(&other, view.unsaved_edit()),
+        interweave_human_ui_model::FrontOutcome::AskDiscard,
+        "the editor counts as unsaved while its Save runs"
+    );
+    view.render(&model);
+    settle();
+    assert!(!view.window().get_own_discard_open(), "held");
+    save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+    assert!(view.window().get_own_discard_open(), "asked once it ended");
+}
+
+/// The last way of leaving chosen while Save runs is the one that acts
+/// (design 5.2): on a wide window, a conversation picked beside the
+/// editor, then Back -- Back acts; and Back, then the pick -- the
+/// conversation opens, its header title what the pick opened. Mutation:
+/// the first way kept.
+#[test]
+fn the_last_way_of_leaving_chosen_while_save_runs_is_the_one_that_acts() {
+    for pick_last in [false, true] {
+        let (mut view, mut model, title) = wide_editor_with_a_change();
+        press(&view, text(UiText::Save));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(view.window().get_own_saving(), "control: saving");
+        let pick = |view: &View| {
+            labelled(view, &title)[0].invoke_accessible_default_action();
+            settle();
+        };
+        if pick_last {
+            assert!(view.window().invoke_handle_back());
+            pick(&view);
+        } else {
+            pick(&view);
+            assert!(view.window().invoke_handle_back());
+        }
+        settle();
+        assert!(!view.window().get_own_discard_open(), "nothing asked");
+        save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert_eq!(
+            cards_page(&view),
+            interweave_human_ui_slint::CardsPage::None
+        );
+        if pick_last {
+            assert_eq!(view.window().get_header_title().as_str(), title);
+        } else {
+            assert_eq!(focus(&view), "app-options", "Back's");
+        }
+    }
+}
+
+/// A Save's ending reaches no editor but its own (design 5.2, "The line
+/// above Save": the line stays until the next Save starts or the editor
+/// closes): the editor left while a Save runs by a way that is not held
+/// (the model's answer to a notification of the identity in front once
+/// nothing is unsaved, or after Close without saving: `show_front_chats`
+/// is called here directly, as app-core calls it), the Save then refused, Your
+/// card opened again asks the model to let the ending go, and the editor
+/// shows no line and no progress. Mutation (as run): `editor_held`
+/// ignoring the Save's state.
+#[test]
+fn an_editor_opened_again_starts_with_no_save_ending() {
+    let (mut view, mut model, _) = saving_editor(false);
+    view.show_front_chats();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None,
+        "control: left unheld"
+    );
+    model.own_save_ended(OwnSaveEnd::NotWritten);
+    view.render(&model);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::OwnCardTitle));
+    let raised = intents(&mut view, &mut model);
+    assert!(raised.contains(&Intent::ForgetOwnPhoto), "{raised:?}");
+    model.own_photo_forgotten();
+    view.render(&model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    assert_eq!(line_above_save(&view), "", "no line of another editor");
+    assert!(!view.window().get_own_saving());
+}
+
+/// Design 5.2, "Leaving with unsaved changes": Your identities, from the
+/// app options or the switcher, is a way off the editor like any other:
+/// with a change it asks first, and Close without saving opens it; while
+/// Save runs it is held. Mutation: Your identities opening at once.
+#[test]
+fn your_identities_over_a_change_asks_first() {
+    use interweave_human_ui_model::IdentityIntent;
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    let mut model = held_model(2);
+    model.identity_shown(ada(false, ready()));
+    view.render(&model);
+    // The front's own editor, as the share sheet's Edit your card opens it.
+    view.window().invoke_open_own_card();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    view.window().set_own_given("Grace".into());
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::IdentitiesTitle));
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked");
+    let asked = view.take_identity_intents();
+    assert!(
+        !asked.contains(&IdentityIntent::OpenIdentities),
+        "nothing opened: {asked:?}"
+    );
+    press(&view, text(UiText::DiscardChanges));
+    settle();
+    let opened = view.take_identity_intents();
+    assert!(
+        opened.contains(&IdentityIntent::OpenIdentities),
+        "{opened:?}"
+    );
+}
+
+/// Design 5.2, "Leaving with unsaved changes": a notification's
+/// conversation opening over the editor, though it is of the identity in
+/// front (which switches nothing), asks `CardDiscardChanges` first as the
+/// model holds it: the dialog opens and the editor stays; Continue editing
+/// keeps the editor and its change; asked again, Close without saving lets
+/// the editor go, as app-core carries the model's answer
+/// (`ShowChats` then `show_front_chats`). Mutation (as run): the model's
+/// hold in `open_notification` dropped -- the first assert fails.
+#[test]
+fn a_notification_of_the_front_over_a_change_asks_first() {
+    use interweave_human_ui_model::{
+        FrontOutcome, IdentityIntent, IdentityKey, NotificationOpened,
+    };
+    let (mut view, mut model, _) = saving_editor_of(false, 2);
+    // The fields as saved, then changed: the editor holds a change, no Save.
+    view.window().set_own_given("Ada".into());
+    save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+    view.window().set_own_given("Grace".into());
+    settle();
+    assert!(view.unsaved_edit(), "control: a change");
+    let front = IdentityKey::new(endpoint_id("id0").as_str());
+    let opened = NotificationOpened::Identity(front);
+    assert_eq!(
+        model
+            .identities_mut()
+            .open_notification(opened.clone(), view.unsaved_edit(), 0),
+        FrontOutcome::AskDiscard
+    );
+    view.render(&model);
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+
+    press(&view, text(UiText::KeepEditing));
+    settle();
+    let answered = view.take_identity_intents();
+    assert!(
+        answered.contains(&IdentityIntent::KeepEditing),
+        "{answered:?}"
+    );
+    for intent in answered {
+        model.identities_mut().act(intent, true);
+    }
+    view.render(&model);
+    settle();
+    assert!(!model.identities().discard_asked(), "dropped");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "kept"
+    );
+    assert_eq!(
+        view.window().get_own_given().as_str(),
+        "Grace",
+        "the change"
+    );
+
+    // Asked again; Close without saving.
+    model
+        .identities_mut()
+        .open_notification(opened, view.unsaved_edit(), 0);
+    view.render(&model);
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked again");
+    press(&view, text(UiText::DiscardChanges));
+    settle();
+    let answered = view.take_identity_intents();
+    assert!(
+        answered.contains(&IdentityIntent::DiscardChanges),
+        "{answered:?}"
+    );
+    assert_eq!(
+        model.identities_mut().discard_confirmed(0),
+        FrontOutcome::ShowChats
+    );
+    view.show_front_chats();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None,
+        "the editor went"
+    );
+}
+
+/// The same notification while Save runs is held with no dialog, as a held
+/// switch is; the Save not written opens the dialog, and written asks
+/// nothing and goes on (the view answers the model's hold as Close without
+/// saving). Mutation (as run): `ask-for-switch` not going through
+/// `hold-while-saving` -- the first assert after the notification fails.
+#[test]
+fn a_notification_of_the_front_while_save_runs_is_held_until_it_ends() {
+    use interweave_human_ui_model::{
+        FrontOutcome, IdentityIntent, IdentityKey, NotificationOpened,
+    };
+    let opened = || NotificationOpened::Identity(IdentityKey::new(endpoint_id("id0").as_str()));
+    for written in [false, true] {
+        let (mut view, mut model, _) = saving_editor_of(false, 2);
+        // The fields as saved: only the Save under way makes it unsaved.
+        view.window().set_own_given("Ada".into());
+        assert_eq!(
+            model
+                .identities_mut()
+                .open_notification(opened(), view.unsaved_edit(), 0),
+            FrontOutcome::AskDiscard,
+            "the editor counts as unsaved while its Save runs"
+        );
+        view.render(&model);
+        settle();
+        assert!(!view.window().get_own_discard_open(), "held");
+        assert_eq!(
+            cards_page(&view),
+            interweave_human_ui_slint::CardsPage::OwnCard
+        );
+        if written {
+            save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+            assert!(!view.window().get_own_discard_open(), "nothing asked");
+            let raised = view.take_identity_intents();
+            assert!(
+                raised.contains(&IdentityIntent::DiscardChanges),
+                "{raised:?}"
+            );
+        } else {
+            save_ends(&mut view, &mut model, OwnSaveEnd::NotWritten);
+            assert!(view.window().get_own_discard_open(), "asked once it ended");
+            assert_eq!(
+                cards_page(&view),
+                interweave_human_ui_slint::CardsPage::OwnCard
+            );
+        }
+    }
+}
+
+/// Your identities, from the app options, chosen while the front editor's
+/// Save runs is held: no `OpenIdentities` is raised until it ends, and
+/// after a Save that wrote it opens at once. Mutation (as run):
+/// `hold-while-saving` returning false -- the first assert fails.
+#[test]
+fn your_identities_while_save_runs_is_held_until_it_ends() {
+    use interweave_human_ui_model::IdentityIntent;
+    // Wide, so the list and its app options stay beside the editor.
+    let (mut view, mut model, _) = saving_editor_of(false, 2);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1200.0, 1600.0));
+    view.render(&model);
+    settle();
+    assert!(view.window().get_own_saving(), "control: saving");
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::IdentitiesTitle));
+    settle();
+    let held = view.take_identity_intents();
+    assert!(!held.contains(&IdentityIntent::OpenIdentities), "{held:?}");
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+    let opened = view.take_identity_intents();
+    assert!(
+        opened.contains(&IdentityIntent::OpenIdentities),
+        "{opened:?}"
+    );
+}
+
+/// The one control labelled `label`.
+fn one(view: &View, label: &str) -> ElementHandle {
+    let found = labelled(view, label);
+    assert_eq!(found.len(), 1, "one control labelled {label:?}");
+    found.into_iter().next().expect("one")
+}
+
+/// Contact-cards design section 6.3 and cards section 5.2: a card
+/// page's app bar is the back arrow at the start, the title, then the
+/// overflow at the end, mirrored right to left, and Tab goes back arrow,
+/// title, overflow in either direction; the overflow's menu opens under
+/// its button. On a narrow window the page is the window; on a wide one
+/// it is the pane beside the list and its 1 px divider, after them left
+/// to right and before them right to left (the panes mirror, acceptance
+/// 27), so the bar's ends are the pane's. A contact's page and an
+/// identity's, whose overflow is placed over its slot from after the
+/// page; and pages without an overflow, whose title reaches the bar's
+/// end. Mutations: the back arrow's place not mirrored; the contact
+/// overflow's; the identity overflow's; the right-to-left spacer at the
+/// overflow's end dropped, the title running under it; either menu
+/// at the window's left edge right to left; the back arrow declared
+/// after the title; the identity overflow's slot drawn without
+/// `own-overflow-shown`.
+#[test]
+fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
+    const NEAR: f32 = 0.5;
+    for rtl in [false, true] {
+        for width in [360.0_f32, 1000.0] {
+            let how = format!("rtl={rtl} width={width}");
+            // The pane's edges: when wide, the list and its divider stand
+            // at the left left to right, at the right right to left.
+            let (pane_left, pane_right) = match (width < 600.0, rtl) {
+                (true, _) => (0.0, width),
+                (false, false) => (280.0 + 1.0, width),
+                (false, true) => (0.0, width - 280.0 - 1.0),
+            };
+            // The bar's ends, inside the page's 12 px padding.
+            let (start, end) = (pane_left + 12.0, pane_right - 12.0);
+            // The bar's edge a control at its start, or its end, is on.
+            let (start_at, end_at) = if rtl { (end, start) } else { (start, end) };
+            let edge = |e: &common::Edges, at: f32| {
+                if (at - start).abs() < NEAR {
+                    e.left
+                } else {
+                    e.right
+                }
+            };
+            let check_bar = |view: &View, options: &str, title: &str, what: &str| {
+                let back = common::Edges::of(&one(view, &view.window().get_cards_back()));
+                let button = common::Edges::of(&one(view, options));
+                let title = common::Edges::of(&one(view, &spoken(title)));
+                // The title stands between the two buttons, which are
+                // placed by x over the layout's spacers: without the
+                // spacer at the overflow's end the title would run under
+                // the button.
+                let (first, last) = if rtl {
+                    (&button, &back)
+                } else {
+                    (&back, &button)
+                };
+                assert!(
+                    title.left >= first.right - NEAR && title.right <= last.left + NEAR,
+                    "{how} {what}: the title between the buttons: {}..{} within {}..{}",
+                    title.left,
+                    title.right,
+                    first.right,
+                    last.left
+                );
+                assert!(
+                    (edge(&back, start_at) - start_at).abs() < NEAR,
+                    "{how} {what}: the back arrow at the start, {start_at}: {}..{}",
+                    back.left,
+                    back.right
+                );
+                assert!(
+                    (edge(&button, end_at) - end_at).abs() < NEAR,
+                    "{how} {what}: the overflow at the end, {end_at}: {}..{}",
+                    button.left,
+                    button.right
+                );
+                assert!(
+                    (back.top - button.top).abs() < NEAR,
+                    "{how} {what}: one row"
+                );
+                button
+            };
+            let under = |item: &ElementHandle, button: &common::Edges, what: &str| {
+                let item = common::Edges::of(item);
+                assert!(
+                    item.left <= button.left
+                        && item.right >= button.right
+                        && item.top >= button.bottom - NEAR,
+                    "{how} {what}: the menu under its button: item {}..{} below {}, button {}..{}",
+                    item.left,
+                    item.right,
+                    item.top,
+                    button.left,
+                    button.right
+                );
+                assert!(
+                    item.left >= pane_left && item.right <= pane_right,
+                    "{how} {what}: the menu over the page, not the list"
+                );
+            };
+
+            // A contact's page.
+            let mut view = second_view();
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 720.0));
+            view.window().set_rtl(rtl);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            let title = view.window().get_contact_title().to_string();
+            let button = check_bar(&view, text(UiText::ContactOptions), &title, "contact");
+            let window = view.window();
+            window.set_focus_target("close-cards".into());
+            window.set_focus_seq(window.get_focus_seq() + 1);
+            settle();
+            assert_eq!(focus(&view), "close-cards", "{how} contact: control");
+            assert_eq!(
+                tab_stops(&view, 2),
+                ["cards-title", "contact-options"],
+                "{how} contact: back arrow, title, overflow"
+            );
+            press(&view, text(UiText::ContactOptions));
+            settle();
+            under(&one(&view, text(UiText::DeleteContact)), &button, "contact");
+
+            // An identity's page, its overflow offering Add another.
+            let mut view = second_view();
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 720.0));
+            view.window().set_rtl(rtl);
+            let mut model = held_model(1);
+            model.identity_shown(ada(
+                false,
+                interweave_human_ui_model::OwnKey::Ready {
+                    fingerprint: "0123456789abcdef".to_owned(),
+                },
+            ));
+            own_card(&mut view, &mut model);
+            let title = view.window().get_own_card_title().to_string();
+            let button = check_bar(&view, text(UiText::IdentityOptions), &title, "identity");
+            let window = view.window();
+            window.set_focus_target("close-cards".into());
+            window.set_focus_seq(window.get_focus_seq() + 1);
+            settle();
+            assert_eq!(focus(&view), "close-cards", "{how} identity: control");
+            assert_eq!(
+                tab_stops(&view, 1),
+                ["cards-title"],
+                "{how} identity: back arrow, then title"
+            );
+            press(&view, text(UiText::IdentityOptions));
+            settle();
+            under(
+                &one(&view, text(UiText::AddAnotherIdentity)),
+                &button,
+                "identity",
+            );
+
+            // Pages without an overflow -- the Contacts list, and an
+            // identity's page with two held (identities F28) -- give the
+            // title the bar's end: no empty column and no 48 px slot stands
+            // in it, whichever the direction.
+            let no_overflow = |view: &View, title: &str, what: &str| {
+                let back = common::Edges::of(&one(view, &view.window().get_cards_back()));
+                let title = common::Edges::of(&one(view, &spoken(title)));
+                assert!(
+                    (edge(&back, start_at) - start_at).abs() < NEAR,
+                    "{how} {what}: the back arrow at the start, {start_at}: {}..{}",
+                    back.left,
+                    back.right
+                );
+                assert!(
+                    (edge(&title, end_at) - end_at).abs() < NEAR,
+                    "{how} {what}: the title to the bar's end, {end_at}: {}..{}",
+                    title.left,
+                    title.right
+                );
+            };
+            let mut view = second_view();
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 720.0));
+            view.window().set_rtl(rtl);
+            let mut model = UiModel::new();
+            open_contacts(&mut view, &mut model);
+            no_overflow(&view, text(UiText::ContactsTitle), "contacts");
+
+            let (view, _model, _behind) = behind_page();
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 720.0));
+            view.window().set_rtl(rtl);
+            settle();
+            assert!(
+                !shows(&view, text(UiText::IdentityOptions)),
+                "{how}: no overflow"
+            );
+            let title = view.window().get_own_card_title().to_string();
+            no_overflow(&view, &title, "identity with two held");
+        }
+    }
+}
+
+/// PR #910 r9: a card page's overflow menus hung at a fixed 72 px below
+/// the safe area, so a bar grown past it put the menu over its button.
+/// The bar is now measured as the conversation's is, and the menu hangs
+/// from the button's bottom edge however tall the bar, in either
+/// direction and at either width. A contact's title is one line and
+/// keeps its bar at 64 px at 200 % text (measured: More's bottom at 68),
+/// so this case draws it at 80 px text, past that, to hold the contact's
+/// menu to the measured place. The testing backend shapes with the host's
+/// fonts, so how tall a size draws the bar is the host's: at 40 px More's
+/// bottom was 79 here and 73 on CI's runner, under the premise's 76
+/// (#927's run 49601735331); at 80 px it is 122 here, 46 px over it.
+/// An identity's page, whose name under the title grows its bar at
+/// 200 %, is identities.rs'
+/// `a_tall_identity_bar_keeps_its_menu_under_the_overflow`. Mutation:
+/// the contact menu's `y` back at `safe-area-insets.top + 72px` (as
+/// run: fails at its first pass, Delete contact's top at 80 px against
+/// the button's bottom at 122).
+#[test]
+fn a_tall_cards_bar_keeps_its_menus_under_the_overflow() {
+    const NEAR: f32 = 0.5;
+    let text_size = |view: &View, px: Option<f32>| {
+        i_slint_core::window::WindowInner::from_pub(view.window().window())
+            .context()
+            .set_platform_default_font_size(px.map(i_slint_core::lengths::LogicalLength::new));
+    };
+    let under = |item: &ElementHandle, button: &common::Edges, how: &str| {
+        let item = common::Edges::of(item);
+        // The bar this case is about: grown past the old fixed place, so
+        // a menu still hung there would start above the button's bottom.
+        assert!(
+            button.bottom > 72.0 + 4.0,
+            "{how}: the bar taller than the old 72 px place: button bottom {}",
+            button.bottom
+        );
+        // The menu's top at the button's bottom edge, its first item under
+        // the menu's 8 px of padding.
+        assert!(
+            (item.top - (button.bottom + 8.0)).abs() < NEAR,
+            "{how}: the menu hangs from its button: item top {}, button bottom {}",
+            item.top,
+            button.bottom
+        );
+        assert!(
+            item.left <= button.left && item.right >= button.right,
+            "{how}: the menu under its button: item {}..{}, button {}..{}",
+            item.left,
+            item.right,
+            button.left,
+            button.right
+        );
+    };
+    for rtl in [false, true] {
+        for width in [360.0_f32, 1000.0] {
+            // A contact's page.
+            let how = format!("rtl={rtl} width={width} contact");
+            let mut view = second_view();
+            view.window()
+                .window()
+                .set_size(slint::LogicalSize::new(width, 1600.0));
+            view.window().set_rtl(rtl);
+            text_size(&view, Some(80.0));
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            let button = common::Edges::of(&one(&view, text(UiText::ContactOptions)));
+            press(&view, text(UiText::ContactOptions));
+            settle();
+            under(&one(&view, text(UiText::DeleteContact)), &button, &how);
+            text_size(&view, None);
+        }
+    }
+}
+
+/// Contact-cards design section 6.3: Delete contact is the contact
+/// page's app-bar overflow, and acts at once with Undo. The page itself
+/// holds no Delete contact; the overflow button comes right after the
+/// title in Tab order (the app bar before the page, identities section
+/// 11's "as cards section 6.3") and is a 48 px target on a narrow window;
+/// its menu holds Delete contact, 48 px tall, which raises the delete
+/// with no confirmation and closes the page to the list. As the facade
+/// answers -- the change, then the list read without the contact -- the
+/// snackbar says `ConfirmContactDeleted` with its Undo and focus is on
+/// the list's first row; Undo raises the contact's Undo, and once the
+/// facade has read the list back and answered the restore, focus is on
+/// the restored contact's row. Mutations: Delete contact drawn back in
+/// the page; the menu's Delete asking first; the overflow declared after
+/// the page.
+#[test]
+fn delete_contact_is_in_the_overflow_and_deletes_at_once_with_undo() {
+    use interweave_human_ui_model::ContactChange;
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::PhysicalSize::new(360, 720));
+    let mut model = UiModel::new();
+    let ada = contact("c1", "Ada", P);
+    let bob = contact("c2", "Bob", Q);
+    model.contacts_listed(vec![ada.clone(), bob.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    assert!(
+        !shows(&view, text(UiText::DeleteContact)),
+        "no Delete contact in the page"
+    );
+    let window = view.window();
+    window.set_focus_target("close-cards".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    assert_eq!(focus(&view), "close-cards", "control: from the back arrow");
+    assert_eq!(
+        tab_stops(&view, 2),
+        ["cards-title", "contact-options"],
+        "the app bar, its overflow last, before the page"
+    );
+    let button = labelled(&view, text(UiText::ContactOptions));
+    assert_eq!(button.len(), 1, "one overflow button");
+    let size = button[0].size();
+    assert!(size.width >= 48.0 && size.height >= 48.0, "{size:?}");
+
+    press(&view, text(UiText::ContactOptions));
+    settle();
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "opening does nothing"
+    );
+    assert_eq!(focus(&view), "contact-delete", "focus on its item");
+    let item = labelled(&view, text(UiText::DeleteContact));
+    assert_eq!(item.len(), 1, "the menu's Delete contact");
+    let (at, size) = (item[0].absolute_position(), item[0].size());
+    assert!(size.height >= 48.0, "{size:?}");
+    assert!(
+        at.x >= 0.0 && at.x + size.width <= 360.0,
+        "the menu in the window: {at:?} {size:?}"
+    );
+
+    item[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
     assert_eq!(
         intents(&mut view, &mut model),
         vec![Intent::DeleteContact {
             contact_id: "c1".to_owned()
+        }],
+        "deleted at once, nothing asked"
+    );
+    assert!(!view.window().get_contact_menu_open(), "the menu closed");
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "the page closed to the list"
+    );
+
+    // As the facade answers a delete: the change, then the list.
+    model.contact_changed("c1".to_owned(), ContactChange::Deleted, 1);
+    model.contacts_listed(vec![bob.clone()]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(shows(&view, text(UiText::ConfirmContactDeleted)));
+    assert!(shows(&view, text(UiText::Undo)), "with its Undo");
+    assert_eq!(focus(&view), "contact:0", "the list's first row, Bob's");
+
+    press(&view, text(UiText::Undo));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::UndoContact {
+            contact_id: "c1".to_owned(),
+            change: ContactChange::Deleted,
+            hold: 1,
         }]
     );
+    // As the facade answers the Undo: the list read back, then the
+    // restore.
+    model.contacts_listed(vec![ada, bob]);
+    model.contact_restored("c1", ContactChange::Deleted);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(!shows(&view, text(UiText::ConfirmContactDeleted)), "closed");
+    assert_eq!(focus(&view), "contact:0", "Ada's row, back first");
+}
+
+/// Delete contact, then its Undo pressed with another contact's page shown
+/// (contact-cards section 9, "Undo of Delete contact"): the page does not
+/// change and focus goes to its title.
+#[test]
+fn undo_of_delete_contact_on_another_contacts_page_focuses_that_pages_title() {
+    use interweave_human_ui_model::ContactChange;
+    let mut view = view();
+    let mut model = UiModel::new();
+    let ada = contact("c1", "Ada", P);
+    let bob = contact("c2", "Bob", Q);
+    model.contacts_listed(vec![ada.clone(), bob.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, text(UiText::ContactOptions));
+    settle();
+    labelled(&view, text(UiText::DeleteContact))[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    let _ = intents(&mut view, &mut model);
+    model.contact_changed("c1".to_owned(), ContactChange::Deleted, 1);
+    model.contacts_listed(vec![bob.clone()]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(shows(&view, text(UiText::Undo)), "the snackbar is up");
+
+    press(&view, &spoken(&isolated("Bob")));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact,
+        "Bob's page is shown"
+    );
+    assert!(shows(&view, text(UiText::Undo)), "the snackbar lives on it");
+    press(&view, text(UiText::Undo));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::UndoContact {
+            contact_id: "c1".to_owned(),
+            change: ContactChange::Deleted,
+            hold: 1,
+        }]
+    );
+    model.contacts_listed(vec![ada, bob]);
+    model.contact_restored("c1", ContactChange::Deleted);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact,
+        "the page shown does not change"
+    );
+    assert_eq!(focus(&view), "cards-title", "the title of Bob's page");
+}
+
+/// An Undo of Delete contact the store refuses, pressed on the Contacts
+/// list: focus goes to the list's title, identities F16.
+#[test]
+fn refused_undo_of_delete_contact_focuses_the_lists_title() {
+    use interweave_human_ui_model::ContactChange;
+    let mut view = view();
+    let mut model = UiModel::new();
+    let ada = contact("c1", "Ada", P);
+    let bob = contact("c2", "Bob", Q);
+    model.contacts_listed(vec![ada, bob.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, text(UiText::ContactOptions));
+    settle();
+    labelled(&view, text(UiText::DeleteContact))[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    let _ = intents(&mut view, &mut model);
+    model.contact_changed("c1".to_owned(), ContactChange::Deleted, 1);
+    model.contacts_listed(vec![bob]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    press(&view, text(UiText::Undo));
+    let undo = intents(&mut view, &mut model);
+    assert_eq!(undo.len(), 1);
+    // As the facade answers a refused Undo: the intent refused.
+    model.intent_refused(&undo[0]);
+    let _ = intents(&mut view, &mut model);
+    settle();
     assert_eq!(
         view.window().get_cards_page(),
         interweave_human_ui_slint::CardsPage::Contacts
     );
+    assert_eq!(focus(&view), "cards-title", "the list's title");
 }
 
 /// Contacts with none says how one is made; every row is a control
@@ -2306,6 +4752,7 @@ fn a_cards_answer_shows_its_snackbar_and_undo_draws_the_proposal_again() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: true,
             photo_removed: false,
@@ -2348,6 +4795,7 @@ fn an_accept_snackbar_waits_while_focus_is_in_its_span() {
             row(n),
             CardOutcome::Accepted {
                 contact_id: "c1".to_owned(),
+                name: "Ada".to_owned(),
                 created: true,
                 photo_dropped: false,
                 photo_removed: false,
@@ -2372,22 +4820,19 @@ fn an_accept_snackbar_waits_while_focus_is_in_its_span() {
         model.snackbar().is_some(),
         "waits while focus is on the row"
     );
+    // The composer is declared after the snackbar, so it is past the
+    // span (design 5.4.2): the full time runs with focus on it.
     view.window().set_focus_id("composer".into());
-    step(&clock, std::time::Duration::from_secs(10));
-    let _ = intents(&mut view, &mut model);
-    assert!(model.snackbar().is_some(), "and on the composer");
-
-    view.window().set_focus_id("heading".into());
     step(&clock, std::time::Duration::from_millis(100));
     step(&clock, std::time::Duration::from_secs(7));
     let _ = intents(&mut view, &mut model);
     assert!(
         model.snackbar().is_none(),
-        "the full time ran outside the span"
+        "the full time ran with focus on the composer, outside the span"
     );
     view.render(&model);
     assert!(
-        !view.accept_clock_running(),
+        !view.snack_clock_running(),
         "its poll stops with it (#414 F5)"
     );
     assert!(
@@ -2427,6 +4872,7 @@ fn an_accept_snackbar_waits_on_a_message_after_its_row_and_not_before() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -2470,6 +4916,7 @@ fn keyless(problem: interweave_human_ui_model::KeyProblem) -> IdentityView {
         photo: None,
         key: interweave_human_ui_model::OwnKey::Unusable(problem),
         peer: Some(peer(Q)),
+        person_saved: true,
     }
 }
 
@@ -2630,7 +5077,7 @@ fn the_share_sheet_says_the_key_cannot_be_used_and_opens_the_card_page() {
     }));
     let _ = shown(&mut view, &mut model, P);
     press(&view, text(UiText::MoreOptions));
-    press(&view, text(UiText::ShareCard));
+    press_overflow_share(&view);
     let _ = intents(&mut view, &mut model);
     settle();
     for line in [
@@ -2648,6 +5095,9 @@ fn the_share_sheet_says_the_key_cannot_be_used_and_opens_the_card_page() {
         !shows(&view, text(UiText::KeyNoNewKey)),
         "never in the share sheet"
     );
+    for note in [UiText::ShareCardNote, UiText::ShareCardNoteNoPhoto] {
+        assert!(!shows(&view, text(note)), "no note: nothing goes: {note:?}");
+    }
     assert_eq!(view.window().get_focus_target(), "share-open-card");
     press(&view, text(UiText::KeyOpenCard));
     let _ = intents(&mut view, &mut model);
@@ -2685,6 +5135,7 @@ fn the_unsaved_changes_dialog_fits_a_narrow_window_with_large_text() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     press(&view, text(UiText::AppOptions));
@@ -2914,6 +5365,64 @@ fn a_contacts_delete_and_photo_removal_show_their_undo_on_the_card_pages() {
     );
 }
 
+/// Message-swipe acceptance 24 on a contact's page: Remove photo's
+/// snackbar waits while focus is between the control its action left focus
+/// on and its Undo (the page's controls in the page's layout order), and
+/// the full time runs once focus is above it. Mutations: the page ranked
+/// as the conversation; the single-shot timer kept.
+#[test]
+fn a_contact_pages_snackbar_waits_on_the_way_to_its_undo() {
+    use interweave_human_ui_model::ContactChange;
+    let clock = std::rc::Rc::new(std::cell::Cell::new(std::time::Instant::now()));
+    let mut view = view();
+    let c = std::rc::Rc::clone(&clock);
+    view.set_monotonic(move || c.get());
+    let mut model = UiModel::new();
+    let ada = ContactView {
+        photo: Some(photo()),
+        photo_from_card: Some(true),
+        photo_at: Some(NOW),
+        ..contact("c1", "Ada", P)
+    };
+    model.contacts_listed(vec![ada.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, text(UiText::RemovePhoto));
+    let _ = intents(&mut view, &mut model);
+    model.contacts_listed(vec![ContactView {
+        photo: None,
+        photo_from_card: Some(false),
+        ..ada
+    }]);
+    model.contact_changed("c1".to_owned(), ContactChange::PhotoRemoved, 3);
+    let _ = intents(&mut view, &mut model);
+    assert!(shows(&view, text(UiText::ConfirmPhotoRemoved)));
+    // Where the action left focus, as the clock's first look finds it.
+    view.window().set_focus_id("contact-name".into());
+    let second = std::time::Duration::from_secs(1);
+    step(&clock, std::time::Duration::from_millis(100));
+    let _ = intents(&mut view, &mut model);
+    for inside in ["contact-name", "contact-save", "undo"] {
+        view.window().set_focus_id(inside.into());
+        for _ in 0..10 {
+            step(&clock, second);
+            let _ = intents(&mut view, &mut model);
+        }
+        assert!(model.snackbar().is_some(), "waits on {inside}");
+    }
+    view.window().set_focus_id("cards-title".into());
+    for _ in 0..5 {
+        step(&clock, second);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert!(model.snackbar().is_some(), "5 s above the page's control");
+    for _ in 0..2 {
+        step(&clock, second);
+        let _ = intents(&mut view, &mut model);
+    }
+    assert!(model.snackbar().is_none(), "6 s after leaving the span");
+}
+
 /// #433 F6, contact-cards design 5.4.1 cases U and E as the row draws
 /// them: the values Accept changes and the person's edits it keeps, each
 /// a line read right after the context line. Mutation: the value lines
@@ -3031,6 +5540,7 @@ fn an_unusable_photo_note_says_when_the_previous_photo_went() {
             row(n),
             CardOutcome::Accepted {
                 contact_id: format!("c{n}"),
+                name: "Ada".to_owned(),
                 created: false,
                 photo_dropped: true,
                 photo_removed: removed,
@@ -3140,6 +5650,80 @@ fn a_same_name_warning_links_its_contact_and_back_returns_to_the_link() {
     );
 }
 
+/// Contact-cards 5.7.5: on a phone, a notification of the identity in
+/// front opened while the contact page a proposal's link opened is over
+/// its conversation: the page closes with the conversation, Chats shows,
+/// focus on that conversation's row ("also where a page of this note
+/// ... over that conversation closed with it"). Mutation (as run): the
+/// link's page left out of `card_page_over_shown` -- focus goes nowhere
+/// on the list.
+#[test]
+fn a_front_notification_over_a_contact_a_link_opened_on_a_phone_focuses_the_row() {
+    let view = link_page_then_front(390.0);
+    assert!(view.window().get_list_shown(), "Chats");
+    assert!(
+        focus(&view).starts_with("conversation:"),
+        "the conversation's row: {}",
+        focus(&view)
+    );
+}
+
+/// The same beside the list: §5.7.5 keeps only a share sheet up over its
+/// conversation, so the link's page is "anywhere else" -- it closes,
+/// focus on the title of Chats (the coordinator's ruling of 2026-12-25).
+/// Mutation (as run): no focus asked when the notification closes a page
+/// -- focus stays on the page's back arrow that went.
+#[test]
+fn a_front_notification_over_a_contact_a_link_opened_beside_the_list_focuses_chats_title() {
+    let view = link_page_then_front(1000.0);
+    assert!(!view.window().get_narrow(), "control: wide");
+    assert_eq!(focus(&view), "conversations-heading");
+}
+
+/// A window `width` wide showing P's proposal, its same-name link pressed
+/// to the contact's page, then a notification of the identity in front
+/// opened and taken.
+fn link_page_then_front(width: f32) -> View {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(width, 1600.0));
+    let mut model = UiModel::new();
+    model.contacts_listed(vec![contact("c1", "Ada", Q)]);
+    model.card_received(proposal(
+        1,
+        P,
+        card("Ada", false),
+        ProposalContext {
+            same_name: vec![ContactRef {
+                contact_id: "c1".to_owned(),
+                name: "Ada".to_owned(),
+            }],
+            ..context()
+        },
+    ));
+    let _ = shown(&mut view, &mut model, P);
+    let link = fill(text(UiText::ShowContact), &[("name", &isolated("Ada"))]);
+    press(&view, &link);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact,
+        "control: the link's contact"
+    );
+    view.show_front_chats();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    view
+}
+
 /// Contact-cards design section 9's focus table, "contact deleted": the
 /// Contacts list's first row once the list is drawn without the deleted
 /// contact, else the page's back arrow, the empty text being no focus
@@ -3152,10 +5736,9 @@ fn a_deleted_contact_leaves_focus_on_the_lists_first_row() {
     view.render(&model);
     let delete = |view: &mut View, model: &mut UiModel, name: &str, id: &str| {
         open_contact(view, model, name);
+        press(view, text(UiText::ContactOptions));
+        settle();
         press(view, text(UiText::DeleteContact));
-        let _ = intents(view, model);
-        let buttons = labelled(view, text(UiText::DeleteContact));
-        buttons[0].invoke_accessible_default_action();
         assert_eq!(
             intents(view, model),
             vec![Intent::DeleteContact {
@@ -3238,7 +5821,7 @@ fn a_card_page_left_another_way_forgets_its_way_back() {
     let open_card_from_share = |view: &mut View, model: &mut UiModel| {
         let _ = shown(view, model, P);
         press(view, text(UiText::MoreOptions));
-        press(view, text(UiText::ShareCard));
+        press_overflow_share(view);
         let _ = intents(view, model);
         settle();
         press(view, text(UiText::KeyOpenCard));
@@ -3257,6 +5840,7 @@ fn a_card_page_left_another_way_forgets_its_way_back() {
     open_card_from_share(&mut view, &mut model);
     press(&view, text(UiText::Save));
     let _ = intents(&mut view, &mut model);
+    save_ends(&mut view, &mut model, OwnSaveEnd::Written);
     assert!(view.window().get_share_open(), "saved, back to the sheet");
     view.window().set_share_open(false);
 
@@ -3317,6 +5901,7 @@ fn the_editor_chooses_a_photo_through_the_platforms_picker() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     press(&view, text(UiText::AppOptions));
@@ -3470,6 +6055,7 @@ fn the_editor_draws_the_saved_photo_and_follows_a_new_one() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     };
     model.identity_shown(identity(Some(photo())));
     view.render(&model);
@@ -3516,6 +6102,7 @@ fn while_a_photo_is_prepared_the_editor_stays_as_it_was_before() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     press(&view, text(UiText::AppOptions));
@@ -3598,6 +6185,7 @@ fn ada(has_photo: bool, key: interweave_human_ui_model::OwnKey) -> IdentityView 
         photo: has_photo.then(photo),
         key,
         peer: Some(peer(Q)),
+        person_saved: true,
     }
 }
 
@@ -4127,6 +6715,7 @@ fn back_with_unsaved_changes_asks_before_the_editor_closes() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     view.render(&model);
     let open = |view: &mut View, model: &mut UiModel| {
@@ -4334,7 +6923,14 @@ fn windowed_contacts(count: usize) -> UiModel {
 fn open_contacts(view: &mut View, model: &mut UiModel) {
     view.render(model);
     press(view, text(UiText::AppOptions));
-    press(view, text(UiText::ContactsTitle));
+    // The menu's item: drawn after the Contacts page's own title of the
+    // same words, which a press beneath the open menu no longer reaches
+    // (tests/covered.rs).
+    labelled(view, text(UiText::ContactsTitle))
+        .last()
+        .expect("the menu's Contacts")
+        .invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
     let _ = intents(view, model);
     settle();
     window_events(view, model);
@@ -4639,6 +7235,7 @@ fn an_accept_snackbar_waits_on_a_gaps_try_again_after_its_row() {
         card_row,
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -4885,6 +7482,40 @@ fn own_card(view: &mut View, model: &mut UiModel) {
     settle();
 }
 
+/// Try again's failure line is made by the window when it next lays out,
+/// after the render that asks its focus: with the focus timers run first,
+/// as the desktop's event loop can run them, focus still reaches it once
+/// drawn ([`the_line_above_save_takes_focus_when_drawn_after_the_request`]
+/// for the class). Mutation (as run): `focus_key_after_draw` in place of
+/// `focus_new_control`, and focus stays on the page's title.
+#[test]
+fn the_key_failure_line_takes_focus_when_drawn_after_the_request() {
+    use interweave_human_ui_model::KeyProblem;
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::PhysicalSize::new(900, 1400));
+    let mut model = UiModel::new();
+    model.identity_shown(keyless(KeyProblem::NotNow));
+    own_card(&mut view, &mut model);
+    model.key_retried(keyless(KeyProblem::NotNow));
+    view.render(&model);
+    for _ in 0..4 {
+        slint::platform::update_timers_and_animations();
+    }
+    assert_ne!(
+        focus(&view),
+        "own-key-failure",
+        "the premise: not drawn yet"
+    );
+    assert!(shows(&view, text(UiText::KeyNotNowAgain)));
+    for _ in 0..4 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(30));
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(focus(&view), "own-key-failure");
+}
+
 /// A focus ring draws over no neighbour on the own card page, in each
 /// state of its key -- the fingerprint under its label, the key folder's
 /// path under its label, Try again's failure line -- and the name fields
@@ -5015,6 +7646,7 @@ fn no_focus_ring_on_an_answered_card_covers_a_neighbour() {
         row(1),
         CardOutcome::Accepted {
             contact_id: "c1".to_owned(),
+            name: "Ada".to_owned(),
             created: true,
             photo_dropped: false,
             photo_removed: false,
@@ -5170,6 +7802,7 @@ fn held_model(n: usize) -> UiModel {
         .map(|i| HeldIdentity {
             key: IdentityKey::new(endpoint_id(&format!("id{i}")).as_str()),
             card_name: Some(format!("Name {i}")),
+            card_saved: true,
             alias: format!("alias-{i}"),
             state: IdentityState::Ready,
             is_first: i == 0,
@@ -6227,6 +8860,7 @@ fn behind_model() -> UiModel {
             fingerprint: "fedcba9876543210".to_owned(),
         },
         peer: Some(peer(Q)),
+        person_saved: true,
     });
     behind
 }
@@ -6248,6 +8882,43 @@ fn page_turn(view: &mut View, model: &mut UiModel, behind: &UiModel) -> (Vec<Int
         }
         for event in view.take_page_events(behind) {
             if let ViewEvent::Intent(intent) = event {
+                page.push(intent);
+            }
+        }
+        view.render(model);
+        view.render_page(behind);
+        settle();
+    }
+    (page, front)
+}
+
+/// [`page_turn`] with each model starting the Save its take raised, as
+/// `model_side` starts it in the model the Save is made on: the front's, or
+/// the page's own.
+fn save_turn(
+    view: &mut View,
+    model: &mut UiModel,
+    behind: &mut UiModel,
+) -> (Vec<Intent>, Vec<Intent>) {
+    let (mut page, mut front) = (Vec::new(), Vec::new());
+    let started = |model: &mut UiModel, intent: &Intent| {
+        if matches!(intent, Intent::SetOwnCard { .. }) {
+            assert!(model.own_save_started(), "no Save under way");
+        }
+    };
+    for _ in 0..4 {
+        for event in view.take_events(model) {
+            if let ViewEvent::Intent(intent) = event {
+                started(model, &intent);
+                front.push(intent);
+            }
+        }
+        for intent in view.take_identity_intents() {
+            model.identities_mut().act(intent, false);
+        }
+        for event in view.take_page_events(behind) {
+            if let ViewEvent::Intent(intent) = event {
+                started(behind, &intent);
                 page.push(intent);
             }
         }
@@ -6527,32 +9198,50 @@ fn on_the_list_at(view: &View, model: &UiModel, id: &str) {
 /// takes for another page taking the pane, and closes the list.
 #[test]
 fn a_valid_save_on_a_page_behind_returns_to_its_row() {
-    let (mut view, mut model, behind) = behind_page();
+    let (mut view, mut model, mut behind) = behind_page();
     view.window().set_own_given("Bruna".into());
     press(&view, text(UiText::Save));
-    let (page, _front) = page_turn(&mut view, &mut model, &behind);
+    let (page, _front) = save_turn(&mut view, &mut model, &mut behind);
     assert!(
         page.iter()
             .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Bruna")),
         "saved: {page:?}"
     );
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "open until the page's own model has it written"
+    );
+    assert!(view.window().get_own_saving(), "the page's Save under way");
+    behind.own_save_ended(OwnSaveEnd::Written);
+    let (page, front) = save_turn(&mut view, &mut model, &mut behind);
     on_the_list_at(&view, &model, "id1");
+    // The page's model, never the front's, is owed the letting go.
+    assert!(page.contains(&Intent::ForgetOwnPhoto), "{page:?}");
+    assert!(!front.contains(&Intent::ForgetOwnPhoto), "{front:?}");
 }
 
 /// The same for the page of the identity in front, whose Save is the
 /// front's own. Mutation: as above.
 #[test]
 fn a_valid_save_on_the_front_identitys_page_returns_to_its_row() {
-    let (mut view, mut model, behind, _) = front_page();
+    let (mut view, mut model, mut behind, _) = front_page();
     view.window().set_own_given("Augusta".into());
     press(&view, text(UiText::Save));
-    let (_page, front) = page_turn(&mut view, &mut model, &behind);
+    let (_page, front) = save_turn(&mut view, &mut model, &mut behind);
     assert!(
         front
             .iter()
             .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
         "saved: {front:?}"
     );
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "open until written"
+    );
+    model.own_save_ended(OwnSaveEnd::Written);
+    save_turn(&mut view, &mut model, &mut behind);
     on_the_list_at(&view, &model, "id0");
 }
 
@@ -6578,7 +9267,7 @@ fn a_save_on_your_card_from_the_app_options_closes_to_chats() {
             fingerprint: "0123456789abcdef".to_owned(),
         },
     ));
-    let behind = behind_model();
+    let mut behind = behind_model();
     own_card(&mut view, &mut model);
     assert_eq!(
         cards_page(&view),
@@ -6586,13 +9275,17 @@ fn a_save_on_your_card_from_the_app_options_closes_to_chats() {
     );
     view.window().set_own_given("Augusta".into());
     press(&view, text(UiText::Save));
-    let (_page, front) = page_turn(&mut view, &mut model, &behind);
+    let (_page, front) = save_turn(&mut view, &mut model, &mut behind);
     assert!(
         front
             .iter()
             .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
         "saved: {front:?}"
     );
+    model.own_save_ended(OwnSaveEnd::Written);
+    let (_page, front) = save_turn(&mut view, &mut model, &mut behind);
+    assert!(front.contains(&Intent::ForgetOwnPhoto), "{front:?}");
+    model.own_photo_forgotten();
     assert_eq!(
         cards_page(&view),
         interweave_human_ui_slint::CardsPage::None
@@ -7402,4 +10095,1933 @@ fn not_moved_closes_the_dialog_and_shows_its_snackbar_with_no_undo() {
     assert!(shows(&view, text(UiText::MoveRouteNotMoved)));
     assert!(!shows(&view, text(UiText::Undo)), "nothing moved");
     assert_eq!(focus(&view), "route-menu:0", "F33: Remove keeps the menu");
+}
+
+/// Identities section 11, "Keys": a right-to-left window mirrors where
+/// the controls stand and never their Tab order or reading order. A
+/// contact's bar holds Back, the title and the overflow: Back at the
+/// line's start and the overflow at its end, in that tree order in both
+/// directions. Mutation: Back declared after the title under `root.rtl`
+/// again.
+#[test]
+fn bar_tab_order_contact_page_is_the_same_right_to_left() {
+    let walk = |rtl: bool| {
+        let mut view = view();
+        let mut model = UiModel::new();
+        view.window().set_rtl(rtl);
+        model.contacts_listed(vec![contact("c1", "Ada", P)]);
+        view.render(&model);
+        open_contact(&mut view, &mut model, "Ada");
+        settle();
+        let back = view.window().get_cards_back().to_string();
+        let options = text(UiText::ContactOptions);
+        let order = common::reading_order(view.window(), &[&back, options]);
+        let walk = common::tab_walk(view.window().window(), || focus(&view), settle, 6);
+        (walk, order, back)
+    };
+    let ((ltr, ltr_order, back), (rtl, rtl_order, _)) = (walk(false), walk(true));
+    common::assert_tab_order_unmirrored(
+        &ltr,
+        &rtl,
+        &["close-cards", "cards-title", "contact-options"],
+    );
+    assert_eq!(rtl_order, ltr_order, "the reading order, right to left");
+    assert_eq!(ltr_order, [back.as_str(), text(UiText::ContactOptions)]);
+    // The snackbar wait ranks by this walk, right to left too.
+    common::assert_ranking_follows(
+        interweave_human_ui_slint::rank_probe::Page::Contact,
+        &rtl,
+        &["close-cards", "cards-title", "contact-options"],
+    );
+}
+
+/// The identity whose card the offer's sheet shares: named, its key
+/// ready.
+fn sharer() -> IdentityView {
+    ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    )
+}
+
+/// The empty conversation's offer, as `key`'s title fills it.
+fn offer_text(model: &UiModel, key: &ConversationKey) -> String {
+    fill(
+        text(UiText::ShareCardOffer),
+        &[("title", &model.drawn_title(key))],
+    )
+}
+
+/// The offer's Share a card: the one button of that label, the overflow
+/// menu closed.
+fn offer_buttons(view: &View) -> Vec<ElementHandle> {
+    labelled(view, text(UiText::ShareCard))
+        .into_iter()
+        .filter(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
+        .collect()
+}
+
+/// Put focus on the control `target` names, as a root's request does.
+fn focus_on(view: &View, target: &str) {
+    let window = view.window();
+    window.set_focus_target(target.into());
+    window.set_focus_seq(window.get_focus_seq().wrapping_add(1));
+    settle();
+}
+
+/// The empty conversation with P shown, Tab pressed from its header title
+/// to the offer's Share a card, which then holds keyboard focus.
+fn tabbed_to_the_offer(view: &mut View, model: &mut UiModel) {
+    let _ = shown(view, model, P);
+    settle();
+    focus_on(view, "h");
+    for _ in 0..4 {
+        if view.window().get_focus_id() == "share-offer" {
+            break;
+        }
+        key(view, slint::platform::Key::Tab);
+        settle();
+    }
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-offer",
+        "Tab reaches it"
+    );
+}
+
+/// Focus is on the conversation's header title, and not in the composer's
+/// field (contact-cards section 9 item 1: "the on-screen keyboard
+/// closed"), nor on a message row.
+fn on_the_title(view: &View, case: &str) {
+    settle();
+    // The composer's field reports "composer" as it gains focus, so a
+    // focus that reached it after the title would read so here.
+    assert_eq!(view.window().get_focus_id(), "header-title", "{case}");
+}
+
+/// Contact-cards section 5.3, "The offer in an empty conversation": an
+/// empty direct conversation shows `ShareCardOffer` with its title, and
+/// Share a card under it, centred where the empty list is; the button
+/// opens the share sheet and sends nothing. A channel shows no offer,
+/// and the first item takes it away. Mutations: the offer drawn for a
+/// channel; its button not opening the sheet; the button at the line's
+/// start.
+#[test]
+fn the_offer_is_drawn_centred_in_an_empty_direct_conversation_and_opens_the_sheet() {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(900.0, 700.0));
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    let _ = shown(&mut view, &mut model, P);
+    settle();
+    let line = offer_text(&model, &direct(P));
+    let drawn = labelled(&view, &line);
+    assert_eq!(drawn.len(), 1, "the offer's line once");
+    let buttons = offer_buttons(&view);
+    assert_eq!(buttons.len(), 1, "Share a card, the menu closed");
+    // Centred: the line's middle and the button's are one, and both are
+    // down in the empty list, between the header and the composer.
+    let middle = |e: &ElementHandle| e.absolute_position().x + e.size().width / 2.0;
+    let composer = ElementHandle::find_by_element_id(view.window(), "AppWindow::composer-box")
+        .next()
+        .expect("the composer");
+    let (line_mid, button_mid) = (middle(&drawn[0]), middle(&buttons[0]));
+    assert!(
+        (line_mid - button_mid).abs() < 1.0,
+        "the line's middle at {line_mid}, the button's at {button_mid}"
+    );
+    let composer_mid = middle(&composer);
+    assert!(
+        (line_mid - composer_mid).abs() < 40.0,
+        "in the pane's middle: {line_mid} against the composer's {composer_mid}"
+    );
+    let line_top = drawn[0].absolute_position().y;
+    assert!(
+        line_top > 200.0 && line_top < composer.absolute_position().y,
+        "down in the empty list, not at its top: {line_top}"
+    );
+    // A press of the pointer, as a person's mouse press makes it.
+    common::tap(view.window().window(), &buttons[0]);
+    slint::platform::update_timers_and_animations();
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "opening the sheet sends nothing"
+    );
+    assert!(view.window().get_share_open(), "the share sheet opens");
+    let title = model.drawn_title(&direct(P));
+    assert!(shows(
+        &view,
+        &fill(text(UiText::ShareCardTitle), &[("title", &title)])
+    ));
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+
+    let room = ConversationKey::Channel(ChannelId::parse("room").expect("a channel"));
+    view.select(room);
+    let _ = intents(&mut view, &mut model);
+    assert_eq!(view.window().get_share_offer(), "", "never in a channel");
+
+    view.select(direct(P));
+    let _ = intents(&mut view, &mut model);
+    assert!(shows(&view, &line), "control: back in P, the offer");
+    model.received(message(2, "hello", NOW));
+    let _ = intents(&mut view, &mut model);
+    assert!(!shows(&view, &line), "gone with the first item");
+    assert!(offer_buttons(&view).is_empty(), "its button with it");
+}
+
+/// Section 5.3 and section 9 item 1: the offer takes no focus as the
+/// conversation opens, and Tab reaches Share a card after the header and
+/// before the composer; its focus ring covers nothing and is not cut.
+/// Mutations: the button given `focus-wanted: true`; the spacing under
+/// the line below the ring's reach. Not one: the offer declared before
+/// the list -- the empty list holds no control, so the walk is the same,
+/// and that mutation passed every ui-slint test, the pointer tap on the
+/// button in
+/// `the_offer_is_drawn_centred_in_an_empty_direct_conversation_and_opens_the_sheet`
+/// included (#927 F8, 2026-12-16).
+#[test]
+fn the_offer_takes_no_focus_on_open_and_tab_reaches_it_between_header_and_composer() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    let _ = shown(&mut view, &mut model, P);
+    settle();
+    assert_ne!(
+        view.window().get_focus_id(),
+        "share-offer",
+        "no focus on open"
+    );
+    focus_on(&view, "h");
+    let mut walk = Vec::new();
+    for _ in 0..3 {
+        key(&view, slint::platform::Key::Tab);
+        settle();
+        walk.push(view.window().get_focus_id().to_string());
+    }
+    assert_eq!(walk, ["more-options", "share-offer", "composer"]);
+    focus_on(&view, "h");
+    let checked = tab_each_ring_covers_nothing(&view, 3);
+    assert!(checked.contains("share-offer"), "{checked:?}");
+}
+
+/// Section 5.3 and section 9 item 1, "the offer's Share a card has focus
+/// and the offer goes": the counterparty's message arrives while the
+/// button holds focus, and focus goes to the header title -- not the
+/// composer, not the new row. Mutation: the focus rule in `render_share`
+/// removed (focus is left on the gone button).
+#[test]
+fn focus_on_the_offer_goes_to_the_title_when_an_item_comes() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    tabbed_to_the_offer(&mut view, &mut model);
+    model.received(message(2, "hello", NOW));
+    let _ = intents(&mut view, &mut model);
+    assert!(offer_buttons(&view).is_empty(), "the offer went");
+    on_the_title(&view, "a message arrived");
+}
+
+/// Section 5.3 (contact-cards at 6308ef978): an Undo that
+/// brings an item back takes the offer away as an arrival does, and
+/// focus on its button goes to the header title. Mutation: the focus rule
+/// in `render_share` removed.
+#[test]
+fn focus_on_the_offer_goes_to_the_title_when_an_undo_brings_an_item_back() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.received(message(2, "hello", NOW));
+    let _ = shown(&mut view, &mut model, P);
+    let item = model.messages(&direct(P))[0].key;
+    model.hide(item);
+    let _ = intents(&mut view, &mut model);
+    let line = offer_text(&model, &direct(P));
+    assert!(
+        shows(&view, &line),
+        "hidden: the conversation shows no item"
+    );
+    tabbed_to_the_offer(&mut view, &mut model);
+    let id = model.snackbar().expect("Hide's snackbar").id;
+    let _ = model.undo(id);
+    let _ = intents(&mut view, &mut model);
+    assert!(offer_buttons(&view).is_empty(), "the Undo brought it back");
+    on_the_title(&view, "an Undo brought the item back");
+}
+
+/// Section 5.3 and section 9 item 1 (contact-cards at 6308ef978), the
+/// sheet closed without Share, in any way: opened from the offer, Cancel
+/// and Escape each return focus to the offer's Share a card while the
+/// offer still shows; when an item arrived while the sheet was up, so the
+/// offer disappeared, each puts focus on the header title, never the
+/// composer. Back and a press on the scrim call the same `close-share`
+/// in app.slint, the one rule for every close. Share from the offer puts
+/// focus on the header title too. Mutations: `close-share` bumping the
+/// overflow's sequence alone (focus on More options); the offer's
+/// presence not asked (focus left on the gone button).
+#[test]
+fn the_sheet_closed_without_share_returns_to_the_offer_or_the_title() {
+    use slint::platform::Key;
+    /// One way the sheet closes without Share.
+    type Close = fn(&View);
+    let closes: [(&str, Close); 2] = [
+        ("Cancel", |view| press(view, text(UiText::Cancel))),
+        ("Escape", |view| key(view, Key::Escape)),
+    ];
+    for (n, (how, close)) in (2_i64..).zip(closes) {
+        let mut view = self::view();
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        tabbed_to_the_offer(&mut view, &mut model);
+        key(&view, Key::Return);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{how}: opened from the offer"
+        );
+        close(&view);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(!view.window().get_share_open(), "{how}: closed");
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-offer",
+            "{how}, the offer still shown: its button"
+        );
+
+        // Again, an item arriving under the sheet.
+        key(&view, Key::Return);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{how}: the sheet is up again"
+        );
+        model.received(message(n, "hello", NOW));
+        let _ = intents(&mut view, &mut model);
+        assert!(view.window().get_share_open(), "{how}: the sheet stays up");
+        assert_eq!(view.window().get_share_offer(), "", "{how}: the offer went");
+        close(&view);
+        let _ = intents(&mut view, &mut model);
+        assert!(!view.window().get_share_open(), "{how}: closed again");
+        on_the_title(&view, how);
+    }
+
+    // Share from the offer: the new row replaces the button.
+    let mut view = self::view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    tabbed_to_the_offer(&mut view, &mut model);
+    key(&view, Key::Return);
+    settle();
+    press(&view, text(UiText::ShareCardAction));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::ShareCard(direct(P))]
+    );
+    share_ends(&mut view, &mut model, true);
+    on_the_title(&view, "after Share");
+}
+
+/// Section 5.3 and section 9 item 1 across the card page (#927 F6): a
+/// sheet the offer opened while the key cannot be used, left by Open your
+/// card and shown again by the card page's Back, closes without Share --
+/// Cancel or Escape -- to the offer's Share a card, as its first showing
+/// would; not to More options, which the sheet shown again would close to
+/// were its origin lost on the way. Mutation (as run): `return_from_cards`
+/// not setting `share-from-offer` -- fails on "more-options".
+#[test]
+fn a_sheet_the_offer_opened_closes_to_it_after_the_card_page() {
+    use interweave_human_ui_model::KeyProblem;
+    use slint::platform::Key;
+    /// One way the sheet closes without Share.
+    type Close = fn(&View);
+    let closes: [(&str, Close); 2] = [
+        ("Cancel", |view| press(view, text(UiText::Cancel))),
+        ("Escape", |view| key(view, Key::Escape)),
+    ];
+    for (how, close) in closes {
+        let mut view = self::view();
+        view.window()
+            .window()
+            .set_size(slint::PhysicalSize::new(900, 1400));
+        let mut model = UiModel::new();
+        model.identity_shown(keyless(KeyProblem::Damaged));
+        tabbed_to_the_offer(&mut view, &mut model);
+        key(&view, Key::Return);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{how}: opened from the offer"
+        );
+        press(&view, text(UiText::KeyOpenCard));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert_eq!(
+            view.window().get_cards_page(),
+            interweave_human_ui_slint::CardsPage::OwnCard,
+            "{how}: control: the card page, from the sheet"
+        );
+        press(&view, text(UiText::BackToConversations));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{how}: control: back to the sheet"
+        );
+        close(&view);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(!view.window().get_share_open(), "{how}: closed");
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-offer",
+            "{how}: the offer still shown: its button"
+        );
+    }
+}
+
+/// #927 F6's related risk: the sheet's origin goes with every close, so
+/// no sheet opened later inherits it -- the sheet closed from Rust
+/// (`render_share`, as the conversation shown stops offering Share) as
+/// much as by Cancel in app.slint. The overflow's Share sets the origin
+/// itself; a sheet Rust opens again (`return_from_cards`,
+/// `share_after_select`) sets it too, so what this pins is the reset on
+/// the close. Mutation (as run): `render_share` closing the sheet without
+/// clearing `share-from-offer` -- fails on "closed from Rust".
+#[test]
+fn a_sheet_closed_from_rust_leaves_no_origin_to_the_next() {
+    use slint::platform::Key;
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    tabbed_to_the_offer(&mut view, &mut model);
+    key(&view, Key::Return);
+    settle();
+    assert!(view.window().get_share_open(), "opened from the offer");
+    assert!(view.window().get_share_from_offer(), "control: its origin");
+    press(&view, text(UiText::Cancel));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(!view.window().get_share_from_offer(), "closed by Cancel");
+
+    key(&view, Key::Return);
+    settle();
+    assert!(view.window().get_share_from_offer(), "control: open again");
+    let room = ConversationKey::Channel(ChannelId::parse("room").expect("a channel"));
+    view.select(room);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(
+        !view.window().get_share_open(),
+        "control: closed from Rust in a channel"
+    );
+    assert!(!view.window().get_share_from_offer(), "closed from Rust");
+}
+
+/// An identity whose card the person never saved: the route label the
+/// store made it with, its own `EndpointId` string, and the saved mark
+/// unset (contact-cards section 5.3, "No name yet").
+fn nameless() -> IdentityView {
+    let mut view = sharer();
+    human().as_str().clone_into(&mut view.given);
+    view.name.clone_from(&view.given);
+    view.person_saved = false;
+    view
+}
+
+/// [`nameless`] once the person saved it with the label kept as the name:
+/// the label's text, the saved mark set.
+fn label_saved() -> IdentityView {
+    IdentityView {
+        person_saved: true,
+        ..nameless()
+    }
+}
+
+/// The sheet opened from the overflow of the conversation with P, its
+/// first focus taken.
+fn sheet_from_the_overflow(view: &mut View, model: &mut UiModel) {
+    let _ = shown(view, model, P);
+    press(view, text(UiText::MoreOptions));
+    press_overflow_share(view);
+    assert!(
+        intents(view, model).is_empty(),
+        "opening the sheet sends nothing"
+    );
+    settle();
+    assert!(view.window().get_share_open(), "the sheet is up");
+}
+
+/// Contact-cards section 5.3, every form of the sheet drawn: its texts,
+/// its controls, what its primary sends and where focus opens -- Cancel
+/// whenever the primary would send or none is offered, Add your name
+/// when the card has no name. Edit your card stands in every form with a
+/// name, and never in "no name yet", where it would open the page Add
+/// your name opens. Over the limit the preview draws the initials, never
+/// "With your photo", and says the photo cannot go. The note stands only
+/// while the primary sends the card, saying whether the photo goes
+/// (`ShareCardNote`) or not (`ShareCardNoteNoPhoto`). "No name yet" is
+/// the card's saved mark, never its text: the route label saved as the
+/// name draws the preview and Share, focus on Cancel (section 9's "a
+/// card saved" row, the label left as the name). Mutations (as run):
+/// `share_form` asking the name's text (`given == endpoint`, no surname)
+/// in place of the mark -- fails on "the label saved as the name";
+/// `render_share` drawing Share for `WithoutPhoto` -- fails on its
+/// primary; the sheet's opening putting focus on Cancel in "no name
+/// yet" -- fails there; Edit your card drawn in "no name yet" -- fails
+/// there; `share-photo-goes` set from the card alone -- fails on "the
+/// initials, not the photo"; the note set whatever the primary -- fails
+/// on "nothing fits: no `ShareCardNoteNoPhoto`"; `ShareCardNote` whether or
+/// not the photo goes -- fails on the card with no photo.
+#[test]
+fn every_share_sheet_form_draws_its_controls_and_opens_its_focus() {
+    use interweave_human_ui_model::{CardFit, OwnKey};
+    struct Form {
+        name: &'static str,
+        identity: IdentityView,
+        fit: Option<CardFit>,
+        shown: &'static [UiText],
+        absent: &'static [UiText],
+        focus: &'static str,
+        sends: Option<Intent>,
+    }
+    let ready = || OwnKey::Ready {
+        fingerprint: "0123456789abcdef".to_owned(),
+    };
+    let forms = [
+        Form {
+            name: "fits, with its photo",
+            identity: ada(true, ready()),
+            fit: Some(CardFit::Fits),
+            shown: &[
+                UiText::Cancel,
+                UiText::EditCard,
+                UiText::ShareCardAction,
+                UiText::ShareCardWithPhoto,
+                UiText::ShareCardNote,
+            ],
+            absent: &[
+                UiText::CreateCard,
+                UiText::ShareCardNoName,
+                UiText::ShareCardNoPhoto,
+                UiText::ShareCardWithoutPhoto,
+                UiText::ShareCardTooLarge,
+                UiText::ShareCardNoteNoPhoto,
+            ],
+            focus: "share-cancel",
+            sends: Some(Intent::ShareCard(direct(P))),
+        },
+        Form {
+            name: "fit not measured yet, no photo on the card",
+            identity: sharer(),
+            fit: None,
+            shown: &[
+                UiText::Cancel,
+                UiText::EditCard,
+                UiText::ShareCardAction,
+                UiText::ShareCardNoteNoPhoto,
+            ],
+            absent: &[
+                UiText::ShareCardNoPhoto,
+                UiText::ShareCardTooLarge,
+                UiText::ShareCardNote,
+            ],
+            focus: "share-cancel",
+            sends: Some(Intent::ShareCard(direct(P))),
+        },
+        Form {
+            name: "over the limit with the photo",
+            identity: ada(true, ready()),
+            fit: Some(CardFit::WithoutPhoto),
+            shown: &[
+                UiText::Cancel,
+                UiText::EditCard,
+                UiText::ShareCardWithoutPhoto,
+                UiText::ShareCardNoPhoto,
+                UiText::ShareCardNoteNoPhoto,
+            ],
+            absent: &[
+                UiText::ShareCardAction,
+                UiText::ShareCardWithPhoto,
+                UiText::ShareCardTooLarge,
+                UiText::CreateCard,
+                UiText::ShareCardNote,
+            ],
+            focus: "share-cancel",
+            sends: Some(Intent::ShareCardWithoutPhoto(direct(P))),
+        },
+        Form {
+            name: "nothing fits",
+            identity: ada(true, ready()),
+            fit: Some(CardFit::TooLarge),
+            shown: &[UiText::Cancel, UiText::EditCard, UiText::ShareCardTooLarge],
+            absent: &[
+                UiText::ShareCardAction,
+                UiText::ShareCardWithoutPhoto,
+                UiText::ShareCardWithPhoto,
+                UiText::ShareCardNoPhoto,
+                UiText::CreateCard,
+                UiText::ShareCardNote,
+                UiText::ShareCardNoteNoPhoto,
+            ],
+            focus: "share-cancel",
+            sends: None,
+        },
+        Form {
+            name: "no name yet",
+            identity: nameless(),
+            fit: Some(CardFit::Fits),
+            shown: &[UiText::Cancel, UiText::CreateCard, UiText::ShareCardNoName],
+            absent: &[
+                UiText::EditCard,
+                UiText::ShareCardAction,
+                UiText::ShareCardWithoutPhoto,
+                UiText::ShareCardNoPhoto,
+                UiText::ShareCardTooLarge,
+                UiText::ShareCardNote,
+                UiText::ShareCardNoteNoPhoto,
+            ],
+            focus: "share-create",
+            sends: None,
+        },
+        Form {
+            name: "the label saved as the name",
+            identity: label_saved(),
+            fit: Some(CardFit::Fits),
+            shown: &[
+                UiText::Cancel,
+                UiText::EditCard,
+                UiText::ShareCardAction,
+                UiText::ShareCardNoteNoPhoto,
+            ],
+            absent: &[
+                UiText::CreateCard,
+                UiText::ShareCardNoName,
+                UiText::ShareCardTooLarge,
+            ],
+            focus: "share-cancel",
+            sends: Some(Intent::ShareCard(direct(P))),
+        },
+    ];
+    for form in forms {
+        let name = form.name;
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::PhysicalSize::new(900, 1600));
+        let mut model = UiModel::new();
+        let photo_held = form.identity.has_photo;
+        model.identity_shown(form.identity);
+        if let Some(fit) = form.fit {
+            model.card_fit_told(fit);
+        }
+        sheet_from_the_overflow(&mut view, &mut model);
+        for t in form.shown {
+            assert!(shows(&view, text(*t)), "{name}: {t:?} shown");
+        }
+        for t in form.absent {
+            assert!(!shows(&view, text(*t)), "{name}: no {t:?}");
+        }
+        assert_eq!(view.window().get_focus_id(), form.focus, "{name}: focus");
+        if photo_held {
+            assert_eq!(
+                view.window().get_share_photo_goes(),
+                form.fit == Some(CardFit::Fits),
+                "{name}: the initials, not the photo, when it cannot go"
+            );
+        }
+        if let Some(sends) = form.sends {
+            let primary = if matches!(sends, Intent::ShareCardWithoutPhoto(_)) {
+                UiText::ShareCardWithoutPhoto
+            } else {
+                UiText::ShareCardAction
+            };
+            press(&view, text(primary));
+            assert_eq!(intents(&mut view, &mut model), vec![sends], "{name}");
+        }
+    }
+}
+
+/// Section 9 item 1's row "the share sheet opens", in a window: opened
+/// from the overflow by Enter, a second Enter lands on Cancel and the
+/// sheet closes with nothing sent; opened again, Tab goes to Edit your
+/// card, then to Share -- the order Cancel, Edit your card, Share; and for
+/// a card with no name, the sheet opens on Add your name. Mutations (as
+/// run): Edit your card after Share in the sheet -- fails on the first
+/// Tab; the opening focus on Share (a focus request on it) -- fails on
+/// the opening focus.
+#[test]
+fn the_sheet_opens_on_cancel_and_tabs_cancel_edit_then_share() {
+    use slint::platform::Key;
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    sheet_from_the_overflow(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id(), "share-cancel");
+    key(&view, Key::Return);
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "Enter closes: nothing sent"
+    );
+    settle();
+    assert!(!view.window().get_share_open(), "Enter closes");
+    press(&view, text(UiText::MoreOptions));
+    press_overflow_share(&view);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-cancel");
+    key(&view, Key::Tab);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-edit", "first Tab");
+    key(&view, Key::Tab);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-confirm", "second Tab");
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "focus on Share sends nothing"
+    );
+
+    let mut view = self::view();
+    let mut model = UiModel::new();
+    model.identity_shown(nameless());
+    sheet_from_the_overflow(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id(), "share-create", "no name");
+}
+
+/// Contact-cards sections 5.2, 5.3 and section 9 ("a card saved"): Edit
+/// your card opens the identity's card page; its Back and its valid Save
+/// each return to the sheet, focus on Edit your card, the sheet keeping
+/// its origin -- opened from the offer, its Cancel still closes to the
+/// offer's Share a card (#927 F6) -- and the Save writing the card. No
+/// return puts focus on Share. Mutations (as run): `save_own` not
+/// returning to the sheet (`return_from_cards` dropped there) -- fails
+/// on "after Save: the sheet"; `return_from_cards` not setting
+/// `share-focus-back` -- fails on "after Back: Edit your card".
+#[test]
+fn edit_your_card_returns_to_the_sheet_on_back_and_on_save() {
+    use slint::platform::Key;
+    for from_offer in [false, true] {
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::PhysicalSize::new(900, 1600));
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        if from_offer {
+            tabbed_to_the_offer(&mut view, &mut model);
+            key(&view, Key::Return);
+            settle();
+        } else {
+            sheet_from_the_overflow(&mut view, &mut model);
+        }
+        let case = if from_offer { "offer" } else { "overflow" };
+        press(&view, text(UiText::EditCard));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert_eq!(
+            view.window().get_cards_page(),
+            interweave_human_ui_slint::CardsPage::OwnCard,
+            "{case}: the card page"
+        );
+        assert!(
+            !view.window().get_share_open(),
+            "{case}: in the sheet's place"
+        );
+        press(&view, text(UiText::BackToConversations));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(
+            view.window().get_share_open(),
+            "{case}: after Back: the sheet"
+        );
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-edit",
+            "{case}: after Back: Edit your card"
+        );
+        assert_eq!(view.window().get_share_from_offer(), from_offer, "{case}");
+
+        press(&view, text(UiText::EditCard));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        view.window().set_own_given("Grace".into());
+        press(&view, text(UiText::Save));
+        let raised = intents(&mut view, &mut model);
+        assert!(
+            raised
+                .iter()
+                .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Grace")),
+            "{case}: the Save writes: {raised:?}"
+        );
+        settle();
+        assert!(
+            !view.window().get_share_open(),
+            "{case}: not before it is written"
+        );
+        save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+        assert!(
+            view.window().get_share_open(),
+            "{case}: after Save: the sheet"
+        );
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-edit",
+            "{case}: after Save: Edit your card"
+        );
+        press(&view, text(UiText::Cancel));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(!view.window().get_share_open(), "{case}: closed");
+        if from_offer {
+            assert_eq!(
+                view.window().get_focus_id(),
+                "share-offer",
+                "{case}: Cancel closes to the offer"
+            );
+        } else {
+            assert_ne!(
+                view.window().get_focus_id(),
+                "share-offer",
+                "{case}: never the offer"
+            );
+        }
+    }
+}
+
+/// Identity-key section 4.3 and its focus row "Back from 4.1 to the sheet,
+/// Try again opened the key", with contact-cards 5.2's rule for a sheet
+/// control no longer shown: back on the sheet once the key opened, Open
+/// your card is gone, and the sheet shows the state cards 5.3 gives the
+/// card, focus where the sheet would open in it -- Cancel when the card
+/// can be shared, never Share; Add your name when the card has no name
+/// either. Mutation (as run): the sheet's opening taking the opener
+/// whether or not it is still drawn (`share.drawn` dropped from the
+/// check) -- fails on "named: share-cancel".
+#[test]
+fn back_on_the_sheet_after_try_again_opened_the_key_focuses_by_the_opening_rule() {
+    use interweave_human_ui_model::KeyProblem;
+    for (case, opened, focus, shown) in [
+        ("named", sharer(), "share-cancel", UiText::ShareCardAction),
+        ("no name", nameless(), "share-create", UiText::CreateCard),
+    ] {
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::PhysicalSize::new(900, 1600));
+        let mut model = UiModel::new();
+        let mut keyless = opened.clone();
+        keyless.key = interweave_human_ui_model::OwnKey::Unusable(KeyProblem::NotNow);
+        model.identity_shown(keyless);
+        sheet_from_the_overflow(&mut view, &mut model);
+        assert_eq!(
+            view.window().get_focus_id(),
+            "share-open-card",
+            "{case}: control"
+        );
+        press(&view, text(UiText::KeyOpenCard));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        // Try again opened the key: the page is told the identity anew.
+        model.identity_shown(opened);
+        view.render(&model);
+        press(&view, text(UiText::BackToConversations));
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert!(view.window().get_share_open(), "{case}: back on the sheet");
+        assert!(shows(&view, text(shown)), "{case}: its state now");
+        assert_eq!(view.window().get_focus_id(), focus, "{case}: {focus}");
+    }
+}
+
+/// Contact-cards section 5.3, "No name yet": Add your name opens the
+/// card page; its Back returns to the sheet unchanged, focus on Add your
+/// name; its Save returns to the sheet, which shows the preview once the
+/// card is named, focus on Cancel -- Add your name gone with the form it
+/// stood in, and Share, which the name brings, never focused. Mutations
+/// (as run): `return_from_cards` keeping Add your name as the focus after
+/// its Save -- fails on "after Save, before the answer: Cancel"; the
+/// page's Back not returning to the sheet -- fails on "after Back".
+#[test]
+fn add_your_name_returns_to_the_sheet_on_back_and_on_save() {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::PhysicalSize::new(900, 1600));
+    let mut model = UiModel::new();
+    model.identity_shown(nameless());
+    sheet_from_the_overflow(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id(), "share-create");
+    press(&view, text(UiText::CreateCard));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "the card page"
+    );
+    press(&view, text(UiText::BackToConversations));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(view.window().get_share_open(), "after Back");
+    assert!(shows(&view, text(UiText::ShareCardNoName)), "unchanged");
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-create",
+        "after Back: Add your name"
+    );
+
+    press(&view, text(UiText::CreateCard));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    view.window().set_own_given("Ada".into());
+    press(&view, text(UiText::Save));
+    let raised = intents(&mut view, &mut model);
+    assert!(
+        raised
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Ada")),
+        "the Save writes: {raised:?}"
+    );
+    settle();
+    assert!(!view.window().get_share_open(), "not before it is written");
+    // The facade's answer: the card as written, then the Save's ending
+    // (app-core's `own_saves_due` tells Done after the card).
+    model.identity_shown(sharer());
+    save_ends(&mut view, &mut model, OwnSaveEnd::Written);
+    assert!(view.window().get_share_open(), "after Save: the sheet");
+    assert!(shows(&view, &isolated("Ada")), "the preview filled");
+    assert!(shows(&view, text(UiText::ShareCardAction)));
+    assert_eq!(
+        view.window().get_focus_id(),
+        "share-cancel",
+        "after Save: Cancel"
+    );
+}
+
+/// Contact-cards section 5.3 on a phone: a 360 x 740 window at 200 %
+/// text, every form of the sheet, left to right and right to left. The
+/// sheet is never taller than the window: what does not fit scrolls.
+/// Every control is reached by Tab, in the order key folder, Cancel,
+/// Edit your card or Open your card or Add your name, the primary, and
+/// each one focused lies inside the sheet, its ring whole and uncut, the
+/// sheet inside the window; scrolled to its end the last action is
+/// shown, and to its start the title. The actions stand one a line, the
+/// column's full width: three labels cannot sit side by side there. The
+/// preview's heading, "What {title} will see", under a contact's long
+/// name with a word longer than the line, wraps inside the column --
+/// taller than two of its own lines under a short title -- never
+/// clipped at the sheet's edge. Mutations (as run): the sheet's height
+/// uncapped (`min(..., root.height - 48px)` dropped) -- fails on "the
+/// sheet inside the window"; no reveal on focus (the toolkit's own
+/// scroll alone) -- fails on "share-confirm's ring whole inside the
+/// scroll"; the scroll's `content-width` left to the toolkit -- fails
+/// on "the heading inside the column"; the actions back on one line
+/// (`HorizontalLayout`) -- fails on "one a line"; the heading's `wrap`
+/// dropped -- fails on "the heading wraps, not clipped". The
+/// `min-width: 0px` of the
+/// sheet's other wrapped Texts added passes: the scroll's width is
+/// set, so the long word does not widen it. Each form is drawn again
+/// with the line a Share that sent nothing leaves, a stop before Cancel
+/// in every form (section 5.3); mutation (as run): the line drawn only
+/// in the named forms -- fails on the key's form.
+#[test]
+fn every_share_sheet_form_fits_a_phone_with_large_text() {
+    use interweave_human_ui_model::{CardFit, KeyProblem, OwnKey};
+    let ready = || OwnKey::Ready {
+        fingerprint: "0123456789abcdef".to_owned(),
+    };
+    let keyed = IdentityView {
+        has_photo: true,
+        ..keyless(KeyProblem::DirUnsafe {
+            folder: "/home/ada/.local/state/interweave/default/identity-keys".to_owned(),
+        })
+    };
+    // Each form: its identity, its fit, and the sheet's controls in Tab
+    // order with what each is labelled.
+    let forms: [SheetForm; 7] = [
+        (
+            "fits",
+            false,
+            ada(true, ready()),
+            CardFit::Fits,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+                ("share-confirm", text(UiText::ShareCardAction)),
+            ],
+        ),
+        (
+            "fits",
+            true,
+            ada(true, ready()),
+            CardFit::Fits,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+                ("share-confirm", text(UiText::ShareCardAction)),
+            ],
+        ),
+        (
+            "without the photo",
+            false,
+            ada(true, ready()),
+            CardFit::WithoutPhoto,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+                ("share-confirm", text(UiText::ShareCardWithoutPhoto)),
+            ],
+        ),
+        (
+            "without the photo",
+            true,
+            ada(true, ready()),
+            CardFit::WithoutPhoto,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+                ("share-confirm", text(UiText::ShareCardWithoutPhoto)),
+            ],
+        ),
+        (
+            "nothing fits",
+            false,
+            ada(true, ready()),
+            CardFit::TooLarge,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-edit", text(UiText::EditCard)),
+            ],
+        ),
+        (
+            "no name yet",
+            false,
+            nameless(),
+            CardFit::Fits,
+            vec![
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-create", text(UiText::CreateCard)),
+            ],
+        ),
+        (
+            "the key cannot be used",
+            false,
+            keyed,
+            CardFit::Fits,
+            vec![
+                ("share-key-path", ""),
+                ("share-cancel", text(UiText::Cancel)),
+                ("share-open-card", text(UiText::KeyOpenCard)),
+            ],
+        ),
+    ];
+    for form in forms {
+        the_sheet_fits_a_phone(form);
+    }
+}
+
+/// A form of the share sheet: its name, its direction, the identity and
+/// fit it is drawn for, and its controls in Tab order with what each is
+/// labelled ("" for the key's folder, which a field shows).
+type SheetForm = (
+    &'static str,
+    bool,
+    IdentityView,
+    interweave_human_ui_model::CardFit,
+    Vec<(&'static str, &'static str)>,
+);
+
+/// The share sheet's scroll.
+fn share_flick(view: &View) -> ElementHandle {
+    ElementHandle::find_by_element_id(view.window(), "AppWindow::share-flick")
+        .next()
+        .expect("the sheet's scroll")
+}
+
+/// [`every_share_sheet_form_fits_a_phone_with_large_text`] for one form.
+fn the_sheet_fits_a_phone((name, rtl, identity, fit, controls): SheetForm) {
+    use slint::platform::Key;
+    let flick = share_flick;
+    let (width, height) = (360.0_f32, 740.0_f32);
+    let long = "Adalovelacebyronkingnoelmilbankeoftheroyalsocietyofmathematicians Lovelace";
+    // Each form again after a Share that sent nothing: its line above the
+    // actions, in every form, a stop of its own before Cancel (section 5.3).
+    for line in [false, true] {
+        let case = format!("{name}, rtl {rtl}, line {line}");
+        let mut controls = controls.clone();
+        let mut view = view();
+        i_slint_core::window::WindowInner::from_pub(view.window().window())
+            .context()
+            .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(28.0)));
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(width, height));
+        view.window().set_rtl(rtl);
+        let mut model = UiModel::new();
+        model.identity_shown(identity.clone());
+        model.card_fit_told(fit);
+        // The heading under a short title first: one line, the measure of
+        // a line.
+        model.contacts_listed(vec![contact("c1", "Bea", P)]);
+        sheet_from_the_overflow(&mut view, &mut model);
+        if line {
+            assert!(model.share_started(&direct(P), false));
+            model.share_ended(false);
+            view.render(&model);
+            settle();
+            let said = model
+                .share_state()
+                .not_sent_line(&direct(P))
+                .expect("a line");
+            let at = controls
+                .iter()
+                .position(|(k, _)| *k == "share-cancel")
+                .expect("Cancel");
+            controls.insert(at, ("share-not-sent", text(said)));
+        }
+        let heading = |model: &UiModel| {
+            fill(
+                text(UiText::ShareCardPreview),
+                &[("title", &model.drawn_title(&direct(P)))],
+            )
+        };
+        let named = controls.iter().any(|(k, _)| *k == "share-edit");
+        let one_line = if named {
+            flick(&view).scroll(0.0, 2_000.0);
+            settle();
+            Some(bounds(&view, &heading(&model)))
+        } else {
+            None
+        };
+        model.contacts_listed(vec![contact("c1", long, P)]);
+        view.render(&model);
+        settle();
+        let sheet = common::Edges::of(
+            &ElementHandle::find_by_element_id(view.window(), "AppWindow::share")
+                .next()
+                .expect("the sheet"),
+        );
+        assert!(
+            sheet.top >= 0.0
+                && sheet.bottom <= height + 0.5
+                && sheet.left >= 0.0
+                && sheet.right <= width + 0.5,
+            "{case}: the sheet inside the window: ({}, {})-({}, {})",
+            sheet.left,
+            sheet.top,
+            sheet.right,
+            sheet.bottom
+        );
+        // The premise of the scroll: under the long title every form
+        // needs more than the window here, so the sheet stands at its cap.
+        assert!(
+            sheet.bottom - sheet.top >= height - 48.5,
+            "{case}: at the cap: {} of {height}",
+            sheet.bottom - sheet.top
+        );
+        let inside_the_sheet = |e: &common::Edges| {
+            e.left >= sheet.left - 0.5
+                && e.right <= sheet.right + 0.5
+                && e.top >= sheet.top - 0.5
+                && e.bottom <= sheet.bottom + 0.5
+        };
+
+        // Scrolled to its start: the title, and the heading wrapped inside
+        // the column.
+        flick(&view).scroll(0.0, 2_000.0);
+        settle();
+        let title = fill(
+            text(UiText::ShareCardTitle),
+            &[("title", &model.drawn_title(&direct(P)))],
+        );
+        let shown_title = common::Edges::of(&labelled(&view, &title)[0]);
+        assert!(
+            inside_the_sheet(&shown_title),
+            "{case}: scrolled to its start, the title"
+        );
+        let column = (sheet.left + 24.0, sheet.right - 24.0);
+        if let Some(one_line) = one_line {
+            let head = bounds(&view, &heading(&model));
+            assert!(
+                head.0 >= column.0 - 0.5 && head.2 <= column.1 + 0.5,
+                "{case}: the heading inside the column: {head:?}, column {column:?}"
+            );
+            assert!(
+                head.3 - head.1 > 2.0 * (one_line.3 - one_line.1),
+                "{case}: the heading wraps, not clipped: {head:?} against one line {one_line:?}"
+            );
+        }
+        // Scrolled to its end: the last action.
+        flick(&view).scroll(0.0, -2_000.0);
+        settle();
+        let (_, last) = controls[controls.len() - 1];
+        let shown_last = common::Edges::of(&labelled(&view, last)[0]);
+        assert!(
+            inside_the_sheet(&shown_last),
+            "{case}: scrolled to its end, {last:?}"
+        );
+
+        // By Tab, from the sheet's start: back out of its first control,
+        // then forward through every one of them, each scrolled in.
+        flick(&view).scroll(0.0, 2_000.0);
+        settle();
+        let keys: Vec<&str> = controls.iter().map(|(k, _)| *k).collect();
+        for _ in 0..8 {
+            if !keys.contains(&view.window().get_focus_id().as_str()) {
+                break;
+            }
+            key(&view, Key::Backtab);
+            settle();
+        }
+        let mut walked = Vec::new();
+        for _ in 0..8 {
+            key(&view, Key::Tab);
+            settle();
+            let at = view.window().get_focus_id().to_string();
+            let Some((k, label)) = controls.iter().find(|(k, _)| *k == at) else {
+                if walked.is_empty() {
+                    continue;
+                }
+                break;
+            };
+            walked.push(*k);
+            let ring = common::Edges::of(
+                &common::shown_ring(view.window())
+                    .unwrap_or_else(|| panic!("{case}: a ring at {k}")),
+            );
+            // Whole inside the scroll, which clips what it draws.
+            let shows = common::Edges::of(&flick(&view));
+            assert!(
+                ring.left >= shows.left - 0.5
+                    && ring.right <= shows.right + 0.5
+                    && ring.top >= shows.top - 0.5
+                    && ring.bottom <= shows.bottom + 0.5,
+                "{case}: {k}'s ring whole inside the scroll: ({}, {})-({}, {}) in ({}, {})-({}, {})",
+                ring.left,
+                ring.top,
+                ring.right,
+                ring.bottom,
+                shows.left,
+                shows.top,
+                shows.right,
+                shows.bottom
+            );
+            let cut = common::ring_cut(view.window()).expect("the ring");
+            assert!(cut.is_empty(), "{case}: {k}'s ring cut: {cut:#?}");
+            if !label.is_empty() {
+                let b = common::Edges::of(&labelled(&view, label)[0]);
+                assert!(inside_the_sheet(&b), "{case}: {k} inside the sheet");
+                assert!(
+                    (b.left - column.0).abs() < 0.5 && (b.right - column.1).abs() < 0.5,
+                    "{case}: {k} one a line, the column's width: ({}, {}) against {column:?}",
+                    b.left,
+                    b.right
+                );
+            }
+        }
+        assert_eq!(walked, keys, "{case}: every control by Tab, in order");
+    }
+}
+
+/// Section 5.3 in a 360 px window, left to right and right to left, under
+/// a contact's long name with a word longer than the line: the offer's
+/// line wraps -- several lines tall where a short title's is one -- and
+/// it and its button stay inside the window. Mutation: the line's
+/// `wrap: word-wrap` dropped.
+#[test]
+fn the_offer_stays_inside_a_360_px_window_in_both_directions() {
+    let long = "Adalovelacebyronkingnoelmilbankeoftheroyalsocietyofmathematicians Lovelace";
+    let drawn = |name: &str, rtl: bool| {
+        let mut view = view();
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(360.0, 720.0));
+        view.window().set_rtl(rtl);
+        let mut model = UiModel::new();
+        model.identity_shown(sharer());
+        model.contacts_listed(vec![contact("c1", name, P)]);
+        let _ = shown(&mut view, &mut model, P);
+        settle();
+        let line = offer_text(&model, &direct(P));
+        (view, line)
+    };
+    for rtl in [false, true] {
+        let (short, short_line) = drawn("Bea", rtl);
+        let one_line = labelled(&short, &short_line)[0].size().height;
+        let (view, line) = drawn(long, rtl);
+        let parts: Vec<ElementHandle> = labelled(&view, &line)
+            .into_iter()
+            .chain(offer_buttons(&view))
+            .collect();
+        assert_eq!(parts.len(), 2, "rtl {rtl}: the line and the button");
+        assert!(
+            parts[0].size().height > 2.0 * one_line,
+            "rtl {rtl}: the long line wraps: {} against one line's {one_line}",
+            parts[0].size().height
+        );
+        for e in parts {
+            let (at, size) = (e.absolute_position(), e.size());
+            assert!(
+                at.x >= 0.0
+                    && at.x + size.width <= 360.5
+                    && at.y >= 0.0
+                    && at.y + size.height <= 720.5,
+                "rtl {rtl}: {:?} at {at:?} {size:?}",
+                e.accessible_label()
+            );
+        }
+    }
+}
+
+/// Section 5.3 (the ux-designer's ruling of 2026-12-15, point 2b): while
+/// the conversation's identity cannot share -- its key blocked, or no
+/// card read, so no name -- the offer still shows and its button still
+/// opens the sheet, which says why (identity-key design 4.3). Mutation:
+/// the offer asked of the identity's key or name.
+#[test]
+fn the_offer_stands_while_the_identity_cannot_share_and_opens_the_sheet() {
+    use interweave_human_ui_model::KeyProblem;
+    for (case, identity) in [
+        ("key blocked", Some(keyless(KeyProblem::Damaged))),
+        ("no card", None),
+    ] {
+        let mut view = view();
+        let mut model = UiModel::new();
+        if let Some(identity) = identity {
+            model.identity_shown(identity);
+        }
+        let _ = shown(&mut view, &mut model, P);
+        settle();
+        assert!(
+            shows(&view, &offer_text(&model, &direct(P))),
+            "{case}: the offer"
+        );
+        let buttons = offer_buttons(&view);
+        assert_eq!(buttons.len(), 1, "{case}: its Share a card");
+        buttons[0].invoke_accessible_default_action();
+        slint::platform::update_timers_and_animations();
+        assert!(intents(&mut view, &mut model).is_empty(), "{case}");
+        assert!(view.window().get_share_open(), "{case}: the sheet opens");
+    }
+}
+
+/// The offer at 200 % text in a narrow window with the keyboard up and
+/// the composer focused, under a long title: taller than the area.
+fn tall_offer() -> (View, UiModel) {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(360.0, 720.0));
+    i_slint_core::window::WindowInner::from_pub(view.window().window())
+        .context()
+        .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(28.0)));
+    let mut model = UiModel::new();
+    model.identity_shown(sharer());
+    model.contacts_listed(vec![contact(
+        "c1",
+        "Augusta Ada King, Countess of Lovelace, née Byron, of the Royal Society",
+        P,
+    )]);
+    let _ = shown(&mut view, &mut model, P);
+    // The composer focused as a person reaches it, by Tab, then the
+    // keyboard up over it.
+    focus_on(&view, "h");
+    for _ in 0..4 {
+        if view.window().get_focus_id() == "composer" {
+            break;
+        }
+        key(&view, slint::platform::Key::Tab);
+        settle();
+    }
+    view.window().set_keyboard_overlap(300.0);
+    settle();
+    view.render(&model);
+    settle();
+    (view, model)
+}
+
+/// The offer's Flickable, and whether `e` lies wholly inside what it
+/// shows.
+fn inside_the_offer_area(view: &View, control: &ElementHandle) -> bool {
+    let area = ElementHandle::find_by_element_id(view.window(), "AppWindow::offer-flick")
+        .next()
+        .expect("the offer's area");
+    let (top, height) = (area.absolute_position().y, area.size().height);
+    let (at, size) = (control.absolute_position().y, control.size().height);
+    at >= top - 0.5 && at + size <= top + height + 0.5
+}
+
+/// Contact-cards §5.3 and §9 item 29 (d) (at 6308ef978): taller than the
+/// area -- 200 % text, narrow, the keyboard up -- the offer starts at the
+/// area's top and the area scrolls; Share a card, below the fold, is
+/// reached by Tab (Shift+Tab from the composer), which brings it inside
+/// the area, its ring neither cut nor over the line, and by scrolling.
+/// Mutations: the offer's area not scrolling (its content no taller than
+/// it: the button stays below its end); focus not showing the area's end
+/// (the toolkit's scroll brings the button in and cuts its ring).
+#[test]
+fn the_offer_scrolls_and_share_a_card_is_reached_in_a_short_pane_at_large_text() {
+    use slint::platform::Key;
+    let (view, model) = tall_offer();
+    let line = offer_text(&model, &direct(P));
+    let area = ElementHandle::find_by_element_id(view.window(), "AppWindow::offer-flick")
+        .next()
+        .expect("the offer's area");
+    let text_top = labelled(&view, &line)[0].absolute_position().y;
+    assert!(
+        (text_top - area.absolute_position().y).abs() < 12.0,
+        "starts at the area's top: {text_top} against {}",
+        area.absolute_position().y
+    );
+    // The testing tree leaves out what the area clips: below its end,
+    // Share a card is not found.
+    assert!(
+        offer_buttons(&view).is_empty(),
+        "control: Share a card starts below the area's end"
+    );
+    assert_eq!(view.window().get_focus_id(), "composer", "control: typing");
+    key(&view, Key::Backtab);
+    settle();
+    assert_eq!(view.window().get_focus_id(), "share-offer", "Shift+Tab");
+    let button = offer_buttons(&view);
+    assert_eq!(button.len(), 1, "focused, drawn");
+    assert!(
+        inside_the_offer_area(&view, &button[0]),
+        "focused, inside the area"
+    );
+    if let Some(over) = common::ring_overdraws(view.window()) {
+        assert!(over.is_empty(), "the ring covers {over:#?}");
+        let cut = common::ring_cut(view.window()).expect("the ring");
+        assert!(cut.is_empty(), "the ring cut: {cut:#?}");
+    }
+
+    // By scrolling, the keyboard's focus left where it was.
+    let (view, _model) = tall_offer();
+    let area = ElementHandle::find_by_element_id(view.window(), "AppWindow::offer-flick")
+        .next()
+        .expect("the offer's area");
+    area.scroll(0.0, -2_000.0);
+    settle();
+    let button = offer_buttons(&view);
+    assert_eq!(button.len(), 1, "scrolled, drawn");
+    assert!(
+        inside_the_offer_area(&view, &button[0]),
+        "scrolled, inside the area"
+    );
+}
+
+#[test]
+fn the_contact_page_stays_inside_a_narrow_window() {
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            common::set_width(view.window(), width);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            common::assert_inside(view.window(), width, &format!("contact page, rtl {rtl}"));
+        }
+    }
+}
+
+#[test]
+fn the_contact_page_opened_wide_and_narrowed_stays_inside() {
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            common::set_width(view.window(), 1000.0);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P)]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, "Ada");
+            common::set_width(view.window(), width);
+            common::assert_inside(
+                view.window(),
+                width,
+                &format!("narrowed contact page, rtl {rtl}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn the_own_card_page_stays_inside_a_narrow_window() {
+    use interweave_human_ui_model::{KeyProblem, OwnKey};
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            common::set_width(view.window(), width);
+            let mut model = UiModel::new();
+            model.identity_shown(IdentityView {
+                key: OwnKey::Ready {
+                    fingerprint: "0123456789abcdef".to_owned(),
+                },
+                ..keyless(KeyProblem::Damaged)
+            });
+            own_card(&mut view, &mut model);
+            common::assert_inside(view.window(), width, &format!("own card page, rtl {rtl}"));
+        }
+    }
+}
+
+/// Design 5.2's line above Save and Save while it runs, at 360 px with
+/// 200 % text (Android's 28 px), in both directions, with the longest
+/// line (`CardNotSavedPhoto`) and a long given name: nothing outside the
+/// window, the line wrapped over several lines inside it, and Save the
+/// same size running as not. Mutations (as run): the line's Text without
+/// `min-width: 0`; the progress drawn beside the label, widening Save.
+#[test]
+fn the_line_above_save_and_save_running_stay_inside_360_px_at_200_percent() {
+    let scale = |view: &View, px: Option<f32>| {
+        i_slint_core::window::WindowInner::from_pub(view.window().window())
+            .context()
+            .set_platform_default_font_size(px.map(i_slint_core::lengths::LogicalLength::new));
+    };
+    for rtl in [false, true] {
+        let (mut view, mut model, _) = saving_editor(true);
+        view.window().set_rtl(rtl);
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(360.0, 4000.0));
+        scale(&view, Some(28.0));
+        view.window()
+            .set_own_given("Annamaria Benedetta Rossi-Bianchi-Esposito".into());
+        view.render(&model);
+        settle();
+        assert!(view.window().get_own_saving(), "control: running");
+        let running = bounds(&view, text(UiText::CardSaving));
+        common::assert_inside(view.window(), 360.0, &format!("Save running, rtl {rtl}"));
+
+        save_ends(&mut view, &mut model, OwnSaveEnd::PhotoUnusable);
+        common::assert_inside(
+            view.window(),
+            360.0,
+            &format!("the photo's line, rtl {rtl}"),
+        );
+        let line = bounds(&view, text(UiText::CardNotSavedPhoto));
+        let save = bounds(&view, text(UiText::Save));
+        assert!(
+            line.3 - line.1 > 3.0 * 28.0,
+            "rtl {rtl}: the line wraps inside the window: {line:?}"
+        );
+        assert!(line.3 <= save.1, "rtl {rtl}: above Save");
+        assert!(
+            ((save.2 - save.0) - (running.2 - running.0)).abs() < 0.5,
+            "rtl {rtl}: Save keeps its width: {save:?} against {running:?}"
+        );
+        scale(&view, None);
+    }
+}
+
+#[test]
+fn the_add_contact_form_stays_inside_a_narrow_window() {
+    use interweave_human_ui_model::AddFrom;
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            for from in [AddFrom::Identities, AddFrom::Card] {
+                let (view, _model, _root) = add_form(from, true, width);
+                view.window().set_rtl(rtl);
+                common::set_width(view.window(), width);
+                common::assert_inside(
+                    view.window(),
+                    width,
+                    &format!("add form {from:?}, rtl {rtl}"),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_contacts_list_stays_inside_a_narrow_window() {
+    for width in [360.0, 400.0] {
+        for rtl in [false, true] {
+            let mut view = second_view();
+            view.window().set_rtl(rtl);
+            common::set_width(view.window(), width);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", "Ada", P), contact("c2", "Bo", Q)]);
+            view.render(&model);
+            open_contacts(&mut view, &mut model);
+            common::assert_inside(view.window(), width, &format!("contacts list, rtl {rtl}"));
+        }
+    }
+}
+
+/// A made-up name whose surname is one word of 35 letters.
+const LONG_NAME: &str = "Annika Vastrikivimaanlahdenpohjoisrantalai";
+
+/// The window `from` wide and tall enough that no page's scroll clips
+/// what is checked (the testing tree leaves out what a Flickable clips),
+/// in `rtl`.
+fn narrow_view(from: f32, rtl: bool) -> View {
+    let view = second_view();
+    view.window().set_rtl(rtl);
+    common::set_size(view.window(), from, 2000.0);
+    view
+}
+
+/// Narrowed to 360 px, the window's height kept.
+fn narrowed(view: &View) {
+    common::set_size(view.window(), 360.0, 2000.0);
+    settle();
+}
+
+/// A received card in its conversation -- the claimed long name beside
+/// the whole `PeerId` -- and the card's menu, at 360 px in both
+/// directions, shown narrow and shown wide then narrowed: nothing lies
+/// outside the window. It passed before any change here. Mutation (as
+/// run): `ProposalCard`'s `PeerId` line `word-wrap` in place of
+/// `char-wrap`, 53 elements outside.
+#[test]
+fn a_received_card_and_its_menu_stay_inside_a_narrow_window() {
+    for rtl in [false, true] {
+        for from in [360.0, 1000.0] {
+            let at = |what: &str| format!("{what} from {from}, rtl {rtl}");
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", LONG_NAME, Q)]);
+            let mut context = context();
+            context.same_name = vec![ContactRef {
+                contact_id: "c1".to_owned(),
+                name: LONG_NAME.to_owned(),
+            }];
+            model.card_received(proposal(1, P, card(LONG_NAME, true), context));
+            let _ = shown(&mut view, &mut model, P);
+            settle();
+            narrowed(&view);
+            assert!(shows(&view, P), "control: the card");
+            common::assert_inside(view.window(), 360.0, &at("a received card"));
+            let mut on_card = false;
+            for _ in 0..200 {
+                key(&view, slint::platform::Key::Tab);
+                if view.window().get_focus_id().starts_with("proposal-") {
+                    on_card = true;
+                    break;
+                }
+            }
+            assert!(on_card, "control: a proposal's control takes focus");
+            key(&view, slint::platform::Key::Menu);
+            settle();
+            assert!(view.window().get_card_menu() >= 0, "control: the menu");
+            common::assert_inside(view.window(), 360.0, &at("a card's menu"));
+        }
+    }
+}
+
+/// A contact's page with two routes and a long name, its overflow menu,
+/// a route's menu, and Move's picker and its confirmation naming another
+/// long-named contact, at 360 px in both directions, shown narrow and
+/// shown wide then narrowed: nothing lies outside the window. It passed
+/// before any change here. Mutations (as run): the confirmation's
+/// `PeerId` line `word-wrap` without its `min-width: 0`, 8 outside;
+/// `OneLine`'s `overflow: elide` made `clip`, the picker 10 outside.
+#[test]
+fn a_contacts_menus_and_move_stay_inside_a_narrow_window() {
+    let bea = || ContactView {
+        routes: [R, S]
+            .iter()
+            .map(|p| RouteView {
+                peer: peer(p),
+                endpoint: human(),
+                fingerprint: None,
+            })
+            .collect(),
+        ..contact("c2", &format!("{LONG_NAME}junior"), R)
+    };
+    let ada = || ContactView {
+        name: LONG_NAME.to_owned(),
+        ..ada_on(&[P, Q])
+    };
+    for rtl in [false, true] {
+        for from in [360.0, 1000.0] {
+            let at = |what: &str| format!("{what} from {from}, rtl {rtl}");
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![ada(), bea()]);
+            view.render(&model);
+            open_contact(&mut view, &mut model, LONG_NAME);
+            narrowed(&view);
+            common::assert_inside(view.window(), 360.0, &at("the contact page"));
+
+            press(&view, text(UiText::ContactOptions));
+            settle();
+            assert!(view.window().get_contact_menu_open(), "control: its menu");
+            common::assert_inside(view.window(), 360.0, &at("the contact's menu"));
+            key(&view, slint::platform::Key::Escape);
+            settle();
+
+            press(&view, &route_menu_name(P));
+            settle();
+            common::assert_inside(view.window(), 360.0, &at("a route's menu"));
+            press(&view, text(UiText::MoveRoute));
+            let _ = intents(&mut view, &mut model);
+            settle();
+            assert!(
+                view.window().get_move_dialog().picker,
+                "control: the picker"
+            );
+            common::assert_inside(view.window(), 360.0, &at("Move's picker"));
+            key(&view, slint::platform::Key::Return);
+            let _ = intents(&mut view, &mut model);
+            settle();
+            let dialog = view.window().get_move_dialog();
+            assert!(dialog.open && !dialog.picker, "control: the confirmation");
+            common::assert_inside(view.window(), 360.0, &at("Move's confirmation"));
+        }
+    }
+}
+
+/// Your card's editor with a long name typed and its overflow menu, the
+/// discard dialog over it, and the share sheet of a conversation with a
+/// long-named card, at 360 px in both directions, shown narrow and shown
+/// wide then narrowed, and the sheet again for a card whose key folder is
+/// unsafe: nothing lies outside the window. It passed before any change
+/// here, and the mutations tried (the preview heading's `min-width: 0px`
+/// removed; `PathField`'s `char-wrap` made `word-wrap`) do not fail it:
+/// it guards later changes rather than a fix made here.
+#[test]
+fn the_own_card_menu_discard_and_share_sheet_stay_inside_a_narrow_window() {
+    let long_card = || IdentityView {
+        name: LONG_NAME.to_owned(),
+        given: "Annika".to_owned(),
+        surname: Some("Vastrikivimaanlahdenpohjoisrantalai".to_owned()),
+        ..sharer()
+    };
+    for rtl in [false, true] {
+        for from in [360.0, 1000.0] {
+            let at = |what: &str| format!("{what} from {from}, rtl {rtl}");
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.identity_shown(long_card());
+            own_card(&mut view, &mut model);
+            narrowed(&view);
+            view.window()
+                .set_own_given("Hubertus-Maximilian-Konstantin".into());
+            settle();
+            common::assert_inside(view.window(), 360.0, &at("your card, edited"));
+            if view.window().get_own_overflow_shown() {
+                labelled(&view, text(UiText::IdentityOptions))[0]
+                    .invoke_accessible_default_action();
+                settle();
+                assert!(view.window().get_own_menu_open(), "control: its menu");
+                common::assert_inside(view.window(), 360.0, &at("your card's menu"));
+                key(&view, slint::platform::Key::Escape);
+                settle();
+            }
+            let window = view.window();
+            window.set_focus_target("own-given".into());
+            window.set_focus_seq(window.get_focus_seq() + 1);
+            settle();
+            key(&view, slint::platform::Key::Escape);
+            settle();
+            assert!(view.window().get_own_discard_open(), "control: asked");
+            common::assert_inside(view.window(), 360.0, &at("the discard dialog"));
+
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.identity_shown(long_card());
+            model.received(message(1, &format!("{LONG_NAME} {P}"), NOW - MINUTE));
+            sheet_from_the_overflow(&mut view, &mut model);
+            narrowed(&view);
+            common::assert_inside(view.window(), 360.0, &at("the share sheet"));
+
+            // The sheet of a card whose key folder is unsafe: the reason
+            // and the folder's whole path in its place.
+            let folder = "/home/someone/.local/state/interweave/profiles/desk/\
+                          endpoint_keys_kept_for_the_release_working_group_identity";
+            let mut view = narrow_view(from, rtl);
+            let mut model = UiModel::new();
+            model.identity_shown(IdentityView {
+                name: LONG_NAME.to_owned(),
+                ..keyless(interweave_human_ui_model::KeyProblem::DirUnsafe {
+                    folder: folder.to_owned(),
+                })
+            });
+            model.received(message(1, "hello", NOW - MINUTE));
+            sheet_from_the_overflow(&mut view, &mut model);
+            narrowed(&view);
+            assert_eq!(
+                view.window().get_share_key_path(),
+                folder,
+                "control: the path"
+            );
+            common::assert_inside(view.window(), 360.0, &at("the share sheet, key folder"));
+        }
+    }
+}
+
+/// The picker's Move confirmed and answered as the facade answers it, the
+/// contacts read again: Ada's route P is now Bea's, Bea's page open.
+fn confirm_move(view: &mut View, model: &mut UiModel) {
+    key(view, slint::platform::Key::Return);
+    let _ = intents(view, model);
+    settle();
+    labelled(view, text(UiText::Move))
+        .last()
+        .expect("Move")
+        .invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    let moved = intents(view, model);
+    assert!(
+        matches!(moved.as_slice(), [Intent::MoveRoute { .. }]),
+        "control: the Move is asked"
+    );
+    model.route_moved("c1".to_owned(), "c2", peer(P), human(), 1);
+    let bea = ContactView {
+        routes: [P, R, S]
+            .iter()
+            .map(|p| RouteView {
+                peer: peer(p),
+                endpoint: human(),
+                fingerprint: None,
+            })
+            .collect(),
+        ..contact("c2", "Bea", R)
+    };
+    model.contacts_listed(vec![ada_on(&[Q]), bea, contact("c3", "Cee", P)]);
+    let _ = intents(view, model);
+    settle();
+}
+
+/// A kept model shown again after a newer one -- its Move's outcome
+/// followed under it already -- does not follow it again, opening Bea's
+/// page over where the person has gone: its outcome's mark is below the
+/// newer model's.
+/// Mutation: the view's comparison back to `==` (`move_followed` in
+/// `cards.rs`).
+#[test]
+fn a_kept_models_older_move_is_not_followed_again() {
+    use slint::platform::Key;
+    let (mut view, mut kept) = picker(false);
+    confirm_move(&mut view, &mut kept);
+    assert_eq!(view.window().get_contact_title().as_str(), isolated("Bea"));
+    key(&view, Key::Escape);
+    let _ = intents(&mut view, &mut kept);
+    settle();
+
+    let mut newer = {
+        let mut model = UiModel::new();
+        let bea = ContactView {
+            routes: [R, S]
+                .iter()
+                .map(|p| RouteView {
+                    peer: peer(p),
+                    endpoint: human(),
+                    fingerprint: None,
+                })
+                .collect(),
+            ..contact("c2", "Bea", R)
+        };
+        model.contacts_listed(vec![ada_on(&[P, Q]), bea, contact("c3", "Cee", P)]);
+        model
+    };
+    view.render(&newer);
+    open_contact(&mut view, &mut newer, "Ada");
+    open_picker(&mut view, &mut newer, false);
+    confirm_move(&mut view, &mut newer);
+    assert_eq!(view.window().get_contact_title().as_str(), isolated("Bea"));
+    assert!(
+        kept.outcome().map(|o| o.id) < newer.outcome().map(|o| o.id),
+        "control: the kept model's outcome is older"
+    );
+    key(&view, Key::Escape);
+    let _ = intents(&mut view, &mut newer);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "control: the person is back on the Contacts list"
+    );
+
+    view.render(&kept);
+    let _ = intents(&mut view, &mut kept);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "the kept model's carried-out Move is not followed again"
+    );
+}
+
+/// The own card's identity as `model` is told it: the same under every
+/// model of one identity.
+fn own_identity_shown(model: &mut UiModel) {
+    model.identity_shown(IdentityView {
+        endpoint: human(),
+        name: "Ada".to_owned(),
+        given: "Ada".to_owned(),
+        surname: None,
+        has_photo: false,
+        photo: None,
+        key: interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+        peer: Some(peer(Q)),
+        person_saved: true,
+    });
+}
+
+/// A kept model shown again after a newer one -- the own card's `PhotoAdded`
+/// said under it already -- says nothing, and the newer model shown once
+/// more says nothing twice: what is taken per identity is the highest said,
+/// not the last.
+/// Mutation: `own_said_taken` assigned the model's mark instead of raised
+/// to it (`cards.rs`) -- the newer model's line is said again.
+#[test]
+fn a_kept_models_older_own_card_line_does_not_lower_what_the_view_has_said() {
+    let mut view = view();
+    let mut kept = UiModel::new();
+    own_identity_shown(&mut kept);
+    view.render(&kept);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::OwnCardTitle));
+    let _ = intents(&mut view, &mut kept);
+    settle();
+    let first = kept.own_photo_chosen();
+    kept.own_photo_prepared(first, Some(photo()));
+    view.render(&kept);
+    settle();
+    assert_eq!(
+        announced(&view),
+        vec![text(UiText::PhotoAdded).to_owned()],
+        "control: the kept model's line is said"
+    );
+
+    let mut newer = UiModel::new();
+    own_identity_shown(&mut newer);
+    view.render(&newer);
+    let first = newer.own_photo_chosen();
+    newer.own_photo_prepared(first, Some(photo()));
+    view.render(&newer);
+    settle();
+    assert!(
+        kept.own_said().map(|s| s.seq) < newer.own_said().map(|s| s.seq),
+        "control: the kept model's line is older"
+    );
+    // The slots themselves: each announcement swaps them, so a line said
+    // again changes them though `announced` lists the same words.
+    let slots = |view: &View| {
+        (
+            view.window().get_announcement_a().to_string(),
+            view.window().get_announcement_b().to_string(),
+        )
+    };
+    let heard = slots(&view);
+    assert_eq!(announced(&view), vec![text(UiText::PhotoAdded).to_owned()]);
+
+    view.render(&kept);
+    settle();
+    assert_eq!(slots(&view), heard, "the kept model's line is not said");
+    view.render(&newer);
+    settle();
+    assert_eq!(slots(&view), heard, "nor the newer model's twice");
 }

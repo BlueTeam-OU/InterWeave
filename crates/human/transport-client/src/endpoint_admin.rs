@@ -97,6 +97,10 @@ enum Changing {
     Setting(Call<Setting>),
     /// The list, read back after a lost answer.
     ReadingBack(Call<Listing>),
+    /// TEST/DEBUG BUILDS ONLY: refused by the test hook before anything
+    /// was sent ([`crate::change_refusal`]).
+    #[cfg(feature = "test-hooks")]
+    HookRefused,
 }
 
 /// What a change asks of the endpoint.
@@ -145,6 +149,24 @@ struct Change<A> {
 
 impl<A: AssertingBinding> Change<A> {
     fn new(binding: Arc<A>, endpoint: EndpointId, wanted: Wanted, now: u64) -> Self {
+        #[cfg(feature = "test-hooks")]
+        if let Some(line) = crate::change_refusal::refusal(
+            crate::change_refusal::env_file().as_deref(),
+            match wanted {
+                Wanted::Default => "make default",
+                Wanted::Enabled(true) => "turn on",
+                Wanted::Enabled(false) => "turn off",
+            },
+            &endpoint,
+        ) {
+            eprintln!("{line}");
+            return Self {
+                binding,
+                endpoint,
+                wanted,
+                state: Some(Changing::HookRefused),
+            };
+        }
         let call = match wanted {
             Wanted::Default => admin_call::set_default(&binding, endpoint.clone(), now),
             Wanted::Enabled(on) => admin_call::set_enabled(&binding, endpoint.clone(), on, now),
@@ -160,6 +182,8 @@ impl<A: AssertingBinding> Change<A> {
     fn poll(&mut self, now: u64) -> Option<DefaultEnd> {
         loop {
             match self.state.take()? {
+                #[cfg(feature = "test-hooks")]
+                Changing::HookRefused => return Some(DefaultEnd::Refused),
                 Changing::Setting(mut call) => {
                     let Some(answer) = call.poll(now) else {
                         self.state = Some(Changing::Setting(call));

@@ -13,7 +13,8 @@
 # the new asset, compare its SHA-256 with the digest the release lists,
 # and commit both here.
 #
-# Recorded 2026-10-20 for skia-bindings 0.153.3 (commit b7f043e0b1e2...);
+# Recorded 2026-12-23 for skia-bindings 0.157.0 (commit 30669978c3f3...),
+# Slint 1.19.1's, its Android features unchanged from 1.18.1's;
 # the SHA-256 is of the file as downloaded, and equals the digest GitHub
 # lists for the asset.
-0.153.3 skia-binaries-b7f043e0b1e2a850e702-aarch64-linux-android-ganesh-gl-jpegd-jpege-pdf-vulkan.tar.gz 0d917b608d03632fa8428e00ff715bbe5663f89618893a5e0265ffea3e6cf519
+0.157.0 skia-binaries-30669978c3f39a73e8a7-aarch64-linux-android-ganesh-gl-jpegd-jpege-pdf-vulkan.tar.gz 0f0b2b3d89dc92fdeef0aa052120fe7d8a24aba429b9398d85448c2952a700e2

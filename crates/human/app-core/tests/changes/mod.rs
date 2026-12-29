@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
 
-use interweave_human_app_core::{AddFactory, Roster, RosterConfig};
+use interweave_human_app_core::{AddFactory, ClosedIdentities, Roster, RosterConfig};
 use interweave_human_store::identity_key::{
     self, CipherFailure, Custody, FilesystemCustody, KeyCipher,
 };
@@ -139,6 +139,14 @@ pub(crate) struct Script {
     pub(crate) trust_room: Option<usize>,
     /// The profile, whose key paths an add reads.
     pub(crate) paths: Option<ProfilePaths>,
+    /// Every advertise assertion asked, by endpoint, in order. Kept apart
+    /// from `steps`, which tests compare whole.
+    pub(crate) asserted: Vec<EndpointId>,
+    /// The ids no entry of the node holds, as the daemon answers them:
+    /// an assertion of one is answered `EndpointUnknown` before the fake
+    /// is asked. Emptied, the node configures the endpoint again, as one
+    /// added back by another client does.
+    pub(crate) unknown: BTreeSet<EndpointId>,
     /// Every join a session leasing an endpoint asked, in order. Kept
     /// apart from `steps`, which tests compare whole.
     pub(crate) joins: Vec<(EndpointId, ChannelId)>,
@@ -494,7 +502,17 @@ impl AdminPort for Port {
         endpoint: EndpointId,
         advertise: bool,
     ) -> impl Future<Output = Result<(), TransportError>> + Send {
-        self.inner.set_endpoint_advertise(endpoint, advertise)
+        let unknown = self.log.with(|s| {
+            s.asserted.push(endpoint.clone());
+            s.unknown.contains(&endpoint)
+        });
+        let inner = self.inner.set_endpoint_advertise(endpoint, advertise);
+        async move {
+            if unknown {
+                return Err(TransportError::EndpointUnknown);
+            }
+            inner.await
+        }
     }
     async fn seed_endpoint_trust(&self, endpoint: EndpointId) -> Result<TrustSeed, TransportError> {
         self.inner.seed_endpoint_trust(endpoint).await
@@ -620,6 +638,7 @@ impl Device {
                         name: format!("Added {n}"),
                         surname: None,
                         photo: None,
+                        person_saved: true,
                     },
                     WALL + u64::try_from(n).expect("small"),
                 )
@@ -689,7 +708,24 @@ impl Device {
         default: Option<EndpointId>,
         cipher: Arc<dyn KeyCipher + Send + Sync>,
     ) -> Roster<Data, Admins> {
-        self.roster_over(store, default, cipher, Vec::new())
+        self.roster_over(store, default, cipher, Vec::new(), ClosedIdentities::new())
+    }
+
+    /// [`Self::roster`] over `closed`, the partly removed identities a
+    /// roster built before it in the same process left
+    /// ([`Roster::new_carrying`]).
+    pub(crate) fn roster_carrying(
+        &self,
+        default: Option<EndpointId>,
+        closed: ClosedIdentities,
+    ) -> Roster<Data, Admins> {
+        self.roster_over(
+            self.open(StoreOptions::default()),
+            default,
+            Arc::new(FilesystemCustody),
+            Vec::new(),
+            closed,
+        )
     }
 
     /// [`Self::roster`] with the profile's `channels.desired` as
@@ -704,6 +740,7 @@ impl Device {
             default,
             Arc::new(FilesystemCustody),
             channels,
+            ClosedIdentities::new(),
         )
     }
 
@@ -713,6 +750,7 @@ impl Device {
         default: Option<EndpointId>,
         cipher: Arc<dyn KeyCipher + Send + Sync>,
         channels: Vec<ChannelId>,
+        closed: ClosedIdentities,
     ) -> Roster<Data, Admins> {
         self.log
             .with(|s| s.probe = Some(store.handle_speaking_as(human())));
@@ -733,7 +771,7 @@ impl Device {
             .map(|(n, e)| (e.clone(), format!("added-{n}")))
             .collect();
         let (d, a) = (data.clone(), admins.clone());
-        Roster::new(
+        Roster::new_carrying(
             RosterConfig {
                 client_kind: "human-client".to_owned(),
                 endpoints,
@@ -747,6 +785,7 @@ impl Device {
             move |_| (d.clone(), a.clone()),
             wall,
             0,
+            closed,
         )
         .expect("a roster")
         .adding(AddFactory {
@@ -929,6 +968,62 @@ pub(crate) fn view(endpoint: &EndpointId) -> EndpointAdminView {
         source: EndpointSource::Added,
         advertise: false,
     }
+}
+
+/// An endpoint list's row for `endpoint`, on and the default.
+pub(crate) fn as_default(endpoint: &EndpointId) -> EndpointAdminView {
+    let mut v = view(endpoint);
+    v.default = true;
+    v
+}
+
+/// `told` as short tags, each identity named by `names`, so a test can
+/// compare a batch's order whole: `Left(b)`, `DefaultEnded(b,Done)`,
+/// `EnabledEnded(b,on,Done)`, `Profile(default=a;human,a)` (an endpoint
+/// off suffixed `-off`); any other told is `Other`.
+pub(crate) fn tags(
+    told: &[interweave_human_app_core::IdentityTold],
+    names: &[(&EndpointId, &str)],
+) -> Vec<String> {
+    use interweave_human_app_core::IdentityTold;
+    let name = |e: &str| {
+        names
+            .iter()
+            .find(|(id, _)| id.as_str() == e)
+            .map_or_else(|| e.to_owned(), |(_, n)| (*n).to_owned())
+    };
+    told.iter()
+        .map(|t| match t {
+            IdentityTold::Left(e) => format!("Left({})", name(e.as_str())),
+            IdentityTold::DefaultEnded { to, ending } => {
+                format!("DefaultEnded({},{ending:?})", name(to.as_str()))
+            }
+            IdentityTold::EnabledEnded {
+                identity,
+                on,
+                ending,
+            } => format!(
+                "EnabledEnded({},{},{ending:?})",
+                name(identity.as_str()),
+                if *on { "on" } else { "off" }
+            ),
+            IdentityTold::Profile(f) => format!(
+                "Profile(default={};{})",
+                f.default
+                    .as_ref()
+                    .map_or_else(|| "-".to_owned(), |d| name(d.as_str())),
+                f.endpoints
+                    .iter()
+                    .map(|e| {
+                        let n = name(e.key.as_str());
+                        if e.on { n } else { format!("{n}-off") }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+            _ => "Other".to_owned(),
+        })
+        .collect()
 }
 
 /// The roster's first turns, done: every session open.

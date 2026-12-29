@@ -754,10 +754,14 @@ keys and the words do not bring them back, so each identity is
 replaced by a new one, which every contact sees as a new identity, not
 a changed key: ADR-0067 decision 5; until the Stage 22 release each
 identity got a new key under its old name and contacts saw a key
-change, ADR-0063 decision 1), shown whenever the state root has no
-`endpoint-keys/` directory (`identity-keys/` until the Stage 22
-release, ADR-0067 decision 3), as on every fresh install, the one
-condition K1 uses too. Both are statements, never
+change, ADR-0063 decision 1), shown whenever the state root is fresh
+state by `IDENTITY-RECOVERY.md` item 12's test: no `<EndpointId>.key`
+entry in `endpoint-keys/` and no `identity-keys/human.key` from a
+release before Stage 22's, an empty directory of either name holding
+no key, and a path whose state cannot be determined never fresh (until
+the Stage 22 release the test was no `identity-keys/` directory,
+ADR-0067 decision 3). Every fresh install is fresh state, and it is
+the one condition K1 uses too. Both are statements, never
 gates: nothing is asked and nothing refuses. They are on R1 and not on
 R2, whose keypad, suggestions and primary must fit at 200 %
 (acceptance 13), and every path into R2 passes R1 or K1
@@ -812,8 +816,8 @@ inputs: a record that opens (no K1), a record that names a PeerId
 (restore to it), and a record that names none (`IdQNoPath`). When the
 record names a PeerId, K1 shows it, and after its reason the same
 `IdActiveElsewhere` as R1 (§3.3), with `IdR1NewKeys` under it when the
-state root has no `endpoint-keys/` directory (`identity-keys/` until
-the Stage 22 release, §3.3). K1 with no primary
+state root is fresh state by `IDENTITY-RECOVERY.md` item 12's test,
+the condition R1 uses (§3.3). K1 with no primary
 (below) takes no phrase and shows neither.
 Primary: enter my recovery phrase (→ R2, then straight to the check
 against that PeerId, with no R3). Back leaves the app. K1 shows again
@@ -1030,8 +1034,19 @@ and R4.
   covers nothing: while it shows, the scrolling area above the actions
   ends 12 dp above it, and when `CopyPeerId` would then sit below that
   end, the area scrolls just far enough to keep `CopyPeerId` in
-  view. When the snackbar closes, the area ends where it ended before
-  the snackbar showed.
+  view, its focus ring included while the ring is drawn (look spec §7,
+  "in view"). So, when the area scrolls to keep `CopyPeerId` in view:
+  after the person reaches `CopyPeerId` with the keyboard and presses
+  Enter, the ring's outer edge is at the area's end and the whole ring
+  shows; after a copy made with a touch press of `CopyPeerId`, no ring
+  is drawn and the button's own edge is at the area's end. When a
+  touch hides the ring while the snackbar shows, nothing moves: the
+  area does not scroll because the ring is gone. When the snackbar closes, the area ends where it ended
+  before the snackbar showed. One case is left open, for ux-designer to
+  settle: a key that draws the ring again on `CopyPeerId` while the
+  snackbar shows, without moving focus (an arrow key with no control
+  in its direction). The rule in look spec §7 would then scroll the
+  area by the ring's 5 dp, and whether the build does so is not checked.
 - It takes no focus and is not in the Tab order (§8): it has no
   action, and focus stays on `CopyPeerId`. A screen reader can still
   read it by touch.
@@ -1942,22 +1957,50 @@ access.
     R2 position empty sets navigating, with focus on `IdCheckWords`
     (below). No word is left to type, so the next Enter can only mean
     "check".
-  - R2 and C3 open as typing. Either way the focus ring is drawn on
-    the focused control, so the person sees what Enter would press
-    once they move.
+  - R2 and C3 open as typing. Whether the focus ring is drawn does
+    not depend on the mode: it follows
+    `design/2026-10-16-android-look.md` §7, as on every other screen
+    (see "A tap does not move focus", below).
 - The full list (§4 item 4): when it opens, focus is on the current
   position's row; Tab goes app bar arrow, then rows 1 to 24. When it
   closes with nothing changed, focus returns to `IdReviewWords`; when
   a row is chosen, to the keypad's first enabled key (the delete key
   when the word put back leaves no letter enabled), in typing mode;
   when a font change closes it, to the grid's current position.
-- A tap does not move focus. Focus stays on the control that held it and
-  the focus ring stays drawn there, so a person who goes back to the
-  keyboard continues from where they were and sees what Enter would
-  press once they navigate. This is the app's own rule: Android's
-  View system would instead clear focus from a button when it is
-  touched, and
-  the app draws its own focus. Where a tap
+- A tap does not move focus. Focus stays on the control that held it,
+  so a person who goes back to the keyboard continues from where they
+  were. This is the app's own rule: Android's View system would
+  instead clear focus from a button when it is touched. The tap hides
+  the focus ring, as a touch does on every screen
+  (`design/2026-10-16-android-look.md` §7), and the next Tab or arrow
+  key draws it again where focus then is. The ring is hidden for this
+  reason: in other Android apps a touched button shows no focus
+  highlight (the platform's touch mode), and no control on the app's
+  other screens shows one (look §7, from
+  `design/2026-10-19-android-review.md` F5), so a person comes to
+  these screens expecting the same. The hypothesis, not yet tested
+  with people, is this: after a tap on the key t, a ring left on the
+  key q, which the person did not touch, looks as if q were chosen or
+  stuck. A person seen hesitating over the ring, or pressing q to
+  remove the ring, would confirm the hypothesis. The ring shows what
+  Enter would press wherever Enter presses the focused control: on
+  every screen of this note, except on R2 and C3 while the screen is
+  in typing mode. The person needs to know what Enter would press only
+  after they have moved focus by keyboard, and the Tab or arrow key
+  that moves focus also draws the ring.
+  After a tap, Enter follows the mode that the tap left the screen in
+  (above), and no ring is drawn. On R2 and C3, if the screen is in
+  typing mode after the tap, whether the tap set typing mode or did
+  not change the mode, Enter presses no focused control and acts as
+  Enter does in typing mode. If the screen is navigating after the
+  tap, whether the tap set navigating or did not change the mode,
+  Enter presses the control that holds focus, as on every screen of
+  the app, because neither the tap nor hiding the ring moved focus.
+  A tap on a chip that leaves no R2 position empty sets navigating:
+  focus is then on `IdCheckWords`, and Enter can only mean "check"
+  (above). The other identity screens have no typing mode, so on them
+  Enter after any tap presses the control that holds focus (look §7).
+  Where a tap
   opens, closes or changes something, the rules below say where focus
   goes, as for any other input.
 - When R2 or C3 opens, and after a chip fills a position, by any
@@ -2323,7 +2366,7 @@ names are suggestions; rust-ui-dev names them.
 | `IdR1Body` (changed 2026-11-23) | You need your 24 words, and the PeerId that goes with them: from your paper, or from a contact who has that PeerId. The app stays offline until the restore is done. | R1's body, three lines. "The PeerId that goes with them" is true whether the person moved phones or reinstalled on the same one |
 | `IdEnterWords` | Enter my words | R1's primary |
 | `IdActiveElsewhere` (new) | If another device still uses this PeerId, a restore here puts the same PeerId on two devices. One PeerId must never be on two devices, and this phone cannot check whether another device uses it. | R1, and K1 when it offers a restore, before the primary (§3.3, §3.4); `human-client-ui.md` §9, ADR-0043; must say the phone cannot check, and ask nothing |
-| `IdR1NewKeys` (changed 2026-11-22, final 2026-11-23) | Your words restore your PeerId, but not the keys of your identities. Each identity's key is gone, so each identity is replaced by a new one. Your contacts will see each replacement as a new identity. | R1 and K1, each when the state root has no `endpoint-keys/` (`identity-keys/` until the Stage 22 release, §3.3; always on R1 after a fresh install), before the primary; `human-client-ui.md` §9, ADR-0067 decision 5; must say the phrase restores the PeerId, not the identities' keys, that each identity is replaced by a new one, and that contacts see a new identity; never that they see a key change (architect-cto, REQUEST 01a202c7). Until the Stage 22 release: "Your words restore your PeerId, but not the keys of your identities. Each identity gets a new key, and your contacts will see a new key for each identity." |
+| `IdR1NewKeys` (changed 2026-11-22, final 2026-11-23) | Your words restore your PeerId, but not the keys of your identities. Each identity's key is gone, so each identity is replaced by a new one. Your contacts will see each replacement as a new identity. | R1 and K1, each when the state root is fresh state by `IDENTITY-RECOVERY.md` item 12's test (§3.3; always on R1 after a fresh install), before the primary; `human-client-ui.md` §9, ADR-0067 decision 5; must say the phrase restores the PeerId, not the identities' keys, that each identity is replaced by a new one, and that contacts see a new identity; never that they see a key change (architect-cto, REQUEST 01a202c7). Until the Stage 22 release: "Your words restore your PeerId, but not the keys of your identities. Each identity gets a new key, and your contacts will see a new key for each identity." |
 | `IdCheckWords` | Check my words | R2's primary |
 | `IdR1Settings` (changed 2026-11-23) | Your words restore only your PeerId. They do not restore your contacts, trust, settings, messages or the name and photo of any identity. | R1's line under the body, three lines at 100 %: the same statement as `IdC1Point5`, with nothing asked, plural for the same reason. "They do not restore", not "are not part of them", which could point to the list instead of the words (language-culture-en, j393) |
 | `IdR3NoPeerId` | If the PeerId is not on your paper, ask a contact for the one they have for the phone that had these words. Restore only if it matches. | R3, under the question: about three lines at 100 %, one over the space. A contact can hold one PeerId per device, so the text names which one |
@@ -2431,8 +2474,10 @@ landscape:
 9. Recovery required: with the record's key invalidated (rust-ui-dev's
    test hook), launch shows K1 with `IdQReasonKey` and the expected
    PeerId, and `IdActiveElsewhere` after its reason (with
-   `IdR1NewKeys` only when the hook also removes the key directory:
-   `endpoint-keys/`, or `identity-keys/` until the Stage 22 release).
+   `IdR1NewKeys` only when the hook also leaves the state root fresh
+   by `IDENTITY-RECOVERY.md` item 12's test, §3.3: removing every
+   `<EndpointId>.key` in `endpoint-keys/` and any
+   `identity-keys/human.key`).
    The right phrase restores with no R3. Another identity's
    phrase shows `IdOtherIdentity` with both PeerIds and restores
    nothing. With the record's PeerId field made unreadable (a test
@@ -2753,7 +2798,25 @@ scale would also be a finding of the Android review
 (`design/2026-10-19-android-review.md`, S2).
 15. A hardware keyboard enters a word by its letters, with Enter on a
     single suggestion and on the whole-word chip ("car"). Focus follows
-    §8:
+    §8. If a check below names where focus is after a tap, focus is
+    read as `design/2026-10-16-message-swipe.md` §11 item 21 reads a
+    case that ends with a touch. The tap leaves no ring drawn (look
+    §7), so the check presses Tab once, and the ring then shows on the
+    control that comes after the named control in Tab order. That Tab
+    is the last input of its run: a Tab sets navigating and moves
+    focus, so a check whose steps go on after the tap (such as an
+    Enter or a Shift+Tab) is split into two runs. In one run, the tap
+    is followed only by the Tab that reads focus. The other run repeats
+    the steps up to and including the tap, then takes the further
+    steps with no Tab between the tap and them. A host
+    test reads focus from the model or from the focus trace, not from
+    a Tab and the ring. A host test needs the Tab only where the named
+    control is a keypad key: there the focus trace cannot replace the
+    Tab, because the trace records that focus is on a keypad key
+    without saying which key. If a check taps a key, the tapped
+    key is not next to the named key in Tab order, so that, if focus
+    were wrongly on the tapped key, the Tab would draw the ring on a
+    different key from the one the check expects. The checks:
     - Tab from the app bar visits §8's order for R2 in portrait and in
       landscape, with the checksum banner shown and, by a test hook,
       with `IdStorageFailed` shown; for C3 with `IdCheckWrong`
@@ -3082,15 +3145,20 @@ scale would also be a finding of the Android review
       key, and Enter does nothing. After typing "ab",
       Enter does nothing and Space does nothing, and after each the
       next Enter still does nothing. After "car", Enter takes the
-      "car" chip, and Space then does nothing. While typing, the focus
-      ring shows on the focused control.
+      "car" chip, and Space then does nothing. While letters are
+      typed, the focus ring follows look §7: on an R2 opened by a tap,
+      typed letters draw no ring; after a Tab, the ring shows on the
+      focused control while letters are typed.
     - After a Tab to a key, and after an arrow to a key, Enter and
       Space each press that key, and a second Enter presses it again.
     - On a newly opened R2, a tap on t leaves focus on q, the key that
       held it, now disabled, and Enter and Space then do nothing.
       After taps on c, a and r, Enter takes the "car" chip. After a
-      Tab to a key and a tap on another key, Enter does not press the
-      focused key.
+      Tab to a key and then a tap on another key, no ring shows and
+      focus stays on the key that the Tab reached. Enter does not
+      press the key that the Tab reached, and the next Tab draws the
+      ring on the key after the key that the Tab reached, not on the
+      key after the tapped key.
       After taps on c, a, r and g, a tap on the delete key, then
       Enter, takes the "car" chip; a tap on the clear key, then
       Enter, does nothing. After taps on c, a and r and a tap on the
@@ -3453,7 +3521,14 @@ scale would also be a finding of the Android review
     and it closes 6 s after it appeared. Before a copy, the test
     records where the scrolling area ends; while the snackbar shows,
     the area ends 12 dp above it; after it closes, the area ends where
-    the test recorded, on each of the screens above. On C4, when a
+    the test recorded, on each of the screens above. In a window short
+    enough that `CopyPeerId` would sit below the area's end while the
+    snackbar shows: after the test reaches `CopyPeerId` with Tab and
+    presses Enter, the ring's outer edge is at the area's end, within
+    0.5 dp; after a touch press of `CopyPeerId`, the button's own edge
+    is at the area's end, within 0.5 dp. The keyboard case is checked
+    in the host test (`peer_id_copied.rs`, #958); the touch case is not
+    checked yet, and neither case has been run on a phone yet. On C4, when a
     seal is answered `AlreadyProvisioned` while
     the snackbar shows, the snackbar closes when `IdAlreadyCreated`
     shows; on R3, when a restore is refused with `IdStorageFailed`,
@@ -3695,7 +3770,8 @@ here; the first was already answered on this branch.
   question reached this note: the row says the Stage 22 meaning
   (ADR-0067 decision 5, a contact sees another identity), with the
   text before that release kept beside it. Which of the two a build
-  shows is set by the key directory it reads (§3.3), not by this note.
+  shows is set by the release it was built in, and whether it shows
+the row at all by item 12's test (§3.3), not by this note.
 - **What clearing the app's data deletes.** `IdQLost` and `IdQNoPath`
   now say it: the identities, contacts and messages on this phone.
   They send the person to the phone's settings, where nothing of this
