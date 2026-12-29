@@ -1210,9 +1210,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     made from the computer the phone is connected to by adb. Just
     before each try, and before each control reading, read the phone's
     clock with `adb shell "date '+%m-%d %H:%M:%S.000'"`; after that try
-    or reading, list the events log from the time that was read for it
-    with `adb shell "logcat -d -b events -v time -T '<the time read>'"`,
-    so that each listing holds only the lines of its own try.
+    or reading, list the events log from the time that was read
+    before it with
+    `adb shell "logcat -d -b events -v time -T '<the time read>'"`,
+    so that each listing holds only the lines of its own try or
+    reading.
     The system took a try's touch as a Back gesture when that try's
     listing has two
     `input_cancel` lines with the reason
@@ -1252,8 +1254,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     reading. The record of the 2026-12-28 run,
     `apps/human-android/device-runs/2026-12-28-pixel-9a-back-gesture-steal.md`,
     gives each try's touches and, for each try, which windows its
-    `input_cancel` lines named, as a summary, not the lines as logged.
-    The record shows that each
+    `input_cancel` lines named. It gives those windows as a summary;
+    it does not hold the logged lines themselves. The record shows
+    that each
     gesture cancels the monitor of the other gesture, and that the line
     names the monitor that is cancelled: a Back gesture gives the line
     naming `[Gesture Monitor] swipe-up`, and the gesture to go home
