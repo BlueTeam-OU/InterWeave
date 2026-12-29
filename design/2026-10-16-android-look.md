@@ -1207,13 +1207,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     along each side edge of the screen (the system's gesture inset,
     message-swipe §4), not only on the edge's last pixel.
     The reading that the system took the touch as a Back gesture is
-    made from the computer the phone is connected to by adb. Before a
-    check's first try, read the phone's clock with
-    `adb shell "date '+%m-%d %H:%M:%S.000'"`; after each try, list the
-    events log from the time that was read with
-    `adb shell "logcat -d -b events -v time -T '<the time read>'"`.
-    The system took a try's touch as a Back gesture when, after that
-    try's finger went down and before the next try, the log has two
+    made from the computer the phone is connected to by adb. Just
+    before each try, and before each control reading, read the phone's
+    clock with `adb shell "date '+%m-%d %H:%M:%S.000'"`; after that try
+    or reading, list the events log from the time that was read for it
+    with `adb shell "logcat -d -b events -v time -T '<the time read>'"`,
+    so that each listing holds only the lines of its own try.
+    The system took a try's touch as a Back gesture when that try's
+    listing has two
     `input_cancel` lines with the reason
     `input channel stole pointer stream`: one naming the window the
     check is made in, and one naming `[Gesture Monitor] swipe-up`.
