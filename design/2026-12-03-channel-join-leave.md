@@ -1111,8 +1111,10 @@ observable on the running build, on the desktop and on Android.
    the app's data is cleared. And what each hook did is said in the
    app's log (logcat, tag `interweave`), in a line that begins
    `race hook: ` or `send hook: `, not on a standard error;
-   `HOLD_SENDS` fired before the service has started holds nothing,
-   and its line says so. So on Android the first and third runs use
+   `HOLD_SENDS` fired while the service runs but before its start has
+   named the hold file holds nothing, and its line says so; fired
+   while no service runs, it reaches no receiver, holds nothing and
+   logs nothing. So on Android the first and third runs use
    `HOLD_SENDS` in place of the stopped daemon. It is fired with the
    service running and before the run's first post is written, and the
    run goes on only once the log says "send hook: pending posts are
