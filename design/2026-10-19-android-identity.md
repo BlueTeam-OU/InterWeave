@@ -547,6 +547,26 @@ notification permission was granted before the second and third
 launches, because in the first run the system's dialog opened over
 C4 at Continue.
 
+Revised 2026-12-29, with the device runs of acceptance 15's sixth
+return run and the focus part of acceptance 12's R2 recreation run.
+They were made on the Pixel 9a on the debug build of 72116a0d8, which
+holds #764's focus carry (375cdabb9). A recreation was a change of
+the app's language. The debug trace names only the kind of the
+control that has focus, so which control had focus was shown by where
+the next Tab or Shift+Tab landed. On R4 under `IdStartBusy`, two
+recreations and a rotation kept focus: the first recreation on the
+notice's text, the second recreation and the rotation on Try again.
+Each recreation made one start, which the hook answered `LockHeld`.
+The rotation made none. On R2, a recreation kept focus on a chip. A
+recreation did not keep focus on a keypad key: the trace named
+`identity-key`, but the next Tab reached the heading of the Chats page
+behind R2. The keypad-key case failed on R2 after K1, and again on a
+fresh R2. Acceptance 15's sixth return run was made on R4 only, in
+foreground-only mode only. It was not made on C4, R3 or R2 after K1,
+or in the Stay reachable mode. §6 (The hold) and acceptance 12 and 15
+now say what was run and what it showed. Before, each of them said
+that the build did not yet keep focus through a recreation.
+
 Owner of the design: ux-designer. The words are language-culture's: §9
 gives each string's text, where it shows and why. The rules
 behind the design are fixed by `android-key-custody.md` (Recovery, and
@@ -1590,15 +1610,20 @@ this notice wherever it shows also keeps the app predictable
   start refused with the profile in use after the bound). The build
   keeps the flow through a recreation: C4, R4, R3 and R2 after K1 show
   again in the new window with the words of the recovery phrase, the
-  profile's lock and a held start (4d33c9352). The new window gives
-  each screen its opening focus, though: the title on C4 and R4, the
-  question on R3, and the keypad's first enabled key on R2
-  (rust-ui-dev-01's REPLY 01a2130d). This rule does not allow that
-  move of focus. The build owes the rule: the kept flow carries the
-  control that had focus, and the new window puts focus on that same
-  control, also when that control is a keypad key or a chip.
-  Acceptance 15's sixth return run and acceptance 12's R2 recreation
-  run check this rule, on a device. The 1 s before
+  profile's lock and a held start (4d33c9352). The rule: the kept
+  flow carries the control that had focus, and the new window puts
+  focus on that same control, also when that control is a keypad key
+  or a chip. #764 built this carry (375cdabb9). Before #764, the new
+  window gave each screen its opening focus (rust-ui-dev-01's REPLY
+  01a2130d). Acceptance 15's sixth return run and acceptance 12's R2
+  recreation run check this rule on a device. On 2026-12-29, on the
+  Pixel 9a with the debug build of 72116a0d8, focus was kept on the
+  text of R4's notice and on R4's Try again (R4 in foreground-only
+  mode only), and on an R2 chip. It was not kept on an R2 keypad key:
+  the new window's trace named `identity-key`, but the next Tab
+  reached the heading of the Chats page behind R2. So the build still
+  owes the rule for a keypad key (rust-ui-dev-01, OBSERVATION
+  01a2c082-e3b7). The 1 s before
   `ConnectStarting` and add-a-peer §5.1's 10 s bound count from the
   return, never from when `IdStartBusy` first showed. Why: the
   bound limits how long the person waits on a held screen, and while
@@ -2620,12 +2645,26 @@ landscape:
     checks the count, and it also checks the focus rule of §6 (The
     hold): after the recreation, focus is on the control that had it
     before the recreation, also when that control is a keypad key or
-    a chip. The
-    build does not yet keep that focus, so the second run fails until
-    the build keeps it. Removing
-    the notice first is what makes each run
-    check the read-back owed and not the notice: with the notice
-    shown, `IdCheckWords` reads back by the notice's rule alone. A read-back that keeps
+    a chip. The focus part was run on its own on 2026-12-29, on the
+    Pixel 9a with the debug build of 72116a0d8, on R2 after K1 (K1
+    raised by `REFUSE_IDENTITY`, then `RESTART`) and again on a fresh
+    R2. No notice was shown, because no device hook fails a read-back.
+    The count was not taken. The recreation was a change of the app's
+    language. The trace names only the kind of the control that has
+    focus, so which control had focus was checked by where the next
+    Tab or Shift+Tab landed. The chip case passed: Shift+Tab after the
+    recreation reached `identity-slot:23`, as it does before a
+    recreation. The keypad-key case failed. Focus was on the key
+    before delete in Tab order, which Shift+Tab from delete reaches.
+    After the recreation the trace named `identity-key`, but the next
+    Tab reached the heading of the Chats page behind R2, and not
+    delete. So the focus part fails for a key until the build puts
+    focus on the key that had it before the recreation
+    (rust-ui-dev-01, OBSERVATION 01a2c082-e3b7). The run as written,
+    with the notice and the count, is still blocked. Removing the
+    notice first is what makes each run check the read-back owed and
+    not the notice: with the notice shown, `IdCheckWords` reads back
+    by the notice's rule alone. A read-back that keeps
     failing, in host tests: on R2 after K1, Back, `IdDiscard`, K1's
     action to R2 again, the same 24 words and `IdCheckWords`: the
     custody records one restore; on R3, Back, `IdCheckWords` on R2,
@@ -2968,12 +3007,26 @@ scale would also be a finding of the Android review
       change of the system language does: the hook records one start,
       answered as in the second run. A rotation instead records no
       start. After either, focus must stay on the control that had
-      it (§6, The hold). The build keeps the flow through the
-      recreation (4d33c9352) but does not yet keep that focus, so the
-      sixth run fails until the build keeps it. In a seventh run,
-      made with Stay
-      reachable on only, the
-      test presses Enter on Try again, the hook leaves that start
+      it (§6, The hold). The sixth run was made on 2026-12-29 on the
+      Pixel 9a, with the debug build of 72116a0d8 and the launch
+      extra `busyStarts` 3. It was made on R4 only, after a restore
+      with a test phrase, in foreground-only mode, after more than
+      15 s on `IdStartBusy`. On R4, in that mode, the sixth run
+      matched this check. Two recreations were made by a change of the
+      app's language, the first with focus on the notice's text and
+      the second with focus on Try again. Each recreation made one
+      start, which the hook answered `LockHeld` within 0.2 s, and
+      `IdStartBusy` showed again. After each recreation, the trace
+      named the same kind of control as before it. The next Tab
+      reached the neighbour of the control that had focus
+      (`identity-copy` after the first, `r4-heading` after the
+      second), not the neighbour of R4's opening focus. A rotation,
+      with focus on Try again, made no start. The next Shift+Tab
+      reached `identity-copy`. The sixth run was not made on C4, R3 or
+      R2 after K1, or in the Stay reachable mode. C4 was left out
+      because a run on it needs a person at C3.
+      In a seventh run, made with Stay reachable on only, the test
+      presses Enter on Try again, the hook leaves that start
       unanswered, and the test then sends the app to the background
       and back: the hook records that one start and none at the
       return. In an eighth run, on R4 with no address recorded (so
