@@ -526,20 +526,21 @@ under `FLAG_SECURE`, so a run with no person at the phone cannot pass
 C3, while R2 takes a test phrase by key events; §6 gives R4 the same
 rule as C4. Two runs on C4, with the owner making the identity at
 the phone, did not produce the step under test: Continue and then
-Try again were pressed by touch, and Home was not pressed. Both
-showed `IdStartBusy` on C4 after a seal. What the run on R4 saw,
+Try again were pressed by touch, and Home was not pressed. In both
+runs, `IdStartBusy` showed on C4 after a seal. What the run on R4 saw,
 from the app's log and the system's events log, in seconds after
 06:49: Try again pressed by Enter (35.613), Home sent in the same
 shell line (35.69 to 35.83), the launcher resumed (35.873), the start
 answered started (35.969), the Activity stopped (36.325), Chats shown
 (36.347), the service's stop answered (36.372). The start answered
-first: after the launcher had resumed and before the Activity's
-`onStop`. Each start that was not refused answered 0, which is
-`Native.FOREGROUND_ONLY`, so the run was in foreground-only mode, and
-the service stopped at Home. At the return (45.74), one
+before the service's stop: after the launcher had resumed and before
+the Activity's `onStop`. Each start that was not refused answered 0,
+which is `Native.FOREGROUND_ONLY`, so the run was in foreground-only
+mode, and the service stopped at Home. At the return (45.74), one
 start answered started, neither `IdStartBusy` nor `LockHeld` showed,
-and Connect opened over Chats with focus on its title: the run
-passes. Each run started from cleared app data: three `pm clear` on
+and Connect opened over Chats with focus on its title. So the run on
+R4 matched the check of acceptance 15's second foreground-only run.
+Each run started from cleared app data: three `pm clear` commands on
 the owner's word, given in the designer's session on 2026-12-28 and
 2026-12-29, with architect-cto's REPLY 01a2bef1 for the slot. The
 notification permission was granted before the second and third
@@ -1829,10 +1830,10 @@ needs no cancel: the stop already ends it. Acceptance 15's second
 device run in foreground-only mode (`busyStarts` 1) records which
 comes first. A variant of it ran once, on R4 (the revision of
 2026-12-29): the start answered first, after the launcher had resumed
-and before the Activity stopped, and the return showed the next screen with one start, as
-the first bullet above requires. Not verified on a phone: the stop
-coming first, an answer received after the Activity has stopped, and
-either order on C4.
+and before the Activity stopped, and at the return one start was made
+and the next screen showed, as the first bullet above requires. Not
+verified on a phone: the stop coming first, an answer received after
+the Activity has stopped, and either order on C4.
 
 ## 7. Leaving, Back and interruptions
 
@@ -3150,8 +3151,9 @@ scale would also be a finding of the Android review
         with Try again disabled until it answers. This run needs no
         new hook. A variant on R4 ran on 2026-12-29 and matched this
         check, with the answer first (the revision of that date says
-        why R4 and what was seen). This run, on C4, has not passed and
-        is still owed, and so is a run in which the stop comes first.
+        why it ran on R4 and what was seen). This run, on C4, has not
+        passed and is still owed. A run in which the stop comes first
+        is owed as well.
       - Connect: with no address recorded, after R4's Continue (so
         Connect is owed and was deferred at the bound), Try again's
         start is answered as started and both reads answer empty
