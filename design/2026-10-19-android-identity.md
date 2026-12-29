@@ -533,7 +533,10 @@ from the app's log and the system's events log, in seconds after
 shell line (35.69 to 35.83), the launcher resumed (35.873), the start
 answered started (35.969), the Activity stopped (36.325), Chats shown
 (36.347), the service's stop answered (36.372). The start answered
-first, while the Activity was paused. At the return (45.74), one
+first: after the launcher had resumed and before the Activity's
+`onStop`. Each start that was not refused answered 0, which is
+`Native.FOREGROUND_ONLY`, so the run was in foreground-only mode, and
+the service stopped at Home. At the return (45.74), one
 start answered started, neither `IdStartBusy` nor `LockHeld` showed,
 and Connect opened over Chats with focus on its title: the run
 passes. Each run started from cleared app data: three `pm clear` on
@@ -1824,9 +1827,9 @@ app's own start. The answer that came is the one true status to show
 (*visibility of system status*, Nielsen 1), and an unanswered start
 needs no cancel: the stop already ends it. Acceptance 15's second
 device run in foreground-only mode (`busyStarts` 1) records which
-comes first. It ran once, on R4 (the revision of 2026-12-29): the
-start answered first, while the Activity was paused and not yet
-stopped, and the return showed the next screen with one start, as
+comes first. A variant of it ran once, on R4 (the revision of
+2026-12-29): the start answered first, after the launcher had resumed
+and before the Activity stopped, and the return showed the next screen with one start, as
 the first bullet above requires. Not verified on a phone: the stop
 coming first, an answer received after the Activity has stopped, and
 either order on C4.
@@ -3145,10 +3148,10 @@ scale would also be a finding of the Android review
         notice with focus unmoved, as §6 describes, and the run
         records the refusal and still passes); after the stop, `IdStartBusy` and a second start,
         with Try again disabled until it answers. This run needs no
-        new hook. It ran on R4 on 2026-12-29 and passed, with the
-        answer first (the revision of that date says why R4 and what
-        was seen); the run on C4 is still owed, and so is a run in
-        which the stop comes first.
+        new hook. A variant on R4 ran on 2026-12-29 and matched this
+        check, with the answer first (the revision of that date says
+        why R4 and what was seen). This run, on C4, has not passed and
+        is still owed, and so is a run in which the stop comes first.
       - Connect: with no address recorded, after R4's Continue (so
         Connect is owed and was deferred at the bound), Try again's
         start is answered as started and both reads answer empty
