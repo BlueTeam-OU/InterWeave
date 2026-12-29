@@ -119,6 +119,13 @@ read_pins() {
         ! grep -qxF "$(link_name_pkg "$spec")" <<< "$paths" \
             || die "$1: LINK $spec takes the name of a pinned package"
     done < <(links)
+    # Exactly one NDK among the PKG_<n>: it is the one the profile names, so
+    # none would write ANDROID_NDK_HOME=$SDK_DIR/ndk/ and two would leave the
+    # choice to the order of n. A HOST_PKG_<n> NDK does not count (below).
+    # test_android-toolchain.sh: "an NDK only among the HOST_PKG" and
+    # "two NDKs among the PKG".
+    [[ "$(profile_ndk | wc -l)" -eq 1 ]] \
+        || die "$1: the PKG_<n> must carry exactly one ndk;<version> (they carry $(profile_ndk | wc -l)): it is the NDK the profile names"
 }
 # The values of the <family>_<n> pins, in the order of n.
 family() { local k; for k in $(printf '%s\n' "${!PIN[@]}" | grep -E "^$1_[0-9]+\$" | sed "s/^$1_//" | LC_ALL=C sort -n); do printf '%s\n' "${PIN[$1_$k]}"; done; }
@@ -127,6 +134,13 @@ family() { local k; for k in $(printf '%s\n' "${!PIN[@]}" | grep -E "^$1_[0-9]+\
 # HOST_PKG_<n> only the host's SDK carries: other projects' builds, and
 # platform-tools for whoever drives a device with the SDK's own adb.
 pkgs() { family PKG; family HOST_PKG; }
+# The NDK version(s) among the PKG_<n>: the NDK this repository builds with,
+# which the profile names. A HOST_PKG_<n> NDK is another project's: AGP finds
+# it by that project's ndkVersion, never through ANDROID_NDK_HOME (the
+# profile case of test_android-toolchain.sh, with a HOST_PKG NDK pinned
+# beside it, and "an NDK only among the HOST_PKG", which fails if this reads
+# pkgs).
+profile_ndk() { family PKG | sed -n 's/^ndk;\([^@]*\)@.*/\1/p'; }
 # The LINK_<n> entries in order: "<dir>/<name>@<sibling>".
 links() { family LINK; }
 # The sdkmanager path of the package a link points at: platforms/x@y -> platforms;y.
@@ -449,10 +463,8 @@ rollback() {  # rollback <message>
 }
 mount_store || rollback "the new install is in $store but cannot be bind-mounted onto $SDK_DIR"
 
-# The NDK the profile names is the PKG_<n> one, the NDK this repository builds
-# with. A HOST_PKG_<n> NDK is another project's: AGP finds it by that
-# project's ndkVersion, never through ANDROID_NDK_HOME.
-ndk_path="$(family PKG | sed -n 's/^ndk;\([^@]*\)@.*/\1/p' | head -1)"
+# read_pins has held the PKG_<n> to exactly one NDK (profile_ndk, above).
+ndk_path="$(profile_ndk)"
 mkdir -p "$(dirname "$pstore")" || rollback "cannot create $(dirname "$pstore")"
 if [[ ! -e "$old" ]]; then :   # a first install: nothing to roll back to (above)
 elif [[ -e "$pstore" ]]; then cp -p "$pstore" "$pstore.old" || rollback "cannot keep a copy of $pstore"
