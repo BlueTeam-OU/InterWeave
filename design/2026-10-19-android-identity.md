@@ -538,8 +538,12 @@ the Activity's `onStop`. Each start that was not refused answered 0,
 which is `Native.FOREGROUND_ONLY`, so the run was in foreground-only
 mode, and the service stopped at Home. At the return (45.74), one
 start answered started, neither `IdStartBusy` nor `LockHeld` showed,
-and Connect opened over Chats with focus on its title. So the run on
-R4 matched the check of acceptance 15's second foreground-only run.
+and Connect opened over Chats. The trace named Connect's heading
+(`connect-title`), add-a-peer §5.1's opening focus, as the focus; no
+Tab check of it was made in this run. So the run on R4 matched the
+check of acceptance 15's second foreground-only run, which is the
+order of the start's answer and the service's stop, and its focus
+part only as far as the trace shows it.
 Each run started from cleared app data: three `pm clear` commands on
 the owner's word, given in the designer's session on 2026-12-28 and
 2026-12-29, with architect-cto's REPLY 01a2bef1 for the slot. The
