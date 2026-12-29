@@ -175,9 +175,11 @@ Evidence and hypotheses behind the choices below:
 - **Each Chats row's unread badge counts every unread row of the
   conversation in the store** (a), loaded or not, with §6.1's
   exception for rows the app cannot show. Card proposals count in it:
-  contact-cards §5.4.5 says so; the badge counts message items only
-  today (`UiModel::conversations`), so this is a change for the
-  builder.
+  contact-cards §5.4.5 says so. When this was written the badge
+  counted message items only (`UiModel::conversations`); since #920 it
+  counts proposals too, an unread one once
+  (`a_received_card_proposal_alone_lists_its_conversation_in_both_modes`,
+  `crates/human/ui-model/tests/swipe.rs`).
 - **A Chats row needs a summary, not the conversation's rows.** The
   rows of a conversation are loaded when it is opened, its newest rows
   up to the row and byte budget; a closed conversation needs none of
