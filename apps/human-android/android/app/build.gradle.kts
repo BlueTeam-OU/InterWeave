@@ -47,7 +47,7 @@ android {
     compileSdk = 36
     // The NDK the pins name (tools/host/android/android-toolchain.pins),
     // also the one that strips the native library's debug symbols.
-    ndkVersion = "28.2.13676358"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "org.interweave.human"
