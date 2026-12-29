@@ -449,7 +449,10 @@ rollback() {  # rollback <message>
 }
 mount_store || rollback "the new install is in $store but cannot be bind-mounted onto $SDK_DIR"
 
-ndk_path="$(pkgs | sed -n 's/^ndk;\([^@]*\)@.*/\1/p' | head -1)"
+# The NDK the profile names is the PKG_<n> one, the NDK this repository builds
+# with. A HOST_PKG_<n> NDK is another project's: AGP finds it by that
+# project's ndkVersion, never through ANDROID_NDK_HOME.
+ndk_path="$(family PKG | sed -n 's/^ndk;\([^@]*\)@.*/\1/p' | head -1)"
 mkdir -p "$(dirname "$pstore")" || rollback "cannot create $(dirname "$pstore")"
 if [[ ! -e "$old" ]]; then :   # a first install: nothing to roll back to (above)
 elif [[ -e "$pstore" ]]; then cp -p "$pstore" "$pstore.old" || rollback "cannot keep a copy of $pstore"

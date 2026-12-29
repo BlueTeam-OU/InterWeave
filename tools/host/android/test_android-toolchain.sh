@@ -52,6 +52,7 @@ CMDLINE_TOOLS_REVISION=23.0
 PKG_1=platform-tools@37.0.1
 PKG_2=platforms;android-30@3
 HOST_PKG_1=platforms;android-37.0@2
+HOST_PKG_2=ndk;27.3.13750724@27.3.13750724
 PKG_10=ndk;28.2.13676358@28.2.13676358
 LINK_1=platforms/android-37@android-37.0
 JDK_VERSION=17.0.20.1+1
@@ -397,7 +398,7 @@ if unshare -rm true 2>/dev/null; then
     grep -qx "export ANDROID_NDK_HOME=$SANDBOX/opt/android-sdk/ndk/28.2.13676358" "$SANDBOX/etc/android-sdk.sh" \
         && grep -qx "export ANDROID_JDK_HOME=$SANDBOX/opt/android-sdk/jdk" "$SANDBOX/etc/android-sdk.sh" \
         && ! grep -qE 'JAVA_HOME=|PATH=' "$SANDBOX/etc/android-sdk.sh" \
-        && pass "  the profile names the SDK, NDK and JDK, and touches neither JAVA_HOME nor PATH" || fail "the profile is wrong" "$(cat "$SANDBOX/etc/android-sdk.sh")"
+        && pass "  the profile names the SDK, the PKG_ NDK (not the host-only one) and the JDK, and touches neither JAVA_HOME nor PATH" || fail "the profile is wrong" "$(cat "$SANDBOX/etc/android-sdk.sh")"
     rm -rf "$SANDBOX/opt" "$SANDBOX/etc/android-sdk.sh"
     # A Qubes AppVM: the tree goes to the bind-dirs store under /rw, an
     # entry keeps SDK_DIR and the profile, both are mounted now, and
