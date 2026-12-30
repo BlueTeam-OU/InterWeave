@@ -582,7 +582,10 @@ fresh R2. Acceptance 15's sixth return run was made on R4 only, in
 foreground-only mode only. It was not made on C4, R3 or R2 after K1,
 or in the Stay reachable mode. §6 (The hold) and acceptance 12 and 15
 now say what was run and what it showed. Before, each of them said
-that the build did not yet keep focus through a recreation.
+that the build did not yet keep focus through a recreation. The
+record of the phone, the build and the logged lines of both
+revisions' runs is
+`apps/human-android/device-runs/2026-12-29-pixel-9a-identity-runs.md`.
 
 Owner of the design: ux-designer. The words are language-culture's: §9
 gives each string's text, where it shows and why. The rules
