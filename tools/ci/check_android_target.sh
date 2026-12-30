@@ -60,8 +60,20 @@ ANDROID_CHECK_FEATURES=(interweave-human-android-platform/dev-stand-ins)
 pin() { awk -F= -v k="$1" '$1==k {print substr($0, index($0, "=") + 1); exit}' "$PINS"; }
 target="$(pin RUST_ANDROID_TARGET)"
 [[ "$target" =~ ^[a-z0-9_]+-linux-android$ ]] || die "RUST_ANDROID_TARGET in $PINS is '${target}', not a <arch>-linux-android triple"
-ndk="$(grep -oE '^PKG_[0-9]+=ndk;[0-9.]+@' "$PINS" | head -n1 | sed 's/.*ndk;//; s/@$//')"
-[[ -n "$ndk" ]] || die "no ndk;<version> package in $PINS"
+# Exactly one NDK among the PKG_<n>. This is the rule the host's read_pins
+# (tools/host/android/android-toolchain.sh) holds from the NDK r30 change,
+# PR 979. Before that change the host took the first PKG_<n> NDK by n, then
+# fell back to a HOST_PKG_<n> NDK, and refused neither case. Taking the
+# first in file order here would build with whichever NDK the file's line
+# order put first. A HOST_PKG_<n> NDK is another project's and does not
+# count. test_check_android_target.sh: "pins without an NDK", "two NDKs
+# among the PKG" and "an NDK only among the HOST_PKG".
+ndks="$(sed -n 's/^PKG_[0-9][0-9]*=ndk;\([^@]*\)@.*/\1/p' "$PINS")"
+[[ -n "$ndks" ]] || die "no ndk;<version> package in $PINS"
+[[ "$(wc -l <<<"$ndks")" -eq 1 ]] \
+    || die "the PKG_<n> in $PINS carry $(wc -l <<<"$ndks") ndk;<version> packages ($(tr '\n' ' ' <<<"$ndks")), not exactly one"
+ndk="$ndks"
+[[ "$ndk" =~ ^[0-9.]+$ ]] || die "ndk;$ndk in $PINS is not a <version>"
 api="$(grep -oE '^PKG_[0-9]+=platforms;android-[0-9]+@' "$PINS" | sed 's/.*android-//; s/@$//' | sort -n | head -n1)"
 [[ -n "$api" ]] || die "no platforms;android-<n> package in $PINS"
 compile_api="$(grep -oE '^PKG_[0-9]+=platforms;android-[0-9]+@' "$PINS" | sed 's/.*android-//; s/@$//' | sort -n | tail -n1)"

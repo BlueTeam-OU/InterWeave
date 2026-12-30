@@ -103,6 +103,19 @@ rm -f "$S/log"; out="$(FAKE_PKGS="interweave-profile-config" NDK="" SDK="$S/sdk"
 grep -v '^PKG_6=' "$S/pins" > "$S/pins-nondk"
 out="$(FAKE_PKGS="interweave-profile-config" PINS="$S/pins-nondk" run)"; rc=$?
 [[ $rc -eq 2 && "$out" == *"no ndk;<version> package"* ]] && ok "pins without an NDK" || bad "rc $rc" "$out"
+# The second NDK goes BEFORE the pin in file order: a first-match pick would
+# take it (and fail later on its missing NDK, not here), a last-match pick
+# would take the pin and pass. Either is a pick, and neither is the refusal.
+{ grep -v '^PKG_6=' "$S/pins"; echo 'PKG_9=ndk;27.3.13750724@27.3.13750724'; grep '^PKG_6=' "$S/pins"; } > "$S/pins-twondk"
+out="$(FAKE_PKGS="interweave-profile-config" PINS="$S/pins-twondk" run)"; rc=$?
+[[ $rc -eq 2 && "$out" == *"carry 2 ndk;<version> packages"* ]] && ok "two NDKs among the PKG" || bad "rc $rc" "$out"
+sed 's/^PKG_6=/HOST_PKG_6=/' "$S/pins" > "$S/pins-hostndk"
+out="$(FAKE_PKGS="interweave-profile-config" PINS="$S/pins-hostndk" run)"; rc=$?
+[[ $rc -eq 2 && "$out" == *"no ndk;<version> package"* ]] && ok "an NDK only among the HOST_PKG" || bad "rc $rc" "$out"
+{ cat "$S/pins"; echo 'HOST_PKG_7=ndk;27.3.13750724@27.3.13750724'; } > "$S/pins-hostndk2"
+rm -f "$S/log"; out="$(FAKE_PKGS="interweave-profile-config" PINS="$S/pins-hostndk2" run)"; rc=$?
+[[ $rc -eq 0 ]] && grep -q "^LINKER $S/ndk/" "$S/log" \
+    && ok "a HOST_PKG NDK beside the pin does not count" || bad "rc $rc" "$(cat "$S/log" 2>/dev/null; echo "$out")"
 grep -v '^PKG_[23]=' "$S/pins" > "$S/pins-noapi"
 out="$(FAKE_PKGS="interweave-profile-config" PINS="$S/pins-noapi" run)"; rc=$?
 [[ $rc -eq 2 && "$out" == *"no platforms;android-<n> package"* ]] && ok "pins without a platform" || bad "rc $rc" "$out"
