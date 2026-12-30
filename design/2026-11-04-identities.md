@@ -1805,11 +1805,9 @@ where focus lands — with its dialog changed for ADR-0067:
     a list that answered decides what follows. The rule for what
     follows is architect-cto's ruling on ADR-0061 decision 5 (REPLY
     01a2b052-d4b2) and ADR-0061's amendment A 2026-12-26, in
-    architect-cto's commit 50bcbd776. That commit is folded into
-    rust-ui-dev-02's #976 and is not yet on main; on main, A 2026-12-25
-    says only that a list that answered decides whether the identity
-    is still held. What follows depends on what the list that answered
-    says of the identity's id:
+    architect-cto's commit 50bcbd776, which reached main with
+    rust-ui-dev-02's #976. What follows depends on what the list that
+    answered says of the identity's id:
     - **The list lacks the id**: the identity leaves, as "Kept rows are
       not a held identity" says, unless it is one of the three cases
       that are outside that rule (named below, "Three cases are outside
@@ -1861,16 +1859,21 @@ where focus lands — with its dialog changed for ADR-0067:
     - An identity's Remove dialog opens; Remove, Make default, Turn on
       or Turn off ends.
     - In a replacement, after Replace or Finish replacing is pressed,
-      the step that makes the new identity the default ends
-      (identity-key §5.3;
-      `crates/human/app-core/src/roster/replace.rs`).
+      the step that makes the new identity the default ends; and, when
+      the first identity is replaced, step 5 (the step that turns the
+      first identity off) ends, because the client handles the end of
+      step 5 as the end of a Turn off (identity-key §5.3 step 5;
+      `crates/human/app-core/src/roster/replace.rs`, the function
+      `turned_off`).
 
     So a person who has configured the endpoint again brings the
     identity back by opening Your identities. Only the first of these
-    moments has a test of its own. That test checks that the opening
-    asks for one list, not that the list is read. A test that an
-    opening of Your identities leads to a list read, and that the
-    waiting identity is then taken up again, is owed with the build.
+    moments has tests of its own. One checks that the opening asks for
+    one list (above). The other checks that the opening leads to a list
+    read, and that the waiting identity is then asserted and leased,
+    and its row then reads as ready
+    (`opening_your_identities_reads_a_list_and_takes_the_waiting_identity_up_again`
+    in `crates/human/app-core/tests/cleaning.rs`, #976).
     Acceptance 13's held-again run checks the same steps in the app.
 
     The identity never reads
@@ -2493,8 +2496,8 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a; its refused-Undo run blocked, not passed, as cards acceptance 25's refused call is |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
-| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation"); or a Move or a Remove from this contact that the store refuses (§10, "A Move or a Remove from this contact that the store refuses") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; Move pressed in the confirmation, and Remove from this contact chosen in the route's menu, each with the store degraded before it is pressed or chosen: focus on the route's menu button; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens: `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop built with `--features test-hooks`, once per process, so each run starts a new client process with one value. rust-ui-dev-02 built the hook with Move's picker and confirmation (`apps/human-desktop/src/move_race.rs`, the values in app-core's `test_hooks.rs`), with the name and the six values given as final (QUESTION 01a25464-c649, 2026-12-08). The three values F33's runs use: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Acceptance 18 uses the hook's other three values. Each value acts through the store, as the command line's `contacts` would. When the state a value needs is missing, the hook writes nothing to the store and says so on the client's standard error; that run then checks nothing, and is set up again, never counted as passed. On the desktop the three runs are run with the hooked client. On the Pixel they are blocked, not failed, until an Android form of the hook exists, which rust-ui-dev-02 has said comes later |
-| F34 | the held list's order changes while a row of Your identities or of the switcher has focus: an identity held again lands above the focused row (§7, "Kept rows are not a held identity"), or any other change moves rows (rust-ui-dev-02's OBSERVATION reply, REPLY 01a2b110) | stays on the identity whose row had it, at that row's new place; it never goes to the identity that now stands where the focused row stood. When the same change takes out the focused identity, F22 applies, not this row; when a press or another row of this table places focus at that moment, that row applies. A screen reader may read the focused row again when the toolkit reports focus on it; moving the rows never makes it read another identity's row | keyboard, with acceptance 13's held-again focus run, in two runs, one in Your identities and one in the switcher; desktop screen reader in the same two runs: the row read after the list answers, if one is read, is the focused identity's. Desktop only, as the take-out run is. `crates/human/ui-slint` `a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity` (on rust-ui-dev-02's draft #976, commit 5274f2397, not on main at this note's head) checks the view in both places |
+| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation"); or a Move or a Remove from this contact that the store refuses (§10, "A Move or a Remove from this contact that the store refuses") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; Move pressed in the confirmation, and Remove from this contact chosen in the route's menu, each with the store degraded before it is pressed or chosen: focus on the route's menu button; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens: `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop built with `--features test-hooks`, once per process, so each run starts a new client process with one value. rust-ui-dev-02 built the hook with Move's picker and confirmation (`apps/human-desktop/src/move_race.rs`, the values in app-core's `test_hooks.rs`), with the name and the six values given as final (QUESTION 01a25464-c649, 2026-12-08). The three values F33's runs use: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Acceptance 18 uses the hook's other three values. Each value acts through the store, as the command line's `contacts` would. When the state a value needs is missing, the hook writes nothing to the store and says so on the client's standard error; that run then checks nothing, and is set up again, never counted as passed. On the desktop the three runs are run with the hooked client. On the Pixel the debug APK has the same six values as an adb broadcast, `MOVE_RACE` with `--es race` and the value (rust-ui-dev-02's; `DebugHooks.kt` in `apps/human-android/android/app/src/debug/` gives the command in full). It differs from the desktop's hook in two ways that a run must follow. It is armed for the next Move dialog, not once per process: it is fired before the picker is opened, a later arming replaces one that no dialog has taken yet, and one not taken is gone when the app's process ends. And what it did is said in the app's log (logcat, tag `interweave`), in a line that begins `race hook: `: the arming, and then what the race did, or `nothing: ` and the state it needed, in place of the desktop's standard error; a run counts only when the log says the race was armed and then that it acted. No phone has run this hook yet: until a run passes on the Pixel, the three runs there are not run, never passed |
+| F34 | the held list's order changes while a row of Your identities or of the switcher has focus: an identity held again lands above the focused row (§7, "Kept rows are not a held identity"), or any other change moves rows (rust-ui-dev-02's OBSERVATION reply, REPLY 01a2b110) | stays on the identity whose row had it, at that row's new place; it never goes to the identity that now stands where the focused row stood. When the same change takes out the focused identity, F22 applies, not this row; when a press or another row of this table places focus at that moment, that row applies. A screen reader may read the focused row again when the toolkit reports focus on it; moving the rows never makes it read another identity's row | keyboard, with acceptance 13's held-again focus run, in two runs, one in Your identities and one in the switcher; desktop screen reader in the same two runs: the row read after the list answers, if one is read, is the focused identity's. Desktop only, as the take-out run is. `crates/human/ui-slint` `a_row_held_again_above_the_focused_one_keeps_focus_on_its_identity` (on main with rust-ui-dev-02's #976) checks the view in both places |
 
 ## 12. Accessibility beyond focus
 
@@ -3399,9 +3402,13 @@ are on `main` (§1), so no case waits on one.
     showed goes to rust-ui-dev with the moment at which the list was
     read. Desktop only, as the
     take-out run is. The disabled case (the list names the id with
-    `enabled: false`) and the once-per-list bound (the assertion is
-    answered `EndpointUnknown` again, and nothing more is tried until
-    the next list) are checked by app-core tests owed with the build.
+    `enabled: false`) is checked by the app-core test
+    `a_list_the_opening_reads_naming_it_disabled_makes_the_waiting_identity_read_off`,
+    and the once-per-list bound (the assertion is answered
+    `EndpointUnknown` again, and nothing more is tried until the next
+    list) by the app-core test
+    `a_second_endpoint_unknown_asserts_nothing_more_until_another_list`.
+    Both tests are in `crates/human/app-core/tests/cleaning.rs` (#976).
     Needs D1.
     *(`human-client-ui.md` §13 bullets 17, 36; exit gate.)*
 13a. Remove while it runs (§7, "While Remove runs"): with the
@@ -3562,9 +3569,9 @@ are on `main` (§1), so no case waits on one.
     the hook writes nothing to the store and says so on the client's
     standard error, and the run is set up again, never counted as
     passed.
-    On the desktop the four runs are run with the hooked client; on the
-    Pixel each is blocked, not failed, until an Android form of the hook
-    exists. With
+    On the desktop the four runs are run with the hooked client, and on
+    the Pixel with `MOVE_RACE`, as F33 gives it; on the Pixel they are
+    not yet run. With
     `MoveRouteNotMoved` showing, opening the Contacts list and then the
     contact page leaves the snackbar shown; switching identity closes
     it, and going to a page other than the Contacts list or a contact
@@ -3606,8 +3613,8 @@ are on `main` (§1), so no case waits on one.
     F33's three runs that change a contact or a route while a dialog
     shows are made with the hook F33 names (`INTERWEAVE_TEST_MOVE_RACE`,
     with its values `delete-only-target`, `delete-chosen` and
-    `remove-route`) on the desktop, and on the Pixel are blocked, not
-    failed, until an Android form of it exists.
+    `remove-route`) on the desktop, and on the Pixel with its adb form
+    `MOVE_RACE`, as F33 gives it, not yet run there.
 22. Contrast: one row per mark and surface named in §12, each measured
     at or above its ratio, light and dark.
 23. TalkBack: each "as" line is read with its control, and each

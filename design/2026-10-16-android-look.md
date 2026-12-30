@@ -230,9 +230,10 @@ From the top:
   §6.4, §7.3); when every message row of a direct conversation was
   dismissed (swipe spec §8) while the conversation was open, and the
   conversation holds no other row that keeps it listed under
-  start-window §3 and §6.1, such as a card the person sent into it or
-  a card set aside as damaged; or when a direct conversation that the
-  person opened with "Open conversation" on a contact's route row
+  start-window §3 and §6.1, such as a card the person sent into it, a
+  received card proposal (read or not), or a card set aside as
+  damaged; or when a direct conversation that the person opened with
+  "Open conversation" on a contact's route row
   (`design/2026-10-21-contact-cards.md` §6.3) held no item when the
   person opened it and still holds none when they come back. A joined
   channel always keeps its row, even when every message row in it was
@@ -1181,39 +1182,97 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     inward until Android's Back indicator shows (the arrow that the
     system draws beside the finger, not the conversation's back arrow),
     then slide the finger, without lifting it, to the edge where it
-    started, and lift it there. A try counts only when both of these are
-    true: the indicator showed, and the screen that the try started on
-    still shows after the finger lifts. If the indicator did not show,
-    the system may not have taken the touch as a gesture; a touch that
-    the system does not take as a gesture reaches the app as an ordinary
-    touch. If another screen shows after the finger lifts, the gesture
-    went back. In either case, the try is not counted, and the check is
+    started, and lift it there. A try counts only when all three of
+    these are true: the indicator showed; the screen that the try
+    started on still shows after the finger lifts; and Android's events
+    log shows that the system took the touch as a Back gesture (the
+    reading below). If the indicator did not show, or the log does not
+    show that the system took the touch as a Back gesture, the system
+    may not have taken the touch as a gesture; a touch that the system
+    does not take as a gesture reaches the app as an ordinary touch. If
+    another screen shows after the finger lifts, the gesture went back.
+    In each of these cases, the try is not counted, and the check is
     made again from the Tab that starts the check. If five tries at a
     check with an abandoned Back gesture are made and none of them
     counts, that check is blocked, not met, and the run's record says
-    so. Three things here are read from Android's gesture
-    navigation, not from this tree. Each is a hypothesis until a run
-    shows it: that sliding the finger back to the edge before lifting it
-    keeps Android from going back (each try shows this by the screen
-    that it ends on); that the indicator shows only once the system has
-    taken the touch as a gesture (no method recorded in this tree can
-    check this on the phone yet); and that a Back gesture can start
-    anywhere in a strip along each side edge of the screen (the system's
-    gesture inset, message-swipe §4), not only on the edge's last pixel.
-    After a try that counts, no ring shows. Two checks have a further
-    rule: the first check with an abandoned Back gesture (Tab to a
-    bubble, then the gesture), and the composer check, which comes next. In
-    these two checks, an ordinary touch would also leave no ring, so a
-    try that counts and leaves no ring does not show that the system
-    took the touch as a gesture. When a try that counts leaves no ring,
-    the run records the check as "no ring; not shown that the system
-    took the touch". Until a method recorded in this tree shows on the
-    phone that the system had taken the touch as a gesture, both checks
-    stay not met. If a ring shows after a try that counts, the check
-    fails. The check whose Back gesture goes back to the Chats list has
-    no such rule: its results above (the Chats list with no ring drawn,
-    and the ring on the next row after one Tab) are met when a run shows
-    them. Tab to a bubble, then make an abandoned Back gesture with the
+    so. Three things here are read from Android's
+    gesture navigation, not from this tree. Each is a hypothesis until a
+    run shows it: that sliding the finger back to the edge before
+    lifting it keeps Android from going back (each try shows this by
+    the screen that it ends on); that the indicator shows only once the
+    system has taken the touch as a gesture (a try in which the
+    indicator showed but the log does not show that the system took the
+    touch proves this false, and the run's record gives that try's log
+    lines); and that a Back gesture can start anywhere in a strip
+    along each side edge of the screen (the system's gesture inset,
+    message-swipe §4), not only on the edge's last pixel.
+    The reading that the system took the touch as a Back gesture is
+    made from the computer the phone is connected to by adb. Just
+    before each try, and before each control reading, read the phone's
+    clock with `adb shell "date '+%m-%d %H:%M:%S.000'"`; after that try
+    or reading, list the events log from the time that was read
+    before it with
+    `adb shell "logcat -d -b events -v time -T '<the time read>'"`,
+    so that each listing holds only the lines of its own try or
+    reading.
+    The system took a try's touch as a Back gesture when that try's
+    listing has two
+    `input_cancel` lines with the reason
+    `input channel stole pointer stream`: one naming the window the
+    check is made in, and one naming `[Gesture Monitor] swipe-up`.
+    That window is InterWeave's
+    `org.interweave.human/org.interweave.human.MainActivity`, or, in
+    the Settings check below, a window whose name begins
+    `com.android.settings/`. When the line naming that window comes
+    with a line naming `[Gesture Monitor] edge-swipe` instead of the
+    line naming `[Gesture Monitor] swipe-up`, the system took the touch
+    as Android's gesture to go home, not as Back, and the try is not
+    counted. Before the run's first check with a Back gesture, two
+    control readings, each made on the Chats list, show that the log
+    can be read this way with the phone and the build of the run: a
+    Back gesture that leaves the Chats list gives both lines, and a tap
+    with one finger at the side edge of the screen, without sliding,
+    gives no `input_cancel` line naming InterWeave's window. If either
+    control reading does not give the result named for it, every check
+    in this item that makes a Back gesture is blocked, not met, and the
+    run's record gives the log lines of both control readings. This
+    reading was tried on the Pixel 9a on 2026-12-28 (Android 17, user
+    build CP4A.261205.008.B2, gesture navigation, InterWeave 0.5.0),
+    with touches injected by `adb shell input motionevent`, not made by
+    a finger: a Back gesture that went back and an abandoned Back
+    gesture each gave both lines, and the abandoned one gave them while
+    the touch was still down; a tap at the edge gave no line; and
+    Android's gesture to go home gave InterWeave's line with the line
+    naming `[Gesture Monitor] edge-swipe`. In the same run,
+    InterWeave's line was logged between 13 and 20 screen pixels of
+    travel from the edge, and the indicator was not drawn at 20 or 30
+    pixels of travel and was drawn at 45, so in that run the system
+    took the touch before the indicator showed. No try with a finger
+    has been read this way yet, and the run's control readings are what
+    show that the reading holds for a finger. The phone's Perfetto has
+    no input-event trace on this build, so the log, not a trace, is the
+    reading. The record of the 2026-12-28 run,
+    `apps/human-android/device-runs/2026-12-28-pixel-9a-back-gesture-steal.md`,
+    gives each try's touches and, for each try, which windows its
+    `input_cancel` lines named. It gives those windows as a summary;
+    it does not hold the logged lines themselves. The record shows
+    that each
+    gesture cancels the monitor of the other gesture, and that the line
+    names the monitor that is cancelled: a Back gesture gives the line
+    naming `[Gesture Monitor] swipe-up`, and the gesture to go home
+    gives the line naming `[Gesture Monitor] edge-swipe`. The system,
+    not InterWeave, gives the monitors these names.
+    After a try that counts, no ring shows. In two checks, an ordinary
+    touch would also leave no ring: the first check with an abandoned
+    Back gesture (Tab to a bubble, then the gesture), and the composer
+    check, which comes next. A try counts in these two checks, as in
+    every check, only when the log shows that the system took the touch
+    as a Back gesture, so a try that counts and leaves no ring meets
+    the check. If a ring shows after a try that counts, the check fails.
+    The check whose Back gesture goes back to the Chats list is met when
+    a run shows its results above (the Chats list with no ring drawn,
+    and the ring on the next row after one Tab). Tab to a bubble, then
+    make an abandoned Back gesture with the
     finger put down on the composer's field, as near the left or right
     edge of the screen as the field reaches: no ring shows once the
     gesture is over. If the indicator does not show in five tries from
@@ -1225,15 +1284,12 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the same Settings page still shows, and see whether the highlight is
     gone. A try in which the page closed is not counted: a closed page
     shows no highlight, whether or not Android hides it. A try in which
-    the indicator did not show is not counted either: an ordinary touch
-    also hides the highlight. If the highlight stays on the same page
-    after a try that counts, §5's rule for the gesture is revised. This
-    result does not depend on whether the system had taken the touch as
-    a gesture, since an ordinary touch would have hidden the highlight.
-    Until a method recorded in this tree shows on the phone that the
-    system had taken the touch as a gesture, a highlight that is gone
-    after a try that counts is written in the run's record as consistent
-    with §5's hypothesis, not as confirming it. With a
+    the indicator did not show, or whose log does not show that the
+    system took the touch as a Back gesture, is not counted either: an
+    ordinary touch also hides the highlight. If the highlight stays on
+    the same page after a try that counts, §5's rule for the gesture is
+    revised. A highlight that is gone after a try that counts confirms
+    §5's hypothesis. With a
     mouse, on the desktop and on the phone where a mouse is available,
     move the pointer over controls after a Tab without pressing: the
     ring stays drawn. These checks are owed by a device run and are not
@@ -1393,6 +1449,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | a channel left earlier in this process, or a channel not joined, listed only because it held an unread or kept post, opened, then either its last unread post read (by the opening or by loading earlier rows, start-window §5) or its last kept post unkept, then Back (four runs: each channel is tested twice, once by reading and once by unkeeping; the channel not joined is read by the opening; the channel left earlier in this process was left while it held more unread posts than its window loads (start-window §4), and is read by loading earlier rows up to its last unread post; in each reading run the channel holds unread posts and nothing kept, and in each unkeeping run the channel holds one kept post and nothing unread) | the "Conversations" title | keyboard; tests |
     | every message row of a direct conversation dismissed, the conversation holding no card, then Back | the "Conversations" title | keyboard; tests |
     | every message row of a direct conversation dismissed, the conversation still holding a card the person sent into it, then Back | that conversation's row | keyboard; tests |
+    | every message row of a direct conversation dismissed, the conversation still holding a received card proposal, neither accepted nor declined, then Back | that conversation's row | keyboard, with the proposal shown in the conversation, and so read; no view test yet. The model test, run once with the proposal read and once with it unread, is `a_conversation_holding_a_received_proposal_stays_listed_after_every_message_is_hidden` (`crates/human/ui-model/tests/swipe.rs`), which checks that the conversation stays listed, not where focus goes |
     | a direct conversation whose only row is a received card that a page sets aside as damaged (start-window §6.1; planted as start-window §10 item 13b(e) plants it), opened, then Back | that conversation's row | tests: a view test over a conversation that Chats lists and whose page shows no item, because app-core, not the view, sets the damaged card aside, and app-core's recorded test (`crates/human/app-core/tests/window.rs`, `a_damaged_route_key_sets_its_proposal_aside_not_the_page`) checks that app-core sets it aside; keyboard, on the phone, blocked (not failed) until a way to plant such a card on Android is recorded (start-window §10 item 13b); on the desktop, such a card is planted as 13b says, and no recorded case checks this row's focus yet |
     | every message row of a joined channel dismissed, then Back | that channel's row | keyboard; tests |
     | a direct conversation opened with no item by "Open conversation" on a contact's route row, nothing sent, then Back | the "Conversations" title | keyboard; tests |
