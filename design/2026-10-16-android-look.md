@@ -556,7 +556,7 @@ From the top:
   the desktop the ring hides as the press goes down. On Android, it
   hides as the finger goes down on most presses, and as the finger lifts
   on a press that the app is told about only when the press ends. In
-  rust-ui-dev's j405 build, not yet on main (message 01a27971), the
+  rust-ui-dev's j405 build, on main with #924 (`273fb87c0`), the
   presses that the app is told about only when they end are a press on a
   text field, on the identity switcher's title, on the long-message
   reader's scroll area, and on a disabled identity key or a disabled
@@ -959,9 +959,9 @@ that exist.
 | `NetworkDenied` (exists) | Network access is off for this app. You can read your messages, but you cannot send or receive messages until you allow network access. | the notice under the app bar while network access is withheld and no composer is drawn (§6), and where focus goes if a focused field disappears |
 | `PeerNotTrusted` (exists, `ErrorClass`) | This peer is not trusted for this profile. | the reason on a pending row whose send was refused for trust (§6, Composer) |
 | `TrustHeading` (exists) | Trust | the Chats overflow menu's entry that opens Trust (Android review F12); the shield's label `TrustSettings` has no use left on Chats |
-| `StateShortDirect`, `StateShortRelayed`, `StateShortPartial`, `StateShortOffline`, `StateShortUnknown` (#313, not yet on main) | Online, direct · Online, relayed · Online, limited · Offline · Status not known | Chats' connectivity subtitle, one per `human-client-ui.md` §7 state; the full state text is the subtitle's accessible description (Android review F7) |
-| `OfflineBanner` (#313, not yet on main) | language-culture's | the notice banner under a conversation's app bar while the device is offline (F7) |
-| `DetailsPeerId`, `DetailsChannelId`, `DetailsRoute`, `CopyPeerId`, `CopyChannelId`, `Close`, `PeerIdCopied`, `ChannelIdCopied` (#313, not yet on main) | PeerId · Channel ID · Route named by the peer, not verified: "{route}" · Copy PeerId · Copy channel ID · Close · PeerId copied · Channel ID copied | the Details dialog and its copy confirmation (Android review F11); they replace `ConversationId`'s "Identifier, select to copy" |
+| `StateShortDirect`, `StateShortRelayed`, `StateShortPartial`, `StateShortOffline`, `StateShortUnknown` (#313, on main) | Online, direct · Online, relayed · Online, limited · Offline · Status not known | Chats' connectivity subtitle, one per `human-client-ui.md` §7 state; the full state text is the subtitle's accessible description (Android review F7) |
+| `OfflineBanner` (#313, on main) | language-culture's | the notice banner under a conversation's app bar while the device is offline (F7) |
+| `DetailsPeerId`, `DetailsChannelId`, `DetailsRoute`, `CopyPeerId`, `CopyChannelId`, `Close`, `PeerIdCopied`, `ChannelIdCopied` (#313, on main) | PeerId · Channel ID · Route named by the peer, not verified: "{route}" · Copy PeerId · Copy channel ID · Close · PeerId copied · Channel ID copied | the Details dialog and its copy confirmation (Android review F11); they replace `ConversationId`'s "Identifier, select to copy" |
 | `Today`, `Yesterday` | Today, Yesterday | day separators; `Yesterday` also in list times (for today the list shows the time of day) |
 | weekdays (seven keys, `Monday` to `Sunday`) | Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday | inside `DateFull` only |
 | short weekdays (seven keys, `MondayShort` to `SundayShort`) | Mon, Tue, Wed, Thu, Fri, Sat, Sun | inside the row templates only; the owner's "Sat 17 Oct", 2026-10-21; key names are rust-ui-dev's: one pattern for weekdays and months (today weekdays are full with a `Short` suffix for the short form, `Saturday`/`SaturdayShort`, and months short with a `Full` suffix for the full one, `October`/`OctoberFull`; one suffix for both) is a suggestion |
@@ -1062,7 +1062,7 @@ two. "Chats" in this file and the swipe spec names the screen, not a
 word the person sees.
 
 The swipe spec's focus table (§11 item 21, added by InterWeave #286,
-not yet on main) names the `Conversations` heading as a focus target.
+on main) names the `Conversations` heading as a focus target.
 With this change the "Conversations" title is that target. If this
 spec lands first, the sentence waits for #286.
 
@@ -1214,16 +1214,23 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     before it with
     `adb shell "logcat -d -b events -v time -T '<the time read>'"`,
     so that each listing holds only the lines of its own try or
-    reading.
+    reading. The clock is read to the whole second only (the `.000`
+    is written, not read), so each reading of the clock is made at
+    least one second after the previous listing was made; otherwise a
+    listing can begin with the previous try's lines.
     The system took a try's touch as a Back gesture when that try's
     listing has two
     `input_cancel` lines with the reason
     `input channel stole pointer stream`: one naming the window the
     check is made in, and one naming `[Gesture Monitor] swipe-up`.
-    That window is InterWeave's
+    A line names a window when the window's name in it contains
+    InterWeave's
     `org.interweave.human/org.interweave.human.MainActivity`, or, in
-    the Settings check below, a window whose name begins
-    `com.android.settings/`. When the line naming that window comes
+    the Settings check below, contains `com.android.settings/`. The
+    name is matched as contained, not as the start of the line's
+    name, because Android may put other text before it (the
+    2026-12-28 run matched it that way and did not keep the lines
+    that would show what comes before it). When the line naming that window comes
     with a line naming `[Gesture Monitor] edge-swipe` instead of the
     line naming `[Gesture Monitor] swipe-up`, the system took the touch
     as Android's gesture to go home, not as Back, and the try is not
