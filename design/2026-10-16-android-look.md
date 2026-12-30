@@ -1228,9 +1228,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     `org.interweave.human/org.interweave.human.MainActivity`, or, in
     the Settings check below, contains `com.android.settings/`. The
     name is matched as contained, not as the start of the line's
-    name, because Android may put other text before it (the
-    2026-12-28 run matched it that way and did not keep the lines
-    that would show what comes before it). When the line naming that window comes
+    name, because Android puts a hexadecimal id and a space before
+    it (`1e49c10 org.interweave.human/...`, read on the Pixel 9a on
+    2026-12-30). When the line naming that window comes
     with a line naming `[Gesture Monitor] edge-swipe` instead of the
     line naming `[Gesture Monitor] swipe-up`, the system took the touch
     as Android's gesture to go home, not as Back, and the try is not
@@ -1250,7 +1250,12 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     gesture each gave both lines, and the abandoned one gave them while
     the touch was still down; a tap at the edge gave no line; and
     Android's gesture to go home gave InterWeave's line with the line
-    naming `[Gesture Monitor] edge-swipe`. In the same run,
+    naming `[Gesture Monitor] edge-swipe`. Every try of that run
+    started at the right edge; on 2026-12-30 the two control readings
+    were made from the left edge, with injected touches, and gave the
+    same results
+    (`apps/human-android/device-runs/2026-12-30-pixel-9a-left-edge-controls.md`).
+    In the 2026-12-28 run,
     InterWeave's line was logged between 13 and 20 screen pixels of
     travel from the edge, and the indicator was not drawn at 20 or 30
     pixels of travel and was drawn at 45, so in that run the system

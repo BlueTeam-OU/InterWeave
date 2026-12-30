@@ -18,8 +18,9 @@ the zone again.
   for the first run, REPLY 01a2c067 for the second).
 - **InterWeave**: the debug APK of main 72116a0d8 (2026-12-14, #909),
   built by rust-ui-dev-01. ux-designer installed it with
-  `adb install -r` on 2026-12-29 at about 00:08 UTC, after checking its
-  signer and its SHA-256 (beginning `6464310f`). It replaced the debug
+  `adb install -r` after checking its signer and its SHA-256 (beginning
+  `6464310f`); the phone gives its `lastUpdateTime` as 2026-12-29
+  00:08:21, phone time (read 2026-12-30). It replaced the debug
   APK of main 77360f12e, which had been installed minutes before and
   stopped at every start: no build of main since 3f051a17e starts on a
   phone (rust-ui-dev-01's REPLY 01a2bee8, #979). The 2026-12-28
