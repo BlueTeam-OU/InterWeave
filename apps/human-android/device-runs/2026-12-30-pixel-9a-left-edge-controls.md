@@ -70,8 +70,8 @@ as the time to list from.
   01a2c69f-efc0) named injected touches only, with no person at the
   phone.
 - No abandoned Back gesture and no home gesture from the left edge:
-  those terms named one Back gesture and one tap, and the run made its
-  Back gesture one that goes back (L1).
+  the slot's terms named one Back gesture, without saying which kind,
+  and one tap; the run's Back gesture was one that goes back (L1).
 - No acceptance 13 check: the build is older than #924.
 
 ## End state
