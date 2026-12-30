@@ -60,10 +60,12 @@ ANDROID_CHECK_FEATURES=(interweave-human-android-platform/dev-stand-ins)
 pin() { awk -F= -v k="$1" '$1==k {print substr($0, index($0, "=") + 1); exit}' "$PINS"; }
 target="$(pin RUST_ANDROID_TARGET)"
 [[ "$target" =~ ^[a-z0-9_]+-linux-android$ ]] || die "RUST_ANDROID_TARGET in $PINS is '${target}', not a <arch>-linux-android triple"
-# Exactly one NDK among the PKG_<n>, the rule the host's read_pins holds
-# (tools/host/android/android-toolchain.sh): taking the first in file order
-# would pass a pins file the host refuses, and build with whichever NDK the
-# order of n put first. A HOST_PKG_<n> NDK is another project's and does not
+# Exactly one NDK among the PKG_<n>. This is the rule the host's read_pins
+# (tools/host/android/android-toolchain.sh) holds from the NDK r30 change,
+# PR 979. Before that change the host took the first PKG_<n> NDK by n, then
+# fell back to a HOST_PKG_<n> NDK, and refused neither case. Taking the
+# first in file order here would build with whichever NDK the file's line
+# order put first. A HOST_PKG_<n> NDK is another project's and does not
 # count. test_check_android_target.sh: "pins without an NDK", "two NDKs
 # among the PKG" and "an NDK only among the HOST_PKG".
 ndks="$(sed -n 's/^PKG_[0-9][0-9]*=ndk;\([^@]*\)@.*/\1/p' "$PINS")"
