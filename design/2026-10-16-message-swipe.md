@@ -986,10 +986,10 @@ snackbar Undo; right = nothing."
   neither accepted nor declined, it is none of what the ruling names
   (unread, pending or kept). The read proposal is then treated as a
   read message of kind A: it does not stop Hide, and the "Offered" rule
-  above decides by the conversation's other rows. When it has no other
-  rows, because every message of the conversation has been dismissed,
-  Hide is offered: the conversation then holds nothing unread, pending
-  or kept, which is all the owner's ruling asks. On commit the
+  above decides by the conversation's other rows. When the
+  conversation has no other rows, because every message of the
+  conversation has been dismissed, Hide is offered: the conversation
+  then holds nothing unread, pending or kept, which is all the owner's ruling asks. On commit the
   proposal leaves the list with the messages. The proposal leaves the
   session as the messages do, when the snackbar closes. The proposal
   is not declined: nothing is sent, and nothing is written to the

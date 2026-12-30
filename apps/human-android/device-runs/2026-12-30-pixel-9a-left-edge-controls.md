@@ -16,8 +16,8 @@ the phone's zone read `+0100`.
 - **InterWeave**: `versionName` 0.5.0, `lastUpdateTime` 2026-12-29
   00:08:21, the debug build of 72116a0d8 that the 2026-12-29 record
   names. Nothing was installed, cleared or changed.
-- InterWeave was in front on its Chats list, empty below its banner,
-  so each touch landed on empty surface at y = 1400.
+- InterWeave was in the foreground, on its Chats list, which was empty
+  below its banner, so each touch landed on empty surface at y = 1400.
 
 **Every touch was injected** with `adb shell input motionevent`. No
 finger made a try.
@@ -25,16 +25,17 @@ finger made a try.
 ## The clock
 
 `date '+%m-%d %H:%M:%S.%3N'` printed milliseconds (`12-30
-12:07:24.103`), and `date '+%H:%M:%S.%N'` nanoseconds, on this phone.
-Each mark below was read with `%3N`, and `logcat -T` took it.
+12:07:24.103`), and `date '+%H:%M:%S.%N'` printed nanoseconds, on this
+phone. Each mark below was read with `%3N`, and `logcat -T` accepted it
+as the time to list from.
 
 ## The readings
 
 - **L1, a Back gesture from the left edge** (mark 12:07:26.841): down
   at x = 4, moves to 40, 120, 200 and 320, up at 320. The app left
   Chats (the screen under it in the task stack, a Settings screen, came
-  to the front; nothing was pressed there and InterWeave was started
-  again). The listing, whole:
+  to the foreground; nothing was pressed there, and InterWeave was
+  started again). The listing, whole:
 
   ```text
   12-30 12:07:27.251 I/input_interaction( 1331): Interaction with: [1e49c10 org.interweave.human/org.interweave.human.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] edge-swipe], on displayId 0
@@ -43,7 +44,8 @@ Each mark below was read with `%3N`, and `logcat -T` took it.
   12-30 12:07:27.440 I/input_interaction( 1331): Interaction with: [PointerEventDispatcher0,[Gesture Monitor] edge-swipe], on displayId 0
   ```
 
-  Both lines acceptance 13 names, as from the right edge.
+  The listing holds both lines that acceptance 13 names, as from the
+  right edge.
 - **L2, a one-finger tap at the left edge** (mark 12:07:40.283): down
   and up at x = 4. The app stayed on Chats. The listing, whole:
 
@@ -51,14 +53,14 @@ Each mark below was read with `%3N`, and `logcat -T` took it.
   12-30 12:07:40.710 I/input_interaction( 1331): Interaction with: [e9d07be org.interweave.human/org.interweave.human.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] edge-swipe], on displayId 0
   ```
 
-  No `input_cancel` line, as from the right edge.
+  The listing holds no `input_cancel` line, as from the right edge.
 
 ## What the lines show
 
 - A window's name in the line is preceded by a hexadecimal id and a
   space (`1e49c10 `, and `e9d07be ` once the Activity had been started
-  again), so a match on a name's start would never match; acceptance
-  13 matches the name as contained.
+  again), so a match on the start of the name would never succeed;
+  acceptance 13 matches the name as contained.
 - From the left edge, as from the right, the two control readings give
   the results acceptance 13 names for them, for injected touches.
 
@@ -70,5 +72,5 @@ from the left edge, and no acceptance 13 check: the build is older than
 
 ## End state
 
-InterWeave in front on its Chats list. Lease released (INFO
+InterWeave in the foreground, on its Chats list. Lease released (INFO
 01a2c6a3-06e8 to architect-cto).

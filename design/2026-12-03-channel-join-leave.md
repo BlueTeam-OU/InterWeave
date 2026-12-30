@@ -1110,13 +1110,14 @@ observable on the running build, on the desktop and on Android.
    the service and of the app's process, until `RELEASE_SENDS` or until
    the app's data is cleared. And what each hook did is said in the
    app's log (logcat, tag `interweave`), in a line that begins
-   `race hook: ` or `send hook: `, not on a standard error; when
+   `race hook: ` or `send hook: `, not on a standard error. When
    `HOLD_SENDS` is fired while the service runs but before any
    service start in the app's process has named the hold file, it
-   holds nothing, and its line says so (the hold file's name is kept
-   for the process, so a later service in the same process holds
-   from its creation with the name an earlier start gave); when it is fired while no service runs, it reaches no
-   receiver, holds nothing and logs nothing. On Android the first and
+   holds nothing, and its line says so. The process keeps the hold
+   file's name, so a service created later in the same process holds
+   sends from its creation, under the name that an earlier start
+   gave. When `HOLD_SENDS` is fired while no service runs, it reaches
+   no receiver, holds nothing and logs nothing. On Android the first and
    third runs use
    `HOLD_SENDS` in place of the stopped daemon. It is fired with the
    service running and before the run's first post is written, and the

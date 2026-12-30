@@ -1214,10 +1214,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     before it with
     `adb shell "logcat -d -b events -v time -T '<the time read>'"`,
     so that each listing holds only the lines of its own try or
-    reading. The clock is read to the whole second only (the `.000`
-    is written, not read), so each reading of the clock is made at
-    least one second after the previous listing was made; otherwise a
-    listing can begin with the previous try's lines.
+    reading. The command writes `.000` as fixed text, not the clock's
+    milliseconds, so the clock is read to the whole second only. Each
+    reading of the clock is therefore made at least one second after
+    the previous listing was made; otherwise a listing can begin with
+    the previous try's lines.
     The system took a try's touch as a Back gesture when that try's
     listing has two
     `input_cancel` lines with the reason
@@ -1230,8 +1231,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     name is matched as contained, not as the start of the line's
     name, because Android puts a hexadecimal id and a space before
     it (`1e49c10 org.interweave.human/...`, read on the Pixel 9a on
-    2026-12-30). When the line naming that window comes
-    with a line naming `[Gesture Monitor] edge-swipe` instead of the
+    2026-12-30). When the line naming that window comes with a line
+    naming `[Gesture Monitor] edge-swipe` instead of the
     line naming `[Gesture Monitor] swipe-up`, the system took the touch
     as Android's gesture to go home, not as Back, and the try is not
     counted. Before the run's first check with a Back gesture, two

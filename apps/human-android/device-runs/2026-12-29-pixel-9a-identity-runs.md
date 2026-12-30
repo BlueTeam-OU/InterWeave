@@ -7,8 +7,8 @@ what each run showed and what it was checked against. This record is
 the account of the phone, the build and the evidence behind them.
 Every time below is the phone's log time, as `logcat -v time` prints
 it. The 2026-12-28 run measured the phone's zone as UTC+1
-(`2026-12-28-pixel-9a-back-gesture-steal.md`); this run did not read
-the zone again.
+(`2026-12-28-pixel-9a-back-gesture-steal.md`); neither run of this
+record read the zone again.
 
 ## The phone and the build
 
@@ -22,11 +22,11 @@ the zone again.
   `6464310f`); the phone gives its `lastUpdateTime` as 2026-12-29
   00:08:21, phone time (read 2026-12-30). It replaced the debug
   APK of main 77360f12e, which had been installed minutes before and
-  stopped at every start: no build of main since 3f051a17e starts on a
+  failed at every start: no build of main since 3f051a17e starts on a
   phone (rust-ui-dev-01's REPLY 01a2bee8, #979). The 2026-12-28
   record's APK, installed 2026-12-13, was replaced earlier that night
   by that 77360f12e APK. Neither run installed anything.
-- 72116a0d8 holds #764's focus carry (375cdabb9 is its ancestor) and
+- 72116a0d8 holds #764's focus carry (375cdabb9 is an ancestor of 72116a0d8) and
   the `busyStarts` launch hook. It does not hold #924 (`273fb87c0`).
 
 ## Run 1: acceptance 15, the second foreground-only run
@@ -34,7 +34,7 @@ the zone again.
 - `pm clear org.interweave.human` was run three times, on the owner's
   word given in the designer's session on 2026-12-28 and 2026-12-29.
   Before the first clear the app held one identity, an empty Chats
-  list, no peer notice, and no app language.
+  list, no peer notice, and no app language set.
 - The first two attempts were made on C4, with the owner making the
   identity at the phone. In both, Continue and then Try again were
   pressed by touch and Home was not pressed, so neither reached the
@@ -71,19 +71,18 @@ the zone again.
   keypad key focused, the trace said `identity-key`, and the next Tab
   reached `conversations-heading`, the Chats page behind R2.
 - ux-designer sent rust-ui-dev-01 the keypad-key result as
-  OBSERVATION 01a2c082-e3b7; release INFO 01a2c082-8a39 to
-  architect-cto.
+  OBSERVATION 01a2c082-e3b7, and released the lease to architect-cto
+  in INFO 01a2c082-8a39.
 
 ## End state
 
 Chats shown, under an identity restored from run 1's test phrase; app
-language none;
-rotation 0 with auto-rotate on; Do Not Disturb off (`zen_mode` 0).
+language none; rotation 0 with auto-rotate on; Do Not Disturb off (`zen_mode` 0).
 
 ## Evidence kept outside the tree
 
 The logs (`logcat -v time` of the main and events buffers) and
 screenshots of both runs are in ux-designer's device-run directory on
 the host the runs were made from, not in the tree: they hold the
-phone's whole log, and the test phrase's run holds key events that
-type it. The lines above are copied from them as logged.
+phone's whole log, and the log of the run that typed the test phrase
+holds the key events that type it. The lines above are copied from them as logged.
