@@ -97,7 +97,7 @@ build target each came from; the same 38 targets in both):
 | Expat | `libexpat` | MIT | yes |
 | Wuffs | `libwuffs` | MIT and Apache-2.0, both texts in its LICENSE (Apache-2.0 alone at m153) | yes |
 | Vulkan Memory Allocator | `vulkanmemoryallocator` | MIT | yes |
-| cpu_features | `libcpu-features`, compiled from the NDK's `sources/android/cpufeatures` | BSD-2-Clause (its file header, NDK 28.2.13676358) | yes |
+| cpu_features | `libcpu-features`, compiled from the NDK's `sources/android/cpufeatures` | BSD-2-Clause (its file header, NDK 30.0.16248370, read 2026-12-29; the whole file's SHA-256 is the one `tools/ci/skia-notices.pin` recorded from 28.2.13676358's, so the two files are the same byte for byte) | yes |
 
 The objects were read from the archive, and each licence from the
 component's own file at the commit Skia's `DEPS` pins for

@@ -10,7 +10,8 @@
 # except cpu_features. Its object is in the prebuilt libskia.a, compiled
 # by rust-skia's CI from the NDK that CI used, which this pin cannot name;
 # this repository's NDK compiles none of it. The text is the licence
-# header of NDK 28.2.13676358's copy, read 2026-10-20 as the
+# header of the pinned NDK's copy (NDK 28.2.13676358's, read 2026-10-20;
+# NDK 30.0.16248370's, the same file byte for byte, 2026-12-29), the
 # representative one; it is not shown to be the linked copy's. A source is
 #   https://...          a file, as fetched
 #   gitiles:https://...  a googlesource file, served base64 (?format=TEXT)
@@ -35,7 +36,7 @@ zlib | LICENSE | gitiles:https://chromium.googlesource.com/chromium/src/third_pa
 Expat | expat/COPYING | gitiles:https://chromium.googlesource.com/external/github.com/libexpat/libexpat.git/+/a70841d9ffa64ddde29ab824ed6305035ebe4c47/expat/COPYING | 31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87
 Wuffs | LICENSE | gitiles:https://skia.googlesource.com/external/github.com/google/wuffs-mirror-release-c.git/+/7411f488fe2e2c205c3d3b3d28638b7356522930/LICENSE | f8ac2c75e7f629a87565c80d61ff9fe5aa15cdea0bda997d52a4dc13fdbd19cb
 Vulkan Memory Allocator | LICENSE.txt | gitiles:https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/+/eb744ea7a2b17040121b4bbb4d6f9e8a77e3cae7/LICENSE.txt | 52df2c03d6cfc9ffec13c9d3626c530fc9ce0cbe41d5ea3d10cd46edeb1aeb38
-cpu_features | cpu-features.c (its licence header) | ndk:28.2.13676358/sources/android/cpufeatures/cpu-features.c | 1b8a88eb7d3a5437d17e12475539398d3e1c5eef13d85941679841254af0a8f5
+cpu_features | cpu-features.c (its licence header) | ndk:30.0.16248370/sources/android/cpufeatures/cpu-features.c | 1b8a88eb7d3a5437d17e12475539398d3e1c5eef13d85941679841254af0a8f5
 #
 # The year for the credit FreeType's FTL.TXT asks for, whose sentence
 # skia_notices.py takes from that file: the value of the version built

@@ -52,6 +52,7 @@ CMDLINE_TOOLS_REVISION=23.0
 PKG_1=platform-tools@37.0.1
 PKG_2=platforms;android-30@3
 HOST_PKG_1=platforms;android-37.0@2
+HOST_PKG_2=ndk;27.3.13750724@27.3.13750724
 PKG_10=ndk;28.2.13676358@28.2.13676358
 LINK_1=platforms/android-37@android-37.0
 JDK_VERSION=17.0.20.1+1
@@ -177,6 +178,14 @@ for kv in 'PKG_6A=platforms;android-30@3' 'HOST_PKG_5A=platforms;android-30@3' '
     run bash "$UNDER_TEST" --check
     expect "a family key with a suffix that is not a number (${kv%%=*}) is refused" 2 "${kv%%=*} is not of the form PKG_<n>"
 done
+# The profile names the one NDK among the PKG_<n>; a HOST_PKG_<n> NDK never
+# stands in for it.
+sed '/^PKG_10=ndk;/d' "$SANDBOX/pins.good" > "$PINS"
+run bash "$UNDER_TEST" --check
+expect "an NDK only among the HOST_PKG is refused" 2 "must carry exactly one ndk;<version> (they carry 0)"
+cp "$SANDBOX/pins.good" "$PINS"; printf 'PKG_11=ndk;30.0.16248370@30.0.16248370\n' >> "$PINS"
+run bash "$UNDER_TEST" --check
+expect "two NDKs among the PKG are refused" 2 "must carry exactly one ndk;<version> (they carry 2)"
 cp "$SANDBOX/pins.good" "$PINS"
 
 echo "android-toolchain --check"
@@ -397,7 +406,7 @@ if unshare -rm true 2>/dev/null; then
     grep -qx "export ANDROID_NDK_HOME=$SANDBOX/opt/android-sdk/ndk/28.2.13676358" "$SANDBOX/etc/android-sdk.sh" \
         && grep -qx "export ANDROID_JDK_HOME=$SANDBOX/opt/android-sdk/jdk" "$SANDBOX/etc/android-sdk.sh" \
         && ! grep -qE 'JAVA_HOME=|PATH=' "$SANDBOX/etc/android-sdk.sh" \
-        && pass "  the profile names the SDK, NDK and JDK, and touches neither JAVA_HOME nor PATH" || fail "the profile is wrong" "$(cat "$SANDBOX/etc/android-sdk.sh")"
+        && pass "  the profile names the SDK, the PKG_ NDK (not the host-only one) and the JDK, and touches neither JAVA_HOME nor PATH" || fail "the profile is wrong" "$(cat "$SANDBOX/etc/android-sdk.sh")"
     rm -rf "$SANDBOX/opt" "$SANDBOX/etc/android-sdk.sh"
     # A Qubes AppVM: the tree goes to the bind-dirs store under /rw, an
     # entry keeps SDK_DIR and the profile, both are mounted now, and
