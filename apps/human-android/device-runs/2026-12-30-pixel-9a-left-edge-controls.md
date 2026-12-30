@@ -66,9 +66,11 @@ as the time to list from.
 
 ## Not done
 
-No try with a finger, no abandoned Back gesture and no home gesture
-from the left edge, and no acceptance 13 check: the build is older than
-#924.
+- No try with a finger: the slot's terms (architect-cto's REPLY
+  01a2c69f-efc0) were injected touches and no person.
+- No abandoned Back gesture and no home gesture from the left edge:
+  those terms named only a Back gesture and a tap.
+- No acceptance 13 check: the build is older than #924.
 
 ## End state
 

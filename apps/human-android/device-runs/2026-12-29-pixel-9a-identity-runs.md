@@ -63,7 +63,9 @@ record read the zone again.
   `busy-start hook: the next 3 starts answer LockHeld` (07:23:28.015).
 - Each recreation was made by a change of the app's language (to
   German, then back to none), not of the system language. A rotation
-  was made too.
+  was made too, and it was not a recreation: the app's manifest
+  declares `orientation` in its activity's `configChanges`, so Android
+  keeps the window across a rotation.
 - Which control had focus was read by where the next Tab or Shift+Tab
   landed, not by the trace alone. On R4 under `IdStartBusy` the Tab
   neighbours were `identity-copy` and `r4-heading`. On R2, Shift+Tab
