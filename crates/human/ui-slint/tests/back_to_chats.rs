@@ -729,6 +729,150 @@ fn a_direct_conversation_with_every_message_dismissed_goes_back_to_the_heading()
     assert_on_heading(&view);
 }
 
+/// A card `from` proposes as proposal row `row`, received at `at`.
+fn card_from(from: &TransportIdentity, row: i64, at: u64) -> interweave_human_ui_model::Proposal {
+    use interweave_human_chat_protocol::Card;
+    use interweave_human_ui_model::{KeyView, Proposal, ProposalContext, ValueChanges};
+    Proposal {
+        row: RowId::from_stored(row),
+        peer: from.clone(),
+        endpoint: human(),
+        card: Card {
+            app_message_id: format!("{:032x}", 2_000 + row),
+            name: "Ada".to_owned(),
+            surname: None,
+            photo: None,
+            identity_key: [1; 32],
+            sent_at_ms: None,
+            from_endpoint: None,
+        },
+        received_at: at,
+        context: ProposalContext {
+            updates: None,
+            shares_node: Vec::new(),
+            same_name: Vec::new(),
+            key_matches: Vec::new(),
+            key: KeyView::New,
+            fingerprint: "0123456789abcdef".to_owned(),
+            changes_nothing: false,
+            values: ValueChanges::default(),
+        },
+    }
+}
+
+/// Item 24 row 7's neighbour: every message row of a direct conversation
+/// dismissed while it still holds a received card proposal, neither
+/// accepted nor declined: Back goes to that conversation's row, not the
+/// heading, in the listed model and the windowed one, the proposal shown
+/// (read) and not (unread). The unread run is the window unfocused, the
+/// state a backgrounded app holds: a proposal is read by being drawn in a
+/// focused window (`viewed_intents`), so an open conversation can hold an
+/// unread one only then; its message was read earlier. Mutation: the
+/// placement choosing the heading whenever no message is held -- every case
+/// fails. Not caught here: `hide` counting no held proposal as something
+/// left, which the open conversation's row outlives until it is closed; that
+/// is ui-model `tests/swipe.rs`'s
+/// `a_conversation_holding_a_received_proposal_stays_listed_after_every_message_is_hidden`.
+#[test]
+fn a_direct_conversation_with_every_message_dismissed_and_a_received_proposal_goes_back_to_its_row()
+{
+    for windowed in [false, true] {
+        for shown in [true, false] {
+            let case = format!("windowed {windowed}, proposal shown {shown}");
+            // A new View for each case: one window per loop iteration.
+            let mut view = narrow();
+            view.set_window_focused(shown);
+            let p = peer();
+            let left = direct(&p);
+            let proposal = card_from(&p, 601, 25);
+            let mut model = UiModel::new();
+            if windowed {
+                let others: Vec<_> = (0..4).map(|_| peer()).collect();
+                let mut summaries: Vec<_> = others
+                    .iter()
+                    .enumerate()
+                    .map(|(i, o)| StoredSummary {
+                        conversation: direct(o),
+                        unread: 0,
+                        kept: 0,
+                        newest: Some(NewestRow::message(
+                            Table::Unread,
+                            RowId::from_stored(i64::try_from(i).expect("small") + 1),
+                            10 * (u64::try_from(i).expect("small") + 1),
+                            "text",
+                        )),
+                    })
+                    .collect();
+                // Between the second and the third of the others.
+                summaries.insert(
+                    2,
+                    StoredSummary {
+                        conversation: left.clone(),
+                        unread: 2,
+                        kept: 0,
+                        newest: Some(NewestRow::card(RowId::from_stored(601), 25)),
+                    },
+                );
+                model.started(Vec::new(), summaries, None);
+            } else {
+                for (i, o) in (0..4).map(|_| peer()).enumerate() {
+                    read(&mut model, 10 * (i64::try_from(i).expect("small") + 1), &o);
+                }
+                model.received(arrival(600, &p, 25));
+                model.read(RowId::from_stored(600));
+                model.card_received(proposal.clone());
+            }
+            view.render(&model);
+            assert_in_the_middle(&view, &model, &left);
+            open(&mut view, &mut model, &left);
+            if windowed {
+                let mut asks = model.take_page_asks();
+                assert_eq!(asks.len(), 1, "{case}: one page asked: {asks:?}");
+                let held = arrival(600, &p, 25);
+                model.page_arrived(PageRows {
+                    ask: asks.remove(0),
+                    unread: vec![ListedInbound {
+                        row: held.row,
+                        origin: held.origin,
+                        envelope: held.envelope,
+                        received_at: held.received_at,
+                    }],
+                    kept: Vec::new(),
+                    proposals: vec![proposal.clone()],
+                    end: PageEnd::Exhausted,
+                });
+                let _ = turn(&mut view, &mut model);
+                // Only a read message offers Dismiss: a focused window read
+                // it by drawing it, an unfocused one is told it was read.
+                if !shown {
+                    model.read(RowId::from_stored(600));
+                    let _ = turn(&mut view, &mut model);
+                }
+            }
+            assert_eq!(
+                model.proposals_viewed(&left, true).is_empty(),
+                shown,
+                "{case}: control: the proposal is read exactly when shown"
+            );
+            let mut dismissed = 0;
+            while !model.messages(&left).is_empty() {
+                dismiss_first(&mut view, &mut model);
+                dismissed += 1;
+                assert!(dismissed <= 4, "{case}: control: dismissing ends");
+            }
+            assert!(dismissed >= 1, "{case}: control: a message was dismissed");
+            assert!(
+                model.conversations().iter().any(|c| c.key == left),
+                "{case}: control: the held proposal keeps the conversation listed"
+            );
+            assert!(view.back(), "{case}");
+            let _ = turn(&mut view, &mut model);
+            assert_list_shown(&view);
+            assert_on_row(&view, &model, &left);
+        }
+    }
+}
+
 /// Item 24 row 8: every message row of a joined channel dismissed: a
 /// joined channel always keeps its row, and Back goes to it. Mutation:
 /// the heading chosen whenever nothing is held.
