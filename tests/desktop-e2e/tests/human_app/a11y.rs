@@ -670,6 +670,12 @@ impl Window<'_> {
 
     /// The text `element` holds, read through its AT-SPI Text interface as
     /// a screen reader reads a field's value: all of it.
+    ///
+    /// One `GetText(0, -1)`, -1 being AT-SPI's "to the end": the adapter
+    /// resolves both ends against the same tree. Reading `CharacterCount`
+    /// first and passing it as the end is two calls, and a text that grew
+    /// shorter between them is refused "Index is too big." (#981's
+    /// `card_save` run failed so).
     pub(crate) async fn text_of(&self, element: &Element) -> String {
         let proxy = TextProxy::builder(&self.bus.conn)
             .destination(element.at.name().expect("a bus name").clone())
@@ -680,8 +686,7 @@ impl Window<'_> {
             .build()
             .await
             .expect("a text proxy");
-        let count = proxy.character_count().await.expect("its length");
-        proxy.get_text(0, count).await.expect("its text")
+        proxy.get_text(0, -1).await.expect("its text")
     }
 
     /// Where `element` is drawn in its window, as `(x, y, width, height)`:
