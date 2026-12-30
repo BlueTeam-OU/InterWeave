@@ -979,6 +979,27 @@ snackbar Undo; right = nothing."
   unkept inbound message (kind A) or an accepted outbound one (kind D).
   If any row is unread, kept or pending, the row does not move either
   way. A right swipe never moves the row.
+- **A received card proposal in the conversation** (contact-cards
+  §5.4, a row of kind E there) follows the owner's ruling as a message
+  does. While it is unread it is unread content (contact-cards
+  §5.4.5), so Hide is not offered. Once it has been read, and is still
+  neither accepted nor declined, it is none of what the ruling names
+  (unread, pending or kept). The read proposal is then treated as a
+  read message of kind A: it does not stop Hide, and the "Offered" rule
+  above decides by the conversation's other rows. On commit the
+  proposal leaves the list with the messages. The proposal leaves the
+  session as the messages do, when the snackbar closes. The proposal
+  is not declined: nothing is sent, and nothing is written to the
+  store, because its durable copy was removed when it was read
+  (`RETENTION.md`). Undo brings the proposal back in its place in the
+  conversation. After the snackbar has closed, a new message into the
+  hidden conversation brings back only that message, never the
+  proposal. This answers rust-ui-dev-01's question of 2026-12-14
+  (REPLY 01a2751d-1574). Hypothesis, not tested with people: a person
+  who hides a conversation after its proposal was shown has seen the
+  card, and expects the proposal to go with the conversation, as the
+  conversation's read messages do. A person who wants the card accepts
+  the proposal first.
 - **Never offered on the row of a joined or configured channel**, as
   channel-join-leave §5.3 defines those channels, whether or not its
   posts are read. Channel-join-leave §5.3's rule (2026-12-13) narrows
@@ -1162,6 +1183,19 @@ passed.
     channel-join-leave acceptance 2b checks it). On the conversation's
     screen, the "Hide conversation" control does the same as the swipe
     and is shown only when the swipe is offered.
+
+    A direct conversation that holds a received card proposal, neither
+    accepted nor declined, and otherwise only read messages that are
+    not kept (§10): while the proposal has not been shown (its card
+    arrived while the conversation was not open), the row moves in
+    neither direction. Once the conversation has been opened and the
+    proposal shown, and so read, a drag left hides the conversation.
+    Undo brings the conversation back with its messages and the
+    proposal in their places. After the Undo, the conversation is
+    hidden a second time, and no Undo is pressed before that snackbar
+    closes. A new message from that peer then brings the conversation
+    back, holding only that message. When the person opens the
+    conversation, it shows no proposal.
 
     With TalkBack on (under the precondition above), "Conversation
     hidden" is announced and Undo is reachable. Where focus lands is
