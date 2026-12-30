@@ -65,7 +65,7 @@ record read the zone again.
   German, then back to none), not of the system language. A rotation
   was made too, and it was not a recreation: the app's manifest
   declares `orientation` in its activity's `configChanges`, so Android
-  keeps the window across a rotation.
+  does not recreate the activity when the phone is rotated.
 - Which control had focus was read by where the next Tab or Shift+Tab
   landed, not by the trace alone. On R4 under `IdStartBusy` the Tab
   neighbours were `identity-copy` and `r4-heading`. On R2, Shift+Tab
