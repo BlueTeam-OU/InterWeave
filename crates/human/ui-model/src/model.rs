@@ -1136,6 +1136,10 @@ impl UiModel {
         // windowed mode, only its summary: the row stays unread in the
         // store and its opening's page brings it (design section 3).
         if self.windowed.is_some() && self.windows.open_conversation() != Some(&conversation) {
+            // The summary lists the conversation again, so a snackbar that
+            // hid it closes and shows it whole, as it does for a row held
+            // (`a_message_arriving_under_the_snackbar_brings_the_proposal_back_with_the_rest`).
+            self.arrived_in(&conversation);
             return;
         }
         self.inbound(

@@ -865,11 +865,19 @@ pub const READ_PROPOSAL_CAP: usize = 256;
 pub(super) struct Cards {
     proposals: BTreeMap<RowId, Proposal>,
     /// The proposals shown and so read: their durable copy is gone, and
-    /// they last until the session ends unless the person acts
-    /// (RETENTION.md: unread until shown, gone at exit once shown).
+    /// they last until the session ends unless the person acts or hides
+    /// their conversation (RETENTION.md: unread until shown, gone at exit
+    /// once shown).
     read: std::collections::BTreeSet<RowId>,
     /// The order they were read in, oldest first: the cap's eviction order.
     read_order: std::collections::VecDeque<RowId>,
+    /// The read proposals a conversation hide took off the list while its
+    /// snackbar is up (message-swipe design §10): still held, so the Undo
+    /// brings them back in place, but shown and counted nowhere
+    /// ([`Self::held`], [`UiModel::proposals`], [`UiModel::card_actions`]).
+    /// Only read proposals are put here ([`Self::hide`]); the snackbar
+    /// closing drops them ([`Self::drop_hidden`]).
+    hidden: std::collections::BTreeSet<RowId>,
     contacts: Vec<ContactView>,
     /// Each contact's name keys, at its index in `contacts`: made once
     /// per list, so a title asks the same-name rule without remaking
@@ -982,12 +990,54 @@ impl Cards {
             .collect()
     }
 
-    /// Every proposal held, with whether it was read: what a conversation
-    /// is listed by, unread or read (start-window design §3).
+    /// Every proposal held and not hidden by a conversation hide, with
+    /// whether it was read: what a conversation is listed by, unread or
+    /// read (start-window design §3).
     pub(super) fn held(&self) -> impl Iterator<Item = (&Proposal, bool)> {
         self.proposals
             .values()
+            .filter(|p| !self.hidden.contains(&p.row))
             .map(|p| (p, self.read.contains(&p.row)))
+    }
+
+    /// The proposals of a conversation a hide may take with it: read,
+    /// held, and not hidden already.
+    pub(super) fn read_in(&self, peer: &TransportIdentity, endpoint: &EndpointId) -> Vec<RowId> {
+        self.held()
+            .filter(|(p, was_read)| *was_read && &p.peer == peer && &p.endpoint == endpoint)
+            .map(|(p, _)| p.row)
+            .collect()
+    }
+
+    /// Hide the read proposals `rows` for the session.
+    pub(super) fn hide(&mut self, rows: &[RowId]) {
+        self.hidden
+            .extend(rows.iter().filter(|r| self.read.contains(r)));
+    }
+
+    /// Show the proposals `rows` again.
+    pub(super) fn unhide(&mut self, rows: &[RowId]) {
+        for row in rows {
+            self.hidden.remove(row);
+        }
+    }
+
+    /// Whether a conversation hide took the proposal at `row` off the list.
+    pub(super) fn is_hidden(&self, row: RowId) -> bool {
+        self.hidden.contains(&row)
+    }
+
+    /// The hidden proposals among `rows` leave the session. The rows that
+    /// were still held and hidden are returned: the facade side holds a
+    /// copy of each.
+    pub(super) fn drop_hidden(&mut self, rows: &[RowId]) -> Vec<RowId> {
+        let mut dropped = Vec::new();
+        for row in rows {
+            if self.hidden.contains(row) && self.resolved(*row).is_some() {
+                dropped.push(*row);
+            }
+        }
+        dropped
     }
 
     /// Stop holding `conversation`'s unread proposals, which stay unread in
@@ -1032,6 +1082,7 @@ impl Cards {
         while self.read_order.len() > self.read_cap() {
             if let Some(oldest) = self.read_order.pop_front() {
                 self.read.remove(&oldest);
+                self.hidden.remove(&oldest);
                 self.proposals.remove(&oldest);
             }
         }
@@ -1050,6 +1101,7 @@ impl Cards {
 
     fn resolved(&mut self, row: RowId) -> Option<Proposal> {
         let proposal = self.proposals.remove(&row);
+        self.hidden.remove(&row);
         if self.read.remove(&row) {
             self.read_order.retain(|r| *r != row);
         }
@@ -1058,7 +1110,8 @@ impl Cards {
 
     /// Whether a proposal or its confirmation row stands at `row`.
     pub(super) fn shows(&self, row: RowId) -> bool {
-        self.proposals.contains_key(&row) || self.answers.contains_key(&row)
+        (self.proposals.contains_key(&row) && !self.hidden.contains(&row))
+            || self.answers.contains_key(&row)
     }
 
     fn answered(&mut self, answer: CardAnswer) {
@@ -1149,6 +1202,11 @@ impl UiModel {
             peer: proposal.peer.clone(),
             endpoint: Some(proposal.endpoint.clone()),
         };
+        // As a message's arrival is: a conversation an open snackbar hid
+        // comes back whole, its hidden proposals with it.
+        if !self.cards.proposals.contains_key(&proposal.row) {
+            self.arrived_in(&conversation);
+        }
         if let Some(windowed) = self.windowed.as_mut()
             && windowed.handed_over(proposal.row)
             && !self.cards.proposals.contains_key(&proposal.row)
@@ -1692,7 +1750,7 @@ impl UiModel {
             .cards
             .proposals
             .values()
-            .filter(|p| &p.peer == peer && &p.endpoint == at)
+            .filter(|p| &p.peer == peer && &p.endpoint == at && !self.cards.is_hidden(p.row))
             .map(|p| self.proposal_item(p))
             .collect();
         list.sort_by_key(|p| (p.received_at, p.row));
@@ -1774,9 +1832,8 @@ impl UiModel {
     pub fn proposal_conversations(&self) -> Vec<ConversationKey> {
         let mut keys: Vec<ConversationKey> = self
             .cards
-            .proposals
-            .values()
-            .map(|p| ConversationKey::Direct {
+            .held()
+            .map(|(p, _)| ConversationKey::Direct {
                 peer: p.peer.clone(),
                 endpoint: Some(p.endpoint.clone()),
             })
@@ -1791,7 +1848,14 @@ impl UiModel {
     /// (case S): an Accept there would write nothing the person sees.
     #[must_use]
     pub fn card_actions(&self, row: RowId) -> Vec<Intent> {
-        match self.cards.proposals.get(&row) {
+        // A proposal a conversation hide took off the list offers nothing:
+        // it is not shown, and its Undo is the snackbar's.
+        match self
+            .cards
+            .proposals
+            .get(&row)
+            .filter(|_| !self.cards.is_hidden(row))
+        {
             Some(_) if self.directory.state != super::directory::ContactsState::Read => {
                 vec![Intent::DeclineCard(row)]
             }
