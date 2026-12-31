@@ -548,5 +548,5 @@ pub(crate) fn composition(window: &slint::Window) -> Option<String> {
     let inner = i_slint_core::window::WindowInner::from_pub(window);
     let focused = inner.focus_item.borrow().upgrade()?;
     let input = focused.downcast::<TextInput>()?;
-    Some(input.as_pin_ref().preedit_text.get().to_string())
+    Some(input.as_pin_ref().preedit_text().to_string())
 }

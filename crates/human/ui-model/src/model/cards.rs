@@ -704,8 +704,10 @@ impl ContactRowTitle {
     /// to it, and whether there was any. A view draws that whitespace
     /// itself, between the two parts on the screen, so it stays between
     /// them whichever side the name's direction puts each (ui-slint's
-    /// `tests/rtl_body.rs` `a_contacts_row_...`): left in the part, it
-    /// would land at the edge of the title in a reversed order.
+    /// `tests/rtl_body.rs`
+    /// `a_contacts_rows_mark_follows_its_names_direction_with_one_space`):
+    /// left in the part, it would land at the edge of the title in a
+    /// reversed order.
     #[must_use]
     pub fn before_apart(&self) -> (&str, bool) {
         let words = self.before.trim_end();

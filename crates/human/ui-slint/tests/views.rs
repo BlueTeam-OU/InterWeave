@@ -412,6 +412,9 @@ fn send_ends_a_composition_in_the_composer_and_keeps_its_focus() {
     assert_eq!(view.window().get_focus_id().as_str(), "composer");
     view.window().invoke_draft_edited("hello".into());
     let _ = intents(&mut view, &mut model);
+    // Send is inactive, and its press does nothing, until the draft is drawn.
+    view.render(&model);
+    assert_eq!(view.window().get_draft().as_str(), "hello");
     common::compose(view.window().window(), "wor");
     assert_eq!(
         common::composition(view.window().window()).as_deref(),
@@ -422,6 +425,12 @@ fn send_ends_a_composition_in_the_composer_and_keeps_its_focus() {
         common::composition(view.window().window()).as_deref(),
         Some(""),
         "the composer still has focus, its composition over"
+    );
+    assert!(
+        intents(&mut view, &mut model)
+            .iter()
+            .any(|i| matches!(i, Intent::Send { .. })),
+        "Send acted"
     );
 }
 

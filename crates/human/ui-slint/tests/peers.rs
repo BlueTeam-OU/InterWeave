@@ -277,6 +277,7 @@ fn add_ends_a_composition_in_the_address_field_before_it_reads_it() {
     open_peers(&mut view, &mut model, &me, &[], &[]);
     press(&view, text(UiText::AddAddress));
     let _ = intents(&mut view, &mut model);
+    settle_view(&mut view, &mut model);
     assert_eq!(view.window().get_focus_id().as_str(), "address-field");
     view.window().invoke_address_edited(at(&them).into());
     common::compose(view.window().window(), "Bac4");

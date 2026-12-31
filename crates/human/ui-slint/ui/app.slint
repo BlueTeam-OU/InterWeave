@@ -288,6 +288,10 @@ export struct ProposalRow {
     hint: string,
 }
 
+// A text's first strong character (ui-model `direction::first_strong`):
+// `none` where no paragraph has one.
+export enum FirstStrong { none, ltr, rtl }
+
 // A contact in the Contacts list.
 export struct ContactListRow {
     handle: int,
@@ -373,10 +377,6 @@ export struct MoveDialogShown {
     pressed: bool,
     cancel: string,
 }
-
-// A text's first strong character (ui-model `direction::first_strong`):
-// `none` where no paragraph has one.
-export enum FirstStrong { none, ltr, rtl }
 
 export struct ConversationRow {
     handle: int,
@@ -1436,7 +1436,8 @@ component OneLine inherits Rectangle {
 // stands at the right. The space the template puts between the name and
 // a part is `gap-before` / `gap-after`, drawn between the two on the
 // screen, never at the title's outer edge (tests/rtl_body.rs
-// `a_contacts_row_...`).
+// `a_contacts_rows_mark_follows_its_names_direction_with_one_space`,
+// `a_contact_pages_bar_mark_follows_its_names_direction_with_one_space`).
 component MarkedLine inherits Rectangle {
     in property <string> before;
     in property <string> name;
@@ -5514,7 +5515,8 @@ component OpenRow inherits FocusScope {
         padding-right: 16px;
         spacing: 16px;
         // At the start edge: the left, or the right of a right-to-left
-        // window (tests/rtl_body.rs `a_contacts_rows_avatar_...`).
+        // window (tests/rtl_body.rs
+        // `a_contacts_rows_avatar_stands_at_the_start_edge`).
         if !root.rtl: VerticalLayout {
             alignment: center;
             PhotoCircle {
