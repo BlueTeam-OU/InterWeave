@@ -20,16 +20,21 @@ are converted.
   main `fb5f31583` the tree differs in `Cargo.lock`, `deny.toml`, docs,
   design notes, `tools/ci` and `tools/host/android`, and in no app
   code. Nothing was installed.
-- **Start state**, read before the first run: one identity, endpoint
-  `12D3KooWKz4E…Vjds9`; Conversations empty under the "cannot reach
-  anyone" banner; no contact; per-app language none. The same at the
-  end (below).
+- **Start state**, read before the first run: the APK above;
+  Conversations empty under the "cannot reach anyone" banner; per-app
+  language none; `zen_mode` 0. The endpoint the service speaks as,
+  `12D3KooWKz4E…Vjds9`, is from the app's log (`admin.trust.seed
+  endpoint=`). Your identities and Peers were not opened. Contacts was
+  first opened after this run's own contacts were seeded (F33, below),
+  so it is not shown that no contact was held before the run.
 - **Every input was injected**: `input tap` on coordinates from a
   screenshot, `input keyevent` 61/66/4 (Tab, Enter, Back) and
   `input keycombination 59 61` (Shift+Tab). The Pixel has no hardware
   keyboard, so F33's keyboard runs are adb key events, not a person's
-  keyboard. Before each tap and key the script checked that InterWeave
-  held the top window. Do Not Disturb was not changed (the slot's
+  keyboard. The script's helpers for `input tap`, `input keyevent` and
+  `input text` checked that InterWeave held the top window before each
+  input; the Shift+Tab `input keycombination` was sent without a
+  helper, and was not checked that way. Do Not Disturb was not changed (the slot's
   terms allow no change to a setting).
 
 Each hook's own log line (logcat, tag `interweave`, `race hook: `,
@@ -48,31 +53,38 @@ channel.
   waiting to be sent", with the race's post already drawn behind it.
   Leave: "Could not leave #j289-leave-1, because the posts waiting to be
   sent are no longer what you were shown. Nothing was changed."
-  (`LeaveFailedMorePending`); both posts still showed "Still sending".
+  (`LeaveFailedMorePending`), with focus on `more-options`, the overflow
+  button, as the trace named it (no Tab checked it); both posts still
+  showed "Still sending".
   Try again: the dialog said 2 posts. **Passed.** The run then left
   the channel ("Left #j289-leave-1") and ended with `RELEASE_SENDS`,
   "send hook: the hold is lifted; pending posts are attempted".
-- **Second run**: not run. It has no Android form in 9d. Like the
-  fourth, it needs a post still pending while nothing holds the sends.
+- **Second run**: not run, and not tried. It has no Android form in
+  9d. It is inferred, not shown, to need what the fourth did: a post
+  still pending while nothing holds the sends.
 - **Third run** (`j289-leave-3`), 03:49Z to 03:51Z: `HOLD_SENDS`, held;
   one post; `LEAVE_RACE` `attempt`, armed. The dialog said 1 post under
   `LeavePending` and showed no may-have-arrived line. Leave: the same
-  `LeaveFailedMorePending`. Try again: the dialog said "1 post to this
+  `LeaveFailedMorePending`, focus `more-options` by the trace. Try again: the dialog said "1 post to this
   channel that is waiting to be sent may already have arrived" and
   showed no `LeavePending` line. **Passed.** Left, then `RELEASE_SENDS`.
 - **Fourth run** (`j289-leave-4`), 03:52Z to 03:53Z: `LEAVE_RACE`
-  `post-held`, armed, no hold; one post. By the time the dialog opened,
-  2 s later, the post read "Accepted by local transport", and the dialog
-  showed no pending count. **Not counted, and it cannot be set up on
-  this phone**: with no hold, nothing keeps the counted post pending,
-  because a post to a channel no peer has joined is accepted at once.
-  The dialog had taken the armed race. The channel was left and the app
-  force-stopped and launched again, so the race could not act later.
+  `post-held`, armed at 03:52:24, no hold; then one post. The dialog's
+  counts were read at 03:52:30, and the screenshot of the dialog showed
+  the post as "Accepted by local transport" and no pending count.
+  **Not counted, and not set up by this run's steps**: with no hold,
+  nothing in them kept the counted post pending, because a post to a
+  channel no peer has joined is accepted at once. The log has no
+  `race hook:` line after the arming, so the race added nothing. The
+  channel was left and the app force-stopped and launched again, so
+  the race could not act later.
 
 ## Channel join and leave, 9e first pass
 
-`j289-leave-9`, 03:54Z to 03:57Z. (The channel and post names were
-typed with "9e", and `input text` dropped the "e".) `HOLD_SENDS`, held;
+`j289-leave-9`, 03:54Z to 03:57Z. (`input text` lost what was typed
+after the 9: the channel, typed with "9e", was named `j289-leave-9`;
+each post shows only "9", and the composer was left holding
+"e-post-ae-post-b".) `HOLD_SENDS`, held;
 two posts; `LEAVE_RACE` `attempt`, armed. The dialog said "2 posts to
 this channel are still waiting to be sent". Cancel; the dialog opened
 again and said 1 post under `LeavePending` and 1 under
@@ -81,8 +93,10 @@ the one with the attempt, was unsent. Leave: 0.6 s later the
 screenshot showed "Left #j289-leave-9" and no post, and no row showed
 a cancelled status. Then `RELEASE_SENDS`, a force-stop and a launch
 (the app's pid 6204 before, 6677 after): Conversations empty.
-**Passed.** The store held no post after the restart, so no post was
-sent then. No peer could confirm this, because none had joined.
+**Passed**, except that neither post is sent after the restart: that
+was not shown. No peer had joined the channel to see a send, nothing
+read the app's store, and the empty Conversations list shows only that
+the channel was left.
 
 ## Identities F33
 
@@ -137,8 +151,14 @@ after connecting.
 
 ## Not done
 
-- 9d's second and fourth runs on Android: when no peer has joined the
-  channel, nothing keeps a post pending without holding the sends.
+- 9d's fourth run on Android: when no peer has joined the channel,
+  this run's steps kept no post pending without holding the sends. The
+  second run, not tried, is inferred to need the same.
+- 9e's first pass: that neither post is sent after the restart.
 - 9e's second pass, which needs the profile's payload limit lowered.
 - Identities acceptance 18's four runs with `MOVE_RACE`'s other values.
+- F33's other checks: Cancel, Escape and Back from the picker and from
+  the confirmation, each on its own (run 1's Cancel from the picker
+  was pressed only under its race), and Move and Remove from this
+  contact with the store degraded.
 - The F33 runs with a person's hardware keyboard, and TalkBack.
