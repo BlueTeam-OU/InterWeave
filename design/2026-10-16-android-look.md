@@ -1660,8 +1660,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     mirroring makes the panes case fail. A view test is not the phone
     run. The same edges, seen in screenshots on the Pixel 9a in
     a right-to-left locale, are owed, and this item is not met until
-    that run is made. The phone run also checks the order of text with
-    no strong character (§7): when "1." is typed in the composer, the
+    every case passes in that run. The phone run also checks the
+    order of text with no strong character (§7): when "1." is typed in the composer, the
     composer shows the full stop at the right of the 1, and once the
     message is sent, its bubble shows the same order. The phone run
     also checks where a cut title's ellipsis stands (§8): a row titled
@@ -1674,7 +1674,12 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     (rust-ui-dev-02's measurement in their QUESTION 01a2a429, at
     412×915 and 1100×750 with Latin text).
 
-    The phone run was made on 2026-12-31 on the Pixel 9a, on the
+    The phone was run twice on 2026-12-31, on the Pixel 9a. The first
+    run, 03:33Z to 03:39Z, on a fresh identity with no conversation,
+    is recorded in
+    `apps/human-android/device-runs/2026-12-31-pixel-9a-rtl-acceptance-27.md`.
+    The second run, 08:34Z to 09:15Z, has no record but this
+    paragraph. It was made on the
     installed 2de113446: the build of this item from #974, without
     #983 (the mirroring of the Peers pages and the banner, merged as
     362cf6fa3). It ran at phone width in portrait only, once with the
@@ -1692,15 +1697,15 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the name's missing-glyph boxes stood; with the layout set left to
     right, each row's title stood on the same side before and after
     the name's mark appeared; with the layout set right to left, a row
-    titled with a short PeerId and a route had its title at the left,
-    cut, with the ellipsis at the title's right; a message of emoji
+    titled with a short PeerId and a route had its title cut, with the
+    ellipsis at the title's right; a message of emoji
     alone stood at the start edge in its row's preview in both
     directions, and in its bubble with the layout set left to right;
     with the layout set right to left, "1." typed in the composer
     showed the full stop at the right of the 1; with the layout set
     left to right, a pasted address stood at the left; and with the
-    layout set right to left, a card page's body mirrored, and the key
-    fingerprint and the PeerId stood at the left. The run found these
+    layout set right to left, an identity page's body mirrored, and the
+    key fingerprint and the PeerId stood at the left. The run found these
     not met, reported to rust-ui-dev-02 (OBSERVATION 01a2cb64): in both
     directions, a received message "1." drew no text in its bubble or
     in its row's preview; no Hebrew letter was drawn anywhere in the
@@ -1712,7 +1717,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     rows did not mirror; before any card had arrived, the rows of four
     routes of one peer were titled with the short PeerId alone, while
     each conversation's bar named its route. As expected on a build
-    without #983, the body of the Peers page did not mirror. Not run:
+    without #983, the body of the Peers page did not mirror. Every
+    other case of this item was not run in the second run, among them:
     the two-pane cases (no rotation was allowed on the owner's phone, as
     architect-cto-01's message 01a2cb3e says); a channel post's author
     line; "2026" with a mark; a cut Latin title; the reply line; an
