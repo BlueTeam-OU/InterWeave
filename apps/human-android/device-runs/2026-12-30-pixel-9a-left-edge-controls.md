@@ -69,7 +69,7 @@ as the time to list from.
 - No reading with a finger: the slot's terms (architect-cto's REPLY
   01a2c69f-efc0) named injected touches only, with no person at the
   phone.
-- No home gesture, and no abandoned Back gesture from the left edge:
+- No abandoned Back gesture from the left edge, and no home gesture:
   the slot's terms named one Back gesture, without saying which kind,
   and one tap; the run's Back gesture was one that goes back (L1).
 - No acceptance 13 check: the build is older than #924.
