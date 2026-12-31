@@ -3,7 +3,11 @@
 //! Design 2026-10-16-android-look.md section 7's right-to-left item and
 //! section 11 item 27's parts "Panes", "A card page's body", "Machine
 //! strings", "Typed and received text", "Row titles and author lines" and
-//! "A reply line and an own card row", at a phone's 412 x 915 and a
+//! "A reply line and an own card row", and section 7's "inside each pane
+//! every place mirrors" on Chats' no-reach banner and the Peers pages
+//! (Peers below; the Pixel 9a run of 2026-12-31, `apps/human-android/
+//! device-runs/2026-12-31-pixel-9a-rtl-acceptance-27.md`, found them
+//! unmirrored), at a phone's 412 x 915 and a
 //! two-pane 1100 x 750, each case right to left and, as the control, left
 //! to right. Drawn by the desktop's
 //! software renderer, since where a Text's words stand inside its box is
@@ -75,6 +79,26 @@
 //!   left. The cases that draw Hebrew are
 //!   `#[ignore]`d (item 27's Check): run them with `--ignored` on a host
 //!   whose fonts draw Hebrew; on one without, they fail.
+//! - Peers: the no-reach banner's words stand at its card's start edge
+//!   and its Peers at the card's end edge, the card inside the list's
+//!   pane. On the Peers page, empty and with rows, Show my address and
+//!   Add an address stand at the body's start edge; a row stands at it,
+//!   its menu button at the end edge and its Trust between; the row's
+//!   short `PeerId` and host from the row's left in both directions, a
+//!   contact's Latin name at the left, its state and origin at the start
+//!   edge; a configured row's menu says why it cannot be removed at the
+//!   start edge. Show my address: Copy all addresses and Copy `PeerId` at
+//!   the start edge, its lines and `PeerId` from the left; with no address,
+//!   its lines at the start edge. The add page's first step with three,
+//!   two or one scan control: the first offered and Add at the start edge,
+//!   each control after the one before it in reading order, the field's
+//!   label and helper at the start edge, and Add's progress mark after it
+//!   once pressed. Its second step: Trust at the start edge, Not now after
+//!   it, Copy `PeerId` at the start edge, the full `PeerId` from the left.
+//!   Every text of the app's drawn in each of these bodies begins at the
+//!   start edge, and Tab walks the same stops in both directions (a row,
+//!   its Trust, then its menu; the scan controls in reading order; Trust,
+//!   then Not now).
 //!
 //! Mutations (as run, each failing the test named): the panes not
 //! mirrored (`panes-mirrored` set false) -- fails
@@ -134,11 +158,27 @@
 //! and under `DejaVu Sans` alone
 //! `a_received_hebrew_then_latin_paragraph_stands_at_the_right`; the last
 //! line given it too -- fails
-//! `a_last_line_short_by_an_unhung_space_is_at_no_side`.
+//! `a_last_line_short_by_an_unhung_space_is_at_no_side`. Peers: the add
+//! page's helper without `root.start-text` -- fails
+//! `the_add_pages_first_step_mirrors_its_places` at "add (true, true,
+//! true) 412x915 rtl=true" on the helper's ink; a Peers row's columns not
+//! mirrored (the row `col: 0`, the menu after Trust both ways) -- fails
+//! `the_peers_page_and_its_rows_mirror_their_places` at "Peers with rows
+//! 412x915 rtl=true: row 0", the row's start edge; the no-reach card's
+//! columns not mirrored (its words `col: 0`, its action `col: 1`) --
+//! fails `the_no_reach_banner_mirrors_its_places` at "its words"; Open an
+//! image's column counted from the left both ways -- fails the add page
+//! test at "add (false, true, true) 412x915 rtl=true", Paste an image
+//! drawn over it (with all three offered the middle column is the same
+//! both ways, so that case alone would not); step two's Trust at `col: 0`
+//! both ways -- fails `the_add_pages_trust_step_mirrors_its_places` at
+//! "Not now after Trust".
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
-//! fonts; a Peers page address, which no element names for a test (its
-//! rows' lines are `accessible-role: none`); emoji alone, which a host's
+//! fonts; a Peers row's whole address, which the row does not draw (its
+//! lines, `accessible-role: none`, are read by their element ids); Show's
+//! line for more addresses than a code holds, which these cases do not
+//! reach; emoji alone, which a host's
 //! fonts may not draw (item 27 leaves it to the phone run); the order of
 //! characters in a paragraph with no strong character, which the phone
 //! run checks; the order of a pasted `PeerId`'s characters, which hold no
@@ -163,7 +203,7 @@ use std::time::Duration;
 
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
-use interweave_human_client_api::{Origin, Received};
+use interweave_human_client_api::{AddressOrigin, Origin, PeerAddress, Received};
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
     AddForm, AddFrom, AddValues, ContactView, ConversationKey, IdentityView, Photo, RouteView,
@@ -2770,4 +2810,658 @@ fn an_own_card_rows_photo_stands_at_the_start_edge_beside_a_latin_name() {
 #[ignore = "needs a font that draws Hebrew: run with --ignored (acceptance 27)"]
 fn an_own_card_rows_photo_stands_at_the_start_edge_beside_a_hebrew_name() {
     card_photo_cases(HEBREW_NAME, Side::Right);
+}
+
+// Item 27's Peers part (the look's section 7, "Inside each pane every
+// place mirrors"): Chats' no-reach banner, the Peers page, its rows, Show
+// my address and the add page's two steps, each read at both widths and
+// in both directions against the box of the pane that holds it.
+
+/// `p`'s address as the add page takes it and a row draws its host from.
+fn address_of(p: &str) -> String {
+    format!("/ip4/192.168.1.20/tcp/4001/p2p/{p}")
+}
+
+fn address_row(p: &str, configured: bool) -> PeerAddress {
+    PeerAddress {
+        address: address_of(p),
+        peer: Some(peer(p)),
+        origin: if configured {
+            AddressOrigin::Configured
+        } else {
+            AddressOrigin::AddedHere
+        },
+        dialled: true,
+    }
+}
+
+/// `b` with its edge at the start edge: its right at `right` right to
+/// left, its left at `left` left to right.
+fn at_start_edge(b: Edges, rtl: bool, (left, right): (f32, f32), what: &str) {
+    if rtl {
+        assert!(
+            near(b.right, right),
+            "{what}: its right edge at the start edge {right}: {b:?}"
+        );
+    } else {
+        assert!(
+            near(b.left, left),
+            "{what}: its left edge at the start edge {left}: {b:?}"
+        );
+    }
+}
+
+/// `b` with its edge at the end edge: the start edge's mirror.
+fn at_end_edge(b: Edges, rtl: bool, (left, right): (f32, f32), what: &str) {
+    if rtl {
+        assert!(
+            near(b.left, left),
+            "{what}: its left edge at the end edge {left}: {b:?}"
+        );
+    } else {
+        assert!(
+            near(b.right, right),
+            "{what}: its right edge at the end edge {right}: {b:?}"
+        );
+    }
+}
+
+/// `later` beside `first`, past it in the reading direction: at its left
+/// right to left, at its right left to right.
+fn after_in_reading(first: Edges, later: Edges, rtl: bool, what: &str) {
+    if rtl {
+        assert!(
+            later.right <= first.left,
+            "{what}: {later:?} at the left of {first:?}"
+        );
+    } else {
+        assert!(
+            later.left >= first.right,
+            "{what}: {later:?} at the right of {first:?}"
+        );
+    }
+}
+
+impl Screen {
+    /// Peers from the app's options, both its lists read in: `trusted`
+    /// allowed, `rows` the addresses.
+    fn open_peers(&mut self, trusted: &[&str], rows: Vec<PeerAddress>) {
+        use interweave_human_client_api::{AddressList, TrustList, TrustRow};
+        self.press(text(UiText::AppOptions));
+        self.press(text(UiText::PeersTitle));
+        self.model.trust_settings_mut().read(Ok(TrustList {
+            local_peer: Some(peer(Q)),
+            allowed: trusted
+                .iter()
+                .map(|p| TrustRow::added_here(peer(p)))
+                .collect(),
+        }));
+        self.model
+            .addresses_read(Ok(AddressList { addresses: rows }));
+        self.settle();
+        assert!(self.view.window().get_peers_page(), "Peers");
+    }
+
+    /// The Peers body, held inside its pane's padding, and its content
+    /// edges.
+    fn peers_body(&self, what: &str) -> (Edges, (f32, f32)) {
+        let (pane_left, pane_right) = self.pane();
+        let flick = Edges::of(&self.by_id("AppWindow::peers-flick"));
+        assert!(
+            near(flick.left, pane_left + PAGE_PAD) && near(flick.right, pane_right - PAGE_PAD),
+            "{what}: the body inside the pane's padding: {flick:?}"
+        );
+        (flick, (flick.left + COLUMN_PAD, flick.right - COLUMN_PAD))
+    }
+
+    /// The one visible element labelled `label` whose box starts in `b`.
+    fn one_in(&self, label: &str, b: Edges, what: &str) -> ElementHandle {
+        let found: Vec<ElementHandle> = self
+            .labelled(label)
+            .into_iter()
+            .filter(|e| {
+                let at = Edges::of(e);
+                b.holds(at.left + 1.0, at.top + 1.0)
+            })
+            .collect();
+        assert_eq!(found.len(), 1, "{what}: one {label:?} in {b:?}");
+        found.into_iter().next().unwrap()
+    }
+
+    /// The Tab walk from where focus stands: each stop's focus id.
+    fn tab_ids(&mut self, stops: usize) -> Vec<String> {
+        (0..stops)
+            .map(|_| {
+                self.key(slint::platform::Key::Tab);
+                self.view.window().get_focus_id().to_string()
+            })
+            .collect()
+    }
+
+    /// Every app's-words text drawn in `body`: a text read as one, not
+    /// one of `machine` (a machine string, or a name a person typed, each
+    /// with its own side) and not an address or a list of them.
+    fn words_in(&self, body: Edges, machine: &[String]) -> Vec<ElementHandle> {
+        ElementQuery::from_root(self.view.window())
+            .find_all()
+            .into_iter()
+            .filter(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Text))
+            .filter(|e| e.computed_opacity() > 0.0 && e.size().width > 0.0 && e.size().height > 0.0)
+            .filter(|e| {
+                let b = Edges::of(e);
+                b.top >= body.top
+                    && b.bottom <= body.bottom
+                    && b.left >= body.left - NEAR
+                    && b.right <= body.right + NEAR
+            })
+            .filter(|e| {
+                e.accessible_label().is_some_and(|l| {
+                    !l.is_empty() && !machine.contains(&l.to_string()) && !l.starts_with('/')
+                })
+            })
+            .collect()
+    }
+
+    /// Each text in `texts` at the start edge, and at least one short of
+    /// its far edge, so a text aligned at its start is told apart from one
+    /// filling its box.
+    fn words_stand_at_start(&self, texts: &[ElementHandle], least: usize, what: &str) {
+        assert!(
+            texts.len() >= least,
+            "{what}: the body's texts found: {}",
+            texts.len()
+        );
+        let ink = self.drawn();
+        let rtl = self.rtl();
+        let mut short = false;
+        for t in texts {
+            let label = t
+                .accessible_label()
+                .map(|l| l.to_string())
+                .unwrap_or_default();
+            short |= words_at_start(&ink, Edges::of(t), rtl, &format!("{what}: {label:?}"));
+        }
+        assert!(
+            short,
+            "{what}: no text short of its far edge, so none was told apart"
+        );
+    }
+}
+
+/// Chats' no-reach banner, both lists read and empty: its words at the
+/// card's start edge, its Peers at the card's end edge, the card inside
+/// the list's pane. Returns the Tab walk.
+fn no_reach_case(size: (u32, u32), rtl: bool) -> Vec<String> {
+    use interweave_human_client_api::{AddressList, TrustList};
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("no-reach {}x{} rtl={rtl}", size.0, size.1);
+    let _ = screen.model.trust_settings_mut().opened();
+    screen.model.trust_settings_mut().read(Ok(TrustList {
+        local_peer: Some(peer(Q)),
+        allowed: Vec::new(),
+    }));
+    let _ = screen.model.read_addresses();
+    screen.model.addresses_read(Ok(AddressList::default()));
+    screen.settle();
+    let window = screen.view.window();
+    assert!(window.get_no_reach_shown(), "{what}: the banner");
+    let (message, action) = (
+        window.get_no_reach_text().to_string(),
+        window.get_peers_title().to_string(),
+    );
+    let list = Edges::of(&screen.by_id("AppWindow::list-pane"));
+    // The card that holds the banner's words: on a phone another notice
+    // card stands under it in this model.
+    let words = Edges::of(&screen.one(&message, &what));
+    let cards: Vec<Edges> = ElementQuery::from_root(screen.view.window())
+        .find_all()
+        .into_iter()
+        .filter(|e| e.type_name().as_deref() == Some("NoticeCard"))
+        .filter(|e| e.computed_opacity() > 0.0 && e.size().width > 0.0)
+        .map(|e| Edges::of(&e))
+        .filter(|c| c.holds(words.left + 1.0, words.top + 1.0))
+        .collect();
+    assert_eq!(cards.len(), 1, "{what}: one notice card: {cards:?}");
+    let card = cards[0];
+    assert!(
+        card.left >= list.left - NEAR && card.right <= list.right + NEAR,
+        "{what}: the card {card:?} in the list's pane {list:?}"
+    );
+    // The card's padding.
+    let edges = (card.left + 12.0, card.right - 12.0);
+    let peers = Edges::of(&screen.one_in(&action, card, &what));
+    at_start_edge(words, rtl, edges, &format!("{what}: its words"));
+    at_end_edge(peers, rtl, edges, &format!("{what}: its Peers"));
+    after_in_reading(words, peers, rtl, &format!("{what}: Peers after its words"));
+    let ink = screen.drawn();
+    words_at_start(&ink, words, rtl, &format!("{what}: {message:?}"));
+    screen.tab_ids(12)
+}
+
+/// Item 27's Peers part, the no-reach banner: see the file's header.
+#[test]
+fn the_no_reach_banner_mirrors_its_places() {
+    for size in [PHONE, WIDE] {
+        let ltr = on_own_thread(move || no_reach_case(size, false));
+        let rtl = on_own_thread(move || no_reach_case(size, true));
+        assert_eq!(ltr, rtl, "{size:?}: the same stops in the same order");
+        assert!(
+            ltr.iter().any(|id| id == "no-reach-peers"),
+            "{size:?}: the banner's Peers is a stop: {ltr:?}"
+        );
+    }
+}
+
+/// The Peers page, its list read: Show my address and Add an address at
+/// the start edge, every text of the app's at it too; with `rows`, an
+/// added row needing trust (P, a contact's) and a configured trusted one
+/// (R), each row at the start edge, its menu at the end edge and Trust
+/// between, its short `PeerId` and host from the row's left, its name at
+/// its first strong character's side. Returns the Tab walk.
+fn peers_list_case(size: (u32, u32), rtl: bool, rows: bool) -> Vec<String> {
+    use slint::Model as _;
+    let mut screen = Screen::new(size, rtl);
+    let what = format!(
+        "Peers{} {}x{} rtl={rtl}",
+        if rows { " with rows" } else { "" },
+        size.0,
+        size.1
+    );
+    if rows {
+        screen.open_peers(&[R], vec![address_row(P, false), address_row(R, true)]);
+    } else {
+        screen.open_peers(&[], Vec::new());
+    }
+    let (body, edges) = screen.peers_body(&what);
+    let window = screen.view.window();
+    for label in [
+        window.get_show_my_address_label().to_string(),
+        window.get_add_address_label().to_string(),
+    ] {
+        at_start_edge(
+            Edges::of(&screen.one_in(&label, body, &what)),
+            rtl,
+            edges,
+            &format!("{what}: {label:?}"),
+        );
+    }
+    let drawn = window.get_peer_rows();
+    let rows_drawn: Vec<_> = (0..drawn.row_count())
+        .map(|i| drawn.row_data(i).expect("a row"))
+        .collect();
+    assert_eq!(rows_drawn.len(), if rows { 2 } else { 0 }, "{what}: rows");
+    // The rows' short `PeerId`s and their names, whose sides are read
+    // below.
+    let machine: Vec<String> = rows_drawn
+        .iter()
+        .flat_map(|r| {
+            std::iter::once(r.peer.to_string()).chain(r.names.iter().map(|n| n.to_string()))
+        })
+        .collect();
+    let texts = screen.words_in(body, &machine);
+    screen.words_stand_at_start(&texts, if rows { 1 } else { 2 }, &what);
+
+    let ink = screen.drawn();
+    let by_id = |id: &str| -> Vec<Edges> {
+        ElementHandle::find_by_element_id(screen.view.window(), id)
+            .filter(|e| e.computed_opacity() > 0.0 && e.size().width > 0.0)
+            .map(|e| Edges::of(&e))
+            .collect()
+    };
+    let (row_boxes, peers, hosts, names, states, origins) = (
+        by_id("AppWindow::peer-row"),
+        by_id("AppWindow::row-peer"),
+        by_id("AppWindow::row-host"),
+        by_id("AppWindow::row-name"),
+        by_id("AppWindow::row-state"),
+        by_id("AppWindow::row-origin"),
+    );
+    for (part, found) in [
+        ("rows", &row_boxes),
+        ("PeerIds", &peers),
+        ("hosts", &hosts),
+        ("states", &states),
+        ("origins", &origins),
+    ] {
+        assert_eq!(found.len(), rows_drawn.len(), "{what}: the rows' {part}");
+    }
+    for (i, row) in rows_drawn.iter().enumerate() {
+        let how = format!("{what}: row {i} {:?}", row.peer);
+        let row_box = row_boxes[i];
+        at_start_edge(row_box, rtl, edges, &format!("{how}, the row"));
+        let menu = Edges::of(&screen.one_in(&row.menu_label, body, &how));
+        at_end_edge(menu, rtl, edges, &format!("{how}, its menu"));
+        if row.needs_trust {
+            let trust: Vec<Edges> = screen
+                .labelled(text(UiText::TrustThisPeer))
+                .iter()
+                .filter(|e| e.accessible_description().as_deref() == Some(row.peer.as_str()))
+                .map(Edges::of)
+                .collect();
+            assert_eq!(trust.len(), 1, "{how}: its Trust");
+            after_in_reading(
+                row_box,
+                trust[0],
+                rtl,
+                &format!("{how}, Trust after the row"),
+            );
+            after_in_reading(trust[0], menu, rtl, &format!("{how}, the menu after Trust"));
+        } else {
+            after_in_reading(
+                row_box,
+                menu,
+                rtl,
+                &format!("{how}, the menu after the row"),
+            );
+        }
+        // Machine strings from the row's left in both directions.
+        machine_at_left(&ink, peers[i], row_box.left, &format!("{how}, its PeerId"));
+        machine_at_left(&ink, hosts[i], row_box.left, &format!("{how}, its host"));
+        // The app's words at the start edge.
+        for (kind, b) in [("state", states[i]), ("origin", origins[i])] {
+            words_at_start(&ink, b, rtl, &format!("{how}, its {kind}"));
+        }
+    }
+    if rows {
+        // P's one name, Ada, Latin: at the left in both directions.
+        assert_eq!(names.len(), 1, "{what}: Ada's row names her");
+        assert_eq!(
+            side_of(&ink, names[0], &format!("{what}: Ada")),
+            Side::Left,
+            "{what}: a Latin name at the left"
+        );
+    }
+    let walk = screen.tab_ids(40);
+    if rows {
+        // A configured row's menu says why it cannot be removed, at the
+        // start edge.
+        let configured = &rows_drawn[1];
+        screen.press(&configured.menu_label);
+        let (body, _) = screen.peers_body(&what);
+        let why = screen.view.window().get_not_removable_label().to_string();
+        let ink = screen.drawn();
+        words_at_start(
+            &ink,
+            Edges::of(&screen.one_in(&why, body, &what)),
+            rtl,
+            &format!("{what}: {why:?}"),
+        );
+    }
+    walk
+}
+
+/// Item 27's Peers part, the Peers page and its rows: see the file's
+/// header. Tab walks the same stops in both directions, a row before its
+/// Trust and its Trust before its menu.
+#[test]
+fn the_peers_page_and_its_rows_mirror_their_places() {
+    for size in [PHONE, WIDE] {
+        for rows in [false, true] {
+            let ltr = on_own_thread(move || peers_list_case(size, false, rows));
+            let rtl = on_own_thread(move || peers_list_case(size, true, rows));
+            assert_eq!(ltr, rtl, "{size:?} rows={rows}: the same stops");
+            if rows {
+                let at = |prefix: &str| {
+                    ltr.iter()
+                        .position(|id| id.starts_with(prefix))
+                        .unwrap_or_else(|| panic!("{size:?}: {prefix} reached: {ltr:?}"))
+                };
+                assert!(
+                    at("row:") < at("row-trust:") && at("row-trust:") < at("row-menu:"),
+                    "{size:?}: the row, its Trust, then its menu: {ltr:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Show my address, its lines read (or, `none`, no address read): the
+/// lines and the `PeerId` from the body's left, the copy buttons at the
+/// start edge, every text of the app's at it.
+fn show_case(size: (u32, u32), rtl: bool, none: bool) {
+    use interweave_human_client_api::ShowAddresses;
+    let mut screen = Screen::new(size, rtl);
+    let what = format!(
+        "Show{} {}x{} rtl={rtl}",
+        if none { " none" } else { "" },
+        size.0,
+        size.1
+    );
+    screen.open_peers(&[], Vec::new());
+    screen.press(text(UiText::ShowMyAddress));
+    let lines = vec![format!("/ip4/203.0.113.9/tcp/4001/p2p/{Q}"), address_of(Q)];
+    screen.model.own_addresses_read(Ok(ShowAddresses {
+        peer: peer(Q),
+        addresses: if none { Vec::new() } else { lines.clone() },
+        truncated: false,
+    }));
+    screen.settle();
+    assert!(screen.view.window().get_peers_show_open(), "{what}: Show");
+    let (body, edges) = screen.peers_body(&what);
+    let machine = vec![Q.to_owned()];
+    let texts = screen.words_in(body, &machine);
+    screen.words_stand_at_start(&texts, if none { 3 } else { 1 }, &what);
+    if none {
+        return;
+    }
+    let window = screen.view.window();
+    for label in [
+        window.get_copy_addresses_label().to_string(),
+        window.get_copy_peer_id_label().to_string(),
+    ] {
+        at_start_edge(
+            Edges::of(&screen.one_in(&label, body, &what)),
+            rtl,
+            edges,
+            &format!("{what}: {label:?}"),
+        );
+    }
+    let ink = screen.drawn();
+    let shown = window.get_show_lines().to_string();
+    assert_eq!(shown, lines.join("\n"), "{what}: the lines");
+    let lines_box: Vec<Edges> = ElementQuery::from_root(screen.view.window())
+        .find_all()
+        .into_iter()
+        .filter(|e| e.type_name().as_deref() == Some("TextInput"))
+        .filter(|e| e.computed_opacity() > 0.0 && e.size().width > 0.0)
+        .map(|e| Edges::of(&e))
+        .filter(|b| body.holds(b.left + 1.0, b.top + 1.0))
+        .collect();
+    assert_eq!(lines_box.len(), 1, "{what}: the lines' field");
+    assert!(
+        machine_at_left(&ink, lines_box[0], edges.0, &format!("{what}: the lines")) >= 2,
+        "{what}: each line read"
+    );
+    machine_at_left(
+        &ink,
+        Edges::of(&screen.one_in(Q, body, &what)),
+        edges.0,
+        &format!("{what}: the PeerId"),
+    );
+}
+
+/// Item 27's Peers part, Show my address: see the file's header.
+#[test]
+fn show_my_address_stands_its_words_at_the_start_and_its_lines_at_the_left() {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            for none in [false, true] {
+                on_own_thread(move || show_case(size, rtl, none));
+            }
+        }
+    }
+}
+
+/// The add page's step one, the scan controls `scans` offered: the
+/// field's label, its helper and every text of the app's at the start
+/// edge, the first scan control and Add at the start edge, each scan
+/// control after the one before it in reading order; Add pressed, its
+/// progress after it. Returns the Tab walk.
+fn add_case(size: (u32, u32), rtl: bool, scans: (bool, bool, bool)) -> Vec<String> {
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("add {scans:?} {}x{} rtl={rtl}", size.0, size.1);
+    screen.view.offer_scans(scans.0, scans.1, scans.2);
+    screen.open_add_address();
+    let (body, edges) = screen.peers_body(&what);
+    let window = screen.view.window();
+    let offered: Vec<String> = [
+        (scans.0, window.get_scan_code_label()),
+        (scans.1, window.get_open_image_label()),
+        (scans.2, window.get_paste_image_label()),
+    ]
+    .into_iter()
+    .filter(|(on, _)| *on)
+    .map(|(_, label)| label.to_string())
+    .collect();
+    let boxes: Vec<Edges> = offered
+        .iter()
+        .map(|label| Edges::of(&screen.one_in(label, body, &what)))
+        .collect();
+    at_start_edge(boxes[0], rtl, edges, &format!("{what}: {:?}", offered[0]));
+    for (i, pair) in boxes.windows(2).enumerate() {
+        after_in_reading(
+            pair[0],
+            pair[1],
+            rtl,
+            &format!("{what}: {:?} after {:?}", offered[i + 1], offered[i]),
+        );
+    }
+    let add_label = window.get_add_action_label().to_string();
+    at_start_edge(
+        Edges::of(&screen.one_in(&add_label, body, &what)),
+        rtl,
+        edges,
+        &format!("{what}: Add"),
+    );
+    let mut texts = screen.words_in(body, &[]);
+    texts.push(screen.by_id("AppWindow::address-label"));
+    screen.words_stand_at_start(&texts, 2, &what);
+    let walk = screen.tab_ids(12);
+
+    // Add pressed with an address: it waits, its progress mark beside it.
+    screen
+        .view
+        .window()
+        .invoke_address_edited(address_of(T).into());
+    screen.settle();
+    screen.press(&add_label);
+    assert!(screen.view.window().get_add_waiting(), "{what}: Add waits");
+    let waiting = screen.view.window().get_add_waiting_label().to_string();
+    let add = Edges::of(&screen.one_in(&waiting, body, &what));
+    at_start_edge(add, rtl, edges, &format!("{what}: Add waiting"));
+    let mark = Edges::of(&screen.by_id("AppWindow::add-wait-mark"));
+    after_in_reading(add, mark, rtl, &format!("{what}: the progress after Add"));
+    walk
+}
+
+/// Item 27's Peers part, the add page's step one: see the file's header.
+/// Tab walks the same stops in both directions, the scan controls in
+/// reading order.
+#[test]
+fn the_add_pages_first_step_mirrors_its_places() {
+    for size in [PHONE, WIDE] {
+        for scans in [
+            (true, true, true),
+            (false, true, true),
+            (true, false, false),
+        ] {
+            let ltr = on_own_thread(move || add_case(size, false, scans));
+            let rtl = on_own_thread(move || add_case(size, true, scans));
+            assert_eq!(ltr, rtl, "{size:?} {scans:?}: the same stops");
+            let order: Vec<&str> = ltr
+                .iter()
+                .map(String::as_str)
+                .filter(|id| ["scan-code", "open-image", "paste-image"].contains(id))
+                .collect();
+            let want: Vec<&str> = [
+                (scans.0, "scan-code"),
+                (scans.1, "open-image"),
+                (scans.2, "paste-image"),
+            ]
+            .into_iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, id)| id)
+            .collect();
+            assert!(
+                order.starts_with(&want),
+                "{size:?} {scans:?}: the scan controls in reading order: {ltr:?}"
+            );
+        }
+    }
+}
+
+/// The add page's step two, T's address added: Trust at the start edge
+/// and Not now after it, Copy `PeerId` and every text of the app's at the
+/// start edge, the full `PeerId` from the body's left. Returns the Tab
+/// walk.
+fn trust_step_case(size: (u32, u32), rtl: bool) -> Vec<String> {
+    use interweave_human_client_api::{AddressAnswer, AddressList, AddressOutcome};
+    let mut screen = Screen::new(size, rtl);
+    let what = format!("trust step {}x{} rtl={rtl}", size.0, size.1);
+    screen.open_add_address();
+    let line = address_of(T);
+    screen
+        .view
+        .window()
+        .invoke_address_edited(line.clone().into());
+    screen.settle();
+    let add = screen.view.window().get_add_action_label().to_string();
+    screen.press(&add);
+    screen.model.addresses_added(
+        std::slice::from_ref(&line),
+        Ok(AddressAnswer {
+            outcome: AddressOutcome::Added {
+                peer: Some(peer(T)),
+            },
+            list: Ok(AddressList {
+                addresses: vec![address_row(T, false)],
+            }),
+        }),
+    );
+    screen.settle();
+    let window = screen.view.window();
+    assert!(!window.get_add_step_one(), "{what}: step one done");
+    assert_ne!(window.get_add_result().as_str(), "", "{what}: its line");
+    let (body, edges) = screen.peers_body(&what);
+    let trust = Edges::of(&screen.one_in(&window.get_trust_this_label(), body, &what));
+    let later = Edges::of(&screen.one_in(&window.get_not_now_label(), body, &what));
+    at_start_edge(trust, rtl, edges, &format!("{what}: Trust"));
+    after_in_reading(trust, later, rtl, &format!("{what}: Not now after Trust"));
+    at_start_edge(
+        Edges::of(&screen.one_in(&window.get_copy_peer_id_label(), body, &what)),
+        rtl,
+        edges,
+        &format!("{what}: Copy PeerId"),
+    );
+    let machine = vec![T.to_owned()];
+    let texts = screen.words_in(body, &machine);
+    screen.words_stand_at_start(&texts, 4, &what);
+    let ink = screen.drawn();
+    machine_at_left(
+        &ink,
+        Edges::of(&screen.one_in(T, body, &what)),
+        edges.0,
+        &format!("{what}: the PeerId"),
+    );
+    screen.tab_ids(12)
+}
+
+/// Item 27's Peers part, the add page's step two: see the file's header.
+/// Tab walks the same stops in both directions, Trust before Not now.
+#[test]
+fn the_add_pages_trust_step_mirrors_its_places() {
+    for size in [PHONE, WIDE] {
+        let ltr = on_own_thread(move || trust_step_case(size, false));
+        let rtl = on_own_thread(move || trust_step_case(size, true));
+        assert_eq!(ltr, rtl, "{size:?}: the same stops");
+        let at = |prefix: &str| {
+            ltr.iter()
+                .position(|id| id.starts_with(prefix))
+                .unwrap_or_else(|| panic!("{size:?}: {prefix} reached: {ltr:?}"))
+        };
+        assert!(
+            at("block-trust:") < at("block-later:"),
+            "{size:?}: Trust, then Not now: {ltr:?}"
+        );
+    }
 }
