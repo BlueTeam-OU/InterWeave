@@ -525,6 +525,71 @@ async fn a_shown_card_is_still_accepted_from_the_sessions_copy() {
     assert_eq!(bob.model().title(&from_alice), "Ada Lovelace");
 }
 
+/// Hide conversation takes a shown, undecided proposal with it (message-
+/// swipe §10): when its snackbar closes the model releases the proposal's
+/// read copy, the facade forgets it, and an Accept then fails with
+/// `CopyGone`. Nothing is declined or accepted, and nothing fails on the
+/// way. Mutation: the model not releasing `(Table::Unread, row)` -- the
+/// Accept after the close finds the copy and writes a contact.
+#[tokio::test]
+async fn a_hidden_conversations_proposal_loses_its_copy_when_the_snackbar_closes() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (pa, pb) = (profile(), profile());
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    let mut bob = Root::new(facade(&b, &pb, None));
+    alice.pump(0).await;
+    bob.pump(0).await;
+    bob.open(&direct(a.peer()), 0).await;
+    shared(&mut alice, &mut bob, &b).await;
+    let from_alice = direct(a.peer());
+    let shown = bob.model().proposals_viewed(&from_alice, true);
+    bob.model
+        .surface_mut()
+        .batches
+        .push_back(shown.into_iter().map(ViewEvent::Intent).collect());
+    bob.pump(5).await;
+    let row = bob.model().proposals(&from_alice)[0].row;
+    let context = bob.model().proposal_context(row).expect("held").clone();
+
+    let before = bob.updates.len();
+    bob.will(Intent::HideConversation(from_alice.clone()));
+    bob.pump(6).await;
+    assert!(bob.model().proposals(&from_alice).is_empty(), "hidden");
+    let snack = bob.model().snackbar().expect("Conversation hidden");
+    bob.view(ViewEvent::SnackbarClosed(snack.id));
+    bob.pump(7).await;
+    assert!(bob.failed().is_empty(), "{:?}", bob.failed());
+    assert!(bob.model().contacts().is_empty(), "nothing accepted");
+    assert!(
+        !bob.updates[before..]
+            .iter()
+            .any(|u| matches!(u, Update::CardResolved { .. })),
+        "neither accepted nor declined: {:?}",
+        &bob.updates[before..]
+    );
+
+    let updates = bob
+        .facade
+        .execute(
+            Command::AcceptCard {
+                row,
+                shown: Box::new(context),
+            },
+            8,
+        )
+        .await;
+    assert!(
+        updates.iter().any(|u| matches!(
+            u,
+            Update::Failed {
+                why: Failure::CopyGone,
+                ..
+            }
+        )),
+        "{updates:?}"
+    );
+}
+
 /// `accept_card`'s stale-context path under ADR-0067, where a route has one
 /// key: two cards from one route (so different names, one key) are both
 /// shown against an empty route and accepted in one take. The first creates

@@ -13,7 +13,7 @@ use interweave_human_client_api::{
 use interweave_human_core::{AppMessageId, RowId};
 use interweave_human_ui_model::LabelKey;
 use interweave_human_ui_model::{
-    Announce, Confirmation, ConversationKey, FocusTarget, Intent, ItemKey, ListedInbound,
+    Anchor, Announce, Confirmation, ConversationKey, FocusTarget, Intent, ItemKey, ListedInbound,
     NewestRow, Reply, RowAction, SESSION_ITEM_CAP, StoredSummary, SwipeOffer, Table, UiModel,
     UndoClosed,
 };
@@ -2598,37 +2598,85 @@ fn the_asks_number_survives_a_rebase() {
     );
 }
 
-/// In the listed mode the list keeps a conversation that holds a received
-/// card proposal (`conversations`), so Hide conversation is not offered
-/// there: it would leave the row where it was. Control: the same
-/// conversation without the proposal offers it. Mutation: the proposal
-/// check dropped from `conversation_hide_offered`.
-#[test]
-fn hide_conversation_is_not_offered_while_a_held_proposal_keeps_it_listed() {
-    for with_proposal in [true, false] {
-        let p = peer();
-        let k = key(&p);
-        let mut model = UiModel::new();
-        read(&mut model, &p, 1, 1);
-        read(&mut model, &p, 2, 2);
-        if with_proposal {
-            model.card_received(proposal_from(&p, 3, 3));
-        }
-        assert_eq!(
-            model.conversation_hide_offered(&k),
-            !with_proposal,
-            "proposal {with_proposal}"
+/// A direct conversation of `p` in `mode` holding a received card proposal
+/// (row 3, received at 5), read or not, and, when `message`, one read,
+/// unkept message (row 1, at 10). In the windowed mode the summary stands
+/// for the store's rows: the proposal and the message unread there, each
+/// read below as the person read it.
+fn with_proposal(mode: Mode, p: &TransportIdentity, message: bool, proposal_read: bool) -> UiModel {
+    let mut model = UiModel::new();
+    if matches!(mode, Mode::Windowed) {
+        model.started(
+            Vec::new(),
+            vec![StoredSummary {
+                conversation: key(p),
+                unread: u64::from(message) + 1,
+                kept: 0,
+                newest: Some(if message {
+                    NewestRow::message(Table::Unread, row(1), 10, "hello")
+                } else {
+                    NewestRow::card(row(3), 5)
+                }),
+            }],
+            None,
         );
+    }
+    model.card_received(proposal_from(p, 3, 5));
+    if message {
+        read(&mut model, p, 1, 10);
+    }
+    if proposal_read {
+        model.read(row(3));
+    }
+    model
+}
+
+/// Whether the conversation's drawn rows hold the proposal at row 3.
+fn draws_proposal(model: &UiModel, conversation: &ConversationKey) -> bool {
+    model
+        .drawn_order(conversation)
+        .iter()
+        .any(|(_, anchor)| *anchor == Anchor::Card(row(3)))
+}
+
+/// Message-swipe §10: an unread received card proposal is unread content
+/// and stops Hide conversation in both modes, with or without a message
+/// beside it; once it is read it does not (a read proposal is a read
+/// message of kind A). Mutation: `conversation_hide_offered` not refusing
+/// an unread proposal -- the listed run fails; treating a read one as
+/// unread -- the read runs fail.
+#[test]
+fn an_unread_proposal_stops_the_hide_and_a_read_one_does_not() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        for message in [true, false] {
+            let p = peer();
+            let k = key(&p);
+            let mut model = with_proposal(mode, &p, message, false);
+            let run = format!("{mode:?}, message {message}");
+            assert!(!model.conversation_hide_offered(&k), "{run}: unread");
+            assert_eq!(model.hide_conversation_intent(&k), None, "{run}");
+            model.hide_conversation(&k);
+            assert!(listed(&model).contains(&k), "{run}: nothing hidden");
+            assert_eq!(model.snackbar(), None, "{run}: no snackbar opened");
+
+            model.read(row(3));
+            assert!(model.conversation_hide_offered(&k), "{run}: read");
+            assert_eq!(
+                model.hide_conversation_intent(&k),
+                Some(Intent::HideConversation(k.clone())),
+                "{run}"
+            );
+        }
     }
 }
 
-/// The windowed mode offers Hide conversation with a read received card
-/// proposal held (it has left the store's count), and the row leaves the
-/// list, the proposal not bringing it back. Mutation: the proposal loop of
-/// `conversations` adding to a conversation not listed in the windowed
-/// mode.
+/// The unread-proposal refusal is the model's own, not only the windowed
+/// summary's count of the store's rows: a summary that counts nothing
+/// unread (a count that has not caught up with a card handed over) does
+/// not make an unread proposal hideable. Mutation: the explicit check
+/// dropped -- this fails in the windowed mode, where the count is zero.
 #[test]
-fn a_read_proposal_does_not_stop_a_windowed_conversation_being_hidden() {
+fn an_unread_proposal_stops_a_windowed_hide_whatever_the_summary_counts() {
     let p = peer();
     let k = key(&p);
     let mut model = UiModel::new();
@@ -2636,19 +2684,255 @@ fn a_read_proposal_does_not_stop_a_windowed_conversation_being_hidden() {
         Vec::new(),
         vec![StoredSummary {
             conversation: k.clone(),
-            unread: 2,
+            unread: 0,
             kept: 0,
-            newest: Some(NewestRow::message(Table::Unread, row(1), 50, "hello")),
+            newest: Some(NewestRow::card(row(3), 5)),
         }],
         None,
     );
-    model.card_received(proposal_from(&p, 3, 40));
-    read(&mut model, &p, 1, 50);
-    model.read(row(3));
-    assert!(listed(&model).contains(&k), "control: listed");
-    assert!(model.conversation_hide_offered(&k));
+    model.card_received(proposal_from(&p, 3, 5));
+    assert!(!model.conversation_hide_offered(&k));
+}
+
+/// A read proposal counts as a shown, read row: a conversation whose only
+/// row is one is offered Hide, in the listed mode too (it used to be
+/// refused there for any proposal held), and the hide takes it off the
+/// list. Mutation: the gate not counting a read proposal as a shown row
+/// -- both runs fail; the listed mode refusing any held proposal -- the
+/// listed run fails.
+#[test]
+fn a_read_proposal_alone_offers_a_conversation_its_hide() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = with_proposal(mode, &p, false, true);
+        assert!(listed(&model).contains(&k), "{mode:?}: control: listed");
+        assert!(model.conversation_hide_offered(&k), "{mode:?}");
+        model.hide_conversation(&k);
+        assert!(!listed(&model).contains(&k), "{mode:?}");
+        // A proposal an open snackbar hid is no longer a shown row.
+        assert!(!model.conversation_hide_offered(&k), "{mode:?}: hidden");
+    }
+}
+
+/// The other rules of the gate stand beside a read proposal: a pending
+/// message still stops the hide. Mutation: the gate offering Hide on the
+/// proposal alone, whatever else shows.
+#[test]
+fn a_read_proposal_does_not_lift_the_other_refusals() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = with_proposal(mode, &p, true, true);
+        assert!(model.conversation_hide_offered(&k), "{mode:?}: control");
+        pending(&mut model, &p, 9, 20);
+        assert!(!model.conversation_hide_offered(&k), "{mode:?}: pending");
+    }
+}
+
+/// Commit: the proposal leaves the conversation's rows and the list with
+/// its messages, and another conversation's read proposal stays. Mutation:
+/// `hide_conversation` hiding no proposal -- every assertion on the
+/// proposal fails; hiding another conversation's too -- the last fails.
+#[test]
+fn hiding_a_conversation_takes_its_read_proposal_off_the_list_and_its_rows() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = with_proposal(mode, &p, true, true);
+        let q = peer();
+        model.card_received({
+            let mut other = proposal_from(&q, 4, 6);
+            other.card.app_message_id = "1".repeat(32);
+            other
+        });
+        model.read(row(4));
+        assert!(draws_proposal(&model, &k), "{mode:?}: control: drawn");
+        assert_eq!(model.proposals(&k).len(), 1, "{mode:?}: control");
+
+        model.hide_conversation(&k);
+        assert!(model.proposals(&k).is_empty(), "{mode:?}");
+        assert!(!draws_proposal(&model, &k), "{mode:?}: rows");
+        assert!(!listed(&model).contains(&k), "{mode:?}: list");
+        assert!(
+            !model.proposal_conversations().contains(&k),
+            "{mode:?}: ways in"
+        );
+        assert!(model.card_actions(row(3)).is_empty(), "{mode:?}: no Accept");
+        assert_eq!(
+            model.proposals(&key(&q)).len(),
+            1,
+            "{mode:?}: another conversation's proposal stays"
+        );
+        if matches!(mode, Mode::Whole) {
+            assert!(listed(&model).contains(&key(&q)), "{mode:?}");
+        }
+    }
+}
+
+/// Undo before the snackbar closes: the proposal is back in its place,
+/// offers its actions again, the conversation is listed, and nothing is
+/// let go of. A conversation whose only row is the proposal still offers
+/// the Undo. Mutation: `unhide_all` not showing the proposals -- the
+/// proposal assertions fail; `undo_offered` not counting a hidden
+/// proposal -- the proposal-only run fails.
+#[test]
+fn undo_of_a_conversation_hide_brings_its_read_proposal_back_in_place() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        for message in [true, false] {
+            let p = peer();
+            let k = key(&p);
+            let mut model = with_proposal(mode, &p, message, true);
+            let run = format!("{mode:?}, message {message}");
+            let before = model.drawn_order(&k);
+            model.hide_conversation(&k);
+            let snack = model.snackbar().expect("hidden");
+            assert!(snack.undo, "{run}: the Undo is offered");
+            assert_eq!(model.undo(snack.id), None, "{run}");
+            assert!(listed(&model).contains(&k), "{run}");
+            assert_eq!(model.proposals(&k).len(), 1, "{run}");
+            assert_eq!(model.proposals(&k)[0].row, row(3), "{run}");
+            assert!(
+                !model.card_actions(row(3)).is_empty(),
+                "{run}: Accept and Decline"
+            );
+            assert_eq!(model.drawn_order(&k), before, "{run}: in its place");
+            assert!(model.take_released().is_empty(), "{run}: nothing let go");
+        }
+    }
+}
+
+/// A message arriving under the open snackbar wins: the conversation comes
+/// back whole, the proposal with it, the snackbar closes, and nothing is
+/// let go of (§10). Mutation: `arrived_in` not unhiding proposals -- the
+/// proposal assertions fail.
+#[test]
+fn a_message_arriving_under_the_snackbar_brings_the_proposal_back_with_the_rest() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = with_proposal(mode, &p, true, true);
+        model.hide_conversation(&k);
+        assert!(model.proposals(&k).is_empty(), "{mode:?}: control");
+        // The path a drained message takes: in the windowed mode a closed
+        // conversation holds only its summary, and the arrival still wins.
+        model.received(received(&p, 5, 20));
+        assert_eq!(model.snackbar(), None, "{mode:?}: the snackbar closed");
+        assert_eq!(model.proposals(&k).len(), 1, "{mode:?}: proposal back");
+        let held = if matches!(mode, Mode::Whole) { 2 } else { 1 };
+        assert_eq!(shown(&model, &k).len(), held, "{mode:?}: messages back");
+        assert!(draws_proposal(&model, &k), "{mode:?}");
+        assert!(model.take_released().is_empty(), "{mode:?}: nothing let go");
+    }
+}
+
+/// A card arriving under the open snackbar is an arrival too: the
+/// conversation comes back whole, the hidden proposal with it. Mutation:
+/// `card_arrived` not calling `arrived_in`.
+#[test]
+fn a_card_arriving_under_the_snackbar_brings_the_proposal_back_with_the_rest() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = with_proposal(mode, &p, true, true);
+        model.hide_conversation(&k);
+        model.card_arrived({
+            let mut next = proposal_from(&p, 4, 30);
+            next.card.app_message_id = "2".repeat(32);
+            next
+        });
+        assert_eq!(model.snackbar(), None, "{mode:?}");
+        assert!(draws_proposal(&model, &k), "{mode:?}: the old proposal");
+        assert!(model.take_released().is_empty(), "{mode:?}");
+    }
+}
+
+/// The snackbar closing: the proposal leaves the session as the messages
+/// do -- its copy is let go of through `take_released`, no Accept or
+/// Decline is offered for it -- and a new message into the conversation
+/// brings back that message alone, never the proposal. Mutation: `finish`
+/// not dropping the proposal -- the relisted conversation shows it again
+/// and nothing is released; releasing a different key -- the release
+/// assertion fails.
+#[test]
+fn a_closed_snackbar_lets_the_proposal_go_and_a_new_message_does_not_bring_it_back() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        for message in [true, false] {
+            let p = peer();
+            let k = key(&p);
+            let mut model = with_proposal(mode, &p, message, true);
+            let run = format!("{mode:?}, message {message}");
+            model.hide_conversation(&k);
+            let id = snack_id(&model);
+            assert!(
+                model.take_released().is_empty(),
+                "{run}: held while the Undo is offered"
+            );
+            model.snackbar_closed(id);
+            let released = model.take_released();
+            assert!(
+                released.copies.contains(&(Table::Unread, row(3))),
+                "{run}: {released:?}"
+            );
+            assert!(
+                released.cards.is_empty()
+                    && released.cancelled.is_empty()
+                    && released.contacts.is_empty(),
+                "{run}: only the copy: {released:?}"
+            );
+            assert!(model.card_actions(row(3)).is_empty(), "{run}: no Accept");
+            assert!(model.proposal_context(row(3)).is_none(), "{run}");
+            assert!(model.proposal_conversations().is_empty(), "{run}");
+            assert!(!listed(&model).contains(&k), "{run}: stays off the list");
+
+            model.received(received(&p, 9, 40));
+            assert!(listed(&model).contains(&k), "{run}: relisted");
+            assert!(model.proposals(&k).is_empty(), "{run}: no proposal");
+            assert!(!draws_proposal(&model, &k), "{run}");
+            if matches!(mode, Mode::Whole) {
+                assert_eq!(shown(&model, &k).len(), 1, "{run}: that message alone");
+            }
+        }
+    }
+}
+
+/// A proposal the model let go of under the open snackbar (its copy gone)
+/// is not released again when the snackbar closes: there is no copy to
+/// forget, and it must not come back. Mutation: `drop_hidden` returning a
+/// row it no longer held.
+#[test]
+fn a_proposal_gone_under_the_snackbar_is_not_released_when_it_closes() {
+    let p = peer();
+    let k = key(&p);
+    let mut model = with_proposal(Mode::Whole, &p, true, true);
     model.hide_conversation(&k);
-    assert!(!listed(&model).contains(&k), "the row leaves the list");
+    model.card_gone(row(3));
+    model.snackbar_closed(snack_id(&model));
+    let released = model.take_released();
+    assert!(
+        !released.copies.contains(&(Table::Unread, row(3))),
+        "{released:?}"
+    );
+    assert!(model.proposals(&k).is_empty());
+}
+
+/// Hide conversation is not a Decline: neither the hide nor the close
+/// raises an answer to the card. No confirmation row is left, no card is
+/// released for an Undo, nothing else is let go of. Mutation: `finish` releasing
+/// the row as a card's Undo (`released.cards`) -- fails.
+#[test]
+fn hiding_a_conversation_declines_and_accepts_nothing() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = with_proposal(mode, &p, true, true);
+        model.hide_conversation(&k);
+        assert!(model.card_answers(&k).is_empty(), "{mode:?}");
+        model.snackbar_closed(snack_id(&model));
+        let released = model.take_released();
+        assert!(released.cards.is_empty(), "{mode:?}: {released:?}");
+        assert!(model.card_answers(&k).is_empty(), "{mode:?}");
+    }
 }
 
 /// Item 24 (design/2026-10-16-android-look.md §11): after every message
