@@ -1383,7 +1383,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the run's record) shows the field above the keyboard with no frame
     in between; with the setting off, the same tap shows frames in
     between, as this step's control.
-    On the phone: not run, because 1.19.1 has not yet run on any phone.
+    On the phone: not yet run.
     On the desktop: blocked (not failed) until the shell reads a
     reduced-motion setting (§7, Motion).
 19. TalkBack reads a bubble as author, text, status, time; a day
