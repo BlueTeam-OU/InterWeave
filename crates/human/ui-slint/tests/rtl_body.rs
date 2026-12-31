@@ -172,7 +172,10 @@
 //! drawn over it (with all three offered the middle column is the same
 //! both ways, so that case alone would not); step two's Trust at `col: 0`
 //! both ways -- fails `the_add_pages_trust_step_mirrors_its_places` at
-//! "Not now after Trust".
+//! "Not now after Trust"; a Peers row's name at `left` in place of
+//! `Bidi.of` -- fails `the_peers_page_and_its_rows_mirror_their_places`
+//! at "Peers with rows 412x915 rtl=true: a name with no strong character
+//! at the start edge".
 //!
 //! What this cannot prove: the phone's renderer (Skia) and Android's
 //! fonts; a Peers row's whole address, which the row does not draw (its
@@ -3068,6 +3071,12 @@ fn peers_list_case(size: (u32, u32), rtl: bool, rows: bool) -> Vec<String> {
         size.1
     );
     if rows {
+        // R's contact is named with no strong character, so its name
+        // stands at the start edge, the right right to left: Ada's, Latin,
+        // stands at the left both ways and would not see a lost `Bidi.of`.
+        screen
+            .model
+            .contacts_listed(vec![contact(), named("c-r", "1.", R)]);
         screen.open_peers(&[R], vec![address_row(P, false), address_row(R, true)]);
     } else {
         screen.open_peers(&[], Vec::new());
@@ -3163,12 +3172,18 @@ fn peers_list_case(size: (u32, u32), rtl: bool, rows: bool) -> Vec<String> {
         }
     }
     if rows {
-        // P's one name, Ada, Latin: at the left in both directions.
-        assert_eq!(names.len(), 1, "{what}: Ada's row names her");
+        // P's one name, Ada, Latin: at the left in both directions; R's,
+        // "1.", no strong character: at the start edge.
+        assert_eq!(names.len(), 2, "{what}: each row names its contact");
         assert_eq!(
             side_of(&ink, names[0], &format!("{what}: Ada")),
             Side::Left,
             "{what}: a Latin name at the left"
+        );
+        assert_eq!(
+            side_of(&ink, names[1], &format!("{what}: \"1.\"")),
+            if rtl { Side::Right } else { Side::Left },
+            "{what}: a name with no strong character at the start edge"
         );
     }
     let walk = screen.tab_ids(40);
