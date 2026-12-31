@@ -1448,8 +1448,13 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     `crates/human/ui-slint/tests/swipe.rs`), and the fallback that the
     table below gives, from that conversation's row to the
     "Conversations" title, was not built. #909 (merged as
-    72116a0d8) added `crates/human/ui-slint/tests/back_to_chats.rs`,
-    which holds the view tests of the table's other cases on main. The
+    72116a0d8) added `crates/human/ui-slint/tests/back_to_chats.rs`.
+    On main c0b4fc3c3 it holds the view tests of the rows its tests'
+    comments name, among them both ways the Undo case ends:
+    `back_from_the_undo_with_the_row_standing_goes_to_the_row` and
+    `back_from_the_undo_with_the_row_gone_goes_to_the_heading`, so
+    that fallback is built there. Not every row of the table has a
+    view test there. The
     phone check of the case that begins "a touch on the back arrow
     while no ring is drawn" was made on 2026-12-31 on the client code
     of main fb5f31583, with touches and key events injected by adb,
