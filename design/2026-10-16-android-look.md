@@ -1438,19 +1438,29 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the navigation bar's button) or opens the notification; the Back
     gesture is a touch, and is the case of the row that begins "a touch
     on the back arrow while no ring is drawn". "Tests" means a ui-slint
-    view
-    test that asserts the focused item after the person leaves the
-    conversation or opens the notification, as the case says. On main
-    2f318a135, no code places focus after Back in a narrow window
-    (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
-    had focus: in that case focus already goes to the conversation's
-    row (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`),
-    and the fallback from that row to the "Conversations" title was
-    not built. No other case in the table below was built on main
-    2f318a135. The phone check of the case that begins "a touch on the
-    back arrow while no ring is drawn" was made on 2026-12-31 on the
-    client code of main fb5f31583, with touches and key events injected
-    by adb, not by a finger or a hardware keyboard
+    view test that asserts the focused item after the person leaves
+    the conversation or opens the notification, as the case says. When
+    this item was written, on main 2f318a135, no code placed focus
+    after Back in a narrow window (rust-ui-dev-01, REPLY 01a26e31),
+    except when the snackbar's Undo had focus. In that case, focus went
+    to the conversation's row
+    (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`,
+    `crates/human/ui-slint/tests/swipe.rs`), and the fallback that the
+    table below gives, from that conversation's row to the
+    "Conversations" title, was not built. #909 (merged as
+    72116a0d8) added `crates/human/ui-slint/tests/back_to_chats.rs`.
+    On main c0b4fc3c3 that file holds view tests of rows of the table.
+    Among them, two check the case of the table's row that begins
+    "the snackbar's Undo had focus", one with the conversation's row
+    standing and one with the row gone:
+    `back_from_the_undo_with_the_row_standing_goes_to_the_row` and
+    `back_from_the_undo_with_the_row_gone_goes_to_the_heading`. So on
+    main c0b4fc3c3 the fallback to the "Conversations" title is built.
+    Not every row of the table has a view test in that file.
+    The phone check of the case that begins "a touch on the back arrow
+    while no ring is drawn" was made on 2026-12-31 on the client code
+    of main fb5f31583, with touches and key events injected by adb,
+    not by a finger or a hardware keyboard
     (`apps/human-android/device-runs/2026-12-31-pixel-9a-back-to-chats.md`).
     No screenshot showed a ring after a tap on the back arrow (no ring
     drawn before the tap), or after the Back gesture (with or without a
@@ -1650,18 +1660,71 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     is not in the view tests, because a host's fonts may not draw
     emoji; the phone run checks it. A mutation that stops the panes
     mirroring makes the panes case fail. A view test is not the phone
-    run. The same edges, seen in screenshots on the Pixel 9a in
-    a right-to-left locale, are owed, and this item is not met until
-    that run is made. The phone run also checks the order of text with
-    no strong character (§7): when "1." is typed in the composer, the
-    composer shows the full stop at the right of the 1, and once the
-    message is sent, its bubble shows the same order. The phone run
-    also checks where a cut title's ellipsis stands (§8): a row titled
-    with a Hebrew name too long for its line shows the ellipsis at the left of
-    the title, and a row titled with a Latin name too long for its line
-    shows it at the right. On origin/main
-    at 5d717989d the panes did not mirror, a card page's body did not
+    run. The same edges are owed in a phone run, in screenshots on the
+    Pixel 9a in a right-to-left locale, and this item is not met until
+    every case passes in that run. The phone run also
+    checks the order of text with no strong character (§7): when "1." is
+    typed in the composer, the composer shows the full stop at the right
+    of the 1, and once the message is sent, its bubble shows the same
+    order. The phone run also checks where a cut title's ellipsis stands
+    (§8): a row titled with a Hebrew name too long for its line shows
+    the ellipsis at the left of the title, and a row titled with a Latin
+    name too long for its line shows it at the right. On origin/main at
+    5d717989d the panes did not mirror, a card page's body did not
     mirror (only its bar did), and an identity page's key fingerprint
-    was aligned right while its label was aligned left
-    (rust-ui-dev-02's measurement in their QUESTION 01a2a429, at
-    412×915 and 1100×750 with Latin text).
+    was aligned right while its label was aligned left (rust-ui-dev-02's
+    measurement in their QUESTION 01a2a429, at 412×915 and 1100×750 with
+    Latin text).
+
+    Two phone runs were made on 2026-12-31, on the Pixel 9a. The first
+    run, 03:33Z to 03:39Z, on a fresh identity with no conversation,
+    is recorded in
+    `apps/human-android/device-runs/2026-12-31-pixel-9a-rtl-acceptance-27.md`.
+    The second run, 08:34Z to 09:15Z, has no record other than this
+    paragraph. It was made on the installed 2de113446: the build of this
+    item from #974, without #983 (the mirroring of the Peers pages and
+    the banner, merged as 362cf6fa3). It ran at phone width in portrait
+    only, once with the layout set left to right, and once set right to
+    left with the app's language set to Hebrew. The senders were one
+    host profile with six identities, each identity sharing its card.
+    The run found these met, each in the direction named: with the
+    layout set left to right, a row titled with a Latin name had its
+    title at the left; in both directions, a row titled with a Latin
+    name and the name's mark had its title at the left, with the mark at
+    the right of the name; in both directions, a row titled "2026", a
+    contact name of digits only, had its title at the start edge; in
+    both directions, a row titled with a Hebrew name had its title at
+    the right, with the mark at the left of the name, both judged by
+    where the name's missing-glyph boxes stood; with the layout set left
+    to right, each row's title stood on the same side before and after
+    the name's mark appeared; with the layout set right to left, a row
+    titled with a short PeerId and a route had its title cut, with the
+    ellipsis at the title's right; a message of emoji alone stood at the
+    start edge in its row's preview in both directions, and in its
+    bubble with the layout set left to right; with the layout set right
+    to left, "1." typed in the composer showed the full stop at the
+    right of the 1; with the layout set left to right, a pasted address
+    stood at the left; and with the layout set right to left, an
+    identity page's body mirrored, and the key fingerprint and the
+    PeerId stood at the left. The run found these not met, reported to
+    rust-ui-dev-02 (OBSERVATION 01a2cb64): in both directions, a
+    received message "1." drew no text in its bubble or in its row's
+    preview; no Hebrew letter was drawn anywhere in the app, and each
+    showed as a missing-glyph box, so the side of a Hebrew text could be
+    seen, but the ellipsis of a cut Hebrew title could not be seen; the
+    Contacts list and a contact page's bar put a Latin name's mark at
+    the name's left, with no space between them, and the Contacts rows
+    did not mirror; before any card had arrived, the rows of four routes
+    of one peer were titled with the short PeerId alone, while each
+    conversation's bar named its route. As expected on a build without
+    #983, the body of the Peers page did not mirror. No other case of
+    this item was run in the second run. The cases not run in the second
+    run include: the two-pane cases (no rotation was allowed on the
+    owner's phone, as architect-cto-01's message 01a2cb3e says); a
+    channel post's author line; "2026" with a mark; a cut Latin title;
+    the reply line; an own card row; with the layout set left to right,
+    a row titled with a short PeerId and a route; the bubble of a sent
+    "1."; and the spoken labels (the Android build has no accessibility
+    tree). This item stays not met until every case above, including the
+    cases not run, is run on a build in which the reported gaps are
+    fixed, and passes.
