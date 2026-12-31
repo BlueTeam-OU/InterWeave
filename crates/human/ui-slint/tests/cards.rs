@@ -8035,6 +8035,34 @@ fn enter_in_a_field_presses_create_and_space_types_a_space() {
     assert!(root.form.as_ref().expect("open").running());
 }
 
+/// j424 D6: a word still composing in the name field when Create is
+/// pressed is in the name Create reads. The form learns its fields through
+/// a `changed` handler, which the commit's key event runs before Create is
+/// queued. Mutations: Create's press without `commit-composition`; the
+/// commit made by the field's focus-out alone (which drops the word on the
+/// desktop).
+#[test]
+fn create_reads_a_composition_its_press_committed() {
+    use interweave_human_ui_model::{AddFrom, AddIntent};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    assert_eq!(focus(&view), "add-name");
+    type_text(&view, "Anna ");
+    let _ = form_turn(&mut view, &mut model, &mut root);
+    common::compose(view.window().window(), "Rossi");
+    let create = view.window().get_add_form().create_label.to_string();
+    press(&view, &create);
+    let acts = view.take_add_intents();
+    let edited = AddIntent::Edited {
+        name: "Anna Rossi".to_owned(),
+        surname: String::new(),
+    };
+    let at = |want: &AddIntent| acts.iter().position(|a| a == want);
+    assert!(
+        matches!((at(&edited), at(&AddIntent::Create)), (Some(e), Some(c)) if e < c),
+        "the composed word reaches the form before Create: {acts:?}"
+    );
+}
+
 /// Identities §6.2 step 1: while Create runs, the back arrow, Escape and
 /// Back do nothing -- the form stays, no dialog opens -- and the fields
 /// take no input. Mutation: the view closing the form's page itself.

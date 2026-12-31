@@ -538,11 +538,23 @@ pub(crate) fn compose(window: &slint::Window, word: &str) {
     )));
 }
 
+/// Commits `typed` into the focused text field, as an input method
+/// commits a word: inserted at the cursor, its `edited` run.
+pub(crate) fn commit_typed(window: &slint::Window, typed: &str) {
+    use i_slint_core::input::{InternalKeyEvent, KeyEventType};
+    use i_slint_core::platform::InternalEvent;
+    let mut event = InternalKeyEvent {
+        event_type: KeyEventType::CommitComposition,
+        ..Default::default()
+    };
+    event.key_event.text = typed.into();
+    window.dispatch_event(slint::platform::WindowEvent::internal(InternalEvent::Key(
+        event,
+    )));
+}
+
 /// The focused text field's composition, `None` when no text field has
-/// focus. On the desktop a field losing focus drops its composition; on
-/// Android it commits it into `text` (Slint's `FocusOut`, `cfg(android)`),
-/// which no test here can reach: what these tests hold is that the
-/// action ends the composition by taking focus off the field first.
+/// focus.
 pub(crate) fn composition(window: &slint::Window) -> Option<String> {
     use i_slint_core::items::TextInput;
     let inner = i_slint_core::window::WindowInner::from_pub(window);

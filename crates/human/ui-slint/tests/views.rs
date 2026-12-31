@@ -392,10 +392,10 @@ fn an_edit_then_a_send_in_one_batch_sends_the_edited_text() {
     );
 }
 
-/// Send ends an input method's composition in the composer before it
+/// Send commits an input method's composition in the composer before it
 /// reads the draft (A40, Gboard), and the composer keeps focus: the person
 /// goes on typing. Mutation: remove `root.commit-composition(true);` from
-/// Send's `pressed` -- the composing word is still there afterwards.
+/// Send's `pressed` -- the draft is sent without the composing word.
 #[test]
 fn send_ends_a_composition_in_the_composer_and_keeps_its_focus() {
     let mut view = view();
@@ -410,11 +410,11 @@ fn send_ends_a_composition_in_the_composer_and_keeps_its_focus() {
         }
     }
     assert_eq!(view.window().get_focus_id().as_str(), "composer");
-    view.window().invoke_draft_edited("hello".into());
+    common::commit_typed(view.window().window(), "hello ");
     let _ = intents(&mut view, &mut model);
     // Send is inactive, and its press does nothing, until the draft is drawn.
     view.render(&model);
-    assert_eq!(view.window().get_draft().as_str(), "hello");
+    assert_eq!(view.window().get_draft().as_str(), "hello ");
     common::compose(view.window().window(), "wor");
     assert_eq!(
         common::composition(view.window().window()).as_deref(),
@@ -429,8 +429,8 @@ fn send_ends_a_composition_in_the_composer_and_keeps_its_focus() {
     assert!(
         intents(&mut view, &mut model)
             .iter()
-            .any(|i| matches!(i, Intent::Send { .. })),
-        "Send acted"
+            .any(|i| matches!(i, Intent::Send { draft, .. } if draft == "hello wor")),
+        "Send sent the composed word"
     );
 }
 

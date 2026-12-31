@@ -260,15 +260,13 @@ fn a_typed_address_is_added_and_its_peer_trusted_from_the_page() {
 }
 
 /// An input method's word still being composed when Add is pressed: Slint
-/// keeps it apart from the field's text until focus leaves, and a press on
-/// Add takes none (`focus-on-click: false`), so Add read the field without
-/// it (A40 on an Android phone, Gboard holding the pasted address's last
-/// letters). Add now ends the composition first (`commit-composition`,
-/// src/composition.rs). The desktop drops a composition when focus leaves
-/// where Android commits it, so what is held here is that the field has
-/// lost focus and its composition is over when Add's intent is taken.
-/// Mutation: remove `root.commit-composition(false);` from Add's `pressed`
-/// -- the field keeps focus and the composing word.
+/// keeps it apart from the field's text, and a press on Add takes no
+/// focus (`focus-on-click: false`), so Add read the field without it (A40
+/// on an Android phone, Gboard holding the pasted address's last letters).
+/// Add now commits the composition first (`commit-composition`,
+/// src/composition.rs): the whole address is added, and the field's
+/// composition is over. Mutation: remove `root.commit-composition(false);`
+/// from Add's `pressed` -- the address is added without its last letters.
 #[test]
 fn add_ends_a_composition_in_the_address_field_before_it_reads_it() {
     let mut view = view();
@@ -279,18 +277,20 @@ fn add_ends_a_composition_in_the_address_field_before_it_reads_it() {
     let _ = intents(&mut view, &mut model);
     settle_view(&mut view, &mut model);
     assert_eq!(view.window().get_focus_id().as_str(), "address-field");
-    view.window().invoke_address_edited(at(&them).into());
-    common::compose(view.window().window(), "Bac4");
+    let address = at(&them);
+    let (typed, composing) = address.split_at(address.len() - 4);
+    common::commit_typed(view.window().window(), typed);
+    common::compose(view.window().window(), composing);
     assert_eq!(
         common::composition(view.window().window()).as_deref(),
-        Some("Bac4"),
-        "the word is being composed in the focused field"
+        Some(composing),
+        "the address's last characters are being composed in the focused field"
     );
     press(&view, text(UiText::AddAction));
     assert_eq!(
         common::composition(view.window().window()),
         None,
-        "Add took focus off the field, ending its composition"
+        "Add took focus off the field, its composition over"
     );
     assert_eq!(
         intents(&mut view, &mut model),
