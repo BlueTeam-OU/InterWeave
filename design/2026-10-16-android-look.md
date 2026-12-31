@@ -1690,21 +1690,21 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     directions, and in its bubble with the layout set left to right;
     with the layout set right to left, "1." typed in the composer
     showed the full stop at the right of the 1; with the layout set
-    left to right, a pasted address stood at the left; and a card
-    page's body mirrored, and the key fingerprint and the PeerId stood
-    at the left. The run found these not met, reported to
-    rust-ui-dev-02 (OBSERVATION 01a2cb64): in both directions, a
-    received message "1." drew no text in its bubble or in its row's
-    preview; no Hebrew letter was drawn anywhere in the app, and each
+    left to right, a pasted address stood at the left; and with the
+    layout set right to left, a card page's body mirrored, and the key
+    fingerprint and the PeerId stood at the left. The run found these
+    not met, reported to rust-ui-dev-02 (OBSERVATION 01a2cb64): in both
+    directions, a received message "1." drew no text in its bubble or
+    in its row's preview; no Hebrew letter was drawn anywhere in the app, and each
     showed as a missing-glyph box, so the side of a Hebrew text could
     be seen, but the ellipsis of a cut Hebrew title could not be seen;
     the Contacts list and a contact page's bar put a Latin name's mark
     at the name's left, with no space between them, and the Contacts
-    rows did not mirror; before any card, the rows of four routes of
-    one peer were titled with the short PeerId alone, while each
-    conversation's bar named its route. As expected on a build without
-    #983, the body of the Peers page did not mirror. Not run: the
-    two-pane cases (no rotation was allowed on the owner's phone, as
+    rows did not mirror; before any card had arrived, the rows of four
+    routes of one peer were titled with the short PeerId alone, while
+    each conversation's bar named its route. As expected on a build
+    without #983, the body of the Peers page did not mirror. Not run:
+    the two-pane cases (no rotation was allowed on the owner's phone, as
     architect-cto-01's message 01a2cb3e says); a channel post's author
     line; "2026" with a mark; a cut Latin title; the reply line; an
     own card row; with the layout set left to right, a row titled with
