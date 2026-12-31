@@ -556,7 +556,8 @@ From the top:
   the desktop the ring hides as the press goes down. On Android, it
   hides as the finger goes down on most presses, and as the finger lifts
   on a press that the app is told about only when the press ends. In
-  rust-ui-dev's j405 build, on main with #924 (`273fb87c0`), the
+  rust-ui-dev's j405 build, on main with #924 (`273fb87c0`; delivery
+  message 01a27971), the
   presses that the app is told about only when they end are a press on a
   text field, on the identity switcher's title, on the long-message
   reader's scroll area, and on a disabled identity key or a disabled
