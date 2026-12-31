@@ -3,7 +3,7 @@
 //! Ends an input method's composition before an action reads a field.
 //!
 //! Slint keeps the word an input method (Android's Gboard) is still
-//! composing in the TextInput's separate `preedit-text`, never in `text`,
+//! composing in the `TextInput`'s separate `preedit-text`, never in `text`,
 //! so no `edited` carries it and an action that reads the field reads it
 //! without that word. The only place Slint folds it into `text` (and calls
 //! `edited`) is the field losing focus, and the app's buttons take no

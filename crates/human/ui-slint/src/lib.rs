@@ -26,10 +26,10 @@ use std::time::{Duration, Instant};
 
 use interweave_human_client_api::{Connectivity, OutboundStatus};
 use interweave_human_ui_model::{
-    Announce, Avatar, AvatarHue, ConversationKey, ConversationSummary, Direction, ErrorClass,
-    FocusTarget, HeldIdentity, HostText, IdentityKey, Intent, ItemKey, ItemStatus, LabelKey,
-    MessageItem, OutcomeFrom, Reply, Retention, RowAction, RuntimeHost, SessionNotice, Snackbar,
-    StartBusy, TitleShows, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
+    Announce, AvatarHue, ConversationKey, ConversationSummary, Direction, ErrorClass, FocusTarget,
+    HeldIdentity, HostText, IdentityKey, Intent, ItemKey, ItemStatus, LabelKey, MessageItem,
+    OutcomeFrom, Reply, Retention, RowAction, RuntimeHost, SessionNotice, Snackbar, StartBusy,
+    TitleShows, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
     UnlockLineKind, announced_change, attention_class, fill, next_age_change, placeholder_en,
     short_peer, waiting_text,
 };
