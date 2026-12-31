@@ -1434,7 +1434,16 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     row (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`),
     and the fallback from that row to the "Conversations" title was
     not built. No other case in the table below was built on main
-    2f318a135.
+    2f318a135. The phone check of the row that begins "a touch on the
+    back arrow while no ring is drawn" was made on 2026-12-31 on main's
+    client code, with touches and key events injected by adb, not by a
+    finger or a hardware keyboard: no ring after a tap on the back arrow
+    or after the Back gesture, with or without a ring drawn before it,
+    and the next Tab drew the ring on the row after the conversation's
+    row (`apps/human-android/device-runs/2026-12-31-pixel-9a-back-to-chats.md`).
+    In one try of three, the first Tab after the tap drew nothing and
+    a second Tab was needed; the record gives the case. The keyboard
+    rows on the phone are still to be run.
 
     | Case | Focus goes to | Check |
     |---|---|---|
