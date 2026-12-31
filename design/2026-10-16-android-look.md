@@ -556,8 +556,9 @@ From the top:
   the desktop the ring hides as the press goes down. On Android, it
   hides as the finger goes down on most presses, and as the finger lifts
   on a press that the app is told about only when the press ends. In
-  rust-ui-dev's j405 build, not yet on main (message 01a27971), the
-  presses that the app is told about only when they end are a press on a
+  rust-ui-dev's j405 build, on main with #924 (`273fb87c0`; delivery
+  message 01a27971), the presses that the app is told about only when
+  they end are a press on a
   text field, on the identity switcher's title, on the long-message
   reader's scroll area, and on a disabled identity key or a disabled
   primary button, and a press on no control, such as one on empty
@@ -959,9 +960,9 @@ that exist.
 | `NetworkDenied` (exists) | Network access is off for this app. You can read your messages, but you cannot send or receive messages until you allow network access. | the notice under the app bar while network access is withheld and no composer is drawn (§6), and where focus goes if a focused field disappears |
 | `PeerNotTrusted` (exists, `ErrorClass`) | This peer is not trusted for this profile. | the reason on a pending row whose send was refused for trust (§6, Composer) |
 | `TrustHeading` (exists) | Trust | the Chats overflow menu's entry that opens Trust (Android review F12); the shield's label `TrustSettings` has no use left on Chats |
-| `StateShortDirect`, `StateShortRelayed`, `StateShortPartial`, `StateShortOffline`, `StateShortUnknown` (#313, not yet on main) | Online, direct · Online, relayed · Online, limited · Offline · Status not known | Chats' connectivity subtitle, one per `human-client-ui.md` §7 state; the full state text is the subtitle's accessible description (Android review F7) |
-| `OfflineBanner` (#313, not yet on main) | language-culture's | the notice banner under a conversation's app bar while the device is offline (F7) |
-| `DetailsPeerId`, `DetailsChannelId`, `DetailsRoute`, `CopyPeerId`, `CopyChannelId`, `Close`, `PeerIdCopied`, `ChannelIdCopied` (#313, not yet on main) | PeerId · Channel ID · Route named by the peer, not verified: "{route}" · Copy PeerId · Copy channel ID · Close · PeerId copied · Channel ID copied | the Details dialog and its copy confirmation (Android review F11); they replace `ConversationId`'s "Identifier, select to copy" |
+| `StateShortDirect`, `StateShortRelayed`, `StateShortPartial`, `StateShortOffline`, `StateShortUnknown` (#313, on main) | Online, direct · Online, relayed · Online, limited · Offline · Status not known | Chats' connectivity subtitle, one per `human-client-ui.md` §7 state; the full state text is the subtitle's accessible description (Android review F7) |
+| `OfflineBanner` (#313, on main) | language-culture's | the notice banner under a conversation's app bar while the device is offline (F7) |
+| `DetailsPeerId`, `DetailsChannelId`, `DetailsRoute`, `CopyPeerId`, `CopyChannelId`, `Close`, `PeerIdCopied`, `ChannelIdCopied` (#313, on main) | PeerId · Channel ID · Route named by the peer, not verified: "{route}" · Copy PeerId · Copy channel ID · Close · PeerId copied · Channel ID copied | the Details dialog and its copy confirmation (Android review F11); they replace `ConversationId`'s "Identifier, select to copy" |
 | `Today`, `Yesterday` | Today, Yesterday | day separators; `Yesterday` also in list times (for today the list shows the time of day) |
 | weekdays (seven keys, `Monday` to `Sunday`) | Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday | inside `DateFull` only |
 | short weekdays (seven keys, `MondayShort` to `SundayShort`) | Mon, Tue, Wed, Thu, Fri, Sat, Sun | inside the row templates only; the owner's "Sat 17 Oct", 2026-10-21; key names are rust-ui-dev's: one pattern for weekdays and months (today weekdays are full with a `Short` suffix for the short form, `Saturday`/`SaturdayShort`, and months short with a `Full` suffix for the full one, `October`/`OctoberFull`; one suffix for both) is a suggestion |
@@ -1062,9 +1063,8 @@ two. "Chats" in this file and the swipe spec names the screen, not a
 word the person sees.
 
 The swipe spec's focus table (§11 item 21, added by InterWeave #286,
-not yet on main) names the `Conversations` heading as a focus target.
-With this change the "Conversations" title is that target. If this
-spec lands first, the sentence waits for #286.
+on main) names the `Conversations` heading as a focus target.
+With this change the "Conversations" title is that target.
 
 ## 10. Deliberately left out
 
@@ -1214,17 +1214,25 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     before it with
     `adb shell "logcat -d -b events -v time -T '<the time read>'"`,
     so that each listing holds only the lines of its own try or
-    reading.
+    reading. The command writes `.000` as fixed text, not the clock's
+    milliseconds, so the clock is read to the whole second only. Each
+    reading of the clock is therefore made at least one second after
+    the previous listing was made; otherwise a listing can begin with
+    the previous try's lines.
     The system took a try's touch as a Back gesture when that try's
     listing has two
     `input_cancel` lines with the reason
     `input channel stole pointer stream`: one naming the window the
     check is made in, and one naming `[Gesture Monitor] swipe-up`.
-    That window is InterWeave's
+    A line names a window when the window's name in it contains
+    InterWeave's
     `org.interweave.human/org.interweave.human.MainActivity`, or, in
-    the Settings check below, a window whose name begins
-    `com.android.settings/`. When the line naming that window comes
-    with a line naming `[Gesture Monitor] edge-swipe` instead of the
+    the Settings check below, contains `com.android.settings/`. The
+    name is matched as contained, not as the start of the line's
+    name, because Android puts a hexadecimal id and a space before
+    it (`1e49c10 org.interweave.human/...`, read on the Pixel 9a on
+    2026-12-30). When the line naming that window comes with a line
+    naming `[Gesture Monitor] edge-swipe` instead of the
     line naming `[Gesture Monitor] swipe-up`, the system took the touch
     as Android's gesture to go home, not as Back, and the try is not
     counted. Before the run's first check with a Back gesture, two
@@ -1243,7 +1251,12 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     gesture each gave both lines, and the abandoned one gave them while
     the touch was still down; a tap at the edge gave no line; and
     Android's gesture to go home gave InterWeave's line with the line
-    naming `[Gesture Monitor] edge-swipe`. In the same run,
+    naming `[Gesture Monitor] edge-swipe`. Every try of that run
+    started at the right edge; on 2026-12-30 the two control readings
+    were made from the left edge, with injected touches, and gave the
+    same results
+    (`apps/human-android/device-runs/2026-12-30-pixel-9a-left-edge-controls.md`).
+    In the 2026-12-28 run,
     InterWeave's line was logged between 13 and 20 screen pixels of
     travel from the edge, and the indicator was not drawn at 20 or 30
     pixels of travel and was drawn at 45, so in that run the system
@@ -1371,7 +1384,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the run's record) shows the field above the keyboard with no frame
     in between; with the setting off, the same tap shows frames in
     between, as this step's control.
-    On the phone: not run, because 1.19.1 has not yet run on any phone.
+    On the phone: not yet run.
     On the desktop: blocked (not failed) until the shell reads a
     reduced-motion setting (§7, Motion).
 19. TalkBack reads a bubble as author, text, status, time; a day
@@ -1434,7 +1447,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     row (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`),
     and the fallback from that row to the "Conversations" title was
     not built. No other case in the table below was built on main
-    2f318a135.
+    2f318a135. The phone check of the case that begins "a touch on the
+    back arrow while no ring is drawn" was made on 2026-12-31 on the
+    client code of main fb5f31583, with touches and key events injected
+    by adb, not by a finger or a hardware keyboard
+    (`apps/human-android/device-runs/2026-12-31-pixel-9a-back-to-chats.md`).
+    No screenshot showed a ring after a tap on the back arrow (no ring
+    drawn before the tap), or after the Back gesture (with or without a
+    ring drawn before it). In each step, a Tab then drew the ring on the
+    row after the conversation's row. In one of the record's three tries
+    that began with a tap (its step 3), the first Tab drew nothing and a
+    second Tab was needed; the record's section "The first Tab after
+    step 3" describes it. The cases checked with a keyboard on the phone
+    are still to be run.
 
     | Case | Focus goes to | Check |
     |---|---|---|
