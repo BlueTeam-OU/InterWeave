@@ -5680,7 +5680,7 @@ impl View {
                 window.set_details_id_label(placeholder_en::text(label).into());
                 window.set_details_copy_label(placeholder_en::text(copy).into());
                 window.set_details_route(route.unwrap_or_default().into());
-                let avatar = Avatar::of(key);
+                let avatar = model.conversation_avatar(key);
                 window.set_header_avatar_letters(avatar.letters.as_str().into());
                 window.set_header_avatar_hue(hue_index(avatar.hue));
                 // No composer while nothing can be sent: without network
@@ -6594,7 +6594,7 @@ fn message_row(
         card_letters: item
             .card
             .as_ref()
-            .map(|c| cards::initials(&c.name))
+            .map(|c| interweave_human_ui_model::initials(&c.name))
             .unwrap_or_default()
             .into(),
         card_has_photo: item.card.as_ref().is_some_and(|c| c.photo.is_some()),

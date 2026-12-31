@@ -1598,7 +1598,7 @@ impl UiModel {
             title_shows: self.title_shows(key),
             unread: 0,
             last_activity: at,
-            avatar: Avatar::of(key),
+            avatar: self.conversation_avatar(key),
             last,
             channel: None,
         };
@@ -1758,6 +1758,23 @@ impl UiModel {
                     &contact.name,
                 )))
             })
+    }
+
+    /// A conversation's avatar, as the Chats row and the conversation bar
+    /// draw it: the initials of the contact its title names, else
+    /// [`Avatar::of`]'s letters; the hue is the key's either way, so a
+    /// contact keeps its colour when it gains a name (contact-cards design
+    /// 6.1, Avatar).
+    #[must_use]
+    pub fn conversation_avatar(&self, key: &ConversationKey) -> Avatar {
+        let mut avatar = Avatar::of(key);
+        if let Some(contact) = self.titled_contact(key) {
+            let letters = crate::look::initials(&contact.name);
+            if !letters.is_empty() {
+                avatar.letters = letters;
+            }
+        }
+        avatar
     }
 
     /// The contact a direct conversation's title names, if any.

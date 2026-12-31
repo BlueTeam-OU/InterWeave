@@ -49,11 +49,30 @@ impl AvatarHue {
 /// (`human-client-ui.md` section 3). A screen reader never reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Avatar {
-    /// What the circle shows: the last two characters of a direct
-    /// conversation's `PeerId`, or "#" for a channel.
+    /// What the circle shows: the initials of the contact a direct
+    /// conversation's title names ([`initials`], contact-cards design
+    /// 6.1), else the last two characters of its `PeerId`, or "#" for a
+    /// channel. [`Avatar::of`] gives the last two or "#", the hue always;
+    /// `UiModel::conversation_avatar` gives the initials.
     pub letters: String,
     /// Its colour pair.
     pub hue: AvatarHue,
+}
+
+/// A name's initials, as the look spec draws an avatar without a photo:
+/// the first character of its first word and of its last, uppercased.
+#[must_use]
+pub fn initials(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let first = words.first().and_then(|w| w.chars().next());
+    let last = (words.len() > 1)
+        .then(|| words.last().and_then(|w| w.chars().next()))
+        .flatten();
+    first
+        .into_iter()
+        .chain(last)
+        .flat_map(char::to_uppercase)
+        .collect()
 }
 
 impl Avatar {

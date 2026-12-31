@@ -12,8 +12,8 @@ use interweave_human_client_api::{
 };
 use interweave_human_core::{AppMessageId, RowId};
 use interweave_human_ui_model::{
-    Avatar, AvatarHue, ConversationKey, Day, Direction, Intent, LabelKey, ListedInbound, LocalTime,
-    UiModel, Weekday, local_time,
+    Avatar, AvatarHue, ContactView, ConversationKey, Day, Direction, Intent, LabelKey, ListedInbound, LocalTime,
+    RouteView, UiModel, Weekday, initials, local_time,
 };
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
@@ -106,6 +106,59 @@ fn the_list_carries_each_conversations_avatar() {
     model.unread_listed(vec![listed(1, &peer, envelope(1, "hi", None), 10)]);
     let list = model.conversations();
     assert_eq!(list[0].avatar, Avatar::of(&direct(&peer, Some("human"))));
+}
+
+fn named(peer: &TransportIdentity, name: &str) -> ContactView {
+    ContactView {
+        contact_id: "c1".to_owned(),
+        name: name.to_owned(),
+        name_from_card: true,
+        name_at: Some(1),
+        photo_from_card: None,
+        photo_at: None,
+        photo: None,
+        routes: vec![RouteView {
+            peer: peer.clone(),
+            endpoint: endpoint("human"),
+            fingerprint: None,
+        }],
+    }
+}
+
+// Contact-cards design 6.1, Avatar: a named contact's row and bar show the
+// name's initials on the hue its PeerId picks; an unnamed peer keeps its
+// last two characters, a channel its "#". Mutation: `conversation_avatar`
+// returning `Avatar::of(key)`.
+#[test]
+fn a_named_contacts_avatar_is_its_initials_on_its_peer_ids_hue() {
+    let peer = id(AMBER_ID);
+    let key = direct(&peer, Some("human"));
+    let mut model = UiModel::new();
+    model.unread_listed(vec![listed(1, &peer, envelope(1, "hi", None), 10)]);
+    assert_eq!(model.conversations()[0].avatar.letters, "h4");
+    model.contacts_listed(vec![named(&peer, "ada king lovelace")]);
+    let want = Avatar {
+        letters: "AL".to_owned(),
+        hue: AvatarHue::Amber,
+    };
+    assert_eq!(model.conversations()[0].avatar, want, "the Chats row");
+    assert_eq!(model.conversation_avatar(&key), want, "the bar");
+    let other = id(TEAL_ID);
+    assert_eq!(
+        model.conversation_avatar(&direct(&other, Some("human"))),
+        Avatar::of(&direct(&other, Some("human"))),
+        "an unnamed peer"
+    );
+    let channel = ConversationKey::Channel(ChannelId::parse("general").expect("channel"));
+    assert_eq!(model.conversation_avatar(&channel), Avatar::of(&channel));
+}
+
+#[test]
+fn initials_are_the_first_and_last_words_first_characters_uppercased() {
+    assert_eq!(initials("Ada"), "A");
+    assert_eq!(initials("ada b lovelace"), "AL");
+    assert_eq!(initials("2 b"), "2B");
+    assert_eq!(initials("  "), "");
 }
 
 const MINUTE: u64 = 60_000;

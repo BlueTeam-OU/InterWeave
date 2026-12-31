@@ -10,8 +10,9 @@
 //! with "WW" (the widest Latin pair) and "#", each made by the model as
 //! the person reaches them: a `PeerId` ending "WW", a channel, a
 //! contact's name. Two full-width characters exist only as a contact's
-//! initials (the list and the bar show a `PeerId`'s last two or "#"), so
-//! that case is the contact page's alone. It is ignored by default, so a
+//! initials (a named contact's row and bar show its initials, but only as
+//! the model makes them, not as a test can place them), so that case is
+//! the contact page's alone. It is ignored by default, so a
 //! host without the fonts (CI's) reports it ignored, never passed; run
 //! with `--ignored` on a host whose fonts draw the characters. The contact
 //! page's circle clips its letters, so there the ink must stay clear of
