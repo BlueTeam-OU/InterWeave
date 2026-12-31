@@ -1440,15 +1440,17 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     on the back arrow while no ring is drawn". "Tests" means a ui-slint
     view
     test that asserts the focused item after the person leaves the
-    conversation or opens the notification, as the case says. On main
-    2f318a135, no code places focus after Back in a narrow window
-    (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
-    had focus: in that case focus already goes to the conversation's
-    row (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`),
-    and the fallback from that row to the "Conversations" title was
-    not built. No other case in the table below was built on main
-    2f318a135. The phone check of the case that begins "a touch on the
-    back arrow while no ring is drawn" was made on 2026-12-31 on the
+    conversation or opens the notification, as the case says. When
+    this item was written, on main 2f318a135, no code placed focus
+    after Back in a narrow window (rust-ui-dev-01, REPLY 01a26e31),
+    except where the snackbar's Undo had focus
+    (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`,
+    `crates/human/ui-slint/tests/swipe.rs`). On main now, the table's
+    other view tests are in
+    `crates/human/ui-slint/tests/back_to_chats.rs`, first landed by
+    #909 (merged as 72116a0d8). The phone check of the case that
+    begins "a touch on the back arrow while no ring is drawn" was made
+    on 2026-12-31 on the
     client code of main fb5f31583, with touches and key events injected
     by adb, not by a finger or a hardware keyboard
     (`apps/human-android/device-runs/2026-12-31-pixel-9a-back-to-chats.md`).
