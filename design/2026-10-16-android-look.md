@@ -1450,9 +1450,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     "Conversations" title, was not built. #909 (merged as
     72116a0d8) added `crates/human/ui-slint/tests/back_to_chats.rs`.
     On main c0b4fc3c3 that file holds view tests of rows of the table.
-    Two of those tests check Back while the snackbar's Undo has
-    focus, one with the conversation's row standing and one with the
-    row gone:
+    Among them, two check the case of the table's row that begins
+    "the snackbar's Undo had focus", one with the conversation's row
+    standing and one with the row gone:
     `back_from_the_undo_with_the_row_standing_goes_to_the_row` and
     `back_from_the_undo_with_the_row_gone_goes_to_the_heading`. So on
     main c0b4fc3c3 the fallback to the "Conversations" title is built.
