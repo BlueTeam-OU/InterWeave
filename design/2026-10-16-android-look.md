@@ -1438,21 +1438,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the navigation bar's button) or opens the notification; the Back
     gesture is a touch, and is the case of the row that begins "a touch
     on the back arrow while no ring is drawn". "Tests" means a ui-slint
-    view
-    test that asserts the focused item after the person leaves the
-    conversation or opens the notification, as the case says. When
+    view test that asserts the focused item after the person leaves
+    the conversation or opens the notification, as the case says. When
     this item was written, on main 2f318a135, no code placed focus
     after Back in a narrow window (rust-ui-dev-01, REPLY 01a26e31),
     except where the snackbar's Undo had focus
     (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`,
-    `crates/human/ui-slint/tests/swipe.rs`). On main now, the table's
-    other view tests are in
-    `crates/human/ui-slint/tests/back_to_chats.rs`, first landed by
-    #909 (merged as 72116a0d8). The phone check of the case that
-    begins "a touch on the back arrow while no ring is drawn" was made
-    on 2026-12-31 on the
-    client code of main fb5f31583, with touches and key events injected
-    by adb, not by a finger or a hardware keyboard
+    `crates/human/ui-slint/tests/swipe.rs`). #909 (merged as
+    72116a0d8) added `crates/human/ui-slint/tests/back_to_chats.rs`,
+    which holds the view tests of the table's other cases on main. The
+    phone check of the case that begins "a touch on the back arrow
+    while no ring is drawn" was made on 2026-12-31 on the client code
+    of main fb5f31583, with touches and key events injected by adb,
+    not by a finger or a hardware keyboard
     (`apps/human-android/device-runs/2026-12-31-pixel-9a-back-to-chats.md`).
     No screenshot showed a ring after a tap on the back arrow (no ring
     drawn before the tap), or after the Back gesture (with or without a
@@ -1697,9 +1695,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     fingerprint and the PeerId stood at the left. The run found these
     not met, reported to rust-ui-dev-02 (OBSERVATION 01a2cb64): in both
     directions, a received message "1." drew no text in its bubble or
-    in its row's preview; no Hebrew letter was drawn anywhere in the app, and each
-    showed as a missing-glyph box, so the side of a Hebrew text could
-    be seen, but the ellipsis of a cut Hebrew title could not be seen;
+    in its row's preview; no Hebrew letter was drawn anywhere in the
+    app, and each showed as a missing-glyph box, so the side of a
+    Hebrew text could be seen, but the ellipsis of a cut Hebrew title
+    could not be seen;
     the Contacts list and a contact page's bar put a Latin name's mark
     at the name's left, with no space between them, and the Contacts
     rows did not mirror; before any card had arrived, the rows of four

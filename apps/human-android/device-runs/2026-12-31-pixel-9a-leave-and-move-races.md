@@ -78,9 +78,9 @@ channel.
   counts were read at 03:52:30, and the screenshot of the dialog showed
   the post as "Accepted by local transport" and no pending count.
   **Blocked, not passed** (see Not done): tried once, but the run's
-  steps did not set it up.
-  With no hold, nothing in them kept the post pending, because a post
-  to a channel no peer has joined is accepted at once. The log has no
+  steps did not set up the state that the run checks.
+  With no hold, nothing in the steps kept the post pending, because a
+  post to a channel no peer has joined is accepted at once. The log has no
   `race hook:` line after the arming, so the race added nothing. The
   channel was left and the app force-stopped and launched again, so
   the race could not act later.
