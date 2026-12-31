@@ -11,8 +11,8 @@ checked against it.
 |---|---|---|
 | SDK platforms | API 30 (the test device), API 36 (Google Play's target from 2026-08-31) | `/opt/android-sdk/platforms/` |
 | build-tools | 30.0.3, 36.0.0 (AGP 9.4's default) | `/opt/android-sdk/build-tools/` |
-| for gzapp's Flutter apps (AGP 8.11), host only | build-tools 35.0.0, platforms 34, 35 and 37 (`android-37.0`, also linked as `android-37`), CMake 3.22.1 | `/opt/android-sdk/` |
-| NDK | 28.2.13676358 (r28c, AGP 9.4's default) | `/opt/android-sdk/ndk/` |
+| for gzapp's Flutter apps (AGP 8.11), host only | build-tools 35.0.0, platforms 34, 35 and 37 (`android-37.0`, also linked as `android-37`), CMake 3.22.1, NDK 28.2.13676358 (Flutter's default `ndkVersion`) | `/opt/android-sdk/` |
+| NDK | 30.0.16248370 (r30; AGP 9.4's default 28.2 lacks a libc++ symbol Skia needs, the pins file says which); `ANDROID_NDK_HOME` names this one, never gzapp's 28.2 (`test_android-toolchain.sh`: the profile case, and the pins reader refusing an NDK only among the `HOST_PKG`) | `/opt/android-sdk/ndk/` |
 | platform-tools (host only; adb by its path, below), cmdline-tools | 37.0.3, 23.0 | `/opt/android-sdk/` |
 | JDK | Temurin 17.0.20.1+1 (AGP 9.4 needs 17) | `/opt/android-sdk/jdk` |
 | Gradle | 9.6.0, through each project's wrapper | not installed; pin in `gradle-wrapper.properties` |
@@ -25,7 +25,7 @@ After the install (below), a login shell has:
 
 ```sh
 ANDROID_HOME=/opt/android-sdk        # and ANDROID_SDK_ROOT, the same
-ANDROID_NDK_HOME=/opt/android-sdk/ndk/28.2.13676358   # and ANDROID_NDK_ROOT
+ANDROID_NDK_HOME=/opt/android-sdk/ndk/30.0.16248370   # and ANDROID_NDK_ROOT
 ANDROID_JDK_HOME=/opt/android-sdk/jdk
 ```
 

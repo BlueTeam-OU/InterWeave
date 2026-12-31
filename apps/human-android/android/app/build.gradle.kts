@@ -47,7 +47,7 @@ android {
     compileSdk = 36
     // The NDK the pins name (tools/host/android/android-toolchain.pins),
     // also the one that strips the native library's debug symbols.
-    ndkVersion = "28.2.13676358"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "org.interweave.human"
@@ -121,6 +121,29 @@ listOf("Debug", "Release").forEach { variant ->
             // the dev profile's debug assertions and overflow checks stay,
             // and so does everything --release would drop.
             if (variant == "Debug") environment("CARGO_PROFILE_DEV_OPT_LEVEL", "3")
+            // The library is linked with -z defs, so that a symbol none of
+            // its NEEDED libraries defines fails the link here rather than
+            // dlopen on the phone. A cdylib links with undefined symbols allowed, so
+            // when the prebuilt Skia of skia-bindings 0.157 (Slint 1.19.1,
+            // 3f051a17e) referenced libc++'s std::__ndk1::__hash_memory,
+            // which NDK 28.2's libc++_static does not define, every APK of
+            // main built, passed CI, and died at start on the Pixel
+            // (UnsatisfiedLinkError in Native.<clinit>, 2026-12-29).
+            // Measured 2026-12-29, and re-run by no check: with this
+            // variable set, cargo-ndk 4.1.2's build of the library ran one
+            // rustc carrying link-arg=-Wl,-z,defs (cargo -v), and on NDK
+            // 28.2 the link failed naming __hash_memory. A change to how
+            // the flag reaches cargo is measured the same two ways.
+            // RUSTFLAGS and CARGO_ENCODED_RUSTFLAGS take precedence over a
+            // target's rustflags whenever they are set, an empty value
+            // included, and would drop the flag unseen: either one present
+            // refuses the build instead.
+            for (name in listOf("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS")) {
+                check(System.getenv(name) == null) {
+                    "$name is set (an empty value too); it would replace the -z defs link check of the native library"
+                }
+            }
+            environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", "-C link-arg=-Wl,-z,defs")
         }
         // The release build is optimised; the debug build's Service
         // creates a first run's identity without asking (jni.rs's
