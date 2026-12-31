@@ -12,8 +12,8 @@ use interweave_human_client_api::{
 };
 use interweave_human_core::{AppMessageId, RowId};
 use interweave_human_ui_model::{
-    Avatar, AvatarHue, ContactView, ConversationKey, Day, Direction, Intent, LabelKey, ListedInbound, LocalTime,
-    RouteView, UiModel, Weekday, initials, local_time,
+    Avatar, AvatarHue, ContactView, ConversationKey, Day, Direction, Intent, LabelKey,
+    ListedInbound, LocalTime, RouteView, UiModel, Weekday, initials, local_time,
 };
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
@@ -159,6 +159,21 @@ fn initials_are_the_first_and_last_words_first_characters_uppercased() {
     assert_eq!(initials("ada b lovelace"), "AL");
     assert_eq!(initials("2 b"), "2B");
     assert_eq!(initials("  "), "");
+}
+
+/// Contact cards 6.1: the first GRAPHEME of each word. Mutation: taking
+/// the first `char` cuts the accent off "e\u{301}" and splits the family
+/// emoji's sequence.
+#[test]
+fn initials_keep_a_grapheme_whole() {
+    assert_eq!(initials("e\u{301}mile zola"), "E\u{301}Z");
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    assert_eq!(initials(&format!("{family} ada")), format!("{family}A"));
+    assert_eq!(
+        initials("\u{5D0}\u{5B8}\u{5D1}"),
+        "\u{5D0}\u{5B8}",
+        "a mark stays with its letter"
+    );
 }
 
 const MINUTE: u64 = 60_000;

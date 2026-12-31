@@ -3679,13 +3679,19 @@ fn a_contacts_rows_avatar_stands_at_the_start_edge() {
                         near(avatar.right, row.right - 16.0),
                         "{what}: at the right, 16 in: {avatar:?} in {row:?}"
                     );
-                    assert!(parts.line.right <= avatar.left, "{what}: the name beside it");
+                    assert!(
+                        parts.line.right <= avatar.left,
+                        "{what}: the name beside it"
+                    );
                 } else {
                     assert!(
                         near(avatar.left, row.left + 16.0),
                         "{what}: at the left, 16 in: {avatar:?} in {row:?}"
                     );
-                    assert!(parts.line.left >= avatar.right, "{what}: the name beside it");
+                    assert!(
+                        parts.line.left >= avatar.right,
+                        "{what}: the name beside it"
+                    );
                 }
             });
         }

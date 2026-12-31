@@ -44,8 +44,8 @@ mod channels;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod clipboard;
 mod clock;
-mod composition;
 pub mod code;
+mod composition;
 mod connect;
 mod copied;
 mod gesture;
