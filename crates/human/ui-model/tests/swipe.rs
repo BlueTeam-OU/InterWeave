@@ -2719,8 +2719,8 @@ fn a_read_proposal_alone_offers_a_conversation_its_hide() {
 /// the conversation held a message, the person hid it and its snackbar
 /// closed, and the proposal stays. Hide conversation is offered there, in
 /// both modes, and takes the proposal off the list and the rows.
-/// Mutation: the gate requiring a shown message item -- both runs fail at
-/// the offer.
+/// Mutation: the gate requiring a shown message item -- the test fails at
+/// the offer (the listed run, which comes first).
 #[test]
 fn a_read_proposal_left_alone_after_every_message_was_hidden_offers_the_hide() {
     for mode in [Mode::Whole, Mode::Windowed] {
