@@ -1095,7 +1095,7 @@ fn a_long_twin_names_mark_stays_whole_at_a_phones_width() {
     for (place, short) in [("the short rows", &rows), ("the short page title", &page)] {
         for line in short {
             assert!(
-                line.name + line.mark < line.width - 1.0,
+                line.name + line.gap + line.mark < line.width - 1.0,
                 "the premise, {place}: a short name is not cut: {line:?}"
             );
         }
@@ -1110,18 +1110,19 @@ fn a_long_twin_names_mark_stays_whole_at_a_phones_width() {
                 "{place}: the mark as wide as beside a short name: {long:?} against {short:?}"
             );
             assert!(
-                long.name + long.mark >= long.width - 1.0,
+                long.name + long.gap + long.mark >= long.width - 1.0,
                 "the premise, {place}: the name takes every width its mark leaves: {long:?}"
             );
         }
     }
 }
 
-/// One `MarkedLine` as drawn: its width, its name's and its mark's.
+/// One `MarkedLine` as drawn: its width, its name's, the space's and its mark's.
 #[derive(Debug)]
 struct Marked {
     width: f32,
     name: f32,
+    gap: f32,
     mark: f32,
 }
 
@@ -1162,6 +1163,12 @@ fn marked_lines(view: &View, n: usize, place: &str) -> Vec<Marked> {
             "{place}: one name and one mark in the line"
         );
         let (name, mark) = (&names[0], &marks[0]);
+        // The space between them is its own Text since j424 D3, drawn on
+        // the mark's side; a line without it has none.
+        let gap: f32 = inside("MarkedLine::right-gap")
+            .iter()
+            .map(|g| g.size().width)
+            .sum();
         let (name_x, name_w) = (name.absolute_position().x, name.size().width);
         let (mark_x, mark_w) = (mark.absolute_position().x, mark.size().width);
         assert!(
@@ -1177,6 +1184,7 @@ fn marked_lines(view: &View, n: usize, place: &str) -> Vec<Marked> {
         out.push(Marked {
             width: size.width,
             name: name_w,
+            gap,
             mark: mark_w,
         });
     }
