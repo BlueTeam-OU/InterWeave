@@ -392,6 +392,39 @@ fn an_edit_then_a_send_in_one_batch_sends_the_edited_text() {
     );
 }
 
+/// Send ends an input method's composition in the composer before it
+/// reads the draft (A40, Gboard), and the composer keeps focus: the person
+/// goes on typing. Mutation: remove `root.commit-composition(true);` from
+/// Send's `pressed` -- the composing word is still there afterwards.
+#[test]
+fn send_ends_a_composition_in_the_composer_and_keeps_its_focus() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let alice = peer();
+    model.received(received(1, &alice, "hi"));
+    let key = direct(&alice);
+    open(&mut view, &mut model, &key);
+    for _ in 0..40 {
+        if tab(&view) == "composer" {
+            break;
+        }
+    }
+    assert_eq!(view.window().get_focus_id().as_str(), "composer");
+    view.window().invoke_draft_edited("hello".into());
+    let _ = intents(&mut view, &mut model);
+    common::compose(view.window().window(), "wor");
+    assert_eq!(
+        common::composition(view.window().window()).as_deref(),
+        Some("wor")
+    );
+    press(&view, text(UiText::Send));
+    assert_eq!(
+        common::composition(view.window().window()).as_deref(),
+        Some(""),
+        "the composer still has focus, its composition over"
+    );
+}
+
 /// The coalescing rule (relay seq 10885): edit, send, edit sends the
 /// FIRST edit -- the second is typed after the press.
 #[test]

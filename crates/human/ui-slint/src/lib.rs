@@ -44,6 +44,7 @@ mod channels;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod clipboard;
 mod clock;
+mod composition;
 pub mod code;
 mod connect;
 mod copied;
@@ -1745,6 +1746,12 @@ impl View {
         window.set_messages(ModelRc::from(Rc::clone(&messages)));
         window.set_trusted(ModelRc::from(Rc::clone(&trusted)));
         set_labels(&window);
+        let weak = slint::ComponentHandle::as_weak(&window);
+        window.on_commit_composition(move |keep_focus| {
+            if let Some(window) = weak.upgrade() {
+                composition::commit(slint::ComponentHandle::window(&window), keep_focus);
+            }
+        });
         slint::ComponentHandle::global::<generated::Touch<'_>>(&window)
             .set_slop(TouchSettings::default().slop);
         // Android has no event before the toolkit routes a press: the

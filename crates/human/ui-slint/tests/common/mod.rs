@@ -521,3 +521,32 @@ pub(crate) fn assert_inside(root: &impl ElementRoot, width: f32, what: &str) {
         offenders.join("\n")
     );
 }
+
+/// An input method (Gboard) starts composing `word` in the focused text
+/// field: Slint keeps it in the field's `preedit-text`, apart from `text`,
+/// until focus leaves. The testing backend has no input method; this is
+/// the event a backend dispatches for one.
+pub(crate) fn compose(window: &slint::Window, word: &str) {
+    use i_slint_core::input::{InternalKeyEvent, KeyEventType};
+    use i_slint_core::platform::InternalEvent;
+    window.dispatch_event(slint::platform::WindowEvent::internal(InternalEvent::Key(
+        InternalKeyEvent {
+            event_type: KeyEventType::UpdateComposition,
+            preedit_text: word.into(),
+            ..Default::default()
+        },
+    )));
+}
+
+/// The focused text field's composition, `None` when no text field has
+/// focus. On the desktop a field losing focus drops its composition; on
+/// Android it commits it into `text` (Slint's `FocusOut`, `cfg(android)`),
+/// which no test here can reach: what these tests hold is that the
+/// action ends the composition by taking focus off the field first.
+pub(crate) fn composition(window: &slint::Window) -> Option<String> {
+    use i_slint_core::items::TextInput;
+    let inner = i_slint_core::window::WindowInner::from_pub(window);
+    let focused = inner.focus_item.borrow().upgrade()?;
+    let input = focused.downcast::<TextInput>()?;
+    Some(input.as_pin_ref().preedit_text.get().to_string())
+}

@@ -6021,6 +6021,11 @@ export component AppWindow inherits Window {
     callback join-close();
     callback join-edited(string);
     callback join-pressed();
+    // Ends an input method's composition in the focused text field before
+    // an action reads a field; implemented in Rust (src/composition.rs, which
+    // says why). Every handler that reads a field's text calls it first:
+    // `true` where the field keeps focus afterwards (Enter, Send).
+    callback commit-composition(bool);
     // A channel's snackbar (sections 5.3, 7.3), in its conversation where
     // the conversation's own snackbar goes; one at a time with it. Its
     // action, when it has one, is Try again.
@@ -8530,7 +8535,7 @@ export component AppWindow inherits Window {
                             focus-key: "trust-add";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "trust-add";
-                            pressed => { root.trust-add(); }
+                            pressed => { root.commit-composition(false); root.trust-add(); }
                             focused(k) => { root.focus-id = k; }
                         }
                     }
@@ -8554,7 +8559,7 @@ export component AppWindow inherits Window {
                             focus-key: "trust-add";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "trust-add";
-                            pressed => { root.trust-add(); }
+                            pressed => { root.commit-composition(false); root.trust-add(); }
                             focused(k) => { root.focus-id = k; }
                         }
                     }
@@ -9440,7 +9445,7 @@ export component AppWindow inherits Window {
                                 // as a disabled one could not. While another
                                 // change waits it is held instead.
                                 held: root.add-waiting-other;
-                                pressed => { root.peers-add(); }
+                                pressed => { root.commit-composition(false); root.peers-add(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.add-waiting: VerticalLayout {
@@ -9936,7 +9941,7 @@ export component AppWindow inherits Window {
                                 focus-key: "contact-name";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "contact-name";
-                                accepted => { root.contact-save(); }
+                                accepted => { root.commit-composition(true); root.contact-save(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             // None when the store holds no time for the name
@@ -9960,7 +9965,7 @@ export component AppWindow inherits Window {
                                     filled: true;
                                     target: 48px;
                                     focus-key: "contact-save";
-                                    pressed => { root.contact-save(); }
+                                    pressed => { root.commit-composition(false); root.contact-save(); }
                                     focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
@@ -10266,7 +10271,7 @@ export component AppWindow inherits Window {
                                 focus-key: "add-name";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-name";
-                                accepted => { root.add-create(); }
+                                accepted => { root.commit-composition(true); root.add-create(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             NameField {
@@ -10278,7 +10283,7 @@ export component AppWindow inherits Window {
                                 focus-key: "add-surname";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-surname";
-                                accepted => { root.add-create(); }
+                                accepted => { root.commit-composition(true); root.add-create(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             FocusNote {
@@ -10311,7 +10316,7 @@ export component AppWindow inherits Window {
                                     focus-key: "add-create";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "add-create";
-                                    pressed => { root.add-create(); }
+                                    pressed => { root.commit-composition(false); root.add-create(); }
                                     focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
@@ -10487,7 +10492,7 @@ export component AppWindow inherits Window {
                                 focus-key: "own-given";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-given";
-                                accepted => { root.own-card-save(); }
+                                accepted => { root.commit-composition(true); root.own-card-save(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             if root.page-key-missing == "": NameField {
@@ -10499,7 +10504,7 @@ export component AppWindow inherits Window {
                                 focus-key: "own-surname";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-surname";
-                                accepted => { root.own-card-save(); }
+                                accepted => { root.commit-composition(true); root.own-card-save(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             // Field 4 (cards section 5.2): the default's
@@ -10604,7 +10609,7 @@ export component AppWindow inherits Window {
                                     focus-key: "own-save";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-save";
-                                    pressed => { root.own-card-save(); }
+                                    pressed => { root.commit-composition(false); root.own-card-save(); }
                                     focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
@@ -12592,7 +12597,7 @@ export component AppWindow inherits Window {
                             // or the identity cannot send now.
                             active: root.draft != "" && !root.id-send-held;
                             focus-key: "send";
-                            pressed => { root.send(); }
+                            pressed => { root.commit-composition(true); root.send(); }
                             focused(k) => { root.focus-id = k; }
                         }
                     }
@@ -14337,7 +14342,7 @@ export component AppWindow inherits Window {
                                             root.join-edited(self.text);
                                         }
                                         // Enter presses Join (section 5).
-                                        accepted => { if (Layers.acts(1)) { root.join-pressed(); } }
+                                        accepted => { if (Layers.acts(1)) { root.commit-composition(true); root.join-pressed(); } }
                                         changed has-focus => {
                                             if (self.has-focus) {
                                                 root.focus-id = "join-field";
@@ -14423,7 +14428,7 @@ export component AppWindow inherits Window {
                                     focus-key: "join-action";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "join-action";
-                                    pressed => { root.join-pressed(); }
+                                    pressed => { root.commit-composition(false); root.join-pressed(); }
                                     focused(k) => { root.focus-id = k; }
                                 }
                             }
