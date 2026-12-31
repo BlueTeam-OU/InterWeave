@@ -3614,8 +3614,9 @@ are on `main` (§1), so no case waits on one.
     shows are made with the hook F33 names (`INTERWEAVE_TEST_MOVE_RACE`,
     with its values `delete-only-target`, `delete-chosen` and
     `remove-route`) on the desktop, and on the Pixel with its adb form
-    `MOVE_RACE`, as F33 gives it, passed there on 2026-12-31 by adb key
-    events (F33 says what is still owed).
+    `MOVE_RACE`, as F33 gives it. On the Pixel, F33's three runs passed
+    on 2026-12-31 with adb key events; F33 says what is still owed
+    on the Pixel.
 22. Contrast: one row per mark and surface named in §12, each measured
     at or above its ratio, light and dark.
 23. TalkBack: each "as" line is read with its control, and each

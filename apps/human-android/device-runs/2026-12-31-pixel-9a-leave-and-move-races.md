@@ -4,8 +4,9 @@ The first run of the debug APK's adb hooks for the channel Leave
 dialog and for Move: channel join and leave acceptance 9d and 9e
 (`design/2026-12-03-channel-join-leave.md`), and identities F33 with
 acceptance 21 (`design/2026-11-04-identities.md`). Every time below is
-UTC. The phone's log prints its own zone (UTC+1), and the times read
-from it are converted.
+UTC, except the APK's `lastUpdateTime`, which is phone time. The
+phone's log prints its own zone (UTC+1), and the times read from it
+are converted.
 
 ## The phone and the build
 
@@ -15,8 +16,8 @@ from it are converted.
   01a2c898-3c9f and 01a2c8c8-b83e).
 - **InterWeave**: rust-ui-dev-01's debug APK of `2de113446`
   (`versionName` 0.5.0, `lastUpdateTime` 2026-12-30 13:56:25 phone
-  time), an ancestor of #979's head `388e34086`. Between it and main
-  `fb5f31583` the tree differs in `Cargo.lock`, `deny.toml`, docs,
+  time), an ancestor of #979's head `388e34086`. Between `2de113446` and
+  main `fb5f31583` the tree differs in `Cargo.lock`, `deny.toml`, docs,
   design notes, `tools/ci` and `tools/host/android`, and in no app
   code. Nothing was installed.
 - **Start state**, read before the first run: one identity, endpoint
@@ -29,7 +30,7 @@ from it are converted.
   keyboard, so F33's keyboard runs are adb key events, not a person's
   keyboard. Before each tap and key the script checked that InterWeave
   held the top window. Do Not Disturb was not changed (the slot's
-  terms change no setting).
+  terms allow no change to a setting).
 
 Each hook's own log line (logcat, tag `interweave`, `race hook: `,
 `send hook: `, `contacts hook: `) is quoted below as the hook printed it.
@@ -70,18 +71,18 @@ channel.
 
 ## Channel join and leave, 9e first pass
 
-`j289-leave-9`, 03:54Z to 03:57Z. (`input text` dropped the "e" of the
-channel and post names typed with a "9e".) `HOLD_SENDS`, held; two
-posts; `LEAVE_RACE` `attempt`, armed. The dialog said "2 posts to this
-channel are still waiting to be sent". Cancel; the dialog opened again
-and said 1 post under `LeavePending` and 1 under
-`LeavePendingMayHaveReached`. Nothing in it said the first was unsent.
-Leave: 0.6 s later the screenshot showed "Left #j289-leave-9" and no
-post, and no row showed a cancelled status. Then `RELEASE_SENDS`, a
-force-stop and a launch (the app's pid 6204 before, 6677 after):
-Conversations empty.
-**Passed.** That no post was sent after the restart is read from the
-store, which held none, not from a peer: no peer was joined.
+`j289-leave-9`, 03:54Z to 03:57Z. (The channel and post names were
+typed with "9e", and `input text` dropped the "e".) `HOLD_SENDS`, held;
+two posts; `LEAVE_RACE` `attempt`, armed. The dialog said "2 posts to
+this channel are still waiting to be sent". Cancel; the dialog opened
+again and said 1 post under `LeavePending` and 1 under
+`LeavePendingMayHaveReached`. Nothing in it said that the older post,
+the one with the attempt, was unsent. Leave: 0.6 s later the
+screenshot showed "Left #j289-leave-9" and no post, and no row showed
+a cancelled status. Then `RELEASE_SENDS`, a force-stop and a launch
+(the app's pid 6204 before, 6677 after): Conversations empty.
+**Passed.** The store held no post after the restart, so no post was
+sent then. No peer could confirm this, because none had joined.
 
 ## Identities F33
 
@@ -128,16 +129,16 @@ empty under its banner, no contact, per-app language `[]`, `zen_mode` 0,
 no send-hold file in the app's data, no race armed. The app was
 force-stopped and launched three times (9d's fourth run, 9e, and once
 after rust-ui-dev-01's R2 check, which shared the slot); no data was
-cleared. After a connect, one tap meant for the app's menu hit the
-expand arrow of GrapheneOS's "Wireless debugging connected" heads-up,
-not its turn-off; Wireless debugging stayed on, and each step waited
-12 s after connecting from then on.
+cleared. After one adb connect, a tap meant for the app's menu hit the
+expand arrow of GrapheneOS's "Wireless debugging connected" heads-up
+notification. It did not hit the notification's turn-off button, so
+Wireless debugging stayed on. From then on, each step waited 12 s
+after connecting.
 
 ## Not done
 
-- 9d's second and fourth runs on Android: nothing holds a post pending
-  while the sends are not held, on a phone whose channel no peer has
-  joined.
-- 9e's second pass, which needs the daemon's payload limit lowered.
+- 9d's second and fourth runs on Android: when no peer has joined the
+  channel, nothing keeps a post pending without holding the sends.
+- 9e's second pass, which needs the profile's payload limit lowered.
 - Identities acceptance 18's four runs with `MOVE_RACE`'s other values.
 - The F33 runs with a person's hardware keyboard, and TalkBack.
