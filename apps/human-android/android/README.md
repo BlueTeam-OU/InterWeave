@@ -99,8 +99,10 @@ record.
   lines are the debug library's alone; `verifyReleaseNative` fails a
   release library that carries either.
 - **Seed contacts, or forget them, at the next start**
-  (`adb shell am broadcast -a org.interweave.human.debug.SEED_CONTACTS -p org.interweave.human --es contacts 'Ada=<peer>,<peer>;Cee=<peer>'`,
-  or `.FORGET_CONTACTS` with `--es contacts 'Ada;Cee'`, then `.RESTART`):
+  (`adb shell am broadcast -a org.interweave.human.debug.SEED_CONTACTS -p org.interweave.human --es contacts "'Ada=<peer>,<peer>;Cee=<peer>'"`,
+  or `.FORGET_CONTACTS` with `--es contacts "'Ada;Cee'"`, then `.RESTART`;
+  the list is quoted twice because `adb shell` hands the phone's shell
+  one line, which a bare `;` would end after the first contact):
   the next start's store open writes the contacts named, each route
   under the identity the store opens as -- the first accepted as the
   contact, each further one accepted under `<name> carrier` and moved
