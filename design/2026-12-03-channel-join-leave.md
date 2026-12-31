@@ -1139,12 +1139,14 @@ observable on the running build, on the desktop and on Android.
    run.
    The fourth run was not set up there by its own steps: with no
    hold, the counted post to a channel that no peer has joined is
-   accepted at once, so the dialog opened with no pending count. Until
-   something keeps that post pending without holding the sends, the
-   fourth run on Android stays not counted and never passed: it was
-   tried once, and its steps did not set it up. The second run on
-   Android was not tried, and stays not run; it is inferred, not
-   shown, to need a post kept pending in the same way. In the Android
+   accepted at once, so the dialog opened with no pending count. The
+   fourth run on Android is blocked, not passed, until a build can keep
+   a counted post pending without holding the sends, and then let it be
+   sent while the dialog is open: it was tried once, and its steps did
+   not set it up. The second run on Android is blocked, not run,
+   because this section gives it no Android method; it is inferred, not
+   shown, to need one of two counted posts sent while the other stays
+   pending. In the Android
    runs, B's session stays held, so the session's leave follows the
    delete (§7.3); in the desktop runs B's session is held only in the two
    runs where the daemon is running: the second and the fourth. The

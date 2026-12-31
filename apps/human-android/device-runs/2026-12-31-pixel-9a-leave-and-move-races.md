@@ -155,10 +155,12 @@ after connecting.
 
 ## Not done
 
-- 9d's fourth run on Android, not counted and never passed: when no
-  peer has joined the channel, its steps kept no post pending without
-  holding the sends. The second run, not tried, is inferred, not shown,
-  to need the same.
+- 9d's fourth run on Android, blocked, not passed: when no peer has
+  joined the channel, its steps kept no post pending without holding
+  the sends, and no build keeps one counted post pending while the
+  sends are not held. The second run, not tried, is blocked because 9d
+  gives it no Android method; it is inferred, not shown, to need one of
+  two counted posts sent while the other stays pending.
 - 9d's first and third runs: the focus on the overflow button after
   `LeaveFailedMorePending`, checked by where the next Tab or Shift+Tab
   lands, and F13's check with a person's hardware keyboard.
