@@ -1128,9 +1128,14 @@ observable on the running build, on the desktop and on Android.
    counted as passed. Every check that a post is not sent "even after
    a restart" is made after `RELEASE_SENDS`, since a post that is still
    held proves nothing. Each run ends with `RELEASE_SENDS` and no race
-   armed, so the next run starts with no hold. No phone has run these
-   hooks yet: until a run passes on the Pixel, these Android runs are
-   not run, never passed.
+   armed, so the next run starts with no hold. On the Pixel, the first
+   and third runs passed on 2026-12-31, on the debug APK of
+   `2de113446` (`apps/human-android/device-runs/2026-12-31-pixel-9a-leave-and-move-races.md`).
+   The fourth run could not be set up there: with no hold, the counted
+   post to a channel that no peer has joined is accepted at once, so
+   the dialog opened with no pending count. Until something keeps that
+   post pending without holding the sends, the fourth run on Android is
+   not run, never passed, and so is the second, which needs the same.
    In those Android runs B's session stays held, so the session's leave
    follows the delete (§7.3); in the desktop runs B's session is held
    only in the two runs where the daemon is running: the second and
@@ -1149,8 +1154,8 @@ observable on the running build, on the desktop and on Android.
    the dialog is opened again. On Android, the first pass is set up in
    the same order, with `HOLD_SENDS` in place of the stopped daemon and
    `LEAVE_RACE` `attempt` in place of the variable, as 9d's Android
-   runs are (9d, "How a post is added, or an attempt made"), and like
-   them it has not yet been run on the Pixel. After Leave,
+   runs are (9d, "How a post is added, or an attempt made"); it passed
+   on the Pixel on 2026-12-31, with the first and third of them. After Leave,
    both posts are gone from the conversation at once, and no row shows a
    cancelled status. Neither is sent again, not even after a restart. In
    a second pass, the
