@@ -1204,6 +1204,13 @@ passed.
     That hide is checked twice, once for each way that state comes about:
     in a conversation whose messages have all been dismissed, and in
     one that has never held a message and holds only the proposal.
+    Neither way is built on main c0b4fc3c3, which refuses the hide in
+    both (rust-ui-dev-01, REPLY 01a2cb98), so on it both checks read
+    "not hidden". The ui-model tests of the two ways,
+    `a_read_proposal_alone_offers_a_conversation_its_hide` (caf22f0cf)
+    and
+    `a_read_proposal_left_alone_after_every_message_was_hidden_offers_the_hide`
+    (47d2bd229), are on rust-ui-dev-01's branch (not yet on main).
 
     With TalkBack on (under the precondition above), "Conversation
     hidden" is announced and Undo is reachable. Where focus lands is
