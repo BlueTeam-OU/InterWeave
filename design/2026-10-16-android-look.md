@@ -301,9 +301,13 @@ From the top:
 
 ### 5.1 The avatar
 
-- A circle with two characters of the peer id, the last two before any
-  "/" endpoint (the same characters the list already shows last in
-  "...x6gY6Eri"), in label large.
+- A circle, its letters in label large. A peer you have not named shows
+  two characters of the peer id, the last two before any "/" endpoint
+  (the same characters the list already shows last in "...x6gY6Eri").
+  A named contact shows what contact cards §6.1 gives, at each of the
+  three sizes below: its accepted photo, else its name's initials (the
+  first grapheme of the first and of the last word), on the pair its
+  peer id picks, so a peer keeps its colour when it gains a name.
 - **At large text the circle keeps its size, and the letters stop
   growing.** The circle is the size its place gives it (40 dp in the
   list, 36 dp in a conversation's bar, 96 dp on a contact's page),
@@ -351,8 +355,6 @@ From the top:
   the same for every channel; its title already begins with "#" as text
   (`#name`), so direct and channel differ in text, never by colour alone
   (U2a, `app.slint`).
-- When the owner later lets people name contacts, the avatar takes the
-  name's initials. That is outside this spec.
 
 ### 5.2 The last message
 
@@ -1097,10 +1099,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
    their count. The name is bold exactly when the badge shows. With
    nothing unread and one's own pending last message, the clock shows
    in the badge's place.
-4. The avatar shows the last two characters of the peer id before any
-   "/", in the pair the byte sum modulo 3 picks (checked by a ui-model
-   test over fixed ids). The same id has the same avatar after a
-   restart and on desktop. A channel's avatar is "#".
+4. An unnamed peer's avatar shows the last two characters of the peer
+   id before any "/", in the pair the byte sum modulo 3 picks (checked
+   by a ui-model test over fixed ids). A named contact's avatar, in the
+   list and in the conversation's bar, shows its photo or initials as
+   §5.1 says, on the same pair as before it was named; naming a peer,
+   or deleting the contact, changes the letters and never the pair (a
+   ui-model test). The same id has the same avatar after a restart and
+   on desktop. A channel's avatar is "#".
 5. **A preview reads nothing**: a conversation with 2 unread messages
    shows its last one in the list. After a restart without opening it,
    it still has both messages unread.
@@ -1519,9 +1525,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     name's box is 8 dp. Check: ui-slint view tests on the desktop's
     renderer, at each of those sizes and in both directions. Each is
     run with a pair of the widest Latin letters ("WW") and with "#".
-    Of these three avatars, only the contact page's shows a contact's
-    initials, so only it is also checked with two full-width
-    characters (contact cards §6.1). The full-width case is ignored by
+    All three avatars show a named contact's initials (§5.1, contact
+    cards §6.1), so each of the three is also checked with two
+    full-width characters; until 2026-12-31 only the contact page's
+    was, while the list and the bar showed the peer id alone. The
+    full-width case is ignored by
     default: a default run, CI's included, reports it as ignored and
     never counts it as passed. The case is run with `--ignored` on a
     host whose fonts draw the two characters. On a host whose fonts do
