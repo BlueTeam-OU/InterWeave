@@ -142,7 +142,23 @@ fn a_named_contacts_avatar_is_its_initials_on_its_peer_ids_hue() {
         hue: AvatarHue::Amber,
     };
     assert_eq!(model.conversations()[0].avatar, want, "the Chats row");
-    assert_eq!(model.conversation_avatar(&key), want, "the bar");
+    assert_eq!(
+        model.conversation_avatar(&key),
+        want,
+        "what the bar is given"
+    );
+    // Android look section 11 item 4: naming the contact again changes
+    // the letters and never the pair; deleting it gives the PeerId's back.
+    model.contacts_listed(vec![named(&peer, "Grace Hopper")]);
+    let renamed = Avatar {
+        letters: "GH".to_owned(),
+        hue: AvatarHue::Amber,
+    };
+    assert_eq!(model.conversations()[0].avatar, renamed, "renamed, the row");
+    assert_eq!(model.conversation_avatar(&key), renamed, "renamed, the bar");
+    model.contacts_listed(Vec::new());
+    assert_eq!(model.conversations()[0].avatar, Avatar::of(&key), "deleted");
+    assert_eq!(model.conversation_avatar(&key), Avatar::of(&key), "deleted");
     let other = id(TEAL_ID);
     assert_eq!(
         model.conversation_avatar(&direct(&other, Some("human"))),
