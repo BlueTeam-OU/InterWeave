@@ -2652,20 +2652,31 @@ component NoticeCard inherits Rectangle {
     // Whether the press `pressed` runs for came from Enter or Space
     // (ActionButton's `by-key`).
     out property <bool> by-key;
+    // Right to left, the message stands at the start edge (the right) and
+    // the action at the end edge (the left), the message still read first
+    // and the action still the stop after it (the look's section 7;
+    // tests/rtl_body.rs `the_no_reach_banner_mirrors_its_places`).
+    in property <bool> rtl;
     callback pressed();
     callback focused(string);
     background: Palette.notice-background;
     border-radius: 12px;
-    HorizontalLayout {
+    // A grid, so the places mirror while the children keep their reading
+    // order; without the action the message's column is the first, so no
+    // empty column is spaced.
+    GridLayout {
         padding: 12px;
-        spacing: 8px;
+        spacing-horizontal: 8px;
         Text {
+            row: 0;
+            col: root.rtl && root.has-action ? 1 : 0;
             text: root.message;
             min-width: 0px;
             color: Palette.notice-text;
             wrap: word-wrap;
             min-height: self.preferred-height;
             vertical-alignment: center;
+            horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
             accessible-role: text;
             accessible-label: Drawn.spoken(self.text);
             accessible-live-region: polite;
@@ -2675,6 +2686,8 @@ component NoticeCard inherits Rectangle {
         // return to a notice already shown would read "Unlock, button"
         // alone (unlock note section 11, F12).
         if root.has-action: ActionButton {
+            row: 0;
+            col: root.rtl ? 0 : 1;
             text: root.action;
             detail: root.message;
             focus-key: root.action-key;
@@ -7895,6 +7908,7 @@ export component AppWindow inherits Window {
                     padding-left: 12px;
                     padding-right: 12px;
                     NoticeCard {
+                        rtl: root.rtl;
                         message: root.no-reach-text;
                         has-action: true;
                         action: root.peers-title;
@@ -7913,6 +7927,7 @@ export component AppWindow inherits Window {
                     padding-left: 12px;
                     padding-right: 12px;
                     NoticeCard {
+                        rtl: root.rtl;
                         message: root.notice;
                         has-action: root.has-notice-action;
                         action: root.notice-action;
@@ -7930,6 +7945,7 @@ export component AppWindow inherits Window {
                     padding-left: 12px;
                     padding-right: 12px;
                     NoticeCard {
+                        rtl: root.rtl;
                         message: root.migrated-banner;
                         has-action: true;
                         action: root.migrated-details-label;
@@ -7947,6 +7963,7 @@ export component AppWindow inherits Window {
                     padding-left: 12px;
                     padding-right: 12px;
                     NoticeCard {
+                        rtl: root.rtl;
                         message: root.unlock-notice;
                         has-action: true;
                         action: root.unlock-details-label;
@@ -8744,7 +8761,7 @@ export component AppWindow inherits Window {
                         // list cannot be read, Show having its own failure state
                         // (section 5.2).
                         if root.peers-list-shown: HorizontalLayout {
-                            alignment: start;
+                            alignment: root.start-row;
                             ActionButton {
                                 text: root.show-my-address-label;
                                 tonal: true;
@@ -8785,6 +8802,7 @@ export component AppWindow inherits Window {
                         // the code's place; read after the warning, no stop.
                         if root.peers-show-open && root.show-code-shown && !root.show-code-drawn: Text {
                             text: root.show-too-many;
+                            horizontal-alignment: root.start-text;
                             font-size: Type.body-medium;
                             color: Palette.on-surface;
                             wrap: word-wrap;
@@ -8804,6 +8822,10 @@ export component AppWindow inherits Window {
                                 }
                             }
                             text: root.show-lines;
+                            // Addresses, machine strings: from the left in
+                            // both directions (the look's section 7;
+                            // tests/rtl_body.rs).
+                            horizontal-alignment: left;
                             read-only: true;
                             single-line: false;
                             wrap: char-wrap;
@@ -8815,7 +8837,7 @@ export component AppWindow inherits Window {
                             accessible-label: Drawn.spoken(self.text);
                         }
                         if root.peers-show-open && root.show-code-shown: HorizontalLayout {
-                            alignment: start;
+                            alignment: root.start-row;
                             ActionButton {
                                 text: root.copy-addresses-label;
                                 target: 48px;
@@ -8833,6 +8855,9 @@ export component AppWindow inherits Window {
                         // their trust step.
                         if root.peers-show-open && root.show-code-shown: Text {
                             text: root.show-peer;
+                            // A machine string: from the left in both
+                            // directions (the look's section 7).
+                            horizontal-alignment: left;
                             font-family: root.code-font;
                             font-size: Type.body-medium;
                             wrap: char-wrap;
@@ -8842,7 +8867,7 @@ export component AppWindow inherits Window {
                             accessible-label: Drawn.spoken(self.text);
                         }
                         if root.peers-show-open && root.show-code-shown: HorizontalLayout {
-                            alignment: start;
+                            alignment: root.start-row;
                             ActionButton {
                                 text: root.copy-peer-id-label;
                                 detail: root.show-peer;
@@ -8864,6 +8889,7 @@ export component AppWindow inherits Window {
                             spacing: 4px;
                             for line in [root.show-none, root.show-none-what]: Text {
                                 text: line;
+                                horizontal-alignment: root.start-text;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
                                 min-width: 0;
@@ -8883,7 +8909,7 @@ export component AppWindow inherits Window {
                             focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.peers-show-open && root.show-problem != "" && root.show-problem-retry: HorizontalLayout {
-                            alignment: start;
+                            alignment: root.start-row;
                             ActionButton {
                                 text: root.try-again-label;
                                 target: 48px;
@@ -8904,7 +8930,7 @@ export component AppWindow inherits Window {
                             focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.peers-list-shown && root.peers-problem != "" && root.peers-problem-retry: HorizontalLayout {
-                            alignment: start;
+                            alignment: root.start-row;
                             ActionButton {
                                 text: root.try-again-label;
                                 target: 48px;
@@ -8914,7 +8940,7 @@ export component AppWindow inherits Window {
                             }
                         }
                         if root.peers-list-shown && root.peers-list-read: HorizontalLayout {
-                            alignment: start;
+                            alignment: root.start-row;
                             ActionButton {
                                 text: root.add-address-label;
                                 filled: true;
@@ -8946,7 +8972,7 @@ export component AppWindow inherits Window {
                             focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.peers-list-shown && root.peers-list-read && root.peers-trust-line != "" && root.peers-trust-retry: HorizontalLayout {
-                            alignment: start;
+                            alignment: root.start-row;
                             ActionButton {
                                 text: root.try-again-label;
                                 target: 48px;
@@ -8959,6 +8985,7 @@ export component AppWindow inherits Window {
                         }
                         if root.peers-list-shown && root.peers-list-read && root.peers-trust-line == "": Text {
                             text: root.peers-no-trust;
+                            horizontal-alignment: root.start-text;
                             wrap: word-wrap;
                             min-height: self.preferred-height;
                             min-width: 0;
@@ -8968,6 +8995,7 @@ export component AppWindow inherits Window {
                         }
                         if root.peers-list-shown && root.peers-empty != "": Text {
                             text: root.peers-empty;
+                            horizontal-alignment: root.start-text;
                             wrap: word-wrap;
                             min-height: self.preferred-height;
                             min-width: 0;
@@ -8978,11 +9006,18 @@ export component AppWindow inherits Window {
                             spacing: 12px;
                         for row[index] in root.peer-rows: VerticalLayout {
                             spacing: 4px;
-                            HorizontalLayout {
-                                spacing: 8px;
+                            // A grid, so the places mirror right to left -- the
+                            // row at the start edge, Trust beside it and the
+                            // menu at the end edge -- while Tab stays the row,
+                            // Trust, then the menu. Without Trust the menu's
+                            // column closes up, so no empty column is spaced.
+                            GridLayout {
+                                spacing-horizontal: 8px;
                                 // Read as one item, its peer first: who, where, and
                                 // what this device does with it.
                                 peer-row := FocusScope {
+                                    row: 0;
+                                    col: !root.rtl ? 0 : row.needs-trust ? 2 : 1;
                                     focus-on-click: false;
                                     horizontal-stretch: 1;
                                     focus-gained(reason) => {
@@ -9015,8 +9050,11 @@ export component AppWindow inherits Window {
                                         // item to a screen reader, never one
                                         // label joining them (design 5.2): a
                                         // typed name may hold "and" or a comma.
-                                        for name in row.names: Text {
+                                        // A name a person typed: at its
+                                        // first strong character's side.
+                                        for name in row.names: row-name := Text {
                                             text: name;
+                                            horizontal-alignment: Bidi.of(self.text, root.rtl);
                                             font-size: Type.title-small;
                                             font-weight: 500;
                                             wrap: word-wrap;
@@ -9029,8 +9067,16 @@ export component AppWindow inherits Window {
                                         // row's width, so Trust and the menu stay
                                         // in the window at 320 px with large text
                                         // (`a_peers_row_fits_a_narrow_window_with_large_text`).
-                                        Text {
+                                        // The short PeerId and the host are
+                                        // machine strings, from the left in
+                                        // both directions; the state and the
+                                        // origin are the app's words, at the
+                                        // start edge (the look's section 7).
+                                        // Named for tests/rtl_body.rs, as the
+                                        // row is read as one item.
+                                        row-peer := Text {
                                             text: row.peer;
+                                            horizontal-alignment: left;
                                             font-size: Type.title-small;
                                             font-weight: 500;
                                             wrap: char-wrap;
@@ -9038,8 +9084,9 @@ export component AppWindow inherits Window {
                                             min-width: 0;
                                             accessible-role: none;
                                         }
-                                        Text {
+                                        row-host := Text {
                                             text: row.host;
+                                            horizontal-alignment: left;
                                             font-family: root.code-font;
                                             font-size: Type.body-medium;
                                             wrap: char-wrap;
@@ -9047,16 +9094,18 @@ export component AppWindow inherits Window {
                                             color: Palette.on-surface-variant;
                                             accessible-role: none;
                                         }
-                                        if row.state != "": Text {
+                                        if row.state != "": row-state := Text {
                                             text: row.state;
+                                            horizontal-alignment: root.start-text;
                                             font-size: Type.body-medium;
                                             wrap: word-wrap;
                                             min-height: self.preferred-height;
                                             min-width: 0;
                                             accessible-role: none;
                                         }
-                                        Text {
+                                        row-origin := Text {
                                             text: row.origin;
+                                            horizontal-alignment: root.start-text;
                                             font-size: Type.body-small;
                                             wrap: word-wrap;
                                             min-height: self.preferred-height;
@@ -9088,6 +9137,8 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 if row.needs-trust: VerticalLayout {
+                                    row: 0;
+                                    col: 1;
                                     alignment: center;
                                     ActionButton {
                                         text: root.trust-this-label;
@@ -9102,6 +9153,8 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 VerticalLayout {
+                                    row: 0;
+                                    col: root.rtl ? 0 : row.needs-trust ? 2 : 1;
                                     alignment: center;
                                     IconButton {
                                         glyph: Glyph.more;
@@ -9173,6 +9226,7 @@ export component AppWindow inherits Window {
                                 }
                                 if !row.removable: Text {
                                     text: root.not-removable-label;
+                                    horizontal-alignment: root.start-text;
                                     wrap: word-wrap;
                                     min-height: self.preferred-height;
                                     min-width: 0;
@@ -9186,8 +9240,11 @@ export component AppWindow inherits Window {
                         // The add page, step one: the field, its helper, the scan
                         // controls this platform offers, Add, and the page's note
                         // where it is about.
-                        if root.add-step-one: Text {
+                        // Named for tests/rtl_body.rs: the field reads it, so
+                        // it is read by nothing of its own.
+                        if root.add-step-one: address-label := Text {
                             text: root.address-field-label;
+                            horizontal-alignment: root.start-text;
                             font-size: Type.body-small;
                             font-weight: 700;
                             accessible-role: none;
@@ -9255,6 +9312,7 @@ export component AppWindow inherits Window {
                         }
                         if root.add-step-one: Text {
                             text: root.address-help;
+                            horizontal-alignment: root.start-text;
                             font-size: Type.body-small;
                             wrap: word-wrap;
                             min-height: self.preferred-height;
@@ -9266,6 +9324,7 @@ export component AppWindow inherits Window {
                         // Under the helper, as the design places it (section 5.3).
                         if root.add-step-one && root.field-note != "" && root.refused-head == "": Text {
                             text: root.field-note;
+                            horizontal-alignment: root.start-text;
                             color: Palette.error;
                             font-size: Type.body-small;
                             wrap: word-wrap;
@@ -9285,10 +9344,23 @@ export component AppWindow inherits Window {
                             accessible-role: text;
                             accessible-label: Drawn.spoken(root.field-note);
                         }
+                        // The scan controls at the start edge, a grid so their
+                        // places mirror right to left while Tab keeps the
+                        // reading order; each takes its place among those
+                        // offered, so no empty column is spaced.
                         if root.add-step-one && (root.scan-camera || root.scan-images || root.scan-paste): HorizontalLayout {
-                            alignment: start;
-                            spacing: 8px;
+                            alignment: root.start-row;
+                            scan-grid := GridLayout {
+                            spacing-horizontal: 8px;
+                            // How many are offered, and each one's place in
+                            // reading order, which right to left counts from
+                            // the right.
+                            property <int> offered: (root.scan-camera ? 1 : 0) + (root.scan-images ? 1 : 0) + (root.scan-paste ? 1 : 0);
+                            property <int> images-at: root.scan-camera ? 1 : 0;
+                            property <int> paste-at: self.images-at + (root.scan-images ? 1 : 0);
                             if root.scan-camera: ActionButton {
+                                row: 0;
+                                col: root.rtl ? scan-grid.offered - 1 : 0;
                                 text: root.scan-code-label;
                                 target: 48px;
                                 focus-key: "scan-code";
@@ -9299,6 +9371,8 @@ export component AppWindow inherits Window {
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.scan-images: ActionButton {
+                                row: 0;
+                                col: root.rtl ? scan-grid.offered - 1 - scan-grid.images-at : scan-grid.images-at;
                                 text: root.open-image-label;
                                 target: 48px;
                                 focus-key: "open-image";
@@ -9309,6 +9383,8 @@ export component AppWindow inherits Window {
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.scan-paste: ActionButton {
+                                row: 0;
+                                col: root.rtl ? scan-grid.offered - 1 - scan-grid.paste-at : scan-grid.paste-at;
                                 text: root.paste-image-label;
                                 target: 48px;
                                 focus-key: "paste-image";
@@ -9317,6 +9393,7 @@ export component AppWindow inherits Window {
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-paste-image(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                            }
                             }
                         }
                         // About the scan controls: read after them, focus on it.
@@ -9333,7 +9410,7 @@ export component AppWindow inherits Window {
                             focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                         }
                         if root.add-step-one && root.open-settings-shown: HorizontalLayout {
-                            alignment: start;
+                            alignment: root.start-row;
                             ActionButton {
                                 text: root.open-settings-label;
                                 target: 48px;
@@ -9342,10 +9419,16 @@ export component AppWindow inherits Window {
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                         }
+                        // Add and its progress beside it, at the start edge: the
+                        // grid mirrors their places right to left, Add still
+                        // the stop (the mark is none).
                         if root.add-step-one: HorizontalLayout {
-                            alignment: start;
-                            spacing: 8px;
+                            alignment: root.start-row;
+                            GridLayout {
+                            spacing-horizontal: 8px;
                             ActionButton {
+                                row: 0;
+                                col: root.rtl && root.add-waiting ? 1 : 0;
                                 text: root.add-waiting ? root.add-waiting-label : root.add-action-label;
                                 filled: true;
                                 target: 48px;
@@ -9360,9 +9443,14 @@ export component AppWindow inherits Window {
                                 pressed => { root.peers-add(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
-                            if root.add-waiting: add-wait-mark := WaitMark {
-                                y: (parent.height - self.height) / 2;
-                                still: root.reduced-motion;
+                            if root.add-waiting: VerticalLayout {
+                                row: 0;
+                                col: root.rtl ? 0 : 1;
+                                alignment: center;
+                                add-wait-mark := WaitMark {
+                                    still: root.reduced-motion;
+                                }
+                            }
                             }
                         }
                         // Another change awaits its answer: a plain line, not a
@@ -9370,6 +9458,7 @@ export component AppWindow inherits Window {
                         // as it begins, and its end says nothing.
                         if root.add-step-one && root.add-waiting-other: Text {
                             text: root.add-waiting-other-label;
+                            horizontal-alignment: root.start-text;
                             color: Palette.on-surface-variant;
                             font-size: Type.body-small;
                             wrap: word-wrap;
@@ -9393,6 +9482,7 @@ export component AppWindow inherits Window {
                         // two, one block per PeerId not trusted yet.
                         if root.peers-add-open && root.add-result != "": Text {
                             text: root.add-result;
+                            horizontal-alignment: root.start-text;
                             wrap: word-wrap;
                             min-height: self.preferred-height;
                             min-width: 0;
@@ -9417,6 +9507,9 @@ export component AppWindow inherits Window {
                             // the characters the person compares.
                             Text {
                                 text: block.peer;
+                                // A machine string: from the left in both
+                                // directions (the look's section 7).
+                                horizontal-alignment: left;
                                 font-family: root.code-font;
                                 font-size: Type.body-medium;
                                 wrap: char-wrap;
@@ -9425,7 +9518,7 @@ export component AppWindow inherits Window {
                                 accessible-label: Drawn.spoken(self.text);
                             }
                             HorizontalLayout {
-                                alignment: start;
+                                alignment: root.start-row;
                                 ActionButton {
                                     text: root.copy-peer-id-label;
                                     detail: block.peer;
@@ -9443,6 +9536,7 @@ export component AppWindow inherits Window {
                             }
                             Text {
                                 text: root.trust-step-body;
+                                horizontal-alignment: root.start-text;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
                                 min-width: 0;
@@ -9451,16 +9545,24 @@ export component AppWindow inherits Window {
                             }
                             Text {
                                 text: root.trust-step-both;
+                                horizontal-alignment: root.start-text;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
                                 min-width: 0;
                                 accessible-role: text;
                                 accessible-label: Drawn.spoken(self.text);
                             }
+                            // Trust then Not now at the start edge: the grid
+                            // mirrors their places right to left while Tab
+                            // keeps Trust first; either alone takes the first
+                            // column, so no empty column is spaced.
                             if block.buttons: HorizontalLayout {
-                                alignment: start;
-                                spacing: 8px;
+                                alignment: root.start-row;
+                                GridLayout {
+                                spacing-horizontal: 8px;
                                 if block.trust-offered: ActionButton {
+                                    row: 0;
+                                    col: root.rtl && block.undecided ? 1 : 0;
                                     text: root.trust-this-label;
                                     detail: block.peer;
                                     filled: true;
@@ -9470,6 +9572,8 @@ export component AppWindow inherits Window {
                                     focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                                 if block.undecided: ActionButton {
+                                    row: 0;
+                                    col: root.rtl || !block.trust-offered ? 0 : 1;
                                     text: root.not-now-label;
                                     detail: block.peer;
                                     text-button: true;
@@ -9477,6 +9581,7 @@ export component AppWindow inherits Window {
                                     focus-key: "block-later:" + block.handle;
                                     pressed => { root.block-not-now(block.handle); }
                                     focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                                }
                                 }
                             }
                             if block.problem != "": FocusNote {
@@ -9489,8 +9594,11 @@ export component AppWindow inherits Window {
                             }
                             // Focusable: a Trust awaited or unconfirmed sends
                             // focus here (design section 8).
-                            if block.waiting: WaitMark {
-                                still: root.reduced-motion;
+                            if block.waiting: HorizontalLayout {
+                                alignment: root.start-row;
+                                WaitMark {
+                                    still: root.reduced-motion;
+                                }
                             }
                             if block.state != "": FocusNote {
                                 text: block.state;
@@ -9505,7 +9613,7 @@ export component AppWindow inherits Window {
                         }
                         }
                         if root.peers-add-open && root.blocks-done-shown: HorizontalLayout {
-                            alignment: start;
+                            alignment: root.start-row;
                             ActionButton {
                                 text: root.done-label;
                                 target: 48px;
@@ -11106,6 +11214,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 if root.has-notice && !root.notice-aside: NoticeCard {
+                    rtl: root.rtl;
                     message: root.notice;
                     has-action: root.has-notice-action;
                     action: root.notice-action;
@@ -11118,6 +11227,7 @@ export component AppWindow inherits Window {
                     focused(k) => { root.focus-id = k; }
                 }
                 if root.pane-migrated && !root.notice-aside: NoticeCard {
+                    rtl: root.rtl;
                     message: root.migrated-banner;
                     has-action: true;
                     action: root.migrated-details-label;
@@ -11130,6 +11240,7 @@ export component AppWindow inherits Window {
                     focused(k) => { root.focus-id = k; }
                 }
                 if root.pane-unlock && !root.notice-aside: NoticeCard {
+                    rtl: root.rtl;
                     message: root.unlock-notice;
                     has-action: true;
                     action: root.unlock-details-label;
