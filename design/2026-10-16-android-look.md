@@ -1642,40 +1642,49 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     412×915 and 1100×750 with Latin text).
 
     The phone run was made on 2026-12-31 on the Pixel 9a, on the
-    installed 2de113446: #974's build of this item, without #983 (the
-    Peers pages and banner mirroring, merged as 362cf6fa3). It ran at
-    phone width in portrait only, left to right and with the app's
-    language set to Hebrew; the senders were one host profile with
-    six identities, each sharing its card. It found these met, in the
-    direction named: a Latin name's row at the left, left to right; a
-    Latin name with its mark at the left, the mark at the name's
-    right, in both directions; "2026" at the start edge in both
-    directions; a Hebrew name's row at the right in both directions,
-    with its mark at its left, judged by where its missing-glyph boxes
-    stood; each row on the same side before and
-    after its mark appeared, left to right; a short PeerId and route at
-    the left, cut, with its ellipsis at the right, right to left; a
-    row's preview of emoji alone at the start edge in both directions,
-    and its bubble at the start edge left to right; "1." typed in the
-    composer with the full stop at the right of the 1, right to left;
-    a pasted address at the left, left to right; and a card page's
-    body mirrored, its key fingerprint and PeerId at the left. It found
-    these not met, reported to rust-ui-dev-02 (OBSERVATION 01a2cb64):
-    a received message "1." drew no text in its bubble or in its row's
-    preview, in both directions; no Hebrew letter was drawn anywhere
-    in the app, each showing as a missing-glyph box, so a Hebrew
-    text's side could be seen but a cut Hebrew title's ellipsis could
-    not; the Contacts
-    list and a contact page's bar put a Latin name's mark at its left
-    with no space, and the Contacts rows did not mirror; before any
-    card, rows of four routes of one peer were titled with the short
-    PeerId alone while each conversation's bar named its route. It saw,
-    as expected without #983, the Peers page's body not mirrored. Not
-    run: the two-pane cases (no rotation was allowed on the owner's
-    phone, architect-cto-01's 01a2cb3e); a channel post's author line;
-    "2026" with a mark; a cut Latin title; the reply line; an own card
-    row; a short PeerId and route left to right; the sent "1." bubble;
-    and the spoken labels (the Android build has no accessibility
-    tree). This item stays not met until every case above, those not
-    run included, is run on a build in which the gaps not met are
-    fixed, and passes.
+    installed 2de113446: the build of this item from #974, without
+    #983 (the mirroring of the Peers pages and the banner, merged as
+    362cf6fa3). It ran at phone width in portrait only, once with the
+    layout set left to right, and once set right to left with the
+    app's language set to Hebrew. The senders were one host profile
+    with six identities, each identity sharing its card. The run found
+    these met, each in the direction named: with the layout set left
+    to right, a row titled with a Latin name had its title at the
+    left; in both directions, a row titled with a Latin name and the
+    name's mark had its title at the left, with the mark at the right
+    of the name; in both directions, a row titled "2026", a contact
+    name of digits only, had its title at the start edge; in both
+    directions, a row titled with a Hebrew name had its title at the
+    right, with the mark at the left of the name, both judged by where
+    the name's missing-glyph boxes stood; with the layout set left to
+    right, each row's title stood on the same side before and after
+    the name's mark appeared; with the layout set right to left, a row
+    titled with a short PeerId and a route had its title at the left,
+    cut, with the ellipsis at the title's right; a message of emoji
+    alone stood at the start edge in its row's preview in both
+    directions, and in its bubble with the layout set left to right;
+    with the layout set right to left, "1." typed in the composer
+    showed the full stop at the right of the 1; with the layout set
+    left to right, a pasted address stood at the left; and a card
+    page's body mirrored, and the key fingerprint and the PeerId stood
+    at the left. The run found these not met, reported to
+    rust-ui-dev-02 (OBSERVATION 01a2cb64): in both directions, a
+    received message "1." drew no text in its bubble or in its row's
+    preview; no Hebrew letter was drawn anywhere in the app, and each
+    showed as a missing-glyph box, so the side of a Hebrew text could
+    be seen, but the ellipsis of a cut Hebrew title could not be seen;
+    the Contacts list and a contact page's bar put a Latin name's mark
+    at the name's left, with no space between them, and the Contacts
+    rows did not mirror; before any card, the rows of four routes of
+    one peer were titled with the short PeerId alone, while each
+    conversation's bar named its route. As expected on a build without
+    #983, the body of the Peers page did not mirror. Not run: the
+    two-pane cases (no rotation was allowed on the owner's phone, as
+    architect-cto-01's message 01a2cb3e says); a channel post's author
+    line; "2026" with a mark; a cut Latin title; the reply line; an
+    own card row; with the layout set left to right, a row titled with
+    a short PeerId and a route; the bubble of a sent "1."; and the
+    spoken labels (the Android build has no accessibility tree). This
+    item stays not met until every case above, including the cases not
+    run, is run on a build in which the reported gaps are fixed, and
+    passes.
