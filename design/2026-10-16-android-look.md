@@ -301,9 +301,13 @@ From the top:
 
 ### 5.1 The avatar
 
-- A circle with two characters of the peer id, the last two before any
-  "/" endpoint (the same characters the list already shows last in
-  "...x6gY6Eri"), in label large.
+- A circle, its letters in label large. A peer you have not named shows
+  two characters of the peer id, the last two before any "/" endpoint
+  (the same characters the list already shows last in "...x6gY6Eri").
+  A named contact shows what contact cards §6.1 gives, at each of the
+  three sizes below: its accepted photo, else its name's initials (the
+  first grapheme of the first and of the last word), on the pair its
+  peer id picks, so a peer keeps its colour when it gains a name.
 - **At large text the circle keeps its size, and the letters stop
   growing.** The circle is the size its place gives it (40 dp in the
   list, 36 dp in a conversation's bar, 96 dp on a contact's page),
@@ -351,15 +355,30 @@ From the top:
   the same for every channel; its title already begins with "#" as text
   (`#name`), so direct and channel differ in text, never by colour alone
   (U2a, `app.slint`).
-- When the owner later lets people name contacts, the avatar takes the
-  name's initials. That is outside this spec.
 
 ### 5.2 The last message
 
 - The last message the conversation holds in this session, received or
-  sent, as plain text: its first line with the markdown marks removed
-  (no bold, no link syntax; a link shows its text). The preview of a
-  message the person sent starts with "You: " (§9).
+  sent, as plain text: its first line that draws text, with the
+  markdown marks removed (no bold, no link syntax; a link shows its
+  text). The preview of a message the person sent starts with "You: "
+  (§9).
+- **A message that draws only markdown marks still has a preview.** A
+  list item with no text draws only its marker, and that marker counts
+  as the line's text: a message that is only "1." previews as "1.",
+  and a message that is only "-" previews as "•", the marker its
+  bubble draws. When no line of a message draws any text, its preview
+  is its first non-blank source line, marks included, as the sender
+  typed it; only the white space at the start and end of that line is
+  removed. Examples are a message that is only ">", an empty quote
+  drawn as a bar; a message that is only "---", drawn as a rule; and a
+  message that is only "#", an empty heading, which the bubble does
+  not draw at present. These three messages preview as ">", "---" and
+  "#". A row therefore never shows an empty second line, or "You: "
+  with nothing after it. The bubble's spoken text follows the rules of
+  this bullet (§7). A marker beside text is removed
+  from the preview and is not spoken: "> hello" and "1. milk" preview
+  as "hello" and "milk".
 - **Showing a preview never reads a message.** An unread message
   previewed in the list stays unread, keeps its durable copy and its
   badge count, until the person opens the conversation. On main
@@ -629,9 +648,13 @@ From the top:
   holds focus (WCAG 2.2, 2.4.11 Focus Not Obscured), and a person who
   uses the keyboard has no other way to see which control holds focus.
 - **TalkBack.** A bubble is read as one item: author ("You" for one's
-  own), the text, the status, the time. Its label is `UiText::Item`
-  (§9), on every platform, so the desktop's screen readers read the
-  same order. A day separator is an item
+  own), the text, the status, the time. A line that draws only its
+  marker is read as that marker. A message that draws no text is read
+  as the text of its preview (§5.2), without "You: ". A bubble that
+  draws only "1.", or only the bar of an empty quote, is therefore
+  never announced with no text. Its label is `UiText::Item` (§9), on
+  every platform, so the desktop's screen readers read the same order.
+  A day separator is an item
   of its own, read before the messages of its day (§6), so the day is
   heard there and not on every bubble. A bubble's default action opens
   its menu (swipe spec §7).
@@ -1097,22 +1120,36 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
    their count. The name is bold exactly when the badge shows. With
    nothing unread and one's own pending last message, the clock shows
    in the badge's place.
-4. The avatar shows the last two characters of the peer id before any
-   "/", in the pair the byte sum modulo 3 picks (checked by a ui-model
-   test over fixed ids). The same id has the same avatar after a
-   restart and on desktop. A channel's avatar is "#".
+4. An unnamed peer's avatar shows the last two characters of the peer
+   id before any "/", in the pair the byte sum modulo 3 picks (checked
+   by a ui-model test over fixed ids). A named contact's avatar, in the
+   list and in the conversation's bar, shows its photo or initials as
+   §5.1 says, on the same pair as before it was named; naming a peer,
+   or deleting the contact, changes the letters and never the pair (a
+   ui-model test). The same id has the same avatar after a restart and
+   on desktop. A channel's avatar is "#".
 5. **A preview reads nothing**: a conversation with 2 unread messages
    shows its last one in the list. After a restart without opening it,
    it still has both messages unread.
-6. The preview is the first line with markdown removed, a link showing
-   its text. One's own reads "You: …". The time reads as §5.2 says for
+6. The preview is the first line that draws text, with markdown
+   removed, a link showing its text. One's own reads "You: …". The
+   time reads as §5.2 says for
    a message from today, yesterday ("Yesterday"), this week and earlier
    this year ("Sat 17 Oct") and a past year ("Fri 17 Oct 2025"), the
    row's accessible label reading the full date, and comes from
    `local_at` (a ui-model test with a
    peer-asserted time far off). With the phone set to 12-hour the time
    of day shows AM or PM, and switching the setting while the app is
-   open changes the list's times.
+   open changes the list's times. Messages that are only "1.", "-", ">"
+   and "---" preview as "1.", "•", ">" and "---", and for each of
+   these messages the `{body}` of its `Item` label is the same text as
+   its preview, without "You: ". "> hello" previews as "hello", and
+   the `{body}` of its `Item` label is "hello". Check: a ui-model test
+   of the preview and a view test of the label, both owed. At
+   dd35500f3 the test
+   `an_empty_container_draws_its_marker_and_previews_it` asserts that
+   ">" previews as the empty string, which this acceptance item
+   contradicts.
 7. A conversation's app bar has the back arrow, avatar and name, and no
    subtitle. Offline, a notice banner under it says so; online or
    unknown, none shows. The overflow button is labelled "More options"
@@ -1438,19 +1475,29 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the navigation bar's button) or opens the notification; the Back
     gesture is a touch, and is the case of the row that begins "a touch
     on the back arrow while no ring is drawn". "Tests" means a ui-slint
-    view
-    test that asserts the focused item after the person leaves the
-    conversation or opens the notification, as the case says. On main
-    2f318a135, no code places focus after Back in a narrow window
-    (rust-ui-dev-01, REPLY 01a26e31), except where the snackbar's Undo
-    had focus: in that case focus already goes to the conversation's
-    row (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`),
-    and the fallback from that row to the "Conversations" title was
-    not built. No other case in the table below was built on main
-    2f318a135. The phone check of the case that begins "a touch on the
-    back arrow while no ring is drawn" was made on 2026-12-31 on the
-    client code of main fb5f31583, with touches and key events injected
-    by adb, not by a finger or a hardware keyboard
+    view test that asserts the focused item after the person leaves
+    the conversation or opens the notification, as the case says. When
+    this item was written, on main 2f318a135, no code placed focus
+    after Back in a narrow window (rust-ui-dev-01, REPLY 01a26e31),
+    except when the snackbar's Undo had focus. In that case, focus went
+    to the conversation's row
+    (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`,
+    `crates/human/ui-slint/tests/swipe.rs`), and the fallback that the
+    table below gives, from that conversation's row to the
+    "Conversations" title, was not built. #909 (merged as
+    72116a0d8) added `crates/human/ui-slint/tests/back_to_chats.rs`.
+    On main c0b4fc3c3 that file holds view tests of rows of the table.
+    Among them, two check the case of the table's row that begins
+    "the snackbar's Undo had focus", one with the conversation's row
+    standing and one with the row gone:
+    `back_from_the_undo_with_the_row_standing_goes_to_the_row` and
+    `back_from_the_undo_with_the_row_gone_goes_to_the_heading`. So on
+    main c0b4fc3c3 the fallback to the "Conversations" title is built.
+    Not every row of the table has a view test in that file.
+    The phone check of the case that begins "a touch on the back arrow
+    while no ring is drawn" was made on 2026-12-31 on the client code
+    of main fb5f31583, with touches and key events injected by adb,
+    not by a finger or a hardware keyboard
     (`apps/human-android/device-runs/2026-12-31-pixel-9a-back-to-chats.md`).
     No screenshot showed a ring after a tap on the back arrow (no ring
     drawn before the tap), or after the Back gesture (with or without a
@@ -1509,9 +1556,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     name's box is 8 dp. Check: ui-slint view tests on the desktop's
     renderer, at each of those sizes and in both directions. Each is
     run with a pair of the widest Latin letters ("WW") and with "#".
-    Of these three avatars, only the contact page's shows a contact's
-    initials, so only it is also checked with two full-width
-    characters (contact cards §6.1). The full-width case is ignored by
+    All three avatars show a named contact's initials (§5.1, contact
+    cards §6.1), so each of the three is also checked with two
+    full-width characters; until 2026-12-31 only the contact page's
+    was, while the list and the bar showed the peer id alone. The
+    full-width case is ignored by
     default: a default run, CI's included, reports it as ignored and
     never counts it as passed. The case is run with `--ignored` on a
     host whose fonts draw the two characters. On a host whose fonts do
@@ -1650,18 +1699,71 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     is not in the view tests, because a host's fonts may not draw
     emoji; the phone run checks it. A mutation that stops the panes
     mirroring makes the panes case fail. A view test is not the phone
-    run. The same edges, seen in screenshots on the Pixel 9a in
-    a right-to-left locale, are owed, and this item is not met until
-    that run is made. The phone run also checks the order of text with
-    no strong character (§7): when "1." is typed in the composer, the
-    composer shows the full stop at the right of the 1, and once the
-    message is sent, its bubble shows the same order. The phone run
-    also checks where a cut title's ellipsis stands (§8): a row titled
-    with a Hebrew name too long for its line shows the ellipsis at the left of
-    the title, and a row titled with a Latin name too long for its line
-    shows it at the right. On origin/main
-    at 5d717989d the panes did not mirror, a card page's body did not
+    run. The same edges are owed in a phone run, in screenshots on the
+    Pixel 9a in a right-to-left locale, and this item is not met until
+    every case passes in that run. The phone run also
+    checks the order of text with no strong character (§7): when "1." is
+    typed in the composer, the composer shows the full stop at the right
+    of the 1, and once the message is sent, its bubble shows the same
+    order. The phone run also checks where a cut title's ellipsis stands
+    (§8): a row titled with a Hebrew name too long for its line shows
+    the ellipsis at the left of the title, and a row titled with a Latin
+    name too long for its line shows it at the right. On origin/main at
+    5d717989d the panes did not mirror, a card page's body did not
     mirror (only its bar did), and an identity page's key fingerprint
-    was aligned right while its label was aligned left
-    (rust-ui-dev-02's measurement in their QUESTION 01a2a429, at
-    412×915 and 1100×750 with Latin text).
+    was aligned right while its label was aligned left (rust-ui-dev-02's
+    measurement in their QUESTION 01a2a429, at 412×915 and 1100×750 with
+    Latin text).
+
+    Two phone runs were made on 2026-12-31, on the Pixel 9a. The first
+    run, 03:33Z to 03:39Z, on a fresh identity with no conversation,
+    is recorded in
+    `apps/human-android/device-runs/2026-12-31-pixel-9a-rtl-acceptance-27.md`.
+    The second run, 08:34Z to 09:15Z, has no record other than this
+    paragraph. It was made on the installed 2de113446: the build of this
+    item from #974, without #983 (the mirroring of the Peers pages and
+    the banner, merged as 362cf6fa3). It ran at phone width in portrait
+    only, once with the layout set left to right, and once set right to
+    left with the app's language set to Hebrew. The senders were one
+    host profile with six identities, each identity sharing its card.
+    The run found these met, each in the direction named: with the
+    layout set left to right, a row titled with a Latin name had its
+    title at the left; in both directions, a row titled with a Latin
+    name and the name's mark had its title at the left, with the mark at
+    the right of the name; in both directions, a row titled "2026", a
+    contact name of digits only, had its title at the start edge; in
+    both directions, a row titled with a Hebrew name had its title at
+    the right, with the mark at the left of the name, both judged by
+    where the name's missing-glyph boxes stood; with the layout set left
+    to right, each row's title stood on the same side before and after
+    the name's mark appeared; with the layout set right to left, a row
+    titled with a short PeerId and a route had its title cut, with the
+    ellipsis at the title's right; a message of emoji alone stood at the
+    start edge in its row's preview in both directions, and in its
+    bubble with the layout set left to right; with the layout set right
+    to left, "1." typed in the composer showed the full stop at the
+    right of the 1; with the layout set left to right, a pasted address
+    stood at the left; and with the layout set right to left, an
+    identity page's body mirrored, and the key fingerprint and the
+    PeerId stood at the left. The run found these not met, reported to
+    rust-ui-dev-02 (OBSERVATION 01a2cb64): in both directions, a
+    received message "1." drew no text in its bubble or in its row's
+    preview; no Hebrew letter was drawn anywhere in the app, and each
+    showed as a missing-glyph box, so the side of a Hebrew text could be
+    seen, but the ellipsis of a cut Hebrew title could not be seen; the
+    Contacts list and a contact page's bar put a Latin name's mark at
+    the name's left, with no space between them, and the Contacts rows
+    did not mirror; before any card had arrived, the rows of four routes
+    of one peer were titled with the short PeerId alone, while each
+    conversation's bar named its route. As expected on a build without
+    #983, the body of the Peers page did not mirror. No other case of
+    this item was run in the second run. The cases not run in the second
+    run include: the two-pane cases (no rotation was allowed on the
+    owner's phone, as architect-cto-01's message 01a2cb3e says); a
+    channel post's author line; "2026" with a mark; a cut Latin title;
+    the reply line; an own card row; with the layout set left to right,
+    a row titled with a short PeerId and a route; the bubble of a sent
+    "1."; and the spoken labels (the Android build has no accessibility
+    tree). This item stays not met until every case above, including the
+    cases not run, is run on a build in which the reported gaps are
+    fixed, and passes.
