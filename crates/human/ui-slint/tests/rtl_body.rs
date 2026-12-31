@@ -1925,7 +1925,9 @@ fn a_wide_short_windows_panes_end_at_its_end() {
 // than its area, but the cut ones, so a title at the left, at the right
 // and at the start edge are told apart.
 
-/// Peers no contact holds: their rows are titled with a short `PeerId`.
+/// Peers no contact holds unless a case lists one for them (the Peers
+/// page's rows name R's "1."): Chats titles their rows with a short
+/// `PeerId`.
 const R: &str = "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e";
 const S: &str = "12D3KooW9xCm2jWjNVrwh51SWCQBMYdMyeU3NpT85QhLVkF6PcNM";
 const T: &str = "12D3KooWAkJJFJbqnb5JovQcRRUpVTqX2o8v2P3tg9wHSpnZmYjp";
@@ -3057,8 +3059,8 @@ fn the_no_reach_banner_mirrors_its_places() {
 
 /// The Peers page, its list read: Show my address and Add an address at
 /// the start edge, every text of the app's at it too; with `rows`, an
-/// added row needing trust (P, a contact's) and a configured trusted one
-/// (R), each row at the start edge, its menu at the end edge and Trust
+/// added row needing trust (P, Ada's) and a configured trusted one (R,
+/// held by a contact named "1."), each row at the start edge, its menu at the end edge and Trust
 /// between, its short `PeerId` and host from the row's left, its name at
 /// its first strong character's side. Returns the Tab walk.
 fn peers_list_case(size: (u32, u32), rtl: bool, rows: bool) -> Vec<String> {
