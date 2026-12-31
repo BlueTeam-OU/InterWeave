@@ -1661,8 +1661,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     run. The same edges, seen in screenshots on the Pixel 9a in
     a right-to-left locale, are owed, and this item is not met until
     every case passes in that run. The phone run also checks the
-    order of text with no strong character (§7): when "1." is typed in the composer, the
-    composer shows the full stop at the right of the 1, and once the
+    order of text with no strong character (§7): when "1." is typed
+    in the composer, the composer shows the full stop at the right of
+    the 1, and once the
     message is sent, its bubble shows the same order. The phone run
     also checks where a cut title's ellipsis stands (§8): a row titled
     with a Hebrew name too long for its line shows the ellipsis at the left of
