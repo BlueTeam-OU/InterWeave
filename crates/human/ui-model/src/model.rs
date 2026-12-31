@@ -1486,7 +1486,7 @@ impl UiModel {
                             table: Table::Kept,
                             row: kept_row,
                             received_at: item.local_at,
-                            preview: summaries::held_preview(&item.body),
+                            preview: summaries::held_preview(&item.body, &item.envelope.text),
                             card: item.card.is_some(),
                         },
                     );
@@ -1655,7 +1655,7 @@ impl UiModel {
                 card: item.card.is_some(),
                 preview: item
                     .preview
-                    .get_or_init(|| summaries::held_preview(&item.body))
+                    .get_or_init(|| summaries::held_preview(&item.body, &item.envelope.text))
                     .clone(),
             };
             let summary = by

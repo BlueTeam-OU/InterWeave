@@ -1264,6 +1264,54 @@ fn chats_after_a_discard_closes_what_r_covered() {
     );
 }
 
+/// Android look section 7 and item 6: a bubble that draws only marks is
+/// read with text -- a marker-only line as its drawn marker, a body that
+/// draws no text as its preview's text, its first line typed -- and a
+/// marker beside text is not read. Mutations: a marker-only line
+/// skipped when the label is built ("1." read as nothing); the preview's
+/// text not taken for a body that draws none (">" read as nothing).
+#[test]
+fn a_marks_only_bubble_is_read_as_its_preview() {
+    for (sent, preview, said) in [
+        ("1.", "1.", "1."),
+        ("-", "\u{2022}", "\u{2022}"),
+        (">", ">", ">"),
+        ("---", "---", "---"),
+        ("> hello", "hello", "hello"),
+        // A marker-only line beside a line of text: read as its marker.
+        ("1.\n\nhello", "1.", "1.\nhello"),
+    ] {
+        let mut view = view();
+        view.set_clock(|| 60_000, |_| 0);
+        let mut model = UiModel::new();
+        let alice = peer();
+        model.received(received(1, &alice, sent));
+        assert_eq!(
+            model.conversations()[0]
+                .last
+                .as_ref()
+                .map(|l| l.preview.text.clone()),
+            Some(preview.to_owned()),
+            "{sent:?}: the preview"
+        );
+        open(&mut view, &mut model, &direct(&alice));
+        let short = interweave_human_ui_model::short_peer(alice.as_str());
+        let unread = placeholder_en::label(interweave_human_ui_model::LabelKey::Unread);
+        let _ = the(
+            &view,
+            &interweave_human_ui_model::fill(
+                text(UiText::Item),
+                &[
+                    ("author", &short),
+                    ("status", unread),
+                    ("body", said),
+                    ("time", "00:00"),
+                ],
+            ),
+        );
+    }
+}
+
 /// §13, the accessibility tree: message and connectivity controls carry
 /// meaningful labels, roles and descriptions; connectivity is a polite
 /// live region and an item's status is not; the full `PeerId` is on the

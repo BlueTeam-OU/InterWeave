@@ -6390,13 +6390,28 @@ fn split_by_measure(line: BodyLine, height: &dyn Fn(&BodyLine) -> f32, out: &mut
 fn drawn_body(item: &MessageItem, window: &AppWindow) -> DrawnBody {
     let drawn = cut::formatted(&item.body, &image_text);
     let body = drawn.body;
-    // A piece cut inside a run rejoins the run, with no break between.
+    // A piece cut inside a run rejoins the run, with no break between. A
+    // line that draws only its marker is read as that marker, and a body
+    // that draws no text as its preview's text (android-look section 7,
+    // `a_marks_only_bubble_is_read_as_its_preview`); a marker beside text
+    // is not read.
     let mut plain = String::new();
-    for line in body.lines.iter().filter(|line| !line.text.is_empty()) {
+    for line in &body.lines {
+        let said = if line.text.is_empty() {
+            &line.marker
+        } else {
+            &line.text
+        };
+        if said.is_empty() {
+            continue;
+        }
         if !plain.is_empty() && line.join != body::Join::MidLine {
             plain.push('\n');
         }
-        plain.push_str(&line.text);
+        plain.push_str(said);
+    }
+    if plain.is_empty() {
+        plain = body::first_line(&item.body, &item.source, &image_text);
     }
     let shown_line = cut_line(drawn.shown_percent);
     let with_line = |line: &str| {

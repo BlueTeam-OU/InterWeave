@@ -396,7 +396,7 @@ impl NewestRow {
             table,
             row,
             received_at,
-            preview: crate::preview::preview(&render(text), &crate::body::image_text),
+            preview: crate::preview::preview(&render(text), text, &crate::body::image_text),
             card: false,
         }
     }
@@ -605,8 +605,8 @@ impl UiModel {
 }
 
 /// A summary-only preview's [`Preview`], so held and stored rows agree.
-pub(super) fn held_preview(body: &Rendered) -> Preview {
-    crate::preview::preview(body, &crate::body::image_text)
+pub(super) fn held_preview(body: &Rendered, source: &str) -> Preview {
+    crate::preview::preview(body, source, &crate::body::image_text)
 }
 
 #[cfg(test)]
