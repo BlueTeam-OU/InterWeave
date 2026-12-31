@@ -56,7 +56,8 @@ channel.
   (`LeaveFailedMorePending`), with focus on `more-options`, the overflow
   button, as the trace named it (no Tab press checked it); both posts
   still showed "Still sending".
-  Try again: the dialog said 2 posts. **Passed.** The run then left
+  Try again: the dialog said 2 posts. **Passed, except for the focus
+  on the overflow button, which only the trace named.** The run then left
   the channel ("Left #j289-leave-1") and ended with `RELEASE_SENDS`,
   "send hook: the hold is lifted; pending posts are attempted".
 - **Second run**: not run, and not tried. It has no Android form in
@@ -68,7 +69,9 @@ channel.
   `LeaveFailedMorePending`, with focus on `more-options`, as the trace
   named it (no Tab press checked it). Try again: the dialog said "1 post
   to this channel that is waiting to be sent may already have arrived"
-  and showed no `LeavePending` line. **Passed.** Left, then `RELEASE_SENDS`.
+  and showed no `LeavePending` line. **Passed, except for the focus on
+  the overflow button, which only the trace named.** Left, then
+  `RELEASE_SENDS`.
 - **Fourth run** (`j289-leave-4`), 03:52Z to 03:53Z: `LEAVE_RACE`
   `post-held`, armed at 03:52:24, no hold; then one post. The dialog's
   counts were read at 03:52:30, and the screenshot of the dialog showed
@@ -156,6 +159,9 @@ after connecting.
   peer has joined the channel, its steps kept no post pending without
   holding the sends. The second run, not tried, is inferred, not shown,
   to need the same.
+- 9d's first and third runs: the focus on the overflow button after
+  `LeaveFailedMorePending`, checked by where the next Tab or Shift+Tab
+  lands, and F13's check with a person's hardware keyboard.
 - 9e's first pass: the check that neither post is sent even after the
   restart.
 - 9e's second pass, which needs the profile's payload limit lowered.

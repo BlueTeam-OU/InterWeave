@@ -1133,7 +1133,10 @@ observable on the running build, on the desktop and on Android.
    held proves nothing. Each run ends with `RELEASE_SENDS` and no race
    armed, so the next run starts with no hold. On the Pixel, the first
    and third runs passed on 2026-12-31, on the debug APK of
-   `2de113446` (`apps/human-android/device-runs/2026-12-31-pixel-9a-leave-and-move-races.md`).
+   `2de113446` (`apps/human-android/device-runs/2026-12-31-pixel-9a-leave-and-move-races.md`),
+   except for the focus on the overflow button, which only the debug
+   trace named: no Tab or Shift+Tab checked it, so that part is not
+   run.
    The fourth run was not set up there by its own steps: with no
    hold, the counted post to a channel that no peer has joined is
    accepted at once, so the dialog opened with no pending count. Until
