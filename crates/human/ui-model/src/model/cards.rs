@@ -700,6 +700,26 @@ pub struct ContactRowTitle {
 }
 
 impl ContactRowTitle {
+    /// The words before the name without the whitespace that joins them
+    /// to it, and whether there was any. A view draws that whitespace
+    /// itself, between the two parts on the screen, so it stays between
+    /// them whichever side the name's direction puts each (ui-slint's
+    /// `tests/rtl_body.rs` `a_contacts_row_...`): left in the part, it
+    /// would land at the edge of the title in a reversed order.
+    #[must_use]
+    pub fn before_apart(&self) -> (&str, bool) {
+        let words = self.before.trim_end();
+        (words, words.len() != self.before.len())
+    }
+
+    /// The words after the name without the whitespace that joins them
+    /// to it, and whether there was any: see [`Self::before_apart`].
+    #[must_use]
+    pub fn after_apart(&self) -> (&str, bool) {
+        let words = self.after.trim_start();
+        (words, words.len() != self.after.len())
+    }
+
     /// The whole title, as one line: what the row and the page's title
     /// are labelled with.
     #[must_use]
