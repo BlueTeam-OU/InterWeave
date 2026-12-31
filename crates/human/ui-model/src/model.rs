@@ -1866,12 +1866,21 @@ impl UiModel {
     /// The peers this session holds direct conversations with on more than
     /// one route: their titles carry the route (human-client-ui.md §4).
     /// Every conversation the session holds counts, a hidden one too: it
-    /// is still there to be told apart when it comes back.
+    /// is still there to be told apart when it comes back. A conversation
+    /// the store lists counts as one held: in the windowed mode a closed
+    /// conversation holds no rows, only its summary, and counted from rows
+    /// alone four routes of one peer titled alike until each was opened
+    /// (j424 D4).
     fn peers_with_routes(&self) -> BTreeSet<&TransportIdentity> {
         let mut routes: BTreeMap<&TransportIdentity, BTreeSet<&ConversationKey>> = BTreeMap::new();
-        for item in self.items.values() {
-            if let ConversationKey::Direct { peer, .. } = &item.conversation {
-                routes.entry(peer).or_default().insert(&item.conversation);
+        let held = self.items.values().map(|item| &item.conversation);
+        let listed = self
+            .windowed
+            .iter()
+            .flat_map(|w| w.iter().map(|stored| &stored.conversation));
+        for key in held.chain(listed) {
+            if let ConversationKey::Direct { peer, .. } = key {
+                routes.entry(peer).or_default().insert(key);
             }
         }
         routes

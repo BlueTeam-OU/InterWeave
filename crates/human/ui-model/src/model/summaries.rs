@@ -715,6 +715,43 @@ mod tests {
             .expect("listed")
     }
 
+    /// j424 D4: four routes of one peer, listed by the store and none
+    /// opened, so no row is held: every row's title and the bar's carry
+    /// the route (human-client-ui.md §4), as they do once rows are held.
+    /// Mutation: `peers_with_routes` counting held rows alone titled all
+    /// four by the short `PeerId`.
+    #[test]
+    fn routes_listed_and_not_held_are_told_apart_by_their_route() {
+        let on = |route: &str| ConversationKey::Direct {
+            peer: peer(P),
+            endpoint: Some(endpoint_id(route)),
+        };
+        let routes = ["human", "phone", "laptop", "tablet"];
+        let mut model = UiModel::new();
+        let stored = routes
+            .iter()
+            .zip(1..)
+            .map(|(route, row)| StoredSummary {
+                conversation: on(route),
+                ..summary(P, 1, Table::Unread, row, 10, "hi")
+            })
+            .collect();
+        model.started(Vec::new(), stored, None);
+        assert!(model.is_empty(), "no row is held");
+        let short = crate::labels::short_peer(P);
+        for route in routes {
+            let key = on(route);
+            let titled = format!("{short} / {}", endpoint_id(route).as_str());
+            assert_eq!(model.title(&key), titled, "the bar of {route}");
+            let row = model
+                .conversations()
+                .into_iter()
+                .find(|s| s.key == key)
+                .expect("listed");
+            assert_eq!(row.title, titled, "the row of {route}");
+        }
+    }
+
     /// Every conversation is listed with the store's count of its unread
     /// rows, none of them held: a flood of 5,000 shows 5,000 and its
     /// newest row's preview; a kept-only conversation is listed too
