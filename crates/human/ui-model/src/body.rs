@@ -415,11 +415,19 @@ pub fn first_line(rendered: &Rendered, image: &dyn Fn(&str) -> String) -> String
             }
         }
     }
+    // A line that draws only its marker -- an empty list item -- previews
+    // as that marker, so "1." alone is not an empty preview (j424 D1); a
+    // marker beside text is markup and goes.
     body.lines
         .iter()
-        .flat_map(|line| line.text.lines())
-        .map(str::trim)
-        .find(|line| !line.is_empty())
+        .find_map(|line| {
+            line.text
+                .lines()
+                .map(str::trim)
+                .find(|text| !text.is_empty())
+                .or(Some(line.marker.as_str()))
+                .filter(|shown| !shown.is_empty())
+        })
         .unwrap_or_default()
         .to_owned()
 }
@@ -471,6 +479,18 @@ impl Walk<'_> {
                     });
                 }
             }
+            // An empty container is still drawn, as its marker on a line of
+            // its own: its lines come only from its inner blocks, so "1."
+            // or a bare ">" -- CommonMark's list with one empty item, its
+            // empty quote -- would otherwise draw nothing at all, and the
+            // person's message would be an empty bubble (j424 D1).
+            Block::Quote(blocks) if blocks.is_empty() => {
+                self.body.lines.push(Line {
+                    depth: depth + 1,
+                    quoted: true,
+                    ..line(Kind::Text, String::new())
+                });
+            }
             Block::Quote(blocks) => {
                 for (i, inner) in blocks.iter().enumerate() {
                     let marker = if i == 0 { marker } else { "" };
@@ -483,6 +503,13 @@ impl Walk<'_> {
                         Some(first) => format!("{}.", first.saturating_add(n as u64)),
                         None => "\u{2022}".to_owned(),
                     };
+                    if item.is_empty() {
+                        self.body.lines.push(Line {
+                            depth: depth + 1,
+                            marker: marker.clone(),
+                            ..line(Kind::Text, String::new())
+                        });
+                    }
                     for (i, inner) in item.iter().enumerate() {
                         let marker = if i == 0 { marker.as_str() } else { "" };
                         self.block(inner, depth + 1, quoted, marker);
@@ -604,6 +631,31 @@ mod tests {
                 line(Kind::Text, 2, true, "", "deeper"),
             ]
         );
+    }
+
+    /// j424 D1: "1." is a list of one EMPTY item, and a bare ">" an empty
+    /// quote; each still draws a line, and the preview of "1." is "1.".
+    #[test]
+    fn an_empty_container_draws_its_marker_and_previews_it() {
+        assert_eq!(body("1.").lines, [line(Kind::Text, 1, false, "1.", "")]);
+        assert_eq!(
+            body("1. one\n2.\n-\n").lines,
+            [
+                line(Kind::Text, 1, false, "1.", "one"),
+                line(Kind::Text, 1, false, "2.", ""),
+                line(Kind::Text, 1, false, "\u{2022}", ""),
+            ]
+        );
+        assert_eq!(body(">").lines, [line(Kind::Text, 1, true, "", "")]);
+        assert_eq!(
+            body("- > \n").lines,
+            [line(Kind::Text, 2, true, "\u{2022}", "")]
+        );
+        let first = |source: &str| super::first_line(&render(source), &|alt| alt.to_owned());
+        assert_eq!(first("1."), "1.");
+        assert_eq!(first("1.\n2. two"), "1.");
+        assert_eq!(first("- item one"), "item one", "a marker beside text goes");
+        assert_eq!(first(">"), "");
     }
 
     #[test]
