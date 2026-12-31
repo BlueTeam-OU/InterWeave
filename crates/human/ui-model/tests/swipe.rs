@@ -2715,6 +2715,40 @@ fn a_read_proposal_alone_offers_a_conversation_its_hide() {
     }
 }
 
+/// The second way a read proposal is the only row (§10, acceptance 17):
+/// the conversation held a message, the person hid it and its snackbar
+/// closed, and the proposal stays. Hide conversation is offered there, in
+/// both modes, and takes the proposal off the list and the rows.
+/// Mutation: the gate requiring a shown message item -- both runs fail at
+/// the offer.
+#[test]
+fn a_read_proposal_left_alone_after_every_message_was_hidden_offers_the_hide() {
+    for mode in [Mode::Whole, Mode::Windowed] {
+        let p = peer();
+        let k = key(&p);
+        let mut model = with_proposal(mode, &p, true, true);
+        let message = shown(&model, &k);
+        assert_eq!(message.len(), 1, "{mode:?}: control: one message");
+        model.hide(message[0]);
+        let id = snack_id(&model);
+        model.snackbar_closed(id);
+        assert!(shown(&model, &k).is_empty(), "{mode:?}: the message gone");
+        assert!(draws_proposal(&model, &k), "{mode:?}: the proposal stays");
+        assert!(listed(&model).contains(&k), "{mode:?}: still listed");
+
+        assert!(model.conversation_hide_offered(&k), "{mode:?}");
+        assert_eq!(
+            model.hide_conversation_intent(&k),
+            Some(Intent::HideConversation(k.clone())),
+            "{mode:?}"
+        );
+        model.hide_conversation(&k);
+        assert!(!listed(&model).contains(&k), "{mode:?}: off the list");
+        assert!(!draws_proposal(&model, &k), "{mode:?}: off the rows");
+        assert!(model.snackbar().is_some_and(|s| s.undo), "{mode:?}: Undo");
+    }
+}
+
 /// The other rules of the gate stand beside a read proposal: a pending
 /// message still stops the hide. Mutation: the gate offering Hide on the
 /// proposal alone, whatever else shows.
