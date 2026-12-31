@@ -1134,19 +1134,18 @@ observable on the running build, on the desktop and on Android.
    armed, so the next run starts with no hold. On the Pixel, the first
    and third runs passed on 2026-12-31, on the debug APK of
    `2de113446` (`apps/human-android/device-runs/2026-12-31-pixel-9a-leave-and-move-races.md`),
-   except for the focus on the overflow button, which only the debug
-   trace named: no Tab or Shift+Tab checked it, so that part is not
-   run.
-   The fourth run was not set up there by its own steps: with no
-   hold, the counted post to a channel that no peer has joined is
-   accepted at once, so the dialog opened with no pending count. The
-   fourth run on Android is blocked, not passed, until a build can keep
-   a counted post pending without holding the sends, and then let it be
-   sent while the dialog is open: it was tried once, and its steps did
-   not set it up. The second run on Android is blocked, not run,
-   because this section gives it no Android method; it is inferred, not
-   shown, to need one of two counted posts sent while the other stays
-   pending. In the Android
+   except for one check in each: the focus on the overflow button after
+   `LeaveFailedMorePending` is not run, and not passed. Only the debug
+   trace named that focus, and no Tab or Shift+Tab checked it. On the
+   Pixel, the fourth run was tried once, and its own steps did not set
+   it up: with no hold, a post to a channel that no peer has joined is
+   accepted at once, so the dialog opened with no pending count. The fourth run on Android is
+   blocked, not passed, until a build can keep a counted post pending
+   without holding the sends, and then let that post be sent while the
+   dialog is open. The second run on Android is blocked for another
+   reason, and is not run: this section gives it no Android method.
+   What the second run would need is inferred, not shown: one of two
+   counted posts sent while the other stays pending. In the Android
    runs, B's session stays held, so the session's leave follows the
    delete (§7.3); in the desktop runs B's session is held only in the two
    runs where the daemon is running: the second and the fourth. The

@@ -56,22 +56,23 @@ channel.
   (`LeaveFailedMorePending`), with focus on `more-options`, the overflow
   button, as the trace named it (no Tab press checked it); both posts
   still showed "Still sending".
-  Try again: the dialog said 2 posts. **Passed, except for the focus
-  on the overflow button, which only the trace named.** The run then left
+  Try again: the dialog said 2 posts. **Passed, except for one check**,
+  which was not run: the focus on the overflow button. Only the trace
+  named that focus. The run then left
   the channel ("Left #j289-leave-1") and ended with `RELEASE_SENDS`,
   "send hook: the hold is lifted; pending posts are attempted".
-- **Second run**: not run, and not tried. It has no Android form in
-  9d. It is inferred, not shown, to need what the fourth run needs: a
-  post still pending while nothing holds the sends.
+- **Second run**: blocked, not run, and not tried, because 9d gives it
+  no Android method. What it would need is inferred, not shown: one of
+  two counted posts sent while the other stays pending.
 - **Third run** (`j289-leave-3`), 03:49Z to 03:51Z: `HOLD_SENDS`, held;
   one post; `LEAVE_RACE` `attempt`, armed. The dialog said 1 post under
   `LeavePending` and showed no may-have-arrived line. Leave: the same
   `LeaveFailedMorePending`, with focus on `more-options`, as the trace
   named it (no Tab press checked it). Try again: the dialog said "1 post
   to this channel that is waiting to be sent may already have arrived"
-  and showed no `LeavePending` line. **Passed, except for the focus on
-  the overflow button, which only the trace named.** Left, then
-  `RELEASE_SENDS`.
+  and showed no `LeavePending` line. **Passed, except for one check**,
+  which was not run: the focus on the overflow button. Only the trace
+  named that focus. Left, then `RELEASE_SENDS`.
 - **Fourth run** (`j289-leave-4`), 03:52Z to 03:53Z: `LEAVE_RACE`
   `post-held`, armed at 03:52:24, no hold; then one post. The dialog's
   counts were read at 03:52:30, and the screenshot of the dialog showed
@@ -155,12 +156,15 @@ after connecting.
 
 ## Not done
 
-- 9d's fourth run on Android, blocked, not passed: when no peer has
-  joined the channel, its steps kept no post pending without holding
-  the sends, and no build keeps one counted post pending while the
-  sends are not held. The second run, not tried, is blocked because 9d
-  gives it no Android method; it is inferred, not shown, to need one of
-  two counted posts sent while the other stays pending.
+- 9d's fourth run on Android, blocked, not passed, until a build can
+  keep a counted post pending without holding the sends, and then let
+  that post be sent while the dialog is open. It was tried once, in a
+  channel that no peer had joined: its steps did not hold the sends, so
+  no post stayed pending.
+- 9d's second run on Android, not tried, blocked for another reason:
+  9d gives it no Android method. What the second run would need is
+  inferred, not shown: one of two counted posts sent while the other
+  stays pending.
 - 9d's first and third runs: the focus on the overflow button after
   `LeaveFailedMorePending`, checked by where the next Tab or Shift+Tab
   lands, and F13's check with a person's hardware keyboard.
