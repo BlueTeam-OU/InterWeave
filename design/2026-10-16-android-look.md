@@ -1442,9 +1442,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the conversation or opens the notification, as the case says. When
     this item was written, on main 2f318a135, no code placed focus
     after Back in a narrow window (rust-ui-dev-01, REPLY 01a26e31),
-    except where the snackbar's Undo had focus
+    except where the snackbar's Undo had focus: then focus went to the
+    conversation's row
     (`leaving_with_focus_on_the_undo_focuses_the_conversations_row`,
-    `crates/human/ui-slint/tests/swipe.rs`). #909 (merged as
+    `crates/human/ui-slint/tests/swipe.rs`), and the fallback from that
+    row to the "Conversations" title was not built. #909 (merged as
     72116a0d8) added `crates/human/ui-slint/tests/back_to_chats.rs`,
     which holds the view tests of the table's other cases on main. The
     phone check of the case that begins "a touch on the back arrow
