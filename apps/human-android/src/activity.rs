@@ -1042,6 +1042,15 @@ fn android_main(app: AndroidApp) {
         log(&format!("the views' platform could not be set: {e}"));
         return;
     }
+    // Before the first window lays out any text: the scripts fonts.xml
+    // names by file alone draw as boxes without it (j424 D2).
+    match interweave_human_ui_slint::complete_font_fallbacks() {
+        Ok(added) => log(&format!(
+            "font fallbacks: {} keys completed, {} symbol families",
+            added.keys, added.symbols
+        )),
+        Err(e) => log(&format!("font fallbacks left as they are: {e}")),
+    }
     let mut view = match View::new(RuntimeHost::Embedded) {
         Ok(view) => view,
         Err(e) => {

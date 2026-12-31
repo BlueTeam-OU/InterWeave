@@ -30,6 +30,9 @@ slint = { workspace = true }
 # manifest says why); and, under `desktop`, the font stack `code_font`
 # asks for the platform's monospaced family.
 i-slint-common = { workspace = true }
+# Android's fonts.xml, read for the font fallbacks the toolkit's font
+# stack skips (`android_fonts.rs`), under `android`.
+roxmltree = { workspace = true, optional = true }
 # The image decoder the embedded window icon needs in every build of
 # this crate, not only those a backend feature selects (the workspace
 # manifest says why). Named for its feature; the library calls none of
@@ -98,9 +101,16 @@ desktop = [
 # `i-slint-common/shared-fontique` is the font stack this backend lays text
 # out with; the backend enables it already, and naming it here lets the
 # views ask it which family "monospace" is, as the desktop does (#304 F4).
+# `slint/unstable-fontique-012` is the one way to the collection the
+# renderer lays text out with (`slint::fontique_012::shared_collection`),
+# which `android_fonts.rs` completes from fonts.xml; it names
+# `i-slint-common/shared-fontique` and `i-slint-core/shared-parley`, both
+# on in this graph already.
 android = [
     "slint/backend-android-activity-06",
+    "slint/unstable-fontique-012",
     "i-slint-common/shared-fontique",
+    "dep:roxmltree",
 ]
 # TEST BUILDS ONLY: what the window shows, a line per change in kinds
 # (src/trace.rs), for a driver that steps the app by key events and
@@ -143,6 +153,8 @@ interweave-test-support = { path = "../../../tests/support" }
 interweave-human-ui-model = { path = "../ui-model", features = ["test-hooks"] }
 interweave-profile-identity = { path = "../../identity/profile-identity" }
 interweave-transport-api = { path = "../../api/transport-api" }
+# android_fonts.rs's fonts.xml reading, tested on the host.
+roxmltree = { workspace = true }
 # The render-parity golden is JSON (tests/render_parity.rs).
 serde_json = { workspace = true }
 # The UAX #29 counts the real-window cluster tests assert as their

@@ -39,6 +39,8 @@ use slint::{Model as _, ModelRc, SharedString, VecModel};
 use interweave_human_ui_model::direction::{self, Strong};
 use interweave_human_ui_model::{body, cluster, cut};
 mod add_form;
+#[cfg(any(test, all(feature = "android", target_os = "android")))]
+mod android_fonts;
 mod cards;
 mod channels;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
@@ -197,6 +199,11 @@ impl Wake {
 /// check, rule 4).
 #[cfg(all(feature = "android", target_os = "android"))]
 pub use slint::android::AndroidApp;
+
+/// The font fallbacks Android's fonts.xml declares and the toolkit's
+/// font stack skips, added at the Activity's start (`android_fonts.rs`).
+#[cfg(all(feature = "android", target_os = "android"))]
+pub use android_fonts::{FontFallbacks, complete as complete_font_fallbacks};
 
 /// What the Activity reports beside its input, for the root to follow.
 #[cfg(all(feature = "android", target_os = "android"))]
