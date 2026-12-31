@@ -359,9 +359,23 @@ From the top:
 ### 5.2 The last message
 
 - The last message the conversation holds in this session, received or
-  sent, as plain text: its first line with the markdown marks removed
-  (no bold, no link syntax; a link shows its text). The preview of a
-  message the person sent starts with "You: " (§9).
+  sent, as plain text: its first line that draws text, with the
+  markdown marks removed (no bold, no link syntax; a link shows its
+  text). The preview of a message the person sent starts with "You: "
+  (§9).
+- **A message that draws only marks still has a preview.** A list
+  item with no text draws only its marker, and that marker counts as
+  the line's text: a message that is only "1." previews as "1.", and one that is only "-" as "•",
+  as its bubble draws it. When no line draws any text (a message that
+  is only ">", an empty quote drawn as a bar; only "---", a rule; or
+  only "#", an empty heading, which the bubble does not draw yet), the
+  preview is the message's first non-blank source line with the white
+  space before and after it removed, as the sender typed it: ">",
+  "---" or "#". So a row never shows an empty second line, or "You: "
+  with nothing after it.
+  The bubble's spoken text follows the same rule (§7). A marker beside
+  text is still removed from the preview and not spoken, as before:
+  "> hello" and "1. milk" preview as "hello" and "milk".
 - **Showing a preview never reads a message.** An unread message
   previewed in the list stays unread, keeps its durable copy and its
   badge count, until the person opens the conversation. On main
@@ -631,7 +645,10 @@ From the top:
   holds focus (WCAG 2.2, 2.4.11 Focus Not Obscured), and a person who
   uses the keyboard has no other way to see which control holds focus.
 - **TalkBack.** A bubble is read as one item: author ("You" for one's
-  own), the text, the status, the time. Its label is `UiText::Item`
+  own), the text, the status, the time. A line that draws only its
+  marker is read as that marker, and a message that draws no text is
+  read as its preview's text (§5.2), without "You: ", so a bubble
+  that draws "1." or a quote bar is never announced with no text. Its label is `UiText::Item`
   (§9), on every platform, so the desktop's screen readers read the
   same order. A day separator is an item
   of its own, read before the messages of its day (§6), so the day is
@@ -1110,15 +1127,22 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
 5. **A preview reads nothing**: a conversation with 2 unread messages
    shows its last one in the list. After a restart without opening it,
    it still has both messages unread.
-6. The preview is the first line with markdown removed, a link showing
-   its text. One's own reads "You: …". The time reads as §5.2 says for
+6. The preview is the first line that draws text, with markdown
+   removed, a link showing its text. One's own reads "You: …". The
+   time reads as §5.2 says for
    a message from today, yesterday ("Yesterday"), this week and earlier
    this year ("Sat 17 Oct") and a past year ("Fri 17 Oct 2025"), the
    row's accessible label reading the full date, and comes from
    `local_at` (a ui-model test with a
    peer-asserted time far off). With the phone set to 12-hour the time
    of day shows AM or PM, and switching the setting while the app is
-   open changes the list's times.
+   open changes the list's times. Messages that are only "1.", "-", ">"
+   and "---" preview as "1.", "•", ">" and "---", and the `{body}` of
+   each one's `Item` label is that same text; "> hello" previews and
+   is read as "hello". Check: a ui-model test of the preview and a view
+   test of the label, both owed; on dd35500f3
+   `an_empty_container_draws_its_marker_and_previews_it` asserts that
+   ">" previews as the empty string.
 7. A conversation's app bar has the back arrow, avatar and name, and no
    subtitle. Offline, a notice banner under it says so; online or
    unknown, none shows. The overflow button is labelled "More options"
