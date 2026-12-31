@@ -986,7 +986,11 @@ snackbar Undo; right = nothing."
   neither accepted nor declined, it is none of what the ruling names
   (unread, pending or kept). The read proposal is then treated as a
   read message of kind A: it does not stop Hide, and the "Offered" rule
-  above decides by the conversation's other rows. On commit the
+  above decides by the conversation's other rows. When the read
+  proposal is the conversation's only row, whether the conversation
+  never held a message or every message in it has been dismissed, Hide
+  is offered: the conversation then holds nothing unread, pending or
+  kept, which is all the owner's ruling asks. On commit the
   proposal leaves the list with the messages. The proposal leaves the
   session as the messages do, when the snackbar closes. The proposal
   is not declined: nothing is sent, and nothing is written to the
@@ -1195,7 +1199,11 @@ passed.
     hidden a second time, and no Undo is pressed before that snackbar
     closes. A new message from that peer then brings the conversation
     back, holding only that message. When the person opens the
-    conversation, it shows no proposal.
+    conversation, it shows no proposal. A conversation whose read
+    proposal is its only row is hidden by a drag left in the same way.
+    That hide is checked twice, once for each way that state comes about:
+    in a conversation whose messages have all been dismissed, and in
+    one that has never held a message and holds only the proposal.
 
     With TalkBack on (under the precondition above), "Conversation
     hidden" is announced and Undo is reachable. Where focus lands is
