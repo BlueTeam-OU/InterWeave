@@ -1131,7 +1131,7 @@ observable on the running build, on the desktop and on Android.
    armed, so the next run starts with no hold. On the Pixel, the first
    and third runs passed on 2026-12-31, on the debug APK of
    `2de113446` (`apps/human-android/device-runs/2026-12-31-pixel-9a-leave-and-move-races.md`).
-   The fourth run was not set up there by that run's steps: with no
+   The fourth run was not set up there by its own steps: with no
    hold, the counted post to a channel that no peer has joined is
    accepted at once, so the dialog opened with no pending count. Until
    something keeps that post pending without holding the sends, the
@@ -1139,9 +1139,8 @@ observable on the running build, on the desktop and on Android.
    tried once, and its steps did not set it up. The second run on
    Android was not tried, and stays not run; it is inferred, not
    shown, to need a post kept pending in the same way. In the Android
-   runs, B's
-   session stays held, so the session's leave follows the delete
-   (§7.3); in the desktop runs B's session is held only in the two
+   runs, B's session stays held, so the session's leave follows the
+   delete (§7.3); in the desktop runs B's session is held only in the two
    runs where the daemon is running: the second and the fourth. The
    person sees the same on both platforms: the dialog closes, and
    `ConfirmLeft` or `LeaveFailedMorePending` shows when the delete
@@ -1166,10 +1165,9 @@ observable on the running build, on the desktop and on Android.
    for "not even after a restart", which that run did not show: no
    peer had joined the channel to see a send, nothing read the app's
    store, and the empty Conversations list after the restart shows
-   only that the channel was left. In a
-   second pass, the
-   first post's only attempt is known not to have left, and the
-   post's row shows `Sending` or `NeedsAttention`: the dialog shows
+   only that the channel was left. In a second pass, the first post's
+   only attempt is known not to have left, and the post's row shows
+   `Sending` or `NeedsAttention`: the dialog shows
    the post under `LeavePendingMayHaveReached`, as in the first pass,
    never under `LeavePending`, both before and after the app's process
    is restarted with the post still pending (§7.2, the named cost).
