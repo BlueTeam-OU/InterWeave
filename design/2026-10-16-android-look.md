@@ -1640,3 +1640,28 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     was aligned right while its label was aligned left
     (rust-ui-dev-02's measurement in their QUESTION 01a2a429, at
     412×915 and 1100×750 with Latin text).
+
+    The phone run was made on 2026-12-31 on the Pixel 9a, on the
+    installed 2de113446 (the same human code as origin/main at
+    362cf6fa3), at phone width in portrait only, left to right and
+    with the app's language set to Hebrew; the senders were one host
+    profile with six identities, each sharing its card. It found these
+    met: a Latin name's row at the left in both directions; "2026" at
+    the start edge; a Hebrew name's row at the right in both
+    directions; a mark at the right of a Latin name and at the left of
+    a Hebrew one, each row on the same side before and after its mark
+    appeared; a short PeerId and route at the left, cut, with its
+    ellipsis at the right; a message of emoji alone at the start edge;
+    "1." typed in the composer with the full stop at the right of the
+    1; a pasted address at the left; and a card page's body mirrored,
+    its key fingerprint and PeerId at the left. It found these not
+    met, reported to rust-ui-dev-02 (OBSERVATION 01a2cb64): a received
+    message "1." drew no text in its bubble or in its row's preview;
+    the phone drew no Hebrew character, so a cut Hebrew title's
+    ellipsis could not be seen; the Contacts list and a contact page's
+    bar put a Latin name's mark at its left with no space, and the
+    Contacts rows did not mirror. Not run: the two-pane cases (no
+    rotation was allowed on the owner's phone, architect-cto-01's
+    01a2cb3e), the sent "1." bubble, and the spoken labels (the
+    Android build has no accessibility tree). This item stays not met
+    until a run on a build with those fixed.
