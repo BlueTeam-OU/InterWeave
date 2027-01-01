@@ -5114,8 +5114,12 @@ component FocusLine inherits FocusScope {
         if (self.has-focus) { root.focused(root.focus-key); }
     }
     VerticalLayout {
+        // Its least width zero, as `ProposalCard`'s name lines: a line
+        // naming a contact (an answered card's) would otherwise take the
+        // name's longest word as its least width.
         Text {
             text: root.text;
+            min-width: 0px;
             font-family: root.font-family;
             font-size: root.font-size;
             wrap: word-wrap;
@@ -5280,9 +5284,20 @@ component ProposalCard inherits Rectangle {
                 alignment: start;
                 NeutralAvatar {}
             }
+            // A wrapped Text's least width is its longest word, and a
+            // claimed name is one word as long as its sender wrote it: at
+            // the phone's 14 px text the test's long name set this heading,
+            // and the card, 343 px wide in a 360 px window (tests/cards.rs
+            // `a_received_card_and_its_menu_stay_inside_a_narrow_window`;
+            // this `min-width` removed fails it). At zero the card's width
+            // reaches the text, and a word too wide for it breaks inside
+            // the word. The context and the notes carry a contact's name
+            // and take the same; no test yet holds a name long enough to
+            // bind them.
             Text {
                 horizontal-stretch: 1;
                 text: root.card.heading;
+                min-width: 0px;
                 font-size: Type.title-medium;
                 wrap: word-wrap;
                 min-height: self.preferred-height;
@@ -5363,6 +5378,7 @@ component ProposalCard inherits Rectangle {
         }
         if root.card.context != "": Text {
             text: root.card.context;
+            min-width: 0px;
             font-size: Type.body-medium;
             wrap: word-wrap;
             min-height: self.preferred-height;
@@ -5374,6 +5390,7 @@ component ProposalCard inherits Rectangle {
             spacing: FocusMode.ring-reach;
             Text {
                 text: note.text;
+                min-width: 0px;
                 font-size: Type.body-medium;
                 font-weight: note.warning ? 700 : 400;
                 wrap: word-wrap;
