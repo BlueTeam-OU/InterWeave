@@ -2101,12 +2101,16 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
        - At 14 px on Chats, with the same notices and conversations:
          the notices stay fixed under the app bar while the list
          scrolls to its end.
-       - Each notice's banner has the same width, the same x position
-         and the same height at 28 px, where it scrolls with the list,
-         as at 28 px with the session notice taken away, where the
-         no-reach notice stays fixed.
+       - At 28 px, with the list at its top, each of the two notices
+         is checked against itself. With both notices shown, the
+         notices scroll with the list. With the other notice taken
+         away, the notice stays fixed (253 px left for the list with
+         the no-reach notice alone, 186 px with the session notice
+         alone, REPLY 01a2d309). In both, the notice's banner has the
+         same width, the same x position and the same height.
        - At 915 × 411, a wide window, with the no-reach notice in the
-         280 dp list pane and at least three conversations: at 14 px,
+         280 dp list pane, no notice in the right-hand pane, and at
+         least three conversations: at 14 px,
          the notice stays fixed under the app bar; at 28 px, with the
          list at its top, the notice and its action are drawn whole,
          and Tab from the action reaches the first row, which is drawn
