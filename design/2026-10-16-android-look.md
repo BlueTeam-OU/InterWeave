@@ -1801,30 +1801,39 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     in a conversation's bar, in both directions, and on a contact page
     with the layout set right to left. With the layout set left to
     right, a name in full-width letters had two full-width initials in a
-    row's avatar and in a conversation bar's avatar. The run found this
-    not met, reported to rust-ui-dev-02 (OBSERVATION 01a2d0ee): with the
-    layout set right to left, a contact page's bar cut the name with an
-    ellipsis although the whole title fitted, and drew two spaces before
-    the mark. The run also reported that, with the layout set left to
+    row's avatar and in a conversation bar's avatar. With the layout set
+    right to left, a contact page's bar titled with a Latin name and its
+    mark ("Ada Lovelace" and its mark) cut the name with an ellipsis at
+    the name's right and drew the mark whole at the right of the name;
+    the title takes one line and is cut there, as §8 says of an app
+    bar's title. The run first reported this to rust-ui-dev-02 as a gap
+    (OBSERVATION 01a2d0ee): a title that looked as if it fitted, cut,
+    with a blank before the mark as wide as two spaces. rust-ui-dev-02
+    measured it on the host with the phone's font, width and scale, in
+    both directions (REPLY 01a2d111): at the bar title's type size, the
+    title needs 283 px on a line of 275 px, so the name is cut; the
+    blank is the rest of the last glyph cut, which the build drops
+    whole, then the space between the name and the mark, then the
+    mark's side bearing. The run's own reading of the title was wrong,
+    so this case is met, and the build keeps the cut: the bar's title
+    and its type size do not change. A Chats row with the same title
+    fits on its line, because the row's type is smaller and its line
+    wider. The run also reported that, with the layout set left to
     right, a sentence that names an identity drew one space more after
     the name than the text has ("Remove rt ?", "rt  joined"). That was
     not a gap in the build: the names of those identities had been
     typed into the phone with a space at their end, so the space drawn
     was part of the name (as the space at the end of a contact page's
-    "Trusted by j455 " was). The contact whose page's bar was cut has a
-    name and a surname, entered with no space at the end, and
-    rust-ui-dev-02 checked that the join of a name and a surname puts
-    one space between them and none after (REPLY 01a2d100), so the gap
-    of the contact page's bar stands. The cases not run in the third run
-    include: the two-pane cases; a channel post's author line; "2026"
-    with a mark; a cut Hebrew title or a cut Latin title; the reply
-    line; an own card row; a sentence that names an identity whose name
-    has no space at its end; the bubble of a received "1."; with the
-    layout set right to left, the body of the Peers page; with the
-    layout set left to right, a contact page's bar; and the spoken
-    labels. A case met in the second run and not run in the third run is
-    owed again. This item stays not met until the following cases are
-    run and pass on a build in which the gaps found in the second run
-    and the gap found in the third run are fixed: the cases not run in
-    the third run, the cases met in the second run and not run in the
-    third run, and the case that showed the gap of the third run.
+    "Trusted by j455 " was). The third run found no gap. The cases not
+    run in the third run include: the two-pane cases; a channel post's
+    author line; "2026" with a mark; a Chats row with a cut Hebrew title
+    or a cut Latin title; the reply line; an own card row; a sentence
+    that names an identity whose name has no space at its end; the
+    bubble of a received "1."; with the layout set right to left, the
+    body of the Peers page; with the layout set left to right, a contact
+    page's bar; and the spoken labels. A case met in the second run and
+    not run in the third run is owed again. This item stays not met
+    until the following cases are run and pass on a build in which the
+    gaps found in the second run are fixed: the cases not run in the
+    third run, and the cases met in the second run and not run in the
+    third run.
