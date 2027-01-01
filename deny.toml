@@ -81,7 +81,8 @@ ignore = [
     # no patched release. They ignore the notices only, never a
     # vulnerability: RUSTSEC-2026-0741 (zvariant) and RUSTSEC-2026-0740
     # (zbus) were vulnerabilities, answered by the lock at zvariant 5.15.2
-    # and zbus 5.19.2 (2026-12-30), and nothing here ignores them.
+    # and zbus 5.19.2 (2026-12-30), as RUSTSEC-2026-0752 (zbus) was by
+    # zbus 5.19.3 (2027-01-01), and nothing here ignores them.
     # They are reached by two paths, both through zbus 5 and neither on
     # the Android graph: the desktop's AT-SPI accessibility path (slint ->
     # i-slint-backend-winit -> accesskit_winit -> accesskit_unix -> zbus
