@@ -2164,6 +2164,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | The same three changes while no ring is drawn: Tab to the no-reach notice's action, then a pointer press on empty surface (§7), which hides the ring and presses nothing | the no-reach notice's action, focus not moved, and no ring appears | view test |
     | The same three changes with focus on no control in the list or its notices, the list scrolled to its middle first | focus does not move; after each change the list shows its top | view test: scroll the list to its middle, make the change, check the list's scroll position |
     | At 360 × 400 and 28 px, the no-reach notice with the locked notice in the session slot and at least ten conversations (the no-reach notice alone leaves less room than a row there, so the notices scroll with the list); the list scrolled to its end; then a cancelled prompt makes the locked notice take focus | the locked notice (its text), scrolled into view with its action, and its ring whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, a run at 200 % text in that state, owed, separate from the unlock note's A16 |
+    | The same window, text size and conversations, with the no-reach notice alone and the list scrolled to its end; then the P-up notice shows in the session slot (it never takes focus, unlock note F1) | focus does not move, and the list stays where it was | view test: check the focused element and the list's scroll position before and after the P-up notice shows |
     | A change of the way the notices are drawn while a screen reader is on | the control that held focus; nothing is read out again | a person's check with Orca on the desktop, owed; on the phone, blocked until TalkBack reaches the app (item 19) |
     | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
     | On Android, a rotation that takes the space across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
@@ -2186,7 +2187,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     inside the list's 5 px padding, so 5 px narrower on each side than
     the fixed banner, makes case 6's check of the banner's width fail.
     Leaving the list where it was when a notice that takes focus shows
-    makes the focus table's row for that notice fail. With every notice drawn in the
+    makes the focus table's row for that notice fail; scrolling the
+    list to its top when a notice that takes no focus shows makes the
+    row for the P-up notice fail. With every notice drawn in the
     Beside form, case 1's geometry fails; the ring in case 1 fails
     only once the Beside
     action's half-width cap is also removed, so the ring alone does not
