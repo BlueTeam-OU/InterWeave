@@ -1817,7 +1817,7 @@ fn every_tab_stop_draws_exactly_one_focus_ring() {
     assert!(trust.iter().any(|r| r.starts_with("peer:")), "{trust:?}");
 }
 
-/// A button is never narrower than its label (app.slint ActionButton's
+/// A button is never narrower than its label (app.slint `ActionButton`'s
 /// `min-width`, the branch for a button that neither `wraps` nor `fits`).
 /// The storage notice's action, at 1000 px beside the notice's long
 /// message in a conversation's pane, where the banner's grid gives way

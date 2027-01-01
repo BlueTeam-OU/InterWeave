@@ -1027,7 +1027,7 @@ fn a_beside_action_is_never_wider_than_half_its_banner() {
 /// action had before the stack, the half cap the one change; only a
 /// label wider than its maximum width grows the button, in either form.
 /// So an action whose label fits keeps the geometry it had on main
-/// (4ada09947, read from its code, not run): ActionButton's default
+/// (4ada09947, read from its code, not run): `ActionButton`'s default
 /// 24 px target, no padding, its label no-wrap, so the button is as tall
 /// as its row -- the message's one line, or 24 px where the line is
 /// shorter -- and the banner is that row and its 12 px padding above and
@@ -1435,12 +1435,13 @@ fn room_left_to_the_list_at_200_percent_is_reported() {
     }
 }
 
+/// A drawn notice: its card, and its action's accessible label, box and
+/// label box, if one was found.
+type DrawnNotice = (Box4, Option<(String, Box4, Option<Box4>)>);
+
 /// Every notice card drawn, with its action's box (the button labelled
 /// exactly as one of `actions`) and that action's label box.
-fn drawn_notices(
-    w: &interweave_human_ui_slint::AppWindow,
-    actions: &[&str],
-) -> Vec<(Box4, Option<(String, Box4, Option<Box4>)>)> {
+fn drawn_notices(w: &interweave_human_ui_slint::AppWindow, actions: &[&str]) -> Vec<DrawnNotice> {
     let all = ElementQuery::from_root(w).find_all();
     let inside = |b: Box4, of: Box4| {
         b.0 >= of.0 - 0.5 && b.1 >= of.1 - 0.5 && b.2 <= of.2 + 0.5 && b.3 <= of.3 + 0.5
@@ -1475,7 +1476,7 @@ fn drawn_notices(
 
 /// Whether each notice and its action is drawn whole: the card inside the
 /// window, the action inside its card, the label inside its action.
-fn whole(notices: &[(Box4, Option<(String, Box4, Option<Box4>)>)], window: Box4) -> Vec<String> {
+fn whole(notices: &[DrawnNotice], window: Box4) -> Vec<String> {
     let inside = |b: Box4, of: Box4| {
         b.0 >= of.0 - 0.5 && b.1 >= of.1 - 0.5 && b.2 <= of.2 + 0.5 && b.3 <= of.3 + 0.5
     };
