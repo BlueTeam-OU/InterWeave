@@ -1804,24 +1804,26 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     row's avatar and in a conversation bar's avatar. With the layout set
     right to left, a contact page's bar titled with a Latin name and its
     mark ("Ada Lovelace" and its mark) cut the name with an ellipsis at
-    the name's right and drew the mark whole at the right of the name;
-    the title takes one line and is cut there, as §8 says of an app
-    bar's title. The run first reported this to rust-ui-dev-02 as a gap
-    (OBSERVATION 01a2d0ee): a title that looked as if it fitted, cut,
-    with a blank before the mark as wide as two spaces. rust-ui-dev-02
-    measured it on the host with the phone's font, width and scale, in
-    both directions (REPLY 01a2d111): at the bar title's type size, the
-    title needs 283 px on a line of 275 px, so the name is cut; the
-    blank is the rest of the last glyph cut, which the build drops
-    whole, then the space between the name and the mark, then the
-    mark's side bearing. The run's own reading of the title was wrong,
-    so this case is met, and the build keeps the cut: the bar's title
-    and its type size do not change. A Chats row with the same title
-    fits on its line, because the row's type is smaller and its line
-    wider. The run also reported that, with the layout set left to
-    right, a sentence that names an identity drew one space more after
-    the name than the text has ("Remove rt ?", "rt  joined"). That was
-    not a gap in the build: the names of those identities had been
+    the name's right and drew the mark whole at the right of the name.
+    The bar did what §8 says of an app bar's title: it takes one line
+    and is cut with an ellipsis. The run first reported this case to
+    rust-ui-dev-02 as a gap (OBSERVATION 01a2d0ee): the title looked
+    short enough to fit but was cut, and a blank as wide as two spaces
+    stood between the cut name and the mark. rust-ui-dev-02 measured the
+    title on a host computer, with the phone's font, width and scale, in
+    both directions (REPLY 01a2d111). At the bar title's type size, the
+    title needs 283 px and its line is 275 px wide, so the name is cut.
+    The blank has three parts: the width of the glyph at the cut, which
+    the build drops whole; then the space between the name and the mark;
+    then the mark's side bearing. The measurement shows that the run's
+    own reading of the title was wrong, and that this case is met. The
+    build is not changed for this case: the cut, the bar's title and the
+    title's type size all stay as they are. A Chats row with the same
+    title fits on its line, because the row's type is smaller and its
+    line is wider. The run also reported that, with the layout set left
+    to right, a sentence that names an identity drew one space more
+    after the name than the text has ("Remove rt ?", "rt  joined"). That
+    was not a gap in the build: the names of those identities had been
     typed into the phone with a space at their end, so the space drawn
     was part of the name (as the space at the end of a contact page's
     "Trusted by j455 " was). The third run found no gap. The cases not
