@@ -1810,21 +1810,21 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     the name than the text has ("Remove rt ?", "rt  joined"). That was
     not a gap in the build: the names of those identities had been
     typed into the phone with a space at their end, so the space drawn
-    was part of the name (as the contact page's "Trusted by j455 " was).
-    The name of the contact whose page's bar was cut, a name and a
-    surname, was entered without that space, and rust-ui-dev-02 checked
-    that the join of a name and a surname puts one space between them
-    and none after (REPLY 01a2d100), so the gap of the contact page's
-    bar stands. The cases not run in the third run include: the
-    two-pane cases; a channel post's author line; "2026" with a mark; a
-    cut Hebrew title or a cut Latin title; the reply line; an own card
-    row; a sentence that names an identity whose name has no space at
-    its end; the bubble of a received "1."; with the
+    was part of the name (as the space at the end of a contact page's
+    "Trusted by j455 " was). The contact whose page's bar was cut has a
+    name and a surname, entered with no space at the end, and
+    rust-ui-dev-02 checked that the join of a name and a surname puts
+    one space between them and none after (REPLY 01a2d100), so the gap
+    of the contact page's bar stands. The cases not run in the third run
+    include: the two-pane cases; a channel post's author line; "2026"
+    with a mark; a cut Hebrew title or a cut Latin title; the reply
+    line; an own card row; a sentence that names an identity whose name
+    has no space at its end; the bubble of a received "1."; with the
     layout set right to left, the body of the Peers page; with the
     layout set left to right, a contact page's bar; and the spoken
     labels. A case met in the second run and not run in the third run is
     owed again. This item stays not met until the following cases are
     run and pass on a build in which the gaps found in the second run
-    and in the third run are fixed: the cases not run in the third run,
-    the cases met in the second run and not run in the third run, and
-    the case that showed the gap of the third run.
+    and the gap found in the third run are fixed: the cases not run in
+    the third run, the cases met in the second run and not run in the
+    third run, and the case that showed the gap of the third run.
