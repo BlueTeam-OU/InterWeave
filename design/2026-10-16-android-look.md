@@ -1779,33 +1779,43 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     letters. Each of the four other identities shared its card, and each
     card was accepted. The run found these met, each in the direction
     named: in both directions, a received message "1." was drawn in its
-    row's preview, with the full stop at the right of the 1; with the
-    layout set left to right, the bubble of a sent "1." showed the full
-    stop at the right of the 1 as well; Hebrew letters were drawn in the
-    rows, the bubbles, the card offers, the Contacts list and the Peers
-    page; in both directions, the ▾ of the identity switch was drawn;
-    with the layout set right to left, the Contacts rows mirrored, with
-    the avatar at the right, and in those rows a Latin name's mark stood
-    at the right of the name, with a space between the name and the
-    mark, and a Hebrew name stood at the start edge; in both directions,
-    a Chats row and a conversation's bar titled with a Latin name and
-    its mark had the mark at the right of the name; and in both
-    directions, a row of a route with no card was titled with the short
-    PeerId and the route, as the bar of its conversation was. The
-    avatars followed §5.1: two characters of the PeerId for a peer with
-    no name, and the name's initials for a contact, in the rows, in the
-    bar and on the contact page, including two full-width initials in
-    the list's and the bar's avatars. The run found these not met,
-    reported to rust-ui-dev-02 (OBSERVATION 01a2d0ee): with the layout
-    set right to left, a contact page's bar cut the name with an
-    ellipsis although the whole title fitted, and drew two spaces before
-    the mark; and with the layout set left to right, a sentence that
-    names an identity drew a space on each side of the name where the
-    text has none ("Remove rt ?"). The cases not run in the third run
-    include: the two-pane cases; a channel post's author line; "2026"
-    with a mark; a cut Hebrew title or a cut Latin title; the reply
-    line; an own card row; with the layout set left to right, a contact
-    page's bar; and the spoken labels. This item stays not met until the
-    cases not run in the third run are run, the two gaps found in the
-    third run are fixed, and those cases and the cases that showed the
-    two gaps pass.
+    row's preview, with the full stop at the right of the 1; in both
+    directions, the bubble of a sent "1." showed the full stop at the
+    right of the 1 as well; in both directions, Hebrew letters were
+    drawn in the Chats rows and the Contacts rows, and with the layout
+    set left to right, they were drawn in a bubble, a card offer and the
+    Peers page; in both directions, the ▾ of the identity switch was
+    drawn; with the layout set right to left, the Contacts rows
+    mirrored, with the avatar at the right, and in those rows a Latin
+    name's mark stood at the right of the name, with a space between the
+    name and the mark, and a Hebrew name stood at the start edge; with
+    the layout set left to right, in the Contacts rows a Latin name's
+    mark stood at the right of the name, with a space between the name
+    and the mark; in both directions, a Chats row and a conversation's
+    bar titled with a Latin name and its mark had the mark at the right
+    of the name; and in both directions, a row of a route with no card
+    was titled with the short PeerId and the route, as the bar of its
+    conversation was. The avatars followed §5.1: two characters of the
+    PeerId for a peer with no name, and the name's initials for a
+    contact, in the Chats rows and the Contacts rows and in a
+    conversation's bar, in both directions, and on a contact page with
+    the layout set right to left, including, with the layout set left to
+    right, two full-width initials in a row's avatar and in a
+    conversation bar's avatar. The run found these not met, reported to
+    rust-ui-dev-02 (OBSERVATION 01a2d0ee): with the layout set right to
+    left, a contact page's bar cut the name with an ellipsis although
+    the whole title fitted, and drew two spaces before the mark; and
+    with the layout set left to right, a sentence that names an identity
+    drew a space after the name where the text has none ("Remove rt ?",
+    "rt  joined"). The cases not run in the third run include: the
+    two-pane cases; a channel post's author line; "2026" with a mark; a
+    cut Hebrew title or a cut Latin title; the reply line; an own card
+    row; the bubble of a received "1."; with the layout set right to
+    left, the body of the Peers page; with the layout set left to right,
+    a contact page's bar; and the spoken labels. A case met in the
+    second run and not run in the third run is owed again. This item
+    stays not met until, on a build in which the gaps found in the
+    second run and in the third run are fixed, the cases not run in the
+    third run and the cases met only in the second run are run, and
+    those cases and the cases that showed the two gaps of the third run
+    pass.
