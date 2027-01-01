@@ -767,13 +767,14 @@ From the top:
       while the person has scrolled the notices away, the list does not
       scroll back to the top, because that would move what the person
       is reading: the rows in view stay where they were on the screen,
-      and the list's scroll position grows by the new notice's height.
-      The person sees the new notice when they scroll back to the top. This file does not design a conversation whose notices
-      leave less height than one message with its ring, as they can
-      with a longer translation or on a landscape phone. Acceptance 28,
-      case 6, reports the height left for the messages for each locale
-      that the build ships, and this file decides what such a
-      conversation does once those heights are known.
+      and the list's scroll position increases by the new notice's
+      height. The person sees the new notice when they scroll back to
+      the top. This file does not design a conversation whose notices
+      leave less height than one message with its ring, as they can with
+      a longer translation or on a landscape phone. Acceptance 28, case
+      6, reports the height left for the messages for each locale that
+      the build ships, and this file decides what such a conversation
+      does once those heights are known.
 
 ## 7. Snackbar, focus, motion
 
@@ -2167,8 +2168,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | The same Chats screen at 28 px, the way the notices are drawn changed by a notice shown or taken away (the session notice taken away and shown again), while the no-reach notice's action holds focus with its ring | the no-reach notice's action, its ring drawn and in view, both times | view test: Tab to the no-reach notice's action, take the session notice away and show it again, check the focused element, its ring and that it is in view |
     | The same three changes (the text size, the window's height, a notice shown or taken away) while no ring is drawn: Tab to the no-reach notice's action, then a pointer press on empty surface (§7), which hides the ring and presses nothing | the no-reach notice's action, focus not moved, and no ring appears | view test |
     | The same three changes while no control in the list or its notices has focus, the list scrolled to its middle first | focus does not move; after each change the list shows its top | view test: scroll the list to its middle, make the change, check the list's scroll position |
-    | Chats with the locked notice alone where the session notice stands and at least ten conversations, at 28 px, in a window whose height the view test sets by measurement: the locked notice leaves less room under the app bar than one Chats row with its ring's reach, so the notices scroll with the list, and the locked notice with its ring's reach above and below fits in that room (the test records the height it used and the notice's height); the list scrolled to its end; then a cancelled prompt makes the locked notice take focus | the locked notice (its text), scrolled into view with its action, and the locked notice's ring drawn whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, a run at 200 % text in a split-screen window of that height, owed, separate from the unlock note's A16 |
-    | At 360 × 400 and 28 px, the no-reach notice alone and at least ten conversations, so that the notices scroll with the list (the no-reach notice leaves less room than a row there); the list scrolled to its end; then the P-up notice, shown by the model, appears where the session notice stands (it never takes focus, unlock note F1) | focus does not move, and the rows in view stay where they were on the screen | view test: check the focused element, and each row's position on the screen, before and after the P-up notice appears |
+    | Chats with the locked notice alone where the session notice stands and at least ten conversations, at 28 px, in a window whose height the view test sets by measurement: the room that the locked notice leaves under the app bar is less than one Chats row with its ring's reach, so the notices scroll with the list, and yet the locked notice with its ring's reach above and below fits in the height under the app bar (the test records the window's height and the notice's height); the list scrolled to its end; then a cancelled prompt makes the locked notice take focus | the locked notice (its text), scrolled into view with its action, and the locked notice's ring drawn whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, a run at 200 % text in a split-screen window of the height that the view test records, owed, separate from the unlock note's A16 |
+    | At 360 × 400 and 28 px, the no-reach notice alone and at least ten conversations, so that the notices scroll with the list (there, the room that the no-reach notice leaves under the app bar is less than a row); the list scrolled to its end; then the P-up notice, shown by the model, appears where the session notice stands (it never takes focus, unlock note F1) | focus does not move, and the rows in view stay where they were on the screen | view test: check the focused element and each row's position on the screen before and after the P-up notice appears |
     | A change of the way the notices are drawn while a screen reader is on | the control that held focus; nothing is read out again | a person's check with Orca on the desktop, owed; on the phone, blocked until TalkBack reaches the app (item 19) |
     | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
     | On Android, a rotation that takes the space across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
