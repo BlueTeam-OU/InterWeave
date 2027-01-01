@@ -16043,9 +16043,19 @@ export component RefusalWindow inherits Window {
             padding-left: 24px - FocusMode.ring-reach;
             padding-right: 24px - FocusMode.ring-reach;
             spacing: 16px;
-            Flickable {
+            refusal-flick := Flickable {
                 vertical-stretch: 1;
                 content-height: body.preferred-height;
+                // The path field took focus: shown with its ring's reach of
+                // room (`Reveal.room`). Left to the toolkit, at a phone's
+                // 14 px text in a 560 px window TAB to the field scrolled
+                // nothing (the field's top was in view), and the field's
+                // end and its ring stayed under the scroll's end (tests/narrow.rs
+                // `the_refusal_window_and_its_dialog_stay_inside_a_narrow_window`).
+                function ring-room(top: length, height: length) {
+                    self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
+                        height, self.height, self.content-height);
+                }
                 body := VerticalLayout {
                     width: parent.width;
                     padding-left: FocusMode.ring-reach;
@@ -16133,7 +16143,10 @@ export component RefusalWindow inherits Window {
                                 accessible-label: Drawn.spoken(root.path-label);
                                 accessible-value: self.text;
                                 changed has-focus => {
-                                    if (self.has-focus) { root.focus-id = "path"; }
+                                    if (self.has-focus) {
+                                        root.focus-id = "path";
+                                        refusal-flick.ring-room(path-box.absolute-position.y, path-box.height);
+                                    }
                                 }
                             }
                             FocusRing {
