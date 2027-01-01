@@ -694,8 +694,12 @@ From the top:
       Chats list and scroll with it. With the list at its top, the
       notices are drawn under the app bar, in the same order as when
       they are fixed, and the rows follow them. A notice that runs past
-      the screen's bottom edge at the list's top is drawn whole as the
-      list scrolls down. Scrolling down takes the notices off the
+      the screen's bottom edge at the list's top shows the rest of its
+      lines as the list scrolls down: every line of its message and
+      every line of its action's label is drawn at some position of
+      the list, and the action is drawn whole, with its ring, when it
+      holds focus. A notice taller than the room under the app bar is
+      never drawn whole at once, and nothing in it is cut. Scrolling down takes the notices off the
       screen, and scrolling back to the top brings them back. No notice is removed, shortened or cut, and no row is
       made smaller.
     - These two ways apply to Chats on a narrow window and to the
@@ -753,11 +757,9 @@ From the top:
       who scrolls the notices away knows that the notices are at the
       top of the list, because the list opened with them in view.
     - A notice that takes focus when it shows (the locked notice after
-      a cancelled prompt, add-a-peer §5.1 and the unlock note's F12;
-      `IdStartBusy`, `design/2026-10-19-android-identity.md` §6) is
-      scrolled into view with its
-      action, as §7's focus scroll does for any control the app
-      focuses, whether or not the person had scrolled the notices
+      a cancelled prompt, add-a-peer §5.1 and the unlock note's F12) is
+      scrolled into view with its action, as §7's focus scroll does
+      for any control the app focuses, whether or not the person had scrolled the notices
       away.
     - *Deliberately left out.* A notice that takes no focus when it
       shows, while the person has scrolled the notices away, does not
@@ -2136,9 +2138,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
          least ten conversations: at 14 px, the notice stays fixed
          under the app bar while the list scrolls to its end; at 28 px,
          Tab to the notice's action makes the list scroll
-         so that the action is drawn whole with its ring,
-         scrolling down from the top draws the notice's banner whole
-         before it leaves the screen, and Tab from the action reaches
+         so that the action is drawn whole with its ring, scrolling
+         down from the top draws every line of the notice's message at
+         some position of the list, and Tab from the action reaches
          the first row, which is drawn whole with its ring.
        - At 28 px, the height left for the messages in a conversation,
          as in the first check, is reported for each locale that the
@@ -2159,9 +2161,9 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | Chats at 360 × 560 with the no-reach and `NetworkDenied` notices, the text size changed from 28 px to 14 px and back, while the session notice's action holds focus with its ring | the action, its ring drawn and in view, at each size, the notices scrolling with the list at 28 px and fixed at 14 px | view test: Tab to the action, change the text size, check the focused element, its ring and that it is in view |
     | The same Chats screen at 28 px, the way the notices are drawn changed by the window's height (360 × 560 to 360 × 900 and back), while the session notice's action holds focus with its ring | the action, its ring drawn and in view, at each height | view test: Tab to the action, resize the height, check the focused element, its ring and that it is in view |
     | The same Chats screen at 28 px, the way the notices are drawn changed by a notice shown or taken away (the session notice taken away and shown again), while the no-reach notice's action holds focus with its ring | the no-reach notice's action, its ring drawn and in view, both times | view test: Tab to the no-reach notice's action, take the session notice away and show it again, check the focused element, its ring and that it is in view |
-    | The same three changes while no ring is drawn (after a touch on the session notice's action) | focus does not move, and no ring appears | view test |
-    | The same three changes with focus on no control in the list or its notices | focus does not move; the list shows its top | view test: check the list's scroll position after each change |
-    | A notice that takes focus when it shows (the locked notice, after a cancelled prompt) while the Chats notices scroll with the list and the person has scrolled them away | the locked notice's action, scrolled into view with its ring whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, the unlock note's A16 run at 200 %, owed |
+    | The same three changes while no ring is drawn: Tab to the no-reach notice's action, then a pointer press on empty surface (§7), which hides the ring and presses nothing | the no-reach notice's action, focus not moved, and no ring appears | view test |
+    | The same three changes with focus on no control in the list or its notices, the list scrolled to its middle first | focus does not move; after each change the list shows its top | view test: scroll the list to its middle, make the change, check the list's scroll position |
+    | At 360 × 400 and 28 px, the no-reach notice with the locked notice in the session slot and at least ten conversations (the no-reach notice alone leaves less room than a row there, so the notices scroll with the list); the list scrolled to its end; then a cancelled prompt makes the locked notice take focus | the locked notice (its text), scrolled into view with its action, and its ring whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, a run at 200 % text in that state, owed, separate from the unlock note's A16 |
     | A change of the way the notices are drawn while a screen reader is on | the control that held focus; nothing is read out again | a person's check with Orca on the desktop, owed; on the phone, blocked until TalkBack reaches the app (item 19) |
     | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
     | On Android, a rotation that takes the space across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
@@ -2183,7 +2185,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     14 px fail. Drawing a banner inside the list with its 12 dp margin
     inside the list's 5 px padding, so 5 px narrower on each side than
     the fixed banner, makes case 6's check of the banner's width fail.
-    Scrolling the list to its top when a notice that takes focus shows
+    Leaving the list where it was when a notice that takes focus shows
     makes the focus table's row for that notice fail. With every notice drawn in the
     Beside form, case 1's geometry fails; the ring in case 1 fails
     only once the Beside
