@@ -557,6 +557,96 @@ From the top:
 - **The storage notice** and the other notices keep
   `notice-background`, as a full-width banner with 12 dp corners under
   the app bar.
+- **A notice with an action** takes one of two forms. The width of the
+  space that the banner is drawn in decides which form. On a narrow
+  window, that space is the window. On a wide window, it is the pane
+  that the banner stands in: the 280 dp list pane for a notice on
+  Chats (the no-reach notice), and the right-hand pane for a notice
+  in a conversation. The words of the message, the words of the label
+  and the text size never decide the form.
+  - *Beside*, where that space is 600 dp wide or more: the message at
+    the start edge and the action beside it at the end edge, with at
+    least 8 dp between the message's box and the action. In a
+    left-to-right layout the message is at the left and the action at
+    the right; in a right-to-left layout, the message is at the right
+    and the action at the left. This is the form that every notice
+    with an action had before this bullet was written (2027-01-01).
+    The action is never wider than half the banner's inner width.
+  - *Stacked*, where that space is narrower than 600 dp: on every
+    narrow window (Chats and a conversation alike), in a wide
+    window's list pane at every width, and in a wide window's
+    right-hand pane while the pane is narrower than 600 dp. Because
+    the 280 dp list stands beside the pane, the pane is narrower than
+    600 dp when the window is narrower than about 880 dp. The message
+    takes the banner's whole inner width. The action stands under the
+    message, its top 8 dp below the message's bottom, at the end edge:
+    the right edge in a left-to-right layout, and the left edge in a
+    right-to-left layout. The action keeps its 48 dp target.
+  - In both forms the action's label is drawn whole. The action has a
+    maximum width: the banner's inner width in the Stacked form, and
+    half of it in the Beside form. A label can be wider, on one line,
+    than that maximum width. Only such a label makes the action
+    narrower than the label's one-line width, and such a label is the
+    only exception to the build's rule that an action is never
+    narrower than its label (`tests/views.rs`
+    `the_notice_action_keeps_its_labels_width_when_the_window_narrows`).
+    The action then takes its maximum width, its label wraps at word
+    boundaries, and the action grows taller than 48 dp to hold every
+    line. A word longer than a line breaks at the line's end. A label
+    is never cut and never ends in an ellipsis. In the Beside form the
+    message keeps the rest of the inner width, minus the 8 dp gap: half
+    the inner width minus 8 dp. The banner has a 12 dp margin on each
+    side of its space, and its inner width is inside its 12 dp padding,
+    so in a space 600 dp wide the inner width is 552 dp, and the
+    message is never narrower than about 268 dp.
+  - The reading and focus order is the message, then the action, in
+    both forms and both directions (§7's RTL item).
+  - When a resize, a split-screen change or a fold takes the width of
+    the space from one side of 600 dp to the other, only the form
+    changes. If the action held focus, the action keeps focus, and its
+    ring stays as it was: drawn if it was drawn, not drawn if it was
+    not. Neither the message nor the action is read
+    out again. A rotation is a resize too: the app handles it in
+    place, without remaking the window (the Activity's `configChanges`
+    in `AndroidManifest.xml`). When Android does remake the window (a
+    change of the app's language), no focus moves on its own, as
+    `design/2026-10-19-android-identity.md` says of a recreation
+    ("A recreation moves no focus of its own"). With a conversation
+    open, a wide window narrowed to one pane keeps the conversation's
+    banner, now as wide as the window, so the rules of this paragraph
+    apply across that change too. The focus cases and their checks are
+    in one table, in acceptance 28.
+  - A notice without an action is its message alone, at the banner's
+    whole inner width, in every space.
+  - *Why.* rust-ui-dev-02 measured this on a host computer, with the
+    desktop's renderer (QUESTION 01a2d174, 2027-01-01). At 14 px text,
+    on a 360 × 560 window, the test label "Open Peers and add an
+    address" made the action 211 px wide. Beside the action, the message
+    was squeezed to 93 px wide and wrapped to 236 px tall. That left the
+    message list 140 px tall, less than the 145 px height of one message
+    of the conversation, so a focus ring on that message could not be
+    drawn whole. The build's English labels at 2679f57ee are shorter,
+    but a translated label can be as long as the test's. Material's
+    banner guidance (checked against Material 2's Banners page;
+    Material 3 has no banner page of its own) puts a banner's actions
+    under its text on a phone when the text runs past one line, and at
+    14 px on a phone most notices do. The window alone sets the width of
+    the space, never the banner's content: a notice changes form only
+    when the window changes, never because of its own text, and the rule
+    has no layout loop. For a narrow space, two other options were
+    rejected. Wrapping the label beside the message still squeezes the
+    message. Capping the action at a share of the width squeezes the
+    message too, and on a narrow space the cap wraps even short labels.
+    In the Beside form the space is 600 dp or more, so the half-width
+    cap leaves the message at least about 268 dp, and it wraps only a
+    label wider than about 276 dp on one line (review F4 of PR #988).
+  - *Left open.* At 200 % text on a 360 × 560 window, a stacked
+    `NetworkDenied` notice in a conversation, or the no-reach notice
+    above a session notice on Chats, may leave the list below without
+    room for one whole row and its ring. That has not been measured.
+    Acceptance 28, case 6, asks for the figure. If there is not enough
+    room, this file decides what is made smaller or removed, once the
+    figure is known; the build does not choose it.
 
 ## 7. Snackbar, focus, motion
 
@@ -1767,3 +1857,159 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     tree). This item stays not met until every case above, including the
     cases not run, is run on a build in which the reported gaps are
     fixed, and passes.
+
+    A third run was made on 2027-01-01, 10:26Z to 11:05Z, on the Pixel
+    9a, on the installed 2a8194804: the build of #986, which includes
+    #983, and whose human client code is the same as the code of
+    origin/main at 2679f57ee. It ran at phone width in portrait only,
+    first with the layout set left to right, then set right to left with
+    the app's language set to Hebrew. The senders were one host profile
+    with five identities: one without a card, two with the same Latin
+    name, one with a Hebrew name and one with a name in full-width
+    letters. Each of the four other identities shared its card, and each
+    card was accepted. The run found these met, each in the direction
+    named: in both directions, a received message "1." was drawn in its
+    row's preview, with the full stop at the right of the 1; in both
+    directions, the bubble of a sent "1." showed the full stop at the
+    right of the 1 as well; in both directions, Hebrew letters were
+    drawn in the Chats rows and the Contacts rows, and with the layout
+    set left to right, Hebrew letters were drawn in a bubble, a card
+    offer and the Peers page; in both directions, the ▾ of the identity
+    switch was drawn; with the layout set right to left, the Contacts
+    rows mirrored, with the avatar at the right, and in those rows a
+    Latin name's mark stood at the right of the name, with a space
+    between the name and the mark, and a Hebrew name stood at the start
+    edge; with the layout set left to right, in the Contacts rows a
+    Latin name's mark stood at the right of the name, with a space
+    between the name and the mark; in both directions, a Chats row and a
+    conversation's bar titled with a Latin name and its mark had the
+    mark at the right of the name; and in both directions, a row of a
+    route with no card was titled with the short PeerId and the route,
+    as the bar of its conversation was. The avatars followed §5.1: two
+    characters of the PeerId for a peer with no name, and the name's
+    initials for a contact, in the Chats rows and the Contacts rows and
+    in a conversation's bar, in both directions, and on a contact page
+    with the layout set right to left. With the layout set left to
+    right, a name in full-width letters had two full-width initials in a
+    row's avatar and in a conversation bar's avatar. With the layout set
+    right to left, a contact page's bar titled with a Latin name and its
+    mark ("Ada Lovelace" and its mark) cut the name with an ellipsis at
+    the name's right and drew the mark whole at the right of the name.
+    The bar did what §8 says of an app bar's title: it takes one line
+    and is cut with an ellipsis. The run first reported this case to
+    rust-ui-dev-02 as a gap (OBSERVATION 01a2d0ee): the title looked
+    short enough to fit but was cut, and a blank as wide as two spaces
+    stood between the cut name and the mark. rust-ui-dev-02 measured the
+    title on a host computer, with the phone's font, width and scale, in
+    both directions (REPLY 01a2d111). At the bar title's type size, the
+    title needs 283 px and its line is 275 px wide, so the name is cut.
+    The blank has three parts: the width of the glyph at the cut, which
+    the build drops whole; then the space between the name and the mark;
+    then the mark's side bearing. The measurement shows that the run's
+    own reading of the title was wrong, and that this case is met. The
+    build is not changed for this case: the cut, the bar's title and the
+    title's type size all stay as they are. The same measurement shows
+    that a Chats row with the same title fits on its line, because the
+    row's type is smaller and its line is wider (REPLY 01a2d111). The
+    run also reported that, with the layout set left to right, a
+    sentence that names an identity drew one space more after the name
+    than the text has ("Remove rt ?", "rt  joined"). That
+    was not a gap in the build: the names of those identities had been
+    typed into the phone with a space at their end, so the space drawn
+    was part of the name (as the space at the end of a contact page's
+    "Trusted by j455 " was). The third run found no gap. The cases not
+    run in the third run include: the two-pane cases; a channel post's
+    author line; "2026" with a mark; a Chats row with a cut Hebrew title
+    or a cut Latin title; the reply line; an own card row; a sentence
+    that names an identity whose name has no space at its end; the
+    bubble of a received "1."; with the layout set right to left, the
+    body of the Peers page; with the layout set left to right, a contact
+    page's bar; and the spoken labels. A case met in the second run and
+    not run in the third run is owed again. This item stays not met
+    until the following cases are run and pass on a build in which the
+    gaps found in the second run are fixed: the cases not run in the
+    third run, and the cases met in the second run and not run in the
+    third run.
+
+28. **A notice's action, beside or under its message** (§6, the
+    notices). Check: ui-slint view tests on the desktop's renderer, left
+    to right and right to left, at 14 px and at 28 px text (100 % and
+    200 %). Each case with an action is run with the test label "Open
+    Peers and add an address" and, where a case says so, with the
+    longer label it names: a label of many words that is wider than the
+    banner, or a label of one word that is longer than the inner width.
+    The banner's inner width is its width minus
+    its 12 dp padding on each side.
+    1. *Stacked, narrow.* At 360 × 560, the session notice in a
+       conversation, and the no-reach notice on Chats: the message's box
+       is the banner's inner width; the action's top is 8 dp below the
+       message's bottom; the action's end edge is at the banner's inner
+       end edge (the right edge in a left-to-right layout, the left edge
+       in a right-to-left layout); the whole label is drawn, with no
+       ellipsis. At 14 px, a focus ring on a message in the conversation
+       is drawn whole
+       (`tests/narrow.rs` `a_conversation_stays_inside_a_narrow_window`).
+    2. *Stacked, a narrow pane.* At 800 × 560, a wide window whose
+       right-hand pane is narrower than 600 dp, with the session notice
+       in the pane: the same geometry as case 1. At 1000 × 560, the
+       no-reach notice on Chats, in the 280 dp list pane: the same
+       geometry as case 1.
+    3. *Beside.* At 1000 × 560, a wide window whose right-hand pane is
+       600 dp wide or more, with the session notice in the pane: the
+       action stands beside the message, at the banner's inner end edge,
+       and the message's box ends at least 8 dp before the action. In a
+       left-to-right layout, the action's right edge is at the inner
+       right edge and the message's right edge is at least 8 dp left of
+       the action's left edge; in a right-to-left layout, the action's
+       left edge is at the inner left edge and the message's left edge
+       is at least 8 dp right of the action's right edge.
+    4. *A label wider than the banner.* At 360 × 560 with the label of
+       many words: the action's width is the banner's inner width, its
+       label is drawn on more than one line, every word drawn and none
+       cut, and the action is taller than 48 dp. At 1000 × 560, at
+       28 px, with the same label and the session notice in the pane:
+       the action's width is half the banner's inner width, its label
+       is drawn whole on more than one line, and the message's box is
+       the rest of the inner width minus 8 dp. At 360 × 560, with a label
+       of one word longer than the inner width: the word breaks at the
+       line's end, and every letter is drawn.
+    5. *Order.* In every case with an action, Tab reaches the action
+       once, and the message is read before the action. The same stops
+       come in the same order in both layout directions.
+    6. *Room at 200 %.* At 28 px on 360 × 560, with the `NetworkDenied`
+       notice stacked in a conversation, and with the no-reach notice
+       above a session notice on Chats: the height left to the list
+       below, in px, and whether one row with its ring fits. This case
+       reports a figure. It has no pass condition yet (§6, "Left open").
+    7. *The 600 dp boundary.* A wide window whose right-hand pane is
+       599 dp wide, and one whose pane is 600 dp wide (each window is
+       as wide as its pane plus the 280 dp list and the divider), with
+       the session notice in the pane: the first is
+       Stacked, as in case 1, and the second is Beside, as in case 3.
+    8. *No action.* At 1000 × 560, with a session notice in the pane,
+       where the notice has no action: the message's box is the banner's
+       inner width.
+
+    | Case | Focus goes to | Check |
+    |---|---|---|
+    | A conversation open with the session notice and its action, the window resized from 1000 to 800 to 360 dp wide and back, while the action holds focus with its ring | the action, its ring drawn, at each width | view test: Tab to the action, resize, check the focused element and its ring |
+    | The same resize while no ring is drawn (after a touch) | focus does not move, and no ring appears | view test |
+    | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
+    | On Android, a rotation that takes the space across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
+    | On Android, a fold or unfold that takes the space across 600 dp, the action focused by the keyboard | the action, its ring as it was | owed; blocked, because no test phone folds |
+    | On Android, a change of the app's language, which remakes the window, while a conversation is open and its notice's action holds focus | the action, as `design/2026-10-19-android-identity.md` says of a recreation | the Pixel 9a run, owed |
+    | A form change while a screen reader is on | the action, if it held focus; nothing is read out again | a person's check with Orca on the desktop, owed; on the phone, blocked until TalkBack reaches the app (item 19) |
+    | TalkBack | the same targets as above, the message read before the action | a person's check, blocked until TalkBack reaches the app (item 19) |
+
+    Mutations: drawing every notice beside its message makes case 1
+    fail. Deciding the form by `narrow` alone, rather than by the width
+    of the space, makes case 2 fail. Rebuilding the action when the form
+    changes makes the first row of the table fail. Letting a Beside
+    action grow wider than half the inner width makes case 4 fail. A
+    boundary other than 600 dp, or "600 dp or narrower" in place of
+    "narrower than 600 dp", makes case 7 fail. On origin/main at
+    2679f57ee, no test of this item exists, and no build draws a
+    stacked notice. The tests and their mutations are owed by
+    rust-ui-dev-02's j385. A view test is not the phone run. The run on
+    the Pixel 9a at 100 % and 200 %, with Android's fonts, is owed, and
+    this item is not met until that run is made.
