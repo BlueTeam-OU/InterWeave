@@ -3040,7 +3040,14 @@ fn no_reach_case(size: (u32, u32), rtl: bool) -> Vec<String> {
     let peers = Edges::of(&screen.one_in(&action, card, &what));
     at_start_edge(words, rtl, edges, &format!("{what}: its words"));
     at_end_edge(peers, rtl, edges, &format!("{what}: its Peers"));
-    after_in_reading(words, peers, rtl, &format!("{what}: Peers after its words"));
+    // The no-reach notice stands in Chats' pane, under 600 px at every
+    // window width, so its action is always stacked under its words
+    // (android-look §6 (notices), acceptance 28 case 1 and 2): read after
+    // them in both directions because it is below them, at the end edge.
+    assert!(
+        peers.top >= words.bottom,
+        "{what}: Peers {peers:?} under its words {words:?}"
+    );
     let ink = screen.drawn();
     words_at_start(&ink, words, rtl, &format!("{what}: {message:?}"));
     screen.tab_ids(12)

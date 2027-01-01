@@ -1218,8 +1218,20 @@ fn room_left_to_the_list_at_200_percent_is_reported() {
     use interweave_human_ui_model::{UiText, placeholder_en};
     for rtl in [false, true] {
         let (mut view, mut model) = conversation_at(NARROW, rtl);
+        // The fixture's messages are long words and whole ids, rows of
+        // hundreds of px at 28 px; the newest a one-line reply, so the least
+        // row is what one short message takes.
+        // Received after the fixture's sends, so it is the newest row and
+        // the one the list ends on: the testing tree leaves out rows the
+        // list clips.
+        let mut reply = received(9, P, "OK");
+        reply.received_at = NOW + 60_000;
+        model.received(reply);
+        view.render(&model);
+        settle();
         let w = view.window();
         text_size(w, Some(28.0), NARROW);
+        assert!(says(w, "OK"), "control: the one-line message");
         let row = least_row(w);
         model.network_access(false);
         view.render(&model);
