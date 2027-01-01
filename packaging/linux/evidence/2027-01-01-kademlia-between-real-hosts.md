@@ -38,8 +38,9 @@ with `transportctl status --json` every 15 s, and on the clients `peers list --j
 
 ## The profiles
 
-The seed's `config.yaml`, as fabric-h2's operator read it back at the end (the Kademlia entry's `enabled` was
-`true` in phase 1 and set to `false` for phase 2 by the script, nothing else changed):
+The seed's `config.yaml` as fabric-h2's operator read it back at the end, verbatim but for one annotation: the
+read-back holds the Kademlia entry's `enabled: false` of phase 2, shown here as the `true` of phase 1 with the
+phase-2 value in a comment (the script set it, and changed nothing else):
 
 ```yaml
 schema_version: 2
@@ -85,7 +86,8 @@ channels:
   desired: []
 ```
 
-c1's, the seed's address written as the placeholder (c2's differs only in `profile.name: j178-c2`, the listen port
+c1's, rendered by this host's script, the seed's address written as the placeholder and annotated the same way
+(c2's differs only in `profile.name: j178-c2`, the listen port
 47292, and its trust list naming c1 in place of c2):
 
 ```yaml
@@ -178,7 +180,8 @@ tracked-peer counts were 0 throughout (no direct or broadcast traffic was sent).
 | c1 | 17:26:31.8 to 18:19:02 | **1 / 1** | 0, 0, 0 / 0 | connected / never connected | unknown | healthy |
 | c2 | 17:26:16.7 | 0 / 0 | 0, 0, 0 / 0 | connected / not connected | unknown | healthy |
 | c2 | 17:26:32.3 to 18:19:02 | **1 / 1** | 0, 0, 0 / 0 | connected / never connected | unknown | healthy |
-| c1, c2 | 18:19:37 to 18:29:12 (phase 2) | **no `kademlia` member** | — | connected (but 18:25:40) / never connected | unknown | healthy |
+| c1 | 18:19:37 to 18:29:12 (phase 2, 39 reads) | **no `kademlia` member** | — | connected (but 18:25:40) / never connected | unknown | healthy |
+| c2 | 18:19:22 to 18:29:12 (phase 2, 40 reads) | **no `kademlia` member** | — | connected (but 18:19:22 and 18:25:40) / never connected | unknown | healthy |
 
 Queries did run: `last_query_progress_at` moved 21 times on c1 (17:26:18 to 18:15:01) and 22 times on c2
 (17:26:17 to 18:17:14), 41 to 270 s apart. None was in flight at a 15 s read. c1's first phase-2 read found the
@@ -216,8 +219,9 @@ c1's last phase-1 read, whole:
 ## The four answers
 
 **1. A client holding the other client as a routing peer through the seed: not reached, and not reachable with
-this topology.** Each client held the seed as its one routing peer 15.6 s (c1) and 16.1 s (c2) after it started
-(first read after the connection; the reads are 15 s apart), and held nothing more for 53 minutes while its
+this topology.** Each client held the seed as its one routing peer at most 15.6 s (c1) and 16.1 s (c2) after it
+started: the first read showing it, an upper bound set by the 15 s cadence; when within that it was admitted was
+not read. It held nothing more for 53 minutes while its
 queries ran. The seed held no routing peer at all in 240 reads. The reason is the design, not the network: the
 driver admits a peer to the routing table only on Identify evidence of this network's exact server protocol
 (`try_admit` in `crates/transport/libp2p/src/runtime/kademlia_driver.rs`, `kademlia-integration.md` §7), a
@@ -233,17 +237,29 @@ Counts at the end of phase 1: seed 0 / 0, c1 1 / 1, c2 1 / 1 (`routing_peer_coun
 
 **2. The seed's reachability class: neither, and its provider health is on no read surface.** `direct_inbound`
 read `unknown` in all 280 of the seed's reads, never `not_verified` and never `verified_public`, and
-`active_relay_reservations` read 0. AutoNAT cannot reach verified public with these hosts, and this is a finding
-of the topology: a probe server is eligible only if **this profile dialled it and holds that outbound connection**
-(`architecture/transport/libp2p/AUTONAT.md` §3), and the seed could dial neither client, both behind NAT with no
-inbound; so no probe ran and no verdict was formed. No relay exists, so no reservation. Verified public needs
-`required_distinct_successes` (2) servers the seed can dial: two nodes on public addresses other than the seed's.
+`active_relay_reservations` read 0. Observed: no AutoNAT verdict was formed. No relay exists, so no reservation.
+
+Why no verdict, inferred from the text and not observed (the seed's dials and probes were not read): a probe
+server is eligible only if **this profile dialled it and holds that outbound connection**
+(`architecture/transport/libp2p/AUTONAT.md` §3, Amendment 2026-09-09), and the seed could not dial either client,
+both behind NAT with no inbound, so no eligible server existed. This is a finding of the topology, not of the run.
+What verified public would take is not only more servers: `required_distinct_successes` of them (`integer[1..4]`,
+2 by default, `architecture/config/config.schema.yaml`), each trusted, advertising the AutoNAT server protocol and
+dialled by the seed (§3), and each dialling back only to a candidate whose IP equals the observed source of the
+seed's probing connection (§7, "Dial-back target restriction"). Whether fabric-h2's outbound traffic leaves from its
+forwarded public address was not measured, here or in ADR-0035's amendment of 2026-11-29, which names the same two
+rules as what stood in the way at a single public node.
 
 The provider's health itself was not read, because nothing carries it: the runtime keeps each provider's health
 (`crates/transport/runtime/src/discovery.rs`, `HealthChanged`), and neither `admin.status` nor the daemon's log
-shows it. `admin.status`'s `health`, `healthy` in every read, is the daemon's, not the Kademlia provider's. By the
-rule in `crates/discovery/kademlia/src/health.rs` a server-mode provider with neither strong class reports at most
-`Degraded`; that is inferred from the code, not observed.
+shows it. `admin.status`'s `health`, `healthy` in every read, is the aggregate of the transport and of discovery,
+discovery healthy when any of its providers is (`health_report` in `crates/transport/composition/src/runtime.rs`,
+`aggregate_health` in `discovery.rs`), so it is not the Kademlia provider's. Inferred from the code, not observed:
+the seed's provider was `Degraded` from its population alone, with no routing peer and no query that progressed
+(its block never carried `last_query_progress_at`), by `RoutingView::health`
+(`crates/api/kademlia-control-api/src/lib.rs`). The server-mode rule of `crates/discovery/kademlia/src/health.rs`,
+`Degraded` without a strong class, downgrades only a population that is `Healthy`, so it did not decide the seed's
+state: with a strong class the seed would have read `Degraded` all the same.
 
 **3. `enabled: false` on the same hosts serves no block: observed.** The same entry with `enabled: false`, on the
 same three nodes, gave 119 status reads (seed 40, c1 39, c2 40) with no `kademlia` member, where every parsed
@@ -251,12 +267,14 @@ phase-1 read on all three carried one.
 
 **4. The limits of plan §22's notes of 2026-12-13 ("Limits carried by name"):**
 
-- *`server_reachability_unverified` has no carrier:* touched, and wider than written. Not only the reason but
-  the provider's health has no read surface, so the run could not read `Degraded` at all (answer 2).
+- *`server_reachability_unverified` has no carrier:* not touched. The state it names, a server whose population
+  is healthy degraded for want of a strong class, was never reached: the seed's population was not healthy
+  (answer 2). Found beside it, wider than the limit as written: not only the reason but the provider's health has
+  no read surface at all.
 - *An active relay reservation with no advertised address counts as strong:* not touched; no relay.
 - *The AutoNAT strong class held at unit level alone:* touched, not discharged. Over real hosts the class was not
-  reached either, for the reason in answer 2, which a single host does not show: an eligible server must be one
-  the seed dials.
+  reached either. Why, in answer 2, is read from the text and not observed: an eligible server must be one the
+  seed dials, which a single host does not show.
 - *SPIKE-004's four deferred limits:* not touched; they bound what a strong class means, and none was held.
 
 From the census in the same section, "real NAT, loss and latency behind a convergence figure": touched for the
