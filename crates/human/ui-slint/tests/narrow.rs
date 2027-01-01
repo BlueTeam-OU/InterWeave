@@ -760,6 +760,20 @@ fn chats_at(width: f32, rtl: bool) -> View {
 /// 280 px list pane -- left to right and right to left, at 100 % and
 /// 200 % text. Before the stack the action, 211 px beside the message at
 /// 360 px, left the message 93 px and the notice 236 px tall.
+/// Mutations (as run): `NoticeCard`'s `stacked` made false, every notice
+/// beside, fails case 1 at "the message the banner's inner width"; the
+/// pane's space read off `narrow` alone (the window on a narrow window,
+/// unbounded on a wide one) fails case 2 at 800 px the same; the stacked
+/// action's `target` left at 24 px fails "a 48 px target"; its row
+/// aligned `start` both ways fails "at the inner end edge, the right";
+/// the message's column left at 1 right to left when stacked fails "the
+/// message the banner's inner width" right to left; a fitting button's
+/// least height its target alone fails at 200 % in the 280 px list pane,
+/// its label taller than it. With every notice beside and the beside
+/// action not held to half its inner width, as before the stack,
+/// `a_conversation_stays_inside_a_narrow_window` fails its ring walk too:
+/// "a notice, from 360, rtl false, Tab stop 3", the messages cutting the
+/// ring; with the half held it passes.
 #[test]
 fn a_notice_stacks_below_600_px_of_space() {
     for rtl in [false, true] {
@@ -843,16 +857,21 @@ fn one_label_line(w: &interweave_human_ui_slint::AppWindow) -> f32 {
     n.label.3 - n.label.1
 }
 
-/// Acceptance 28, case 4: a label wider than the action's widest width
+/// Acceptance 28, case 4: a label wider than the action's maximum width
 /// makes the button that width, its label on more than one line inside
 /// it. At 360 x 560, stacked, with the label of many words, at 100 % and
 /// 200 %: the button the banner's inner width, taller than 48 px, nothing
 /// past the window; with one word longer than the line, the word broken
 /// over more than one line inside the button. At 1000 x 560 at 200 %,
 /// beside: the button half the inner width, the message the rest less
-/// 8 px.
+/// 8 px. Mutations (as run): the beside action's least width not held
+/// to half (its label's whole width) fails "the button half the inner
+/// width" at 1000 px; no least width of its own (24 px) fails it too;
+/// the notice's `fits` made false fails "at the inner end
+/// edge", the button its whole label wide; the wrapping label's own least
+/// width (the Text's) kept fails at 360 px, the label past its button.
 #[test]
-fn a_label_wider_than_its_widest_width_wraps() {
+fn a_label_wider_than_its_maximum_width_wraps() {
     for rtl in [false, true] {
         for px in TEXT_SIZES {
             let (view, _model) = conversation_at(NARROW, rtl);
@@ -929,7 +948,9 @@ fn a_label_wider_than_its_widest_width_wraps() {
 /// Acceptance 28, case 7: the form changes at 600 px of space and no
 /// other: a wide window whose right-hand pane is 599 px (880 = 599 + the
 /// list's 280 + the 1 px divider) stacks the session notice, and one
-/// whose pane is 600 px stands it beside.
+/// whose pane is 600 px stands it beside, its inner width 552 px.
+/// Mutations (as run): "600 px or narrower" (`<=`) and a 601 px bound
+/// each fail "the action on the message's row" at the 600 px pane.
 #[test]
 fn the_form_changes_at_600_px_of_space() {
     for rtl in [false, true] {
@@ -944,10 +965,16 @@ fn the_form_changes_at_600_px_of_space() {
                 &format!("case 7, a 599 px pane, rtl {rtl}, {px:?}"),
             );
             text_size(w, px, 881.0);
-            assert_beside(
-                &notice(w, LONG_ACTION),
-                rtl,
-                &format!("case 7, a 600 px pane, rtl {rtl}, {px:?}"),
+            let n = notice(w, LONG_ACTION);
+            let what = format!("case 7, a 600 px pane, rtl {rtl}, {px:?}");
+            assert_beside(&n, rtl, &what);
+            // The banner's 12 px margin and 12 px padding each side:
+            // android-look §6 (notices)' 552 dp at a 600 dp space.
+            let (start, end) = n.inner();
+            assert!(
+                near(end - start, 552.0),
+                "{what}: an inner width of 552 px, not {}",
+                end - start
             );
             common::default_font(w.window(), None);
         }
@@ -1072,7 +1099,9 @@ const RESIZES: [(f32, bool); 3] = [(800.0, true), (NARROW, true), (1000.0, false
 /// Acceptance 28's first resize row: the action holds focus with its
 /// ring, and the window goes from 1000 to 800 to 360 px wide and back;
 /// at each width the action keeps focus, its ring drawn round it, as the
-/// form changes under it -- it is moved, never made again.
+/// form changes under it -- it is moved, never made again. Mutation (as
+/// run): the action split into two `if`s, one per form, fails at 800 px,
+/// "a ring": focus went with the beside form's button.
 #[test]
 fn focus_stays_on_a_notices_action_across_a_resize() {
     for rtl in [false, true] {
@@ -1112,7 +1141,8 @@ fn focus_stays_on_a_notices_action_across_a_resize() {
 
 /// Acceptance 28's second resize row: after a pointer press on the
 /// focused action focus is where it was with no ring drawn, and across the same resize focus does
-/// not move and no ring appears.
+/// not move and no ring appears. Mutation (as run): a change of form
+/// turning keyboard mode on fails at 800 px, "no ring".
 #[test]
 fn a_resize_after_a_press_moves_no_focus_and_draws_no_ring() {
     for rtl in [false, true] {
