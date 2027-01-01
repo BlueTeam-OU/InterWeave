@@ -1307,17 +1307,14 @@ component ActionButton inherits FocusScope {
     // centred, rather than set its width (contact-cards design section
     // 5.4's actions, one per line at every width and text scale).
     in property <bool> wraps;
-    // A button whose label is whole on one line while its row has room,
-    // and wraps at a word only when it is wider than the row: as `wraps`,
-    // its least width is its target and not its label -- the one case
-    // that overrides "never narrower than its label" below -- and its
-    // user sets its preferred width to `label-width` plus its padding,
-    // so the row gives it its label's width before it gives it less, and
-    // it grows taller to hold each line (android-look §6 (notices),
-    // acceptance 28, a notice's action in either form; narrow.rs
-    // `a_label_wider_than_its_maximum_width_wraps`).
+    // A button whose label is wider than the width its user holds it to,
+    // and wraps at a word inside that width: as `wraps`, its least width
+    // is its target and not its label -- the one case that overrides
+    // "never narrower than its label" below -- and it grows taller to hold
+    // each line. A notice's action sets it only while its label is wider
+    // than its maximum width (android-look §6 (notices), acceptance 28;
+    // narrow.rs `a_label_wider_than_its_maximum_width_wraps`).
     in property <bool> fits;
-    out property <length> label-width: label.preferred-width;
     property <bool> wrapping: root.wraps || root.fits;
     // Work under way (contact-cards design 5.3, "While Share runs"): a
     // ring in place of the label, the button keeping the size its label
@@ -1331,7 +1328,9 @@ component ActionButton inherits FocusScope {
     min-height: root.fits ? max(root.target, label.preferred-height + 24px) : root.target;
     // Never narrower than its label, unless it `wraps` or `fits`: squeezed
     // beside a wrapping text, the label ran out of the button (seen in the
-    // rendered window).
+    // rendered window; views.rs
+    // `the_notice_action_keeps_its_labels_width_when_the_window_narrows`
+    // squeezes a notice's action that fits, beside a long message).
     min-width: root.wrapping ? root.target
         : max(root.target, label.preferred-width + (root.filled || root.tonal ? 48px : 16px));
     Rectangle {
@@ -2752,6 +2751,23 @@ component NoticeCard inherits Rectangle {
     // half, and so this inset).
     in property <length> inset: 12px;
     property <length> inner: root.space - 2 * root.inset - 24px;
+    // The action's maximum width: the inner width stacked, half of it
+    // beside (android-look §6 (notices), acceptance 28).
+    property <length> action-max: root.stacked ? root.inner : root.inner / 2;
+    // Whether the action's label, on one line as the button draws it
+    // (8 px each side), is wider than that maximum width: read off a Text
+    // of its own, since the label's own measure follows its `wrap`, which
+    // this decides.
+    property <bool> action-wraps: action-measure.preferred-width + 16px > root.action-max;
+    action-measure := Text {
+        x: 0;
+        y: 0;
+        visible: false;
+        text: root.action;
+        font-size: Type.body-medium;
+        font-weight: 400;
+        accessible-role: none;
+    }
     callback pressed();
     callback focused(string);
     background: Palette.notice-background;
@@ -2798,18 +2814,25 @@ component NoticeCard inherits Rectangle {
             row: root.stacked ? 1 : 0;
             col: root.stacked || root.rtl ? 0 : 1;
             horizontal-stretch: 0;
-            // Beside, exactly its label's width up to half the inner width:
-            // the grid, shrinking an over-long message and action from their
-            // one-line widths, gives each cell its least width, and with no
-            // least width of its own a 28 px label was left 152 px of the
-            // 336 its half holds (narrow.rs
-            // `a_label_wider_than_its_maximum_width_wraps` at 1000 px). That
-            // least width is also what holds the action to half: with no
-            // stretch it never grows past it, and without the half its
-            // whole label's width took the banner (the same test). Stacked, the
-            // column is the inner width, which the button is never wider
-            // than (`alignment` lays out a wider one at the column's width).
-            min-width: root.stacked ? 48px : min(action-button.preferred-width, root.inner / 2);
+            // Never wider than its maximum width, whatever room the message
+            // leaves: a least width caps nothing, and beside a short
+            // message a label wider than half took its whole width
+            // (narrow.rs
+            // `a_beside_action_is_never_wider_than_half_its_banner`).
+            max-width: root.action-max;
+            // A label that fits: the button's own least width, which is
+            // its label's (ActionButton `min-width`; views.rs
+            // `the_notice_action_keeps_its_labels_width_when_the_window_narrows`).
+            // A label that wraps, beside: exactly half the inner width --
+            // the grid, shrinking an over-long message and action from
+            // their one-line widths, gives each cell its least width, and
+            // a wrapping button's is its target: a 28 px label was left
+            // 152 px of the 336 its half holds (narrow.rs
+            // `a_label_wider_than_its_maximum_width_wraps` at 1000 px).
+            // Stacked, the column is the inner width, and `alignment`
+            // lays out a wider button at the column's width.
+            min-width: !root.action-wraps ? action-button.min-width
+                : root.stacked ? 48px : root.action-max;
             alignment: !root.stacked ? LayoutAlignment.stretch
                 : root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
             action-button := ActionButton {
@@ -2820,9 +2843,15 @@ component NoticeCard inherits Rectangle {
                 focus-wanted: root.focus-wanted;
                 enabled-action: root.action-enabled;
                 on-notice: true;
-                fits: true;
+                // Only a label wider than its maximum width wraps and
+                // grows the button: one that fits keeps the geometry every
+                // notice's action had before the stack -- beside, a 24 px
+                // target with no padding, so the notice is as tall as it
+                // was; stacked, the 48 px target (narrow.rs
+                // `a_beside_action_that_fits_keeps_its_height`).
+                fits: root.action-wraps;
                 target: root.stacked ? 48px : 24px;
-                preferred-width: max(self.target, self.label-width + 16px);
+                preferred-width: max(self.target, action-measure.preferred-width + 16px);
                 pressed => {
                     root.by-key = self.by-key;
                     root.pressed();

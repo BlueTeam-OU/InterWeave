@@ -534,9 +534,11 @@ const WIDER_ACTION: &str = "Open the Peers page of this device and add an addres
                             at which this device can reach the peer";
 /// What the notice's message holds, found by: `naming`'s words.
 const MESSAGE_PART: &str = "any address it holds";
-/// 100 % (the phone's default, or the desktop's on a wide window) and
-/// 200 % of the phone's 14 px (acceptance 28).
-const TEXT_SIZES: [Option<f32>; 2] = [None, Some(28.0)];
+/// Acceptance 28's two text sizes, at every width its cases walk: a
+/// phone's 14 px (100 %) and 28 px (200 %). Set by the test at each,
+/// never left to the window's default, which on a window 600 px wide or
+/// more is the testing platform's 12 px (`common::set_size`).
+const TEXT_SIZES: [Option<f32>; 2] = [Some(common::PHONE_DEFAULT_FONT_PX), Some(28.0)];
 /// Acceptance 28's window height.
 const SHORT: f32 = 560.0;
 
@@ -553,10 +555,12 @@ fn near(a: f32, b: f32) -> bool {
 }
 
 /// The text size a case asks, the window sized again so it is laid out
-/// at it: `None` the device's default (`common::set_size`).
+/// at it: `None` the device's default. Set after the size, since
+/// `common::set_size` puts a wide window back to the desktop's default
+/// when the size in force is a phone's 14 px.
 fn text_size(w: &interweave_human_ui_slint::AppWindow, px: Option<f32>, width: f32) {
-    common::default_font(w.window(), px);
     common::set_size(w, width, SHORT);
+    common::default_font(w.window(), px);
     settle();
 }
 
@@ -757,8 +761,8 @@ fn chats_at(width: f32, rtl: bool) -> View {
 /// 600 px -- at 360 x 560 the session notice in a conversation and the
 /// no-reach notice on Chats; at 800 x 560 the session notice in the
 /// right-hand pane, 519 px wide; at 1000 x 560 the no-reach notice in the
-/// 280 px list pane -- left to right and right to left, at 100 % and
-/// 200 % text. Before the stack the action, 211 px beside the message at
+/// 280 px list pane -- left to right and right to left, at 14 px and
+/// 28 px text (`TEXT_SIZES`). Before the stack the action, 211 px beside the message at
 /// 360 px, left the message 93 px and the notice 236 px tall.
 /// Mutations (as run): `NoticeCard`'s `stacked` made false, every notice
 /// beside, fails case 1 at "the message the banner's inner width"; the
@@ -824,7 +828,8 @@ fn a_notice_stacks_below_600_px_of_space() {
 
 /// Acceptance 28, case 3: at 1000 x 560 the pane is 600 px or more and
 /// the action stands beside the message, at the inner end edge, the
-/// message's box ending 8 px or more before it, at 100 % and 200 % text.
+/// message's box ending 8 px or more before it, at 14 px and 28 px text
+/// (`TEXT_SIZES`).
 #[test]
 fn a_notice_stands_beside_its_action_from_600_px_of_space() {
     for rtl in [false, true] {
@@ -847,20 +852,40 @@ fn a_notice_stands_beside_its_action_from_600_px_of_space() {
 /// case 4): a word a translation may hold, made up.
 const LONG_WORD_ACTION: &str = "Vertrauenswurdigkeitsuberprufungsadressenverwaltungsseite";
 
-/// The height of a one-word label's box in the notice at this size: one
-/// line at 200 %, and at 100 % the 48 px target's 24 px inside the
-/// button's padding, where two lines are 34 px. A label whose box is a
-/// quarter taller holds more than one line at either size.
+/// A one-word message, drawn nowhere else in the window.
+const ONE_WORD: &str = "Notice";
+
+/// One line of text at the size in force: the height of a notice's
+/// message of one word, with no action beside it or under it, so the
+/// message's row is its own line. The label is drawn at the same size
+/// (app.slint `Type.body-medium`, `14rem / 14`, the window's default). A
+/// label's own box is no measure of a line: a label that fits is drawn
+/// the whole height of its button, 24 or 48 px. A label whose box is a
+/// quarter taller than this line holds more than one line.
 fn one_label_line(w: &interweave_human_ui_slint::AppWindow) -> f32 {
-    session_notice(w, "Peers");
-    let n = notice(w, "Peers");
-    n.label.3 - n.label.1
+    w.set_has_notice(true);
+    w.set_has_session_notice(true);
+    w.set_notice(s(ONE_WORD));
+    w.set_has_notice_action(false);
+    w.set_notice_action(s(""));
+    settle();
+    let line = ElementQuery::from_root(w)
+        .find_all()
+        .into_iter()
+        .find(|e| {
+            e.type_name().as_deref() == Some("Text")
+                && e.accessible_label().as_deref() == Some(ONE_WORD)
+        })
+        .map(|e| e.size().height)
+        .expect("the one-word message");
+    assert!(line > 0.0, "control: the one-word message is laid out");
+    line
 }
 
 /// Acceptance 28, case 4: a label wider than the action's maximum width
 /// makes the button that width, its label on more than one line inside
-/// it. At 360 x 560, stacked, with the label of many words, at 100 % and
-/// 200 %: the button the banner's inner width, taller than 48 px, nothing
+/// it. At 360 x 560, stacked, with the label of many words, at 14 px and
+/// 28 px (`TEXT_SIZES`): the button the banner's inner width, taller than 48 px, nothing
 /// past the window; with one word longer than the line, the word broken
 /// over more than one line inside the button. At 1000 x 560 at 200 %,
 /// beside: the button half the inner width, the message the rest less
@@ -945,11 +970,123 @@ fn a_label_wider_than_its_maximum_width_wraps() {
     }
 }
 
+/// The message `a_beside_action_is_never_wider_than_half_its_banner` and
+/// `a_beside_action_that_fits_keeps_its_height` give the session notice:
+/// a few words, one line at 1000 px at either text size, so the banner's
+/// grid has room to spare beside it.
+fn short_session_notice(w: &interweave_human_ui_slint::AppWindow, action: &str) {
+    session_notice(w, action);
+    w.set_notice(s(MESSAGE_PART));
+    settle();
+}
+
+/// android-look §6 (notices), acceptance 28: beside, the action is never
+/// wider than half the banner's inner width, whatever room its message
+/// leaves. At 1000 x 560 with a message of a few words and the label of
+/// many words (wider than half at 14 px and at 28 px), both directions:
+/// the button at most half the inner width, its label on more than one
+/// line inside it. Mutation (as run): the cell's `max-width` removed (its
+/// least width alone, as before) fails "at most half the inner width" at
+/// 14 px, the button 566.5 px of a 671 px inner width beside the short
+/// message.
+#[test]
+fn a_beside_action_is_never_wider_than_half_its_banner() {
+    for rtl in [false, true] {
+        for px in TEXT_SIZES {
+            let (view, _model) = conversation_at(1000.0, rtl);
+            let w = view.window();
+            text_size(w, px, 1000.0);
+            let one_line = one_label_line(w);
+            short_session_notice(w, WIDER_ACTION);
+            let n = notice(w, WIDER_ACTION);
+            let what = format!(
+                "at 1000, rtl {rtl}, {px:?}: card {:?} message {:?} action {:?} label {:?}, one line {one_line}",
+                n.card, n.message, n.action, n.label
+            );
+            assert_beside(&n, rtl, &what);
+            let (start, end) = n.inner();
+            let half = (end - start) / 2.0;
+            assert!(
+                n.action.2 - n.action.0 <= half + 0.5,
+                "{what}: at most half the inner width, {half}"
+            );
+            assert!(
+                n.label.3 - n.label.1 > 1.25 * one_line,
+                "{what}: its label on more than one line"
+            );
+            assert!(
+                n.label.0 >= n.action.0 - 0.5 && n.label.2 <= n.action.2 + 0.5,
+                "{what}: the label inside its button"
+            );
+            common::default_font(w.window(), None);
+        }
+    }
+}
+
+/// android-look §6 (notices): beside is the form every notice with an
+/// action had before the stack, the half cap the one change; only a
+/// label wider than its maximum width grows the button, in either form.
+/// So an action whose label fits keeps the geometry it had on main
+/// (4ada09947, read from its code, not run): ActionButton's default
+/// 24 px target, no padding, its label no-wrap, so the button is as tall
+/// as its row -- the message's one line, or 24 px where the line is
+/// shorter -- and the banner is that row and its 12 px padding above and
+/// below. At 1000 x 560 with a message of a few words and the label
+/// "Peers", at 14 px and 28 px, both directions. And stacked, at 360 px,
+/// the same label keeps the 48 px target and no more. Mutation (as run):
+/// the notice's `fits` made true in both forms, as before this test,
+/// fails "as tall as its row" at 14 px, the button 41 px tall against
+/// the row's 24, its padding round a one-line label.
+#[test]
+fn a_beside_action_that_fits_keeps_its_height() {
+    for rtl in [false, true] {
+        for px in TEXT_SIZES {
+            let (view, _model) = conversation_at(1000.0, rtl);
+            let w = view.window();
+            text_size(w, px, 1000.0);
+            let one_line = one_label_line(w);
+            short_session_notice(w, "Peers");
+            let n = notice(w, "Peers");
+            let what = format!(
+                "at 1000, rtl {rtl}, {px:?}: card {:?} message {:?} action {:?}, one line {one_line}",
+                n.card, n.message, n.action
+            );
+            assert_beside(&n, rtl, &what);
+            let row = one_line.max(24.0);
+            assert!(
+                near(n.action.3 - n.action.1, row),
+                "{what}: the action as tall as its row, {row}"
+            );
+            assert!(
+                near(n.card.3 - n.card.1, row + 24.0),
+                "{what}: the banner its row and its padding, {}",
+                row + 24.0
+            );
+
+            let (view, _model) = conversation_at(NARROW, rtl);
+            let w = view.window();
+            text_size(w, px, NARROW);
+            short_session_notice(w, "Peers");
+            let n = notice(w, "Peers");
+            let what = format!(
+                "at 360, rtl {rtl}, {px:?}: card {:?} message {:?} action {:?}",
+                n.card, n.message, n.action
+            );
+            assert_stacked(&n, rtl, &what);
+            assert!(
+                near(n.action.3 - n.action.1, 48.0),
+                "{what}: the 48 px target and no more"
+            );
+            common::default_font(w.window(), None);
+        }
+    }
+}
+
 /// Acceptance 28, case 7: the form changes at 600 px of space and no
 /// other: a wide window whose right-hand pane is 599 px (880 = 599 + the
 /// list's 280 + the 1 px divider) stacks the session notice, and one
-/// whose pane is 600 px stands it beside, its inner width 552 px.
-/// Mutations (as run): "600 px or narrower" (`<=`) and a 601 px bound
+/// whose pane is 600 px stands it beside, its inner width 552 px, at
+/// 14 px and 28 px text (`TEXT_SIZES`). Mutations (as run): "600 px or narrower" (`<=`) and a 601 px bound
 /// each fail "the action on the message's row" at the 600 px pane.
 #[test]
 fn the_form_changes_at_600_px_of_space() {
@@ -1166,6 +1303,10 @@ fn a_resize_after_a_press_moves_no_focus_and_draws_no_ring() {
         common::tap(w.window(), &action);
         settle();
         let held = w.get_focus_id().to_string();
+        assert_eq!(
+            held, "notice",
+            "rtl {rtl}: control, focus still on the action after the press"
+        );
         assert!(
             common::shown_ring(w).is_none(),
             "rtl {rtl}: control, no ring after a press"
@@ -1254,7 +1395,10 @@ fn room_left_to_the_list_at_200_percent_is_reported() {
         // the build's NetworkDenied and Allow network.
         for (which, message) in [
             ("test message", naming(P)),
-            ("build message", placeholder_en::text(UiText::NoReachNotice).to_owned()),
+            (
+                "build message",
+                placeholder_en::text(UiText::NoReachNotice).to_owned(),
+            ),
         ] {
             let view = chats_at(NARROW, rtl);
             let w = view.window();
@@ -1286,6 +1430,156 @@ fn room_left_to_the_list_at_200_percent_is_reported() {
                  one row with its ring fits: {}",
                 row + 2.0 * common::REACH <= left
             );
+            common::default_font(w.window(), None);
+        }
+    }
+}
+
+/// Every notice card drawn, with its action's box (the button labelled
+/// exactly as one of `actions`) and that action's label box.
+fn drawn_notices(
+    w: &interweave_human_ui_slint::AppWindow,
+    actions: &[&str],
+) -> Vec<(Box4, Option<(String, Box4, Option<Box4>)>)> {
+    let all = ElementQuery::from_root(w).find_all();
+    let inside = |b: Box4, of: Box4| {
+        b.0 >= of.0 - 0.5 && b.1 >= of.1 - 0.5 && b.2 <= of.2 + 0.5 && b.3 <= of.3 + 0.5
+    };
+    all.iter()
+        .filter(|e| e.type_name().as_deref() == Some("NoticeCard"))
+        .filter(|e| e.computed_opacity() > 0.0 && e.size().width > 0.0)
+        .map(|card| {
+            let c = box_of(card);
+            let action = all
+                .iter()
+                .filter(|e| {
+                    e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+                })
+                .filter_map(|e| {
+                    let said = e.accessible_label()?.to_string();
+                    actions.contains(&said.as_str()).then(|| (said, box_of(e)))
+                })
+                .find(|(_, a)| a.0 < c.2 && c.0 < a.2 && a.1 < c.3 && c.1 < a.3)
+                .map(|(said, a)| {
+                    let label = all
+                        .iter()
+                        .filter(|e| e.type_name().as_deref() == Some("Text"))
+                        .map(box_of)
+                        .find(|b| inside(*b, a) && b.2 > b.0);
+                    (said, a, label)
+                });
+            (c, action)
+        })
+        .collect()
+}
+
+/// Whether each notice and its action is drawn whole: the card inside the
+/// window, the action inside its card, the label inside its action.
+fn whole(notices: &[(Box4, Option<(String, Box4, Option<Box4>)>)], window: Box4) -> Vec<String> {
+    let inside = |b: Box4, of: Box4| {
+        b.0 >= of.0 - 0.5 && b.1 >= of.1 - 0.5 && b.2 <= of.2 + 0.5 && b.3 <= of.3 + 0.5
+    };
+    notices
+        .iter()
+        .map(|(card, action)| match action {
+            Some((said, a, label)) => format!(
+                "card {card:?} in window {}; action {said:?} {a:?} in card {}; label {label:?} in action {}",
+                inside(*card, window),
+                inside(*a, *card),
+                label.is_some_and(|l| inside(l, *a))
+            ),
+            None => format!("card {card:?} in window {}, no action found", inside(*card, window)),
+        })
+        .collect()
+}
+
+/// For the ux designer (android-look §6 (notices), acceptance 28, case 6's
+/// figures, beside `room_left_to_the_list_at_200_percent_is_reported`):
+/// with the build's strings (`NoReachNotice` and `PeersTitle`,
+/// `NetworkDenied` and `AllowNetwork`), the room left to the Chats list
+/// (a) at 28 px on 360 x 560 under each notice alone, (b) there with both,
+/// and whether each notice and its action is drawn whole, and (c) in a
+/// landscape window of 915 x 411, its list pane 280 px, at 14 px and at
+/// 28 px with both notices (the session notice then stands in the
+/// right-hand pane). It prints the figures, run with `--nocapture`, and
+/// asserts only that what it measures is shown.
+#[test]
+fn notice_room_on_chats_is_reported() {
+    use interweave_human_ui_model::{UiText, placeholder_en};
+    let text = placeholder_en::text;
+    let actions = [text(UiText::PeersTitle), text(UiText::AllowNetwork)];
+    let set = |w: &interweave_human_ui_slint::AppWindow, no_reach: bool, session: bool| {
+        w.set_no_reach_text(s(text(UiText::NoReachNotice)));
+        w.set_peers_title(s(text(UiText::PeersTitle)));
+        w.set_no_reach_shown(no_reach);
+        w.set_has_notice(session);
+        w.set_has_session_notice(session);
+        w.set_notice(s(text(UiText::NetworkDenied)));
+        w.set_has_notice_action(session);
+        w.set_notice_action(s(text(UiText::AllowNetwork)));
+        settle();
+    };
+    let list = |w: &interweave_human_ui_slint::AppWindow| {
+        ElementQuery::from_root(w)
+            .find_all()
+            .into_iter()
+            .find(|e| e.id().is_some_and(|i| i.ends_with("::chats-flick")))
+            .map(|e| box_of(&e))
+            .expect("the Chats list")
+    };
+    for rtl in [false, true] {
+        for (which, no_reach, session) in [
+            ("(a) no-reach alone", true, false),
+            ("(a) session notice alone", false, true),
+            ("(b) both", true, true),
+        ] {
+            let view = chats_at(NARROW, rtl);
+            let w = view.window();
+            text_size(w, Some(28.0), NARROW);
+            set(w, no_reach, session);
+            let notices = drawn_notices(w, &actions);
+            assert_eq!(
+                notices.len(),
+                usize::from(no_reach) + usize::from(session),
+                "control: {which}, the notices shown"
+            );
+            let l = list(w);
+            eprintln!(
+                "{which}, 360 x 560 at 28 px, rtl {rtl}: list {l:?}, {} px left to it; notices {:?} px tall",
+                l.3 - l.1,
+                notices.iter().map(|(c, _)| c.3 - c.1).collect::<Vec<_>>()
+            );
+            for line in whole(&notices, (0.0, 0.0, NARROW, SHORT)) {
+                eprintln!("    {line}");
+            }
+            common::default_font(w.window(), None);
+        }
+        for px in TEXT_SIZES {
+            let view = chats_at(915.0, rtl);
+            let w = view.window();
+            common::set_size(w, 915.0, 411.0);
+            common::default_font(w.window(), px);
+            settle();
+            set(w, true, true);
+            let notices = drawn_notices(w, &actions);
+            assert!(
+                !notices.is_empty(),
+                "control: (c) at {px:?}, the notices shown"
+            );
+            let l = list(w);
+            eprintln!(
+                "(c) both, 915 x 411 at {px:?}, rtl {rtl}: list {l:?} ({} px wide), {} px left to it; \
+                 notices {:?}",
+                l.2 - l.0,
+                l.3 - l.1,
+                notices
+                    .iter()
+                    .map(|(c, a)| (c.2 - c.0, c.3 - c.1, a.as_ref().map(|a| a.0.clone())))
+                    .collect::<Vec<_>>()
+            );
+            for line in whole(&notices, (0.0, 0.0, 915.0, 411.0)) {
+                eprintln!("    {line}");
+            }
             common::default_font(w.window(), None);
         }
     }

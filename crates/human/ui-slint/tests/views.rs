@@ -1817,29 +1817,69 @@ fn every_tab_stop_draws_exactly_one_focus_ring() {
     assert!(trust.iter().any(|r| r.starts_with("peer:")), "{trust:?}");
 }
 
-/// A button is never narrower than its label: the storage notice's
-/// action, beside the notice's wrapping text, keeps at a phone's width
-/// the width it has with room to spare (its label ran out of the button
-/// in the rendered window).
+/// A button is never narrower than its label (app.slint ActionButton's
+/// `min-width`, the branch for a button that neither `wraps` nor `fits`).
+/// The storage notice's action, at 1000 px beside the notice's long
+/// message in a conversation's pane, where the banner's grid gives way
+/// because the message's one line is wider than the banner, is as wide
+/// as it is at 360 px stacked under the message, where nothing squeezes
+/// it. Its label fits its maximum width at both (android-look §6
+/// (notices), acceptance 28), so it is a button that does not `fits`, and
+/// both widths draw at a phone's 14 px (`common::PHONE_DEFAULT_FONT_PX`)
+/// so the label measures the same at both. Its label ran out of the
+/// button in the rendered window once. Mutation (as run): that branch
+/// made `root.target` fails "as wide beside a long message as stacked",
+/// the action squeezed to 58.5 px beside the message against 142 px
+/// stacked.
 #[test]
 fn the_notice_action_keeps_its_labels_width_when_the_window_narrows() {
     let mut view = view();
     let mut model = UiModel::new();
+    let bob = peer();
+    model.received(received(1, &bob, "hello"));
     model.client_event(ClientEvent::Session(SessionState::StorageDegraded));
     view.render(&model);
     resize(&view, 1000.0);
+    common::default_font(view.window().window(), Some(common::PHONE_DEFAULT_FONT_PX));
+    slint::platform::update_timers_and_animations();
+    open(&mut view, &mut model, &direct(&bob));
+    slint::platform::update_timers_and_animations();
     let label = view.window().get_notice_action().to_string();
     assert!(!label.is_empty(), "control: the notice offers its action");
-    let action = || the(&view, &label);
-    let roomy = action().size().width;
+    let message = text(UiText::StorageDegraded);
+    let places = |view: &View| {
+        let action = the(view, &label);
+        let said = labelled(view, message)
+            .into_iter()
+            .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Text))
+            .expect("the notice's message");
+        let (a, m) = (action.absolute_position(), said.absolute_position());
+        (
+            (a.x, a.y, action.size().width, action.size().height),
+            (m.x, m.y, said.size().width, said.size().height),
+        )
+    };
+    let (beside, message_beside) = places(&view);
+    assert!(
+        beside.1 < message_beside.1 + message_beside.3 && message_beside.1 < beside.1 + beside.3,
+        "control: at 1000 the action {beside:?} beside the message {message_beside:?}"
+    );
     resize(&view, 360.0);
+    common::default_font(view.window().window(), Some(common::PHONE_DEFAULT_FONT_PX));
     view.window().set_list_shown(false);
     slint::platform::update_timers_and_animations();
-    let narrow = action().size().width;
-    assert!(roomy > 0.0, "control: the action is laid out");
+    let (stacked, message_stacked) = places(&view);
     assert!(
-        narrow >= roomy,
-        "as wide at 360 as at 1000: {narrow} < {roomy}"
+        stacked.1 >= message_stacked.1 + message_stacked.3,
+        "control: at 360 the action {stacked:?} under the message {message_stacked:?}"
+    );
+    common::default_font(view.window().window(), None);
+    assert!(stacked.2 > 48.0, "control: a label wider than the target");
+    assert!(
+        (beside.2 - stacked.2).abs() <= 0.5,
+        "as wide beside a long message as stacked: {} beside, {} stacked",
+        beside.2,
+        stacked.2
     );
 }
 fn buttons(view: &View) -> Vec<String> {
