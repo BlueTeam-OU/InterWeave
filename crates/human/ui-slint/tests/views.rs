@@ -1864,6 +1864,14 @@ fn the_notice_action_keeps_its_labels_width_when_the_window_narrows() {
         beside.1 < message_beside.1 + message_beside.3 && message_beside.1 < beside.1 + beside.3,
         "control: at 1000 the action {beside:?} beside the message {message_beside:?}"
     );
+    // The grid gave way: the message wraps to two lines or more (at 14 px
+    // one line is about 17 px, two at least twice the size), so the
+    // action's least width is what held it; the action itself stretches
+    // to the row, so its height tells nothing.
+    assert!(
+        message_beside.3 >= 2.0 * common::PHONE_DEFAULT_FONT_PX,
+        "control: at 1000 the message {message_beside:?} wrapped beside the action {beside:?}"
+    );
     resize(&view, 360.0);
     common::default_font(view.window().window(), Some(common::PHONE_DEFAULT_FONT_PX));
     view.window().set_list_shown(false);

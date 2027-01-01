@@ -1564,9 +1564,10 @@ fn notice_room_on_chats_is_reported() {
             settle();
             set(w, true, true);
             let notices = drawn_notices(w, &actions);
-            assert!(
-                !notices.is_empty(),
-                "control: (c) at {px:?}, the notices shown"
+            assert_eq!(
+                notices.len(),
+                2,
+                "control: (c) at {px:?}, both notices shown"
             );
             let l = list(w);
             eprintln!(

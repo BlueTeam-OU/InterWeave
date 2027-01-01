@@ -1330,7 +1330,8 @@ component ActionButton inherits FocusScope {
     // beside a wrapping text, the label ran out of the button (seen in the
     // rendered window; views.rs
     // `the_notice_action_keeps_its_labels_width_when_the_window_narrows`
-    // squeezes a notice's action that fits, beside a long message).
+    // squeezes, beside a long message, a notice's action whose label fits
+    // its maximum width, so `fits` is false).
     min-width: root.wrapping ? root.target
         : max(root.target, label.preferred-width + (root.filled || root.tonal ? 48px : 16px));
     Rectangle {
@@ -2759,6 +2760,9 @@ component NoticeCard inherits Rectangle {
     // of its own, since the label's own measure follows its `wrap`, which
     // this decides.
     property <bool> action-wraps: action-measure.preferred-width + 16px > root.action-max;
+    // The label's one-line width, whatever `wrap` the button's own label
+    // takes. Placed (x, y) so the card's layout does not count it, and not
+    // drawn, so the window tests' outside-the-window check skips it.
     action-measure := Text {
         x: 0;
         y: 0;
