@@ -1767,3 +1767,41 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     tree). This item stays not met until every case above, including the
     cases not run, is run on a build in which the reported gaps are
     fixed, and passes.
+
+    A third run was made on 2027-01-01, 10:26Z to 11:05Z, on the Pixel
+    9a, on the installed 2a8194804 (#986 with #983; its human code is
+    the code of origin/main at 2679f57ee). It ran at phone width in
+    portrait only, with the layout set left to right, then set right to
+    left with the app's language set to Hebrew. The senders were one
+    host profile with five identities: one without a card, two with the
+    same Latin name, one with a Hebrew name and one with a name in
+    full-width letters. Each named identity shared its card, and each
+    card was accepted. The run found these met, each in the direction
+    named: in both directions, a received message "1." drew in its
+    row's preview, with the full stop at the right of the 1; with the
+    layout set left to right, the bubble of a sent "1." showed the same
+    order; Hebrew letters were drawn in the rows, the bubbles, the card
+    offers, the Contacts list and the Peers page, and the ▾ of the
+    identity switch was drawn in both directions; with the layout set
+    right to left, the Contacts rows mirrored, with the avatar at the
+    right, a Latin name's mark stood at the right of the name with a
+    space between them, and a Hebrew name stood at the start edge; in
+    both directions, a Chats row and a conversation's bar titled with a
+    Latin name and its mark had the mark at the right of the name; in
+    both directions, a row of a route with no card was titled with the
+    short PeerId and the route, as its bar was. The avatars followed
+    §5.1: two characters of the PeerId for a peer with no name, and the
+    name's initials for a contact, in the rows, in the bar and on the
+    contact page, including two full-width initials in the list's and
+    the bar's avatars. The run found these not met, reported to
+    rust-ui-dev-02 (OBSERVATION 01a2d0ee): with the layout set right to
+    left, a contact page's bar cut the name with an ellipsis although
+    the whole title fitted, and drew two spaces before the mark; and
+    with the layout set left to right, a sentence that names an
+    identity drew a space on each side of the name where the text has
+    none ("Remove rt ?"). The cases not run in the third run include:
+    the two-pane cases; a channel post's author line; "2026" with a
+    mark; a cut Hebrew or Latin title; the reply line; an own card row;
+    with the layout set left to right, a contact page's bar; and the
+    spoken labels. This item stays not met until those cases are run
+    and the two gaps found in the third run are fixed, and pass.
