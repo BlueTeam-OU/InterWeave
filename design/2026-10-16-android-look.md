@@ -764,20 +764,21 @@ From the top:
       had scrolled the notices away. §7's focus scroll does the same
       for any control that the app focuses.
     - *Deliberately left out.* When a notice that takes no focus shows
-      while the person has scrolled the notices away, and its showing
+      while the person has scrolled the notices away, and showing it
       does not change the way the notices are drawn (they scrolled with
-      the list before it and still do), the list does not scroll back
-      to the top, because that would move what the person
-      is reading: the rows in view stay where they were on the screen,
-      and the list's scroll position increases by the new notice's
-      height. The person sees the new notice when they scroll back to
-      the top. A showing that does change the way the notices are drawn
-      follows the bullet above on such changes. This file does not design a conversation whose notices
-      leave less height than one message with its ring, as they can with
-      a longer translation or on a landscape phone. Acceptance 28, case
-      6, reports the height left for the messages for each locale that
-      the build ships, and this file decides what such a conversation
-      does once those heights are known.
+      the list before it showed and still do), the list does not scroll
+      back to the top, because that would move what the person is
+      reading: the rows in view stay where they were on the screen, and
+      the list's scroll position increases by the new notice's height.
+      The person sees the new notice when they scroll back to the top.
+      When showing a notice does change the way the notices are drawn,
+      the bullet above that begins "When a change of text size" applies.
+      This file does not design a conversation whose notices leave less
+      height than one message with its ring, as they can with a longer
+      translation or on a landscape phone. Acceptance 28, case 6,
+      reports the height left for the messages for each locale that the
+      build ships, and this file decides what such a conversation does
+      once those heights are known.
 
 ## 7. Snackbar, focus, motion
 
