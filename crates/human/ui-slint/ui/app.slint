@@ -1307,15 +1307,32 @@ component ActionButton inherits FocusScope {
     // centred, rather than set its width (contact-cards design section
     // 5.4's actions, one per line at every width and text scale).
     in property <bool> wraps;
+    // A button whose label is whole on one line while its row has room,
+    // and wraps at a word only when it is wider than the row: as `wraps`,
+    // its least width is its target and not its label -- the one case
+    // that overrides "never narrower than its label" below -- and its
+    // user sets its preferred width to `label-width` plus its padding,
+    // so the row gives it its label's width before it gives it less, and
+    // it grows taller to hold each line (android-look §6 (notices),
+    // acceptance 28, a notice's action in either form; narrow.rs
+    // `a_label_wider_than_its_widest_width_wraps`).
+    in property <bool> fits;
+    out property <length> label-width: label.preferred-width;
+    property <bool> wrapping: root.wraps || root.fits;
     // Work under way (contact-cards design 5.3, "While Share runs"): a
     // ring in place of the label, the button keeping the size its label
     // gives it; `name` then says what is under way.
     in property <bool> progress;
     in property <bool> reduced-motion;
-    min-height: root.target;
-    // Never narrower than its label: squeezed beside a wrapping text, the
-    // label ran out of the button (seen in the rendered window).
-    min-width: root.wraps ? root.target
+    // A button that `fits` grows to hold every line of its label: its
+    // own least height would otherwise hold the target alone, and a
+    // wrapped label ran out of it at 200 % (narrow.rs
+    // `a_notice_stacks_below_600_px_of_space`, the 280 px list pane).
+    min-height: root.fits ? max(root.target, label.preferred-height + 24px) : root.target;
+    // Never narrower than its label, unless it `wraps` or `fits`: squeezed
+    // beside a wrapping text, the label ran out of the button (seen in the
+    // rendered window).
+    min-width: root.wrapping ? root.target
         : max(root.target, label.preferred-width + (root.filled || root.tonal ? 48px : 16px));
     Rectangle {
         opacity: root.enabled-action ? 1 : 0.38;
@@ -1328,14 +1345,22 @@ component ActionButton inherits FocusScope {
         HorizontalLayout {
             padding-left: root.filled || root.tonal ? 24px : 8px;
             padding-right: root.filled || root.tonal ? 24px : 8px;
-            padding-top: root.wraps ? 12px : 0px;
-            padding-bottom: root.wraps ? 12px : 0px;
+            padding-top: root.wrapping ? 12px : 0px;
+            padding-bottom: root.wrapping ? 12px : 0px;
             // The caption is the button's label already: not a second node.
             label := Text {
                 text: root.text;
-                wrap: root.wraps ? word-wrap : no-wrap;
+                wrap: root.wrapping ? word-wrap : no-wrap;
+                // Wrapping, no least width of its own: the button's sets
+                // the row's, and the measured least width of a long
+                // label's words (389 px for narrow.rs `WIDER_ACTION` at
+                // 14 px, wider than any of them) held the label past a
+                // 312 px button (narrow.rs
+                // `a_label_wider_than_its_widest_width_wraps`). Not
+                // wrapping, its one line, as the Text's own is.
+                min-width: root.wrapping ? 0px : self.preferred-width;
                 min-height: self.preferred-height;
-                horizontal-alignment: root.wraps ? center : left;
+                horizontal-alignment: root.wrapping ? center : left;
                 font-size: root.text-button || root.filled || root.tonal ? Type.label-large : Type.body-medium;
                 font-weight: root.text-button || root.filled || root.tonal ? 500 : 400;
                 color: root.progress ? transparent
@@ -2700,19 +2725,49 @@ component NoticeCard inherits Rectangle {
     // and the action still the stop after it (the look's section 7;
     // tests/rtl_body.rs `the_no_reach_banner_mirrors_its_places`).
     in property <bool> rtl;
+    // The width of the space the banner is drawn in, passed in from the
+    // window's own width (AppWindow's `chats-notice-space` and
+    // `pane-notice-space`): below 600 px the
+    // notice stacks (android-look §6 (notices), acceptance 28), its
+    // message the banner's whole inner width and its action 8 px under
+    // it at the end edge, with a 48 px target and its whole label,
+    // wrapping at a word only when it is wider than its widest width.
+    // Beside the message the action took its label's width and squeezed
+    // the message to a few words a line: at a phone's 14 px a "no
+    // address" notice grew to 236 px and left the messages 140 px
+    // (narrow.rs `a_conversation_stays_inside_a_narrow_window`). The
+    // window decides, never the card's own width: a form read off the
+    // card would loop through its layout, and would flip as the words or
+    // the text size change (narrow.rs `a_notice_stacks_below_600_px_of_space`,
+    // `a_notice_stands_beside_its_action_from_600_px_of_space`).
+    in property <length> space;
+    property <bool> stacked: root.space < 600px && root.has-action;
+    // How far in from the space's sides the banner stands: the 12 px
+    // padding of every place a NoticeCard is put (Chats' row around it,
+    // the conversation pane's column). With it the banner's inner width
+    // is known from the space, so the action's widest width -- the inner
+    // width stacked, half of it beside -- never reads the banner's own
+    // laid-out width, which its widest width feeds (narrow.rs
+    // `a_label_wider_than_its_widest_width_wraps` at 1000 px holds the
+    // half, and so this inset).
+    in property <length> inset: 12px;
+    property <length> inner: root.space - 2 * root.inset - 24px;
     callback pressed();
     callback focused(string);
     background: Palette.notice-background;
     border-radius: 12px;
     // A grid, so the places mirror while the children keep their reading
     // order; without the action the message's column is the first, so no
-    // empty column is spaced.
+    // empty column is spaced. Stacked, both are in the first column, the
+    // action in the second row: the same children in the same order, so
+    // reading and focus order stay message then action in either form.
     GridLayout {
         padding: 12px;
         spacing-horizontal: 8px;
+        spacing-vertical: 8px;
         Text {
             row: 0;
-            col: root.rtl && root.has-action ? 1 : 0;
+            col: root.rtl && root.has-action && !root.stacked ? 1 : 0;
             text: root.message;
             min-width: 0px;
             color: Palette.notice-text;
@@ -2728,21 +2783,46 @@ component NoticeCard inherits Rectangle {
         // which its live region says only when the notice appears -- a
         // return to a notice already shown would read "Unlock, button"
         // alone (unlock note section 11, F12).
-        if root.has-action: ActionButton {
-            row: 0;
-            col: root.rtl ? 0 : 1;
-            text: root.action;
-            detail: root.message;
-            focus-key: root.action-key;
-            focus-seq: root.focus-seq;
-            focus-wanted: root.focus-wanted;
-            enabled-action: root.action-enabled;
-            on-notice: true;
-            pressed => {
-                root.by-key = self.by-key;
-                root.pressed();
+        // One button in both forms, moved by its cell: a button made
+        // again when the form changed would drop focus and its ring in a
+        // resize (acceptance 28; narrow.rs
+        // `focus_stays_on_a_notices_action_across_a_resize`). Its widest
+        // width is the inner width stacked and half of it beside, where
+        // the message keeps the rest less the 8 px gap; it takes its
+        // label's width up to that, and no stretch, so the message gives
+        // way first; past it the label wraps and the button grows (`fits`;
+        // narrow.rs `a_label_wider_than_its_widest_width_wraps`). Stacked,
+        // it stands at the end edge: right to left a grid places nothing
+        // mirrored on its own.
+        if root.has-action: HorizontalLayout {
+            row: root.stacked ? 1 : 0;
+            col: root.stacked || root.rtl ? 0 : 1;
+            horizontal-stretch: 0;
+            // Beside, exactly its label's width up to its widest: the grid,
+            // shrinking the message and the action together from their
+            // one-line widths, left a 28 px label 152 px of its 336 (narrow.rs
+            // `a_label_wider_than_its_widest_width_wraps` at 1000 px).
+            min-width: root.stacked ? 48px : min(action-button.preferred-width, root.inner / 2);
+            max-width: root.stacked ? root.inner : root.inner / 2;
+            alignment: !root.stacked ? LayoutAlignment.stretch
+                : root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+            action-button := ActionButton {
+                text: root.action;
+                detail: root.message;
+                focus-key: root.action-key;
+                focus-seq: root.focus-seq;
+                focus-wanted: root.focus-wanted;
+                enabled-action: root.action-enabled;
+                on-notice: true;
+                fits: true;
+                target: root.stacked ? 48px : 24px;
+                preferred-width: max(self.target, self.label-width + 16px);
+                pressed => {
+                    root.by-key = self.by-key;
+                    root.pressed();
+                }
+                focused(k) => { root.focused(k); }
             }
-            focused(k) => { root.focused(k); }
         }
     }
 }
@@ -6271,6 +6351,19 @@ export component AppWindow inherits Window {
     // from a conversation's "More options" since both show side by side
     // on a wide window. Trust and Peers are its entries.
     in property <string> app-options-label;
+    // The width of the space a notice banner is drawn in, which chooses
+    // its form (NoticeCard `space`; android-look §6 (notices), acceptance
+    // 28): on a narrow window the window; on a wide one the pane the
+    // banner stands in -- the 280 px list pane for a notice on Chats, the
+    // window less that list and its 1 px divider for a conversation's.
+    // They read the window alone, never `list-width`: that follows
+    // `list-aside`, which reads the notice's own height, and a form that
+    // changed the notice's height would then change the space that chose
+    // it (narrow.rs `a_notice_stacks_below_600_px_of_space`,
+    // `the_form_changes_at_600_px_of_space`).
+    property <length> window-space: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
+    property <length> chats-notice-space: root.narrow ? root.window-space : 280px;
+    property <length> pane-notice-space: root.window-space - (root.narrow ? 0px : 281px);
     // The list pane's width, which the app's options menu is placed by.
     property <length> list-width: root.list-aside ? 0px
         : !root.narrow ? 280px
@@ -7995,6 +8088,7 @@ export component AppWindow inherits Window {
                     padding-right: 12px;
                     NoticeCard {
                         rtl: root.rtl;
+                        space: root.chats-notice-space;
                         message: root.no-reach-text;
                         has-action: true;
                         action: root.peers-title;
@@ -8014,6 +8108,7 @@ export component AppWindow inherits Window {
                     padding-right: 12px;
                     NoticeCard {
                         rtl: root.rtl;
+                        space: root.chats-notice-space;
                         message: root.notice;
                         has-action: root.has-notice-action;
                         action: root.notice-action;
@@ -8032,6 +8127,7 @@ export component AppWindow inherits Window {
                     padding-right: 12px;
                     NoticeCard {
                         rtl: root.rtl;
+                        space: root.chats-notice-space;
                         message: root.migrated-banner;
                         has-action: true;
                         action: root.migrated-details-label;
@@ -8050,6 +8146,7 @@ export component AppWindow inherits Window {
                     padding-right: 12px;
                     NoticeCard {
                         rtl: root.rtl;
+                        space: root.chats-notice-space;
                         message: root.unlock-notice;
                         has-action: true;
                         action: root.unlock-details-label;
@@ -11307,6 +11404,7 @@ export component AppWindow inherits Window {
                 }
                 if root.has-notice && !root.notice-aside: NoticeCard {
                     rtl: root.rtl;
+                    space: root.pane-notice-space;
                     message: root.notice;
                     has-action: root.has-notice-action;
                     action: root.notice-action;
@@ -11320,6 +11418,7 @@ export component AppWindow inherits Window {
                 }
                 if root.pane-migrated && !root.notice-aside: NoticeCard {
                     rtl: root.rtl;
+                    space: root.pane-notice-space;
                     message: root.migrated-banner;
                     has-action: true;
                     action: root.migrated-details-label;
@@ -11333,6 +11432,7 @@ export component AppWindow inherits Window {
                 }
                 if root.pane-unlock && !root.notice-aside: NoticeCard {
                     rtl: root.rtl;
+                    space: root.pane-notice-space;
                     message: root.unlock-notice;
                     has-action: true;
                     action: root.unlock-details-label;
