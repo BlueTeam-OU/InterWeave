@@ -583,8 +583,8 @@ From the top:
     window's list pane at every width, and in a wide window's
     right-hand pane while the pane is narrower than 600 dp. Because
     the 280 dp list and its 1 dp divider stand beside the pane, the
-    pane is narrower than 600 dp when the window is narrower than
-    881 dp. The message takes the banner's whole inner width. The
+    pane is narrower than 600 dp when the window, less its side
+    safe-area insets, is narrower than 881 dp. The message takes the banner's whole inner width. The
     action stands under the message, its top 8 dp below the message's
     bottom, at the end edge: the right edge in a left-to-right layout,
     and the left edge in a right-to-left layout. The action keeps its
@@ -646,13 +646,23 @@ From the top:
     counts in that test, and the form sets the notice's height, so a
     space that changed with the list would loop (rust-ui-dev-02, REPLY
     01a2d28b, 2027-01-01). Counting the list while it has stepped aside
-    has no effect that the person can see. Under F9's rules, once the
-    list has stepped aside, the notice steps aside too if the messages
-    still have less than F9's least height *M*. The list gives the
-    messages width, not height, so they still have less than *M* once
-    the list has stepped aside. So whenever the list steps aside, the
-    notice steps aside too, and no notice in the right-hand pane is
-    drawn while the list has stepped aside. When the keyboard closes,
+    has no effect that the person can see, because of two rules, which
+    this file sets for F9's steps while the keyboard is up. First, F9's
+    *N* is the height of the pane's notice as it was last drawn with
+    the list beside it, not its height at the width it would have once
+    the list has stepped aside, and it is not 0 while the notice has
+    stepped aside. Second, every notice in the right-hand pane steps
+    aside on F9's step 2, not only the network notice: the session
+    notices, the migration notice and the P-up notice alike. With *N*
+    held that way, the list gives the messages width, not height, so
+    they still have less than *M* once the list has stepped aside. So
+    whenever the list steps aside, the notice steps aside too, and no
+    notice in the right-hand pane is drawn while the list has stepped
+    aside. Holding *N* also keeps F9's own test from looping: a notice
+    that stepped aside does not come back because its absence made
+    room. rust-ui-dev-02's j385 build does both (`app.slint`
+    `notice-height`, "last measured while shown", and `notice-aside`,
+    which tests every pane notice with the same test as `list-aside`). When the keyboard closes,
     the list and the notice come back, and the notice comes back in
     the form that it had before. For a narrow
     space, two other options were rejected. Wrapping the label beside
@@ -673,9 +683,9 @@ From the top:
     the list would be taller there. Its height could then take the room
     back to the other side of the test below (one Chats row plus its
     ring's reach above and below), and the choice would loop. For that
-    reason, the banner keeps its width even where the rows inside the
-    list have padding of their own (rust-ui-dev-02 measured that
-    padding as 5 px on each side, REPLY 01a2d309, 2027-01-01).
+    reason, the banner keeps its width even where the list has padding
+    of its own (rust-ui-dev-02 measured the padding of the list's
+    column as 5 px on each side, REPLY 01a2d309, 2027-01-01).
     - When that room is at least the height of one Chats row plus the
       reach of the row's focus ring above and below it, the notices
       stay fixed under the app bar, as they were before 2027-01-01,
@@ -683,9 +693,10 @@ From the top:
     - When the room is less, the notices become the first items of the
       Chats list and scroll with it. With the list at its top, the
       notices are drawn under the app bar, in the same order as when
-      they are fixed, and the rows follow them. Scrolling down takes
-      the notices off the screen, and scrolling back to the top brings
-      them back. No notice is removed, shortened or cut, and no row is
+      they are fixed, and the rows follow them. A notice that runs past
+      the screen's bottom edge at the list's top is drawn whole as the
+      list scrolls down. Scrolling down takes the notices off the
+      screen, and scrolling back to the top brings them back. No notice is removed, shortened or cut, and no row is
       made smaller.
     - These two ways apply to Chats on a narrow window and to the
       280 dp list pane of a wide window. On a wide window the session
@@ -741,11 +752,18 @@ From the top:
       fixed notices. A hypothesis, not tested with a person: a person
       who scrolls the notices away knows that the notices are at the
       top of the list, because the list opened with them in view.
-    - *Deliberately left out.* A notice that first shows while the
-      person has scrolled the notices away does not scroll the list
-      back to the top, because that would move what the person is
-      reading. The person sees the new notice when they scroll back to
-      the top. This file does not design a conversation whose notices
+    - A notice that takes focus when it shows (the locked notice after
+      a cancelled prompt, add-a-peer §5.1 and the unlock note's F12;
+      `IdStartBusy`, `design/2026-10-19-android-identity.md` §6) is
+      scrolled into view with its
+      action, as §7's focus scroll does for any control the app
+      focuses, whether or not the person had scrolled the notices
+      away.
+    - *Deliberately left out.* A notice that takes no focus when it
+      shows, while the person has scrolled the notices away, does not
+      scroll the list back to the top, because that would move what
+      the person is reading. The person sees the new notice when they
+      scroll back to the top. This file does not design a conversation whose notices
       leave less height than one message with its ring, as they can
       with a longer translation or on a landscape phone. Acceptance 28,
       case 6, reports the height left for the messages for each locale
@@ -2090,14 +2108,18 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
          ring's reach above and below, fits in that height.
        - At 28 px on Chats, with the no-reach notice above the
          `NetworkDenied` session notice, the build's words for both,
-         and at least three conversations: with the list at its top,
-         both notices are drawn whole, in that order, under the app
-         bar, and each action's whole label is drawn. Tab from the
-         session notice's action reaches the first row, which is drawn
-         whole with its ring. Scrolling to the list's end shows the last
-         row whole. Shift+Tab from the first row brings focus back to
-         the session notice's action, which is drawn whole with its
-         ring.
+         and enough conversations that the list scrolls at 14 px with
+         the notices fixed (at least ten): with the list at its top,
+         the no-reach notice is drawn first under the app bar, and the
+         session notice below it. Tab from the no-reach notice's action
+         reaches the session notice's action, and the list scrolls so
+         that it is drawn whole with its ring and its whole label.
+         Scrolling down from the top, the session notice's banner is
+         drawn whole before it leaves the screen. Tab from the session
+         notice's action reaches the first row, which is drawn whole
+         with its ring. Scrolling to the list's end shows the last row
+         whole. Shift+Tab from the first row brings focus back to the
+         session notice's action, which is drawn whole with its ring.
        - At 14 px on Chats, with the same notices and conversations:
          the notices stay fixed under the app bar while the list
          scrolls to its end.
@@ -2111,10 +2133,13 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
          x position and the same height both times.
        - At 915 × 411, a wide window, with the no-reach notice in the
          280 dp list pane, no notice in the right-hand pane, and at
-         least three conversations: at 14 px, the notice stays fixed
-         under the app bar; at 28 px, with the list at its top, the
-         notice and its action are drawn whole, and Tab from the action
-         reaches the first row, which is drawn whole with its ring.
+         least ten conversations: at 14 px, the notice stays fixed
+         under the app bar while the list scrolls to its end; at 28 px,
+         Tab to the notice's action makes the list scroll
+         so that the action is drawn whole with its ring,
+         scrolling down from the top draws the notice's banner whole
+         before it leaves the screen, and Tab from the action reaches
+         the first row, which is drawn whole with its ring.
        - At 28 px, the height left for the messages in a conversation,
          as in the first check, is reported for each locale that the
          build ships, with that locale's words.
@@ -2132,6 +2157,12 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | A conversation open with the session notice and its action, the window resized from 1000 to 800 to 360 dp wide and back, while the action holds focus with its ring | the action, its ring drawn, at each width | view test: Tab to the action, resize, check the focused element and its ring |
     | The same resize while no ring is drawn (after a touch) | focus does not move, and no ring appears | view test |
     | Chats at 360 × 560 with the no-reach and `NetworkDenied` notices, the text size changed from 28 px to 14 px and back, while the session notice's action holds focus with its ring | the action, its ring drawn and in view, at each size, the notices scrolling with the list at 28 px and fixed at 14 px | view test: Tab to the action, change the text size, check the focused element, its ring and that it is in view |
+    | The same Chats screen at 28 px, the way the notices are drawn changed by the window's height (360 × 560 to 360 × 900 and back), while the session notice's action holds focus with its ring | the action, its ring drawn and in view, at each height | view test: Tab to the action, resize the height, check the focused element, its ring and that it is in view |
+    | The same Chats screen at 28 px, the way the notices are drawn changed by a notice shown or taken away (the session notice taken away and shown again), while the no-reach notice's action holds focus with its ring | the no-reach notice's action, its ring drawn and in view, both times | view test: Tab to the no-reach notice's action, take the session notice away and show it again, check the focused element, its ring and that it is in view |
+    | The same three changes while no ring is drawn (after a touch on the session notice's action) | focus does not move, and no ring appears | view test |
+    | The same three changes with focus on no control in the list or its notices | focus does not move; the list shows its top | view test: check the list's scroll position after each change |
+    | A notice that takes focus when it shows (the locked notice, after a cancelled prompt) while the Chats notices scroll with the list and the person has scrolled them away | the locked notice's action, scrolled into view with its ring whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, the unlock note's A16 run at 200 %, owed |
+    | A change of the way the notices are drawn while a screen reader is on | the control that held focus; nothing is read out again | a person's check with Orca on the desktop, owed; on the phone, blocked until TalkBack reaches the app (item 19) |
     | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
     | On Android, a rotation that takes the space across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
     | On Android, a fold or unfold that takes the space across 600 dp, the action focused by the keyboard | the action, its ring as it was | owed; blocked, because no test phone folds |
@@ -2149,9 +2180,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     notices fixed under the app bar whatever the room for a row makes
     case 6's Chats check at 28 px fail; letting them scroll with the
     list whatever the room for a row makes case 6's Chats check at
-    14 px fail. Drawing a banner inside the list as wide as the rows,
-    5 px narrower on each side than the fixed banner, makes case 6's
-    check of the banner's width fail. With every notice drawn in the
+    14 px fail. Drawing a banner inside the list with its 12 dp margin
+    inside the list's 5 px padding, so 5 px narrower on each side than
+    the fixed banner, makes case 6's check of the banner's width fail.
+    Scrolling the list to its top when a notice that takes focus shows
+    makes the focus table's row for that notice fail. With every notice drawn in the
     Beside form, case 1's geometry fails; the ring in case 1 fails
     only once the Beside
     action's half-width cap is also removed, so the ring alone does not
