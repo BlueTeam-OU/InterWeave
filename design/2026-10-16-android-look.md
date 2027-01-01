@@ -2101,20 +2101,20 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
        - At 14 px on Chats, with the same notices and conversations:
          the notices stay fixed under the app bar while the list
          scrolls to its end.
-       - At 28 px, with the list at its top, each of the two notices
-         is checked against itself. With both notices shown, the
-         notices scroll with the list. With the other notice taken
-         away, the notice stays fixed (253 px left for the list with
-         the no-reach notice alone, 186 px with the session notice
-         alone, REPLY 01a2d309). In both, the notice's banner has the
-         same width, the same x position and the same height.
+       - At 28 px, with the list at its top, each notice's banner is
+         measured twice. The first time, both notices are shown, and
+         they scroll with the list. The second time, the other notice
+         is taken away, and the notice that is left stays fixed:
+         253 px are left for the list with the no-reach notice alone,
+         and 186 px with the session notice alone (figures from
+         REPLY 01a2d309). The banner has the same width, the same
+         x position and the same height both times.
        - At 915 × 411, a wide window, with the no-reach notice in the
          280 dp list pane, no notice in the right-hand pane, and at
-         least three conversations: at 14 px,
-         the notice stays fixed under the app bar; at 28 px, with the
-         list at its top, the notice and its action are drawn whole,
-         and Tab from the action reaches the first row, which is drawn
-         whole with its ring.
+         least three conversations: at 14 px, the notice stays fixed
+         under the app bar; at 28 px, with the list at its top, the
+         notice and its action are drawn whole, and Tab from the action
+         reaches the first row, which is drawn whole with its ring.
        - At 28 px, the height left for the messages in a conversation,
          as in the first check, is reported for each locale that the
          build ships, with that locale's words.
