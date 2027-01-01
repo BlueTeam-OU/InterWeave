@@ -563,7 +563,8 @@ From the top:
   right-hand pane. The words of the message, the words of the label
   and the text size never decide the form.
   - *Beside*, where that space is 600 dp wide or more: the message at
-    the start edge and the action beside it at the end edge. This is
+    the start edge and the action beside it at the end edge, with at
+    least 8 dp between the message's box and the action. This is
     the form that every notice with an action had before this bullet
     was written (2027-01-01).
   - *Stacked*, where that space is narrower than 600 dp: on every
