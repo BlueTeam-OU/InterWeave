@@ -392,18 +392,15 @@ fn word_cut(head: &str, cap: usize) -> Option<usize> {
 /// The first line of `rendered` as the person wrote it, as plain text:
 /// the first non-blank line of the drawn text, with a soft line break
 /// ending a line as it did in the source (design/2026-10-16-android-look.md
-/// section 5.2: markup gone, a link's text kept). Empty when nothing is.
-pub fn first_line(rendered: &Rendered, image: &dyn Fn(&str) -> String) -> String {
+/// section 5.2: markup gone, a link's text kept). When no line draws text
+/// -- a body of marks alone, ">" or "---" -- the first non-blank line of
+/// `source`, the text `rendered` was rendered from, marks and all. Empty
+/// only when the source is blank
+/// (`a_body_of_marks_alone_previews_as_it_was_typed`).
+pub fn first_line(rendered: &Rendered, source: &str, image: &dyn Fn(&str) -> String) -> String {
     let mut body = Whole::default();
     match rendered {
-        Rendered::PlainText { source, .. } => {
-            return source
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .unwrap_or_default()
-                .to_owned();
-        }
+        Rendered::PlainText { source, .. } => return first_source_line(source).to_owned(),
         Rendered::Markdown(blocks) => {
             let mut walk = Walk {
                 body: &mut body,
@@ -415,13 +412,33 @@ pub fn first_line(rendered: &Rendered, image: &dyn Fn(&str) -> String) -> String
             }
         }
     }
+    // A line that draws only its marker -- an empty list item -- previews
+    // as that marker, so "1." alone is not an empty preview (j424 D1); a
+    // marker beside text is markup and goes. A body that draws no text
+    // previews as it was typed (android-look 5.2, item 6;
+    // `an_empty_container_draws_its_marker_and_previews_it`,
+    // `a_body_of_marks_alone_previews_as_it_was_typed`).
     body.lines
         .iter()
-        .flat_map(|line| line.text.lines())
+        .find_map(|line| {
+            line.text
+                .lines()
+                .map(str::trim)
+                .find(|text| !text.is_empty())
+                .or(Some(line.marker.as_str()))
+                .filter(|shown| !shown.is_empty())
+        })
+        .unwrap_or_else(|| first_source_line(source))
+        .to_owned()
+}
+
+/// The first non-blank line of `source`, its edge white space removed.
+fn first_source_line(source: &str) -> &str {
+    source
+        .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or_default()
-        .to_owned()
 }
 
 struct Walk<'a> {
@@ -471,6 +488,19 @@ impl Walk<'_> {
                     });
                 }
             }
+            // An empty container is still drawn, as its marker on a line of
+            // its own: its lines come only from its inner blocks, so "1."
+            // or a bare ">" -- CommonMark's list with one empty item, its
+            // empty quote -- would otherwise draw nothing at all, and the
+            // person's message would be an empty bubble (j424 D1;
+            // `an_empty_container_draws_its_marker_and_previews_it`).
+            Block::Quote(blocks) if blocks.is_empty() => {
+                self.body.lines.push(Line {
+                    depth: depth + 1,
+                    quoted: true,
+                    ..line(Kind::Text, String::new())
+                });
+            }
             Block::Quote(blocks) => {
                 for (i, inner) in blocks.iter().enumerate() {
                     let marker = if i == 0 { marker } else { "" };
@@ -483,6 +513,13 @@ impl Walk<'_> {
                         Some(first) => format!("{}.", first.saturating_add(n as u64)),
                         None => "\u{2022}".to_owned(),
                     };
+                    if item.is_empty() {
+                        self.body.lines.push(Line {
+                            depth: depth + 1,
+                            marker: marker.clone(),
+                            ..line(Kind::Text, String::new())
+                        });
+                    }
                     for (i, inner) in item.iter().enumerate() {
                         let marker = if i == 0 { marker.as_str() } else { "" };
                         self.block(inner, depth + 1, quoted, marker);
@@ -543,8 +580,9 @@ mod tests {
 
     #[test]
     fn a_preview_is_the_first_line_as_written_with_its_markup_gone() {
-        let first =
-            |source: &str| super::first_line(&render(source), &|alt| format!("[image: {alt}]"));
+        let first = |source: &str| {
+            super::first_line(&render(source), source, &|alt| format!("[image: {alt}]"))
+        };
         assert_eq!(
             first("**Bold** and [the site](https://example.org)\nsecond"),
             "Bold and the site"
@@ -604,6 +642,54 @@ mod tests {
                 line(Kind::Text, 2, true, "", "deeper"),
             ]
         );
+    }
+
+    /// j424 D1: "1." is a list of one EMPTY item, and a bare ">" an empty
+    /// quote; each still draws a line, and the preview of "1." is "1.".
+    #[test]
+    fn an_empty_container_draws_its_marker_and_previews_it() {
+        assert_eq!(body("1.").lines, [line(Kind::Text, 1, false, "1.", "")]);
+        assert_eq!(
+            body("1. one\n2.\n-\n").lines,
+            [
+                line(Kind::Text, 1, false, "1.", "one"),
+                line(Kind::Text, 1, false, "2.", ""),
+                line(Kind::Text, 1, false, "\u{2022}", ""),
+            ]
+        );
+        assert_eq!(body(">").lines, [line(Kind::Text, 1, true, "", "")]);
+        assert_eq!(
+            body("- > \n").lines,
+            [line(Kind::Text, 2, true, "\u{2022}", "")]
+        );
+        let first =
+            |source: &str| super::first_line(&render(source), source, &|alt| alt.to_owned());
+        assert_eq!(first("1."), "1.");
+        assert_eq!(first("1.\n2. two"), "1.");
+        assert_eq!(first("- item one"), "item one", "a marker beside text goes");
+        assert_eq!(first(">"), ">");
+    }
+
+    /// Android look 5.2 and item 6: a message that draws only marks still
+    /// previews -- a drawn marker as drawn, and a body that draws no text
+    /// as its first non-blank line typed, edge white space removed -- and
+    /// the first line that draws text wins over a marks-only one above it.
+    /// Mutations: the source fallback removed (">" previews as nothing);
+    /// the fallback taken before the drawn lines ("> hello" previews as
+    /// "> hello").
+    #[test]
+    fn a_body_of_marks_alone_previews_as_it_was_typed() {
+        let first =
+            |source: &str| super::first_line(&render(source), source, &|alt| alt.to_owned());
+        assert_eq!(first("1."), "1.");
+        assert_eq!(first("-"), "\u{2022}", "the marker the bubble draws");
+        assert_eq!(first(">"), ">");
+        assert_eq!(first("  ---  "), "---");
+        assert_eq!(first("#"), "#");
+        assert_eq!(first("\n\n>\n"), ">", "the first non-blank line");
+        assert_eq!(first("> hello"), "hello");
+        assert_eq!(first("1. milk"), "milk");
+        assert_eq!(first(">\n\nhello"), "hello", "a line that draws text wins");
     }
 
     #[test]

@@ -288,6 +288,10 @@ export struct ProposalRow {
     hint: string,
 }
 
+// A text's first strong character (ui-model `direction::first_strong`):
+// `none` where no paragraph has one.
+export enum FirstStrong { none, ltr, rtl }
+
 // A contact in the Contacts list.
 export struct ContactListRow {
     handle: int,
@@ -297,8 +301,14 @@ export struct ContactListRow {
     // The same title in its three parts, as the row draws it: the name
     // ellipsised and the words around it, the mark among them, whole.
     title-before: string,
+    // Whether the template put a space between that part and the name:
+    // the parts are drawn without it and MarkedLine draws it between them.
+    title-gap-before: bool,
     title-name: string,
     title-after: string,
+    title-gap-after: bool,
+    // The name's own first strong character (its isolate hides it from `Bidi.strong`).
+    title-strong: FirstStrong,
     letters: string,
     hue: int,
     has-photo: bool,
@@ -367,10 +377,6 @@ export struct MoveDialogShown {
     pressed: bool,
     cancel: string,
 }
-
-// A text's first strong character (ui-model `direction::first_strong`):
-// `none` where no paragraph has one.
-export enum FirstStrong { none, ltr, rtl }
 
 export struct ConversationRow {
     handle: int,
@@ -1422,26 +1428,49 @@ component OneLine inherits Rectangle {
 // (tests/cards.rs a_long_twin_names_mark_stays_whole_at_a_phones_width).
 // In the reading direction: `before`, the name, `after`. Drawn only:
 // whoever holds it is labelled with the whole title.
+//
+// It stands as a Chats row's title does (the look's section 7): by the
+// NAME's first strong character, the window's direction for a name with
+// none. A left-to-right name reads before, name, after from the left; a
+// right-to-left name is drawn turned round, `after` at its left, and
+// stands at the right. The space the template puts between the name and
+// a part is `gap-before` / `gap-after`, drawn between the two on the
+// screen, never at the title's outer edge (tests/rtl_body.rs
+// `a_contacts_rows_mark_follows_its_names_direction_with_one_space`,
+// `a_contact_pages_bar_mark_follows_its_names_direction_with_one_space`).
 component MarkedLine inherits Rectangle {
     in property <string> before;
     in property <string> name;
     in property <string> after;
+    in property <bool> gap-before;
+    in property <bool> gap-after;
+    in property <FirstStrong> strong;
     in property <length> font-size: Type.body-large;
     in property <int> font-weight: 400;
     in property <brush> ink: Palette.on-surface;
     in property <bool> rtl;
     in property <TextVerticalAlignment> vertical-alignment: top;
+    property <bool> name-rtl: root.strong == FirstStrong.rtl
+        || (root.strong == FirstStrong.none && root.rtl);
     // Clipped as OneLine is, for an elided name's marks.
     clip: true;
     HorizontalLayout {
-        alignment: root.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+        alignment: root.name-rtl ? LayoutAlignment.end : LayoutAlignment.start;
         // Left to right on the screen: the reading order turned round
-        // for a right-to-left layout.
-        if (root.rtl ? root.after : root.before) != "": left-text := Text {
-            text: root.rtl ? root.after : root.before;
+        // for a right-to-left name.
+        if (root.name-rtl ? root.after : root.before) != "": left-text := Text {
+            text: root.name-rtl ? root.after : root.before;
             font-size: root.font-size;
             font-weight: root.font-weight;
             color: root.ink;
+            min-width: self.preferred-width;
+            vertical-alignment: root.vertical-alignment;
+            accessible-role: none;
+        }
+        if (root.name-rtl ? root.after : root.before) != "" && (root.name-rtl ? root.gap-after : root.gap-before): left-gap := Text {
+            text: " ";
+            font-size: root.font-size;
+            font-weight: root.font-weight;
             min-width: self.preferred-width;
             vertical-alignment: root.vertical-alignment;
             accessible-role: none;
@@ -1461,14 +1490,22 @@ component MarkedLine inherits Rectangle {
                     color: root.ink;
                     min-width: 0px;
                     overflow: elide;
-                    horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                    horizontal-alignment: root.name-rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                     vertical-alignment: root.vertical-alignment;
                     accessible-role: none;
                 }
             }
         }
-        if (root.rtl ? root.before : root.after) != "": right-text := Text {
-            text: root.rtl ? root.before : root.after;
+        if (root.name-rtl ? root.before : root.after) != "" && (root.name-rtl ? root.gap-before : root.gap-after): right-gap := Text {
+            text: " ";
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            min-width: self.preferred-width;
+            vertical-alignment: root.vertical-alignment;
+            accessible-role: none;
+        }
+        if (root.name-rtl ? root.before : root.after) != "": right-text := Text {
+            text: root.name-rtl ? root.before : root.after;
             font-size: root.font-size;
             font-weight: root.font-weight;
             color: root.ink;
@@ -1503,6 +1540,9 @@ component FocusHeading inherits FocusScope {
     in property <string> mark-before;
     in property <string> mark-name;
     in property <string> mark-after;
+    in property <bool> mark-gap-before;
+    in property <bool> mark-gap-after;
+    in property <FirstStrong> mark-strong;
     in property <int> focus-seq;
     in property <bool> focus-wanted;
     changed focus-seq => {
@@ -1522,6 +1562,9 @@ component FocusHeading inherits FocusScope {
             before: root.mark-before;
             name: root.mark-name;
             after: root.mark-after;
+            gap-before: root.mark-gap-before;
+            gap-after: root.mark-gap-after;
+            strong: root.mark-strong;
             font-weight: root.font-weight;
             font-size: root.font-size;
             rtl: root.rtl;
@@ -5444,6 +5487,9 @@ component OpenRow inherits FocusScope {
     in property <string> mark-before;
     in property <string> mark-name;
     in property <string> mark-after;
+    in property <bool> mark-gap-before;
+    in property <bool> mark-gap-after;
+    in property <FirstStrong> mark-strong;
     callback pressed();
     callback focused(string);
     accessible-role: button;
@@ -5468,7 +5514,10 @@ component OpenRow inherits FocusScope {
         padding-left: 16px;
         padding-right: 16px;
         spacing: 16px;
-        VerticalLayout {
+        // At the start edge: the left, or the right of a right-to-left
+        // window (tests/rtl_body.rs
+        // `a_contacts_rows_avatar_stands_at_the_start_edge`).
+        if !root.rtl: VerticalLayout {
             alignment: center;
             PhotoCircle {
                 has-photo: root.has-photo;
@@ -5482,6 +5531,9 @@ component OpenRow inherits FocusScope {
             before: root.mark-before;
             name: root.mark-name;
             after: root.mark-after;
+            gap-before: root.mark-gap-before;
+            gap-after: root.mark-gap-after;
+            strong: root.mark-strong;
             font-size: Type.body-large;
             ink: Palette.on-surface;
             vertical-alignment: center;
@@ -5509,6 +5561,15 @@ component OpenRow inherits FocusScope {
                 font-size: Type.body-medium;
                 ink: Palette.on-surface-variant;
                 horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            }
+        }
+        if root.rtl: VerticalLayout {
+            alignment: center;
+            PhotoCircle {
+                has-photo: root.has-photo;
+                photo: root.photo;
+                letters: root.letters;
+                hue: root.hue;
             }
         }
     }
@@ -6021,6 +6082,11 @@ export component AppWindow inherits Window {
     callback join-close();
     callback join-edited(string);
     callback join-pressed();
+    // Ends an input method's composition in the focused text field before
+    // an action reads a field; implemented in Rust (src/composition.rs, which
+    // says why). Every handler that reads a field's text calls it first:
+    // `true` where the field keeps focus afterwards (Enter, Send).
+    callback commit-composition(bool);
     // A channel's snackbar (sections 5.3, 7.3), in its conversation where
     // the conversation's own snackbar goes; one at a time with it. Its
     // action, when it has one, is Try again.
@@ -6808,8 +6874,11 @@ export component AppWindow inherits Window {
     in property <string> contact-title;
     // The same title in its three parts, as the app bar draws it.
     in property <string> contact-title-before;
+    in property <bool> contact-title-gap-before;
     in property <string> contact-title-name;
     in property <string> contact-title-after;
+    in property <bool> contact-title-gap-after;
+    in property <FirstStrong> contact-title-strong;
     // The contact holds a photo, read or not: Remove photo is offered.
     in property <bool> contact-has-photo;
     // Its photo is drawn: read, and readable.
@@ -8530,7 +8599,7 @@ export component AppWindow inherits Window {
                             focus-key: "trust-add";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "trust-add";
-                            pressed => { root.trust-add(); }
+                            pressed => { root.commit-composition(false); root.trust-add(); }
                             focused(k) => { root.focus-id = k; }
                         }
                     }
@@ -8554,7 +8623,7 @@ export component AppWindow inherits Window {
                             focus-key: "trust-add";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "trust-add";
-                            pressed => { root.trust-add(); }
+                            pressed => { root.commit-composition(false); root.trust-add(); }
                             focused(k) => { root.focus-id = k; }
                         }
                     }
@@ -9440,7 +9509,7 @@ export component AppWindow inherits Window {
                                 // as a disabled one could not. While another
                                 // change waits it is held instead.
                                 held: root.add-waiting-other;
-                                pressed => { root.peers-add(); }
+                                pressed => { root.commit-composition(false); root.peers-add(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
                             if root.add-waiting: VerticalLayout {
@@ -9729,6 +9798,9 @@ export component AppWindow inherits Window {
                                 mark-before: root.cards-page == CardsPage.contact ? root.contact-title-before : "";
                                 mark-name: root.cards-page == CardsPage.contact ? root.contact-title-name : "";
                                 mark-after: root.cards-page == CardsPage.contact ? root.contact-title-after : "";
+                                mark-gap-before: root.contact-title-gap-before;
+                                mark-gap-after: root.contact-title-gap-after;
+                                mark-strong: root.contact-title-strong;
                                 wraps: root.cards-page == CardsPage.identities
                                     || root.cards-page == CardsPage.add-identity;
                                 // An identity's page names whose it is.
@@ -9872,6 +9944,9 @@ export component AppWindow inherits Window {
                                 mark-before: row.title-before;
                                 mark-name: row.title-name;
                                 mark-after: row.title-after;
+                                mark-gap-before: row.title-gap-before;
+                                mark-gap-after: row.title-gap-after;
+                                mark-strong: row.title-strong;
                                 has-photo: row.has-photo;
                                 photo: row.photo;
                                 letters: row.letters;
@@ -9936,7 +10011,7 @@ export component AppWindow inherits Window {
                                 focus-key: "contact-name";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "contact-name";
-                                accepted => { root.contact-save(); }
+                                accepted => { root.commit-composition(true); root.contact-save(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             // None when the store holds no time for the name
@@ -9960,7 +10035,7 @@ export component AppWindow inherits Window {
                                     filled: true;
                                     target: 48px;
                                     focus-key: "contact-save";
-                                    pressed => { root.contact-save(); }
+                                    pressed => { root.commit-composition(false); root.contact-save(); }
                                     focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
@@ -10266,7 +10341,7 @@ export component AppWindow inherits Window {
                                 focus-key: "add-name";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-name";
-                                accepted => { root.add-create(); }
+                                accepted => { root.commit-composition(true); root.add-create(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             NameField {
@@ -10278,7 +10353,7 @@ export component AppWindow inherits Window {
                                 focus-key: "add-surname";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "add-surname";
-                                accepted => { root.add-create(); }
+                                accepted => { root.commit-composition(true); root.add-create(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             FocusNote {
@@ -10311,7 +10386,7 @@ export component AppWindow inherits Window {
                                     focus-key: "add-create";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "add-create";
-                                    pressed => { root.add-create(); }
+                                    pressed => { root.commit-composition(false); root.add-create(); }
                                     focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
@@ -10487,7 +10562,7 @@ export component AppWindow inherits Window {
                                 focus-key: "own-given";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-given";
-                                accepted => { root.own-card-save(); }
+                                accepted => { root.commit-composition(true); root.own-card-save(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             if root.page-key-missing == "": NameField {
@@ -10499,7 +10574,7 @@ export component AppWindow inherits Window {
                                 focus-key: "own-surname";
                                 focus-seq: root.focus-seq;
                                 focus-wanted: root.focus-target == "own-surname";
-                                accepted => { root.own-card-save(); }
+                                accepted => { root.commit-composition(true); root.own-card-save(); }
                                 focused(k) => { cards-flick.ring-room(self.ring-top, self.ring-height); root.focus-id = k; }
                             }
                             // Field 4 (cards section 5.2): the default's
@@ -10604,7 +10679,7 @@ export component AppWindow inherits Window {
                                     focus-key: "own-save";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-save";
-                                    pressed => { root.own-card-save(); }
+                                    pressed => { root.commit-composition(false); root.own-card-save(); }
                                     focused(k) => { cards-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                                 }
                             }
@@ -12592,7 +12667,7 @@ export component AppWindow inherits Window {
                             // or the identity cannot send now.
                             active: root.draft != "" && !root.id-send-held;
                             focus-key: "send";
-                            pressed => { root.send(); }
+                            pressed => { root.commit-composition(true); root.send(); }
                             focused(k) => { root.focus-id = k; }
                         }
                     }
@@ -14337,7 +14412,7 @@ export component AppWindow inherits Window {
                                             root.join-edited(self.text);
                                         }
                                         // Enter presses Join (section 5).
-                                        accepted => { if (Layers.acts(1)) { root.join-pressed(); } }
+                                        accepted => { if (Layers.acts(1)) { root.commit-composition(true); root.join-pressed(); } }
                                         changed has-focus => {
                                             if (self.has-focus) {
                                                 root.focus-id = "join-field";
@@ -14423,7 +14498,7 @@ export component AppWindow inherits Window {
                                     focus-key: "join-action";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "join-action";
-                                    pressed => { root.join-pressed(); }
+                                    pressed => { root.commit-composition(false); root.join-pressed(); }
                                     focused(k) => { root.focus-id = k; }
                                 }
                             }

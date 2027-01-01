@@ -10,8 +10,9 @@
 //! with "WW" (the widest Latin pair) and "#", each made by the model as
 //! the person reaches them: a `PeerId` ending "WW", a channel, a
 //! contact's name. Two full-width characters exist only as a contact's
-//! initials (the list and the bar show a `PeerId`'s last two or "#"), so
-//! that case is the contact page's alone. It is ignored by default, so a
+//! initials, so that case names a contact "山田 太郎" and reads its
+//! initials where the model gives them: on its page, and on the row and
+//! bar of a conversation with its peer. It is ignored by default, so a
 //! host without the fonts (CI's) reports it ignored, never passed; run
 //! with `--ignored` on a host whose fonts draw the characters. The contact
 //! page's circle clips its letters, so there the ink must stay clear of
@@ -607,4 +608,129 @@ fn the_contact_pages_avatar_holds_two_full_width_initials_where_the_fonts_draw_t
     );
     let runs = on_own_thread(|| contact_page_runs("山田 太郎", "山太"));
     eprintln!("full-width case RUN: {} cases passed", runs.len());
+}
+
+/// Where a named contact's full-width initials are drawn beside the
+/// contact page's: the Chats row's 40 px circle and the conversation
+/// bar's 36 px one.
+#[derive(Clone, Copy, Debug)]
+enum Beside {
+    Row,
+    Bar,
+}
+
+impl Beside {
+    const fn size(self) -> f32 {
+        match self {
+            Self::Row => 40.0,
+            Self::Bar => 36.0,
+        }
+    }
+}
+
+/// The conversation with the `PeerId` ending "WW", held, its contact
+/// named `name`, on the Chats list, or opened for its bar: the letters
+/// and hue the view was given there.
+fn named_conversation(name: &str, at: Beside) -> (Screen, String, i32) {
+    let mut screen = Screen::new();
+    screen.model.contacts_listed(vec![contact(name)]);
+    screen.settle();
+    let [(key, _), _] = conversations();
+    held(&mut screen, &key);
+    match at {
+        Beside::Row => {
+            let row = screen
+                .view
+                .window()
+                .get_conversations()
+                .row_data(0)
+                .expect("a row");
+            (screen, row.avatar_letters.to_string(), row.avatar_hue)
+        }
+        Beside::Bar => {
+            screen.view.select(key);
+            screen.settle();
+            let letters = screen.view.window().get_header_avatar_letters().to_string();
+            let hue = screen.view.window().get_header_avatar_hue();
+            (screen, letters, hue)
+        }
+    }
+}
+
+/// The ink in a named contact's circle at the default size, as
+/// [`the_contact_pages_avatar_holds_two_full_width_initials_where_the_fonts_draw_them`]
+/// compares it, after the letters the view was given are `letters`.
+fn named_ink(name: &'static str, letters: &'static str, at: Beside) -> (usize, f32, f32) {
+    on_own_thread(move || {
+        let (screen, given, hue) = named_conversation(name, at);
+        assert_eq!(given, letters, "{at:?}: the name's initials");
+        let circle = the_avatar(&screen.view, at.size(), "full-width probe");
+        let (fill, letters) = colours(&screen.view, hue);
+        let found = ink(&screen.drawn(), circle, fill, letters);
+        (
+            found.pixels,
+            found.right - found.left,
+            found.bottom - found.top,
+        )
+    })
+}
+
+/// Item 26's full-width case on the Chats row and the conversation bar:
+/// a contact named "山田 太郎" gives both its initials "山太" (contact
+/// cards section 6.1), and at every font size and in both directions
+/// their ink lies inside the circle. Ignored by default and judged as the
+/// contact page's case is: against two unassigned code points, so a host
+/// whose fonts do not draw the pair fails when asked, never passes.
+#[test]
+#[ignore = "needs fonts that draw 山太 (Noto CJK): cargo test -- --ignored"]
+fn the_chats_rows_and_bars_avatars_hold_two_full_width_initials_where_the_fonts_draw_them() {
+    for at in [Beside::Row, Beside::Bar] {
+        let missing = named_ink("\u{0378} \u{0379}", "\u{0378}\u{0379}", at);
+        let probe = named_ink("山田 太郎", "山太", at);
+        assert!(
+            probe.0 > 0 && probe != missing,
+            "NOT RUN: {at:?}: the host's fonts do not draw \"山太\" (ink {probe:?}, missing \
+             glyphs {missing:?}); item 26's full-width case is not met by this run"
+        );
+        let runs = on_own_thread(move || {
+            let (mut screen, letters, hue) = named_conversation("山田 太郎", at);
+            assert_eq!(letters, "山太", "{at:?}: the name's initials");
+            let mut runs = 0;
+            for rtl in [false, true] {
+                screen.rtl(rtl);
+                for px in FONTS {
+                    screen.font(px);
+                    let what = format!("{at:?} {letters:?} rtl {rtl} font {px}");
+                    let _ = assert_ink_inside(&screen, at.size(), hue, false, &what);
+                    runs += 1;
+                }
+            }
+            runs
+        });
+        eprintln!("full-width case RUN: {at:?}: {runs} cases passed");
+    }
+}
+
+/// Contact cards section 6.1 on the Chats row and the conversation bar: a
+/// named contact's avatar is its initials there as on its page, on its
+/// `PeerId`'s pair, in a default run. Mutation: the bar's avatar made by
+/// `Avatar::of` rather than `conversation_avatar` (lib.rs).
+#[test]
+fn a_named_contacts_row_and_bar_draw_its_initials_on_its_peer_ids_pair() {
+    for at in [Beside::Row, Beside::Bar] {
+        let (letters, hue) = on_own_thread(move || {
+            let (_, letters, hue) = named_conversation("Ada King Lovelace", at);
+            (letters, hue)
+        });
+        assert_eq!(letters, "AL", "{at:?}: the name's initials");
+        let unnamed = on_own_thread(move || {
+            let mut screen = Screen::new();
+            let [(key, _), _] = conversations();
+            held(&mut screen, &key);
+            screen.view.select(key);
+            screen.settle();
+            screen.view.window().get_header_avatar_hue()
+        });
+        assert_eq!(hue, unnamed, "{at:?}: the PeerId's pair, named or not");
+    }
 }

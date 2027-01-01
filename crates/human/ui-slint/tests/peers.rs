@@ -259,6 +259,45 @@ fn a_typed_address_is_added_and_its_peer_trusted_from_the_page() {
     );
 }
 
+/// An input method's word still being composed when Add is pressed: Slint
+/// keeps it apart from the field's text, and a press on Add takes no
+/// focus (`focus-on-click: false`), so Add read the field without it (A40
+/// on an Android phone, Gboard holding the pasted address's last letters).
+/// Add now commits the composition first (`commit-composition`,
+/// src/composition.rs): the whole address is added, and the field's
+/// composition is over. Mutation: remove `root.commit-composition(false);`
+/// from Add's `pressed` -- the address is added without its last letters.
+#[test]
+fn add_ends_a_composition_in_the_address_field_before_it_reads_it() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let (me, them) = (peer(), peer());
+    open_peers(&mut view, &mut model, &me, &[], &[]);
+    press(&view, text(UiText::AddAddress));
+    let _ = intents(&mut view, &mut model);
+    settle_view(&mut view, &mut model);
+    assert_eq!(view.window().get_focus_id().as_str(), "address-field");
+    let address = at(&them);
+    let (typed, composing) = address.split_at(address.len() - 4);
+    common::commit_typed(view.window().window(), typed);
+    common::compose(view.window().window(), composing);
+    assert_eq!(
+        common::composition(view.window().window()).as_deref(),
+        Some(composing),
+        "the address's last characters are being composed in the focused field"
+    );
+    press(&view, text(UiText::AddAction));
+    assert_eq!(
+        common::composition(view.window().window()),
+        None,
+        "Add took focus off the field, its composition over"
+    );
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::AddAddresses(vec![at(&them)])]
+    );
+}
+
 /// A refusal is said under the field, naming the line and its reason;
 /// nothing else is shown as done.
 #[test]

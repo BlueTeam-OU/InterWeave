@@ -3482,3 +3482,218 @@ fn the_add_pages_trust_step_mirrors_its_places() {
         );
     }
 }
+
+/// One `MarkedLine` drawn on a Contacts row or a contact page's bar, in
+/// the window's own coordinates: the line, its name, its mark and the one
+/// space between the two.
+struct MarkedParts {
+    line: Edges,
+    name: Edges,
+    mark: Edges,
+    gap: Edges,
+}
+
+impl Screen {
+    /// The topmost `MarkedLine` drawn, its parts. Whichever side the mark
+    /// stands at, it is `left-text` or `right-text`, and its space the
+    /// `left-gap` or `right-gap` beside it: exactly one of each is drawn.
+    fn marked_parts(&self, what: &str) -> MarkedParts {
+        let drawn = |e: &ElementHandle| e.size().width > 0.0 && e.size().height > 0.0;
+        let mut lines: Vec<ElementHandle> =
+            ElementHandle::find_by_element_type_name(self.view.window(), "MarkedLine")
+                .filter(drawn)
+                .collect();
+        assert!(!lines.is_empty(), "{what}: a MarkedLine drawn");
+        lines.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+        let line = Edges::of(&lines[0]);
+        let inside = |id: &str| -> Vec<Edges> {
+            ElementHandle::find_by_element_id(self.view.window(), id)
+                .filter(drawn)
+                .map(|e| Edges::of(&e))
+                .filter(|e| {
+                    e.top >= line.top - 0.5
+                        && e.top <= line.bottom
+                        && e.left >= line.left - 0.5
+                        && e.right <= line.right + 0.5
+                })
+                .collect()
+        };
+        let one = |ids: [&str; 2], which: &str| -> Edges {
+            let found: Vec<Edges> = ids.iter().flat_map(|id| inside(id)).collect();
+            assert_eq!(found.len(), 1, "{what}: one {which} in the line: {found:?}");
+            found[0]
+        };
+        let names = inside("MarkedLine::name-text");
+        assert_eq!(names.len(), 1, "{what}: one name in the line");
+        MarkedParts {
+            line,
+            name: names[0],
+            mark: one(["MarkedLine::left-text", "MarkedLine::right-text"], "mark"),
+            gap: one(["MarkedLine::left-gap", "MarkedLine::right-gap"], "space"),
+        }
+    }
+
+    /// The Contacts list opened, the contacts `listed`.
+    fn open_contacts(&mut self, listed: Vec<ContactView>) {
+        self.model.contacts_listed(listed);
+        self.press(text(UiText::AppOptions));
+        self.press(text(UiText::ContactsTitle));
+        assert_eq!(self.view.window().get_cards_page(), CardsPage::Contacts);
+    }
+}
+
+/// Where a name with its mark stands, by the name's direction `name_rtl`:
+/// a left-to-right name is the line's left, the space and the mark after
+/// it; a right-to-left name its right, the space and the mark at its left.
+/// The space is one space's width, between the two, and never at the
+/// line's edge.
+fn assert_marked(p: &MarkedParts, name_rtl: bool, what: &str) {
+    let space = p.gap.right - p.gap.left;
+    assert!(
+        (2.0..=10.0).contains(&space),
+        "{what}: one space between name and mark, {space} wide"
+    );
+    if name_rtl {
+        assert!(
+            near(p.name.right, p.line.right),
+            "{what}: the name flush at the line's right: {:?} in {:?}",
+            p.name,
+            p.line
+        );
+        assert!(
+            near(p.gap.right, p.name.left) && near(p.mark.right, p.gap.left),
+            "{what}: the space between the mark and the name, the mark at its left: \
+             mark {:?} gap {:?} name {:?}",
+            p.mark,
+            p.gap,
+            p.name
+        );
+    } else {
+        assert!(
+            near(p.name.left, p.line.left),
+            "{what}: the name flush at the line's left: {:?} in {:?}",
+            p.name,
+            p.line
+        );
+        assert!(
+            near(p.gap.left, p.name.right) && near(p.mark.left, p.gap.right),
+            "{what}: the space between the name and the mark, the mark at its right: \
+             name {:?} gap {:?} mark {:?}",
+            p.name,
+            p.gap,
+            p.mark
+        );
+    }
+}
+
+/// `name`'s contact `c1` and a same-named `c2`, so that each title carries
+/// its mark.
+fn twins(name: &str) -> Vec<ContactView> {
+    vec![named("c1", name, M), named("c2", name, S)]
+}
+
+/// Look 7, acceptance 27: a contact's mark stands by its NAME's
+/// direction as a Chats row's does, in both window directions, and the
+/// space is between the two parts. Latin: "Ada (...)" from the left;
+/// Hebrew: the mark at the name's left, the name flush right; a name
+/// with no strong character: the window's start. Mutation: `MarkedLine`'s
+/// `name-rtl` replaced by `root.rtl` fails the Latin name right to left
+/// and the Hebrew name left to right; the space left in the mark's text
+/// (not split off) fails the right-to-left cases where it lands at the
+/// line's edge.
+fn contacts_row_case(size: (u32, u32), rtl: bool, name: &'static str, name_rtl: bool) {
+    let what = format!("Contacts row {name:?} {}x{} rtl={rtl}", size.0, size.1);
+    let mut screen = Screen::new(size, rtl);
+    screen.open_contacts(twins(name));
+    assert_marked(&screen.marked_parts(&what), name_rtl, &what);
+}
+
+fn contact_page_case(size: (u32, u32), rtl: bool, name: &'static str, name_rtl: bool) {
+    let what = format!("Contact page bar {name:?} {}x{} rtl={rtl}", size.0, size.1);
+    let mut screen = Screen::new(size, rtl);
+    let listed = twins(name);
+    screen.open_contacts(listed.clone());
+    // Titled once the twins are listed: the mark is the title's.
+    let label = interweave_human_ui_model::cluster::spoken(
+        &screen.model.contact_row_title(&listed[0]).text(),
+        text(UiText::ReplacedCharacter),
+    )
+    .into_owned();
+    screen.press(&label);
+    assert_eq!(screen.view.window().get_cards_page(), CardsPage::Contact);
+    assert_marked(&screen.marked_parts(&what), name_rtl, &what);
+}
+
+fn marked_cases(case: fn((u32, u32), bool, &'static str, bool)) {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            on_own_thread(move || case(size, rtl, "Ada", false));
+            on_own_thread(move || case(size, rtl, HEBREW_NAME, true));
+            // No strong character: the window's start edge.
+            on_own_thread(move || case(size, rtl, "2026", rtl));
+        }
+    }
+}
+
+/// Look 7 / acceptance 27: see [`contacts_row_case`].
+#[test]
+fn a_contacts_rows_mark_follows_its_names_direction_with_one_space() {
+    marked_cases(contacts_row_case);
+}
+
+/// Look 7 / acceptance 27: a contact page's top bar, as the row's.
+#[test]
+fn a_contact_pages_bar_mark_follows_its_names_direction_with_one_space() {
+    marked_cases(contact_page_case);
+}
+
+/// The avatar of a Contacts row stands at the start edge: the left, or
+/// the right of a right-to-left window, 16 px in, the name beside it.
+/// Mutation: `OpenRow`'s avatar drawn first in both directions fails it
+/// right to left.
+#[test]
+fn a_contacts_rows_avatar_stands_at_the_start_edge() {
+    for size in [PHONE, WIDE] {
+        for rtl in [false, true] {
+            on_own_thread(move || {
+                let what = format!("Contacts row avatar {}x{} rtl={rtl}", size.0, size.1);
+                let mut screen = Screen::new(size, rtl);
+                screen.open_contacts(twins("Ada"));
+                let mut rows: Vec<ElementHandle> =
+                    ElementHandle::find_by_element_type_name(screen.view.window(), "OpenRow")
+                        .filter(|e| e.size().width > 0.0)
+                        .collect();
+                rows.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+                assert!(rows.len() >= 2, "{what}: both rows drawn");
+                let row = Edges::of(&rows[0]);
+                let avatars: Vec<Edges> =
+                    ElementHandle::find_by_element_type_name(screen.view.window(), "PhotoCircle")
+                        .map(|e| Edges::of(&e))
+                        .filter(|e| e.top >= row.top - 0.5 && e.bottom <= row.bottom + 0.5)
+                        .collect();
+                assert_eq!(avatars.len(), 1, "{what}: one avatar in the row");
+                let avatar = avatars[0];
+                let parts = screen.marked_parts(&what);
+                if rtl {
+                    assert!(
+                        near(avatar.right, row.right - 16.0),
+                        "{what}: at the right, 16 in: {avatar:?} in {row:?}"
+                    );
+                    assert!(
+                        parts.line.right <= avatar.left,
+                        "{what}: the name beside it"
+                    );
+                } else {
+                    assert!(
+                        near(avatar.left, row.left + 16.0),
+                        "{what}: at the left, 16 in: {avatar:?} in {row:?}"
+                    );
+                    assert!(
+                        parts.line.left >= avatar.right,
+                        "{what}: the name beside it"
+                    );
+                }
+            });
+        }
+    }
+}

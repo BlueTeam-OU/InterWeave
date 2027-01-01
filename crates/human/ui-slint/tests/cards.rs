@@ -1095,7 +1095,7 @@ fn a_long_twin_names_mark_stays_whole_at_a_phones_width() {
     for (place, short) in [("the short rows", &rows), ("the short page title", &page)] {
         for line in short {
             assert!(
-                line.name + line.mark < line.width - 1.0,
+                line.name + line.gap + line.mark < line.width - 1.0,
                 "the premise, {place}: a short name is not cut: {line:?}"
             );
         }
@@ -1110,18 +1110,19 @@ fn a_long_twin_names_mark_stays_whole_at_a_phones_width() {
                 "{place}: the mark as wide as beside a short name: {long:?} against {short:?}"
             );
             assert!(
-                long.name + long.mark >= long.width - 1.0,
+                long.name + long.gap + long.mark >= long.width - 1.0,
                 "the premise, {place}: the name takes every width its mark leaves: {long:?}"
             );
         }
     }
 }
 
-/// One `MarkedLine` as drawn: its width, its name's and its mark's.
+/// One `MarkedLine` as drawn: its width, its name's, the space's and its mark's.
 #[derive(Debug)]
 struct Marked {
     width: f32,
     name: f32,
+    gap: f32,
     mark: f32,
 }
 
@@ -1162,6 +1163,12 @@ fn marked_lines(view: &View, n: usize, place: &str) -> Vec<Marked> {
             "{place}: one name and one mark in the line"
         );
         let (name, mark) = (&names[0], &marks[0]);
+        // The space between them is its own Text since j424 D3, drawn on
+        // the mark's side; a line without it has none.
+        let gap: f32 = inside("MarkedLine::right-gap")
+            .iter()
+            .map(|g| g.size().width)
+            .sum();
         let (name_x, name_w) = (name.absolute_position().x, name.size().width);
         let (mark_x, mark_w) = (mark.absolute_position().x, mark.size().width);
         assert!(
@@ -1177,6 +1184,7 @@ fn marked_lines(view: &View, n: usize, place: &str) -> Vec<Marked> {
         out.push(Marked {
             width: size.width,
             name: name_w,
+            gap,
             mark: mark_w,
         });
     }
@@ -8025,6 +8033,34 @@ fn enter_in_a_field_presses_create_and_space_types_a_space() {
     let acts = form_turn(&mut view, &mut model, &mut root);
     assert!(acts.contains(&AddIntent::Create), "{acts:?}");
     assert!(root.form.as_ref().expect("open").running());
+}
+
+/// j424 D6: a word still composing in the name field when Create is
+/// pressed is in the name Create reads. The form learns its fields through
+/// a `changed` handler, which the commit's key event runs before Create is
+/// queued. Mutations: Create's press without `commit-composition`; the
+/// commit made by the field's focus-out alone (which drops the word on the
+/// desktop).
+#[test]
+fn create_reads_a_composition_its_press_committed() {
+    use interweave_human_ui_model::{AddFrom, AddIntent};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    assert_eq!(focus(&view), "add-name");
+    type_text(&view, "Anna ");
+    let _ = form_turn(&mut view, &mut model, &mut root);
+    common::compose(view.window().window(), "Rossi");
+    let create = view.window().get_add_form().create_label.to_string();
+    press(&view, &create);
+    let acts = view.take_add_intents();
+    let edited = AddIntent::Edited {
+        name: "Anna Rossi".to_owned(),
+        surname: String::new(),
+    };
+    let at = |want: &AddIntent| acts.iter().position(|a| a == want);
+    assert!(
+        matches!((at(&edited), at(&AddIntent::Create)), (Some(e), Some(c)) if e < c),
+        "the composed word reaches the form before Create: {acts:?}"
+    );
 }
 
 /// Identities §6.2 step 1: while Create runs, the back arrow, Escape and

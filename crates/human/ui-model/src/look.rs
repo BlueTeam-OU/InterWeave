@@ -49,11 +49,34 @@ impl AvatarHue {
 /// (`human-client-ui.md` section 3). A screen reader never reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Avatar {
-    /// What the circle shows: the last two characters of a direct
-    /// conversation's `PeerId`, or "#" for a channel.
+    /// What the circle shows: the initials of the contact a direct
+    /// conversation's title names ([`initials`], contact-cards design
+    /// 6.1), else the last two characters of its `PeerId`, or "#" for a
+    /// channel. [`Avatar::of`] gives the last two or "#", the hue always;
+    /// `UiModel::conversation_avatar` gives the initials.
     pub letters: String,
     /// Its colour pair.
     pub hue: AvatarHue,
+}
+
+/// A name's initials, as contact cards design 6.1 draws an avatar without
+/// a photo: the first grapheme of its first word and of its last (one for
+/// a one-word name), uppercased where the script has case. A grapheme and
+/// not a `char`, so an "e" with a combining accent or an emoji sequence
+/// stays whole (`initials_keep_a_grapheme_whole`).
+#[must_use]
+pub fn initials(name: &str) -> String {
+    use unicode_segmentation::UnicodeSegmentation as _;
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let first = words.first().and_then(|w| w.graphemes(true).next());
+    let last = (words.len() > 1)
+        .then(|| words.last().and_then(|w| w.graphemes(true).next()))
+        .flatten();
+    first
+        .into_iter()
+        .chain(last)
+        .flat_map(|grapheme| grapheme.chars().flat_map(char::to_uppercase))
+        .collect()
 }
 
 impl Avatar {

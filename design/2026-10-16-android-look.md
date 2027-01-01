@@ -301,9 +301,13 @@ From the top:
 
 ### 5.1 The avatar
 
-- A circle with two characters of the peer id, the last two before any
-  "/" endpoint (the same characters the list already shows last in
-  "...x6gY6Eri"), in label large.
+- A circle, its letters in label large. A peer you have not named shows
+  two characters of the peer id, the last two before any "/" endpoint
+  (the same characters the list already shows last in "...x6gY6Eri").
+  A named contact shows what contact cards §6.1 gives, at each of the
+  three sizes below: its accepted photo, else its name's initials (the
+  first grapheme of the first and of the last word), on the pair its
+  peer id picks, so a peer keeps its colour when it gains a name.
 - **At large text the circle keeps its size, and the letters stop
   growing.** The circle is the size its place gives it (40 dp in the
   list, 36 dp in a conversation's bar, 96 dp on a contact's page),
@@ -351,15 +355,30 @@ From the top:
   the same for every channel; its title already begins with "#" as text
   (`#name`), so direct and channel differ in text, never by colour alone
   (U2a, `app.slint`).
-- When the owner later lets people name contacts, the avatar takes the
-  name's initials. That is outside this spec.
 
 ### 5.2 The last message
 
 - The last message the conversation holds in this session, received or
-  sent, as plain text: its first line with the markdown marks removed
-  (no bold, no link syntax; a link shows its text). The preview of a
-  message the person sent starts with "You: " (§9).
+  sent, as plain text: its first line that draws text, with the
+  markdown marks removed (no bold, no link syntax; a link shows its
+  text). The preview of a message the person sent starts with "You: "
+  (§9).
+- **A message that draws only markdown marks still has a preview.** A
+  list item with no text draws only its marker, and that marker counts
+  as the line's text: a message that is only "1." previews as "1.",
+  and a message that is only "-" previews as "•", the marker its
+  bubble draws. When no line of a message draws any text, its preview
+  is its first non-blank source line, marks included, as the sender
+  typed it; only the white space at the start and end of that line is
+  removed. Examples are a message that is only ">", an empty quote
+  drawn as a bar; a message that is only "---", drawn as a rule; and a
+  message that is only "#", an empty heading, which the bubble does
+  not draw at present. These three messages preview as ">", "---" and
+  "#". A row therefore never shows an empty second line, or "You: "
+  with nothing after it. The bubble's spoken text follows the rules of
+  this bullet (§7). A marker beside text is removed
+  from the preview and is not spoken: "> hello" and "1. milk" preview
+  as "hello" and "milk".
 - **Showing a preview never reads a message.** An unread message
   previewed in the list stays unread, keeps its durable copy and its
   badge count, until the person opens the conversation. On main
@@ -629,9 +648,13 @@ From the top:
   holds focus (WCAG 2.2, 2.4.11 Focus Not Obscured), and a person who
   uses the keyboard has no other way to see which control holds focus.
 - **TalkBack.** A bubble is read as one item: author ("You" for one's
-  own), the text, the status, the time. Its label is `UiText::Item`
-  (§9), on every platform, so the desktop's screen readers read the
-  same order. A day separator is an item
+  own), the text, the status, the time. A line that draws only its
+  marker is read as that marker. A message that draws no text is read
+  as the text of its preview (§5.2), without "You: ". A bubble that
+  draws only "1.", or only the bar of an empty quote, is therefore
+  never announced with no text. Its label is `UiText::Item` (§9), on
+  every platform, so the desktop's screen readers read the same order.
+  A day separator is an item
   of its own, read before the messages of its day (§6), so the day is
   heard there and not on every bubble. A bubble's default action opens
   its menu (swipe spec §7).
@@ -1097,22 +1120,36 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
    their count. The name is bold exactly when the badge shows. With
    nothing unread and one's own pending last message, the clock shows
    in the badge's place.
-4. The avatar shows the last two characters of the peer id before any
-   "/", in the pair the byte sum modulo 3 picks (checked by a ui-model
-   test over fixed ids). The same id has the same avatar after a
-   restart and on desktop. A channel's avatar is "#".
+4. An unnamed peer's avatar shows the last two characters of the peer
+   id before any "/", in the pair the byte sum modulo 3 picks (checked
+   by a ui-model test over fixed ids). A named contact's avatar, in the
+   list and in the conversation's bar, shows its photo or initials as
+   §5.1 says, on the same pair as before it was named; naming a peer,
+   or deleting the contact, changes the letters and never the pair (a
+   ui-model test). The same id has the same avatar after a restart and
+   on desktop. A channel's avatar is "#".
 5. **A preview reads nothing**: a conversation with 2 unread messages
    shows its last one in the list. After a restart without opening it,
    it still has both messages unread.
-6. The preview is the first line with markdown removed, a link showing
-   its text. One's own reads "You: …". The time reads as §5.2 says for
+6. The preview is the first line that draws text, with markdown
+   removed, a link showing its text. One's own reads "You: …". The
+   time reads as §5.2 says for
    a message from today, yesterday ("Yesterday"), this week and earlier
    this year ("Sat 17 Oct") and a past year ("Fri 17 Oct 2025"), the
    row's accessible label reading the full date, and comes from
    `local_at` (a ui-model test with a
    peer-asserted time far off). With the phone set to 12-hour the time
    of day shows AM or PM, and switching the setting while the app is
-   open changes the list's times.
+   open changes the list's times. Messages that are only "1.", "-", ">"
+   and "---" preview as "1.", "•", ">" and "---", and for each of
+   these messages the `{body}` of its `Item` label is the same text as
+   its preview, without "You: ". "> hello" previews as "hello", and
+   the `{body}` of its `Item` label is "hello". Check: the preview by
+   the ui-model test `a_body_of_marks_alone_previews_as_it_was_typed`
+   (`crates/human/ui-model/src/body.rs`), and the preview with the
+   label's `{body}` by the view test
+   `a_marks_only_bubble_is_read_as_its_preview`
+   (`crates/human/ui-slint/tests/views.rs`).
 7. A conversation's app bar has the back arrow, avatar and name, and no
    subtitle. Offline, a notice banner under it says so; online or
    unknown, none shows. The overflow button is labelled "More options"
@@ -1519,9 +1556,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     name's box is 8 dp. Check: ui-slint view tests on the desktop's
     renderer, at each of those sizes and in both directions. Each is
     run with a pair of the widest Latin letters ("WW") and with "#".
-    Of these three avatars, only the contact page's shows a contact's
-    initials, so only it is also checked with two full-width
-    characters (contact cards §6.1). The full-width case is ignored by
+    All three avatars show a named contact's initials (§5.1, contact
+    cards §6.1), so each of the three is also checked with two
+    full-width characters; until 2026-12-31 only the contact page's
+    was, while the list and the bar showed the peer id alone. The
+    full-width case is ignored by
     default: a default run, CI's included, reports it as ignored and
     never counts it as passed. The case is run with `--ignored` on a
     host whose fonts draw the two characters. On a host whose fonts do

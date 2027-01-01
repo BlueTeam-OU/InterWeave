@@ -30,12 +30,18 @@ slint = { workspace = true }
 # manifest says why); and, under `desktop`, the font stack `code_font`
 # asks for the platform's monospaced family.
 i-slint-common = { workspace = true }
+# Android's fonts.xml, read for the font fallbacks the toolkit's font
+# stack skips (`android_fonts.rs`), under `android`.
+roxmltree = { workspace = true, optional = true }
 # The image decoder the embedded window icon needs in every build of
 # this crate, not only those a backend feature selects (the workspace
-# manifest says why). Named for its feature; the library calls none of
-# it, and the press tests (tests/press_observer.rs, press_focus.rs,
-# trace.rs) give the window touch points through its
-# `InternalEvent::Touch`, as the Android backend does.
+# manifest says why). Named for its feature, and the library calls it
+# too: `src/composition.rs` commits a field's input-method composition
+# through the window's focus item and `InternalEvent::Key`, which is no
+# public Slint API, so a Slint upgrade re-checks it. The press tests
+# (tests/press_observer.rs, press_focus.rs, trace.rs) give the window
+# touch points through its `InternalEvent::Touch`, as the Android
+# backend does.
 i-slint-core = { workspace = true }
 # The local time zone a message's time is shown in (`clock.rs`).
 chrono = { workspace = true }
@@ -98,9 +104,16 @@ desktop = [
 # `i-slint-common/shared-fontique` is the font stack this backend lays text
 # out with; the backend enables it already, and naming it here lets the
 # views ask it which family "monospace" is, as the desktop does (#304 F4).
+# `slint/unstable-fontique-012` is the one way to the collection the
+# renderer lays text out with (`slint::fontique_012::shared_collection`),
+# which `android_fonts.rs` completes from fonts.xml; it names
+# `i-slint-common/shared-fontique` and `i-slint-core/shared-parley`, both
+# on in this graph already.
 android = [
     "slint/backend-android-activity-06",
+    "slint/unstable-fontique-012",
     "i-slint-common/shared-fontique",
+    "dep:roxmltree",
 ]
 # TEST BUILDS ONLY: what the window shows, a line per change in kinds
 # (src/trace.rs), for a driver that steps the app by key events and
@@ -143,6 +156,8 @@ interweave-test-support = { path = "../../../tests/support" }
 interweave-human-ui-model = { path = "../ui-model", features = ["test-hooks"] }
 interweave-profile-identity = { path = "../../identity/profile-identity" }
 interweave-transport-api = { path = "../../api/transport-api" }
+# android_fonts.rs's fonts.xml reading, tested on the host.
+roxmltree = { workspace = true }
 # The render-parity golden is JSON (tests/render_parity.rs).
 serde_json = { workspace = true }
 # The UAX #29 counts the real-window cluster tests assert as their
@@ -158,6 +173,4 @@ interweave-human-ui-slint = { path = ".", features = ["ui-trace"] }
 [package.metadata.cargo-machete]
 # slint-build is a BUILD dependency, called from build.rs to compile
 # ui/app.slint; `cargo-machete --with-metadata` reports it unused.
-# i-slint-core is named for its image decoder; the library calls none of
-# it (the tests do).
-ignored = ["slint-build", "i-slint-core"]
+ignored = ["slint-build"]

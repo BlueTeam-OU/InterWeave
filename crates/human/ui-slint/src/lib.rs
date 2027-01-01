@@ -26,10 +26,10 @@ use std::time::{Duration, Instant};
 
 use interweave_human_client_api::{Connectivity, OutboundStatus};
 use interweave_human_ui_model::{
-    Announce, Avatar, AvatarHue, ConversationKey, ConversationSummary, Direction, ErrorClass,
-    FocusTarget, HeldIdentity, HostText, IdentityKey, Intent, ItemKey, ItemStatus, LabelKey,
-    MessageItem, OutcomeFrom, Reply, Retention, RowAction, RuntimeHost, SessionNotice, Snackbar,
-    StartBusy, TitleShows, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
+    Announce, AvatarHue, ConversationKey, ConversationSummary, Direction, ErrorClass, FocusTarget,
+    HeldIdentity, HostText, IdentityKey, Intent, ItemKey, ItemStatus, LabelKey, MessageItem,
+    OutcomeFrom, Reply, Retention, RowAction, RuntimeHost, SessionNotice, Snackbar, StartBusy,
+    TitleShows, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
     UnlockLineKind, announced_change, attention_class, fill, next_age_change, placeholder_en,
     short_peer, waiting_text,
 };
@@ -39,12 +39,15 @@ use slint::{Model as _, ModelRc, SharedString, VecModel};
 use interweave_human_ui_model::direction::{self, Strong};
 use interweave_human_ui_model::{body, cluster, cut};
 mod add_form;
+#[cfg(any(test, all(feature = "android", target_os = "android")))]
+mod android_fonts;
 mod cards;
 mod channels;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod clipboard;
 mod clock;
 pub mod code;
+mod composition;
 mod connect;
 mod copied;
 mod gesture;
@@ -196,6 +199,11 @@ impl Wake {
 /// check, rule 4).
 #[cfg(all(feature = "android", target_os = "android"))]
 pub use slint::android::AndroidApp;
+
+/// The font fallbacks Android's fonts.xml declares and the toolkit's
+/// font stack skips, added at the Activity's start (`android_fonts.rs`).
+#[cfg(all(feature = "android", target_os = "android"))]
+pub use android_fonts::{FontFallbacks, complete as complete_font_fallbacks};
 
 /// What the Activity reports beside its input, for the root to follow.
 #[cfg(all(feature = "android", target_os = "android"))]
@@ -1745,6 +1753,12 @@ impl View {
         window.set_messages(ModelRc::from(Rc::clone(&messages)));
         window.set_trusted(ModelRc::from(Rc::clone(&trusted)));
         set_labels(&window);
+        let weak = slint::ComponentHandle::as_weak(&window);
+        window.on_commit_composition(move |keep_focus| {
+            if let Some(window) = weak.upgrade() {
+                composition::commit(slint::ComponentHandle::window(&window), keep_focus);
+            }
+        });
         slint::ComponentHandle::global::<generated::Touch<'_>>(&window)
             .set_slop(TouchSettings::default().slop);
         // Android has no event before the toolkit routes a press: the
@@ -5673,7 +5687,7 @@ impl View {
                 window.set_details_id_label(placeholder_en::text(label).into());
                 window.set_details_copy_label(placeholder_en::text(copy).into());
                 window.set_details_route(route.unwrap_or_default().into());
-                let avatar = Avatar::of(key);
+                let avatar = model.conversation_avatar(key);
                 window.set_header_avatar_letters(avatar.letters.as_str().into());
                 window.set_header_avatar_hue(hue_index(avatar.hue));
                 // No composer while nothing can be sent: without network
@@ -6376,13 +6390,28 @@ fn split_by_measure(line: BodyLine, height: &dyn Fn(&BodyLine) -> f32, out: &mut
 fn drawn_body(item: &MessageItem, window: &AppWindow) -> DrawnBody {
     let drawn = cut::formatted(&item.body, &image_text);
     let body = drawn.body;
-    // A piece cut inside a run rejoins the run, with no break between.
+    // A piece cut inside a run rejoins the run, with no break between. A
+    // line that draws only its marker is read as that marker, and a body
+    // that draws no text as its preview's text (android-look section 7,
+    // `a_marks_only_bubble_is_read_as_its_preview`); a marker beside text
+    // is not read.
     let mut plain = String::new();
-    for line in body.lines.iter().filter(|line| !line.text.is_empty()) {
+    for line in &body.lines {
+        let said = if line.text.is_empty() {
+            &line.marker
+        } else {
+            &line.text
+        };
+        if said.is_empty() {
+            continue;
+        }
         if !plain.is_empty() && line.join != body::Join::MidLine {
             plain.push('\n');
         }
-        plain.push_str(&line.text);
+        plain.push_str(said);
+    }
+    if plain.is_empty() {
+        plain = body::first_line(&item.body, &item.source, &image_text);
     }
     let shown_line = cut_line(drawn.shown_percent);
     let with_line = |line: &str| {
@@ -6587,7 +6616,7 @@ fn message_row(
         card_letters: item
             .card
             .as_ref()
-            .map(|c| cards::initials(&c.name))
+            .map(|c| interweave_human_ui_model::initials(&c.name))
             .unwrap_or_default()
             .into(),
         card_has_photo: item.card.as_ref().is_some_and(|c| c.photo.is_some()),

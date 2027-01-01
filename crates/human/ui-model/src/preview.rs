@@ -47,12 +47,13 @@ impl Preview {
     }
 }
 
-/// The preview of `rendered`: its first line as [`crate::body::first_line`]
-/// gives it -- markup gone, a link's text kept -- then cut, so a cut never
-/// leaves half a mark showing. `image` names an image from its alt text.
+/// The preview of `rendered`, rendered from `source`: its first line as
+/// [`crate::body::first_line`] gives it -- markup gone, a link's text kept
+/// -- then cut, so a cut never leaves half a mark showing. `image` names
+/// an image from its alt text.
 #[must_use]
-pub fn preview(rendered: &Rendered, image: &dyn Fn(&str) -> String) -> Preview {
-    cut(&crate::body::first_line(rendered, image))
+pub fn preview(rendered: &Rendered, source: &str, image: &dyn Fn(&str) -> String) -> Preview {
+    cut(&crate::body::first_line(rendered, source, image))
 }
 
 /// `line` cut to [`PREVIEW_GRAPHEMES`] characters and [`PREVIEW_BYTES`]
@@ -161,7 +162,7 @@ mod tests {
             "a".repeat(150),
             "b".repeat(30)
         );
-        let p = preview(&render(&source), &|alt| format!("[image: {alt}]"));
+        let p = preview(&render(&source), &source, &|alt| format!("[image: {alt}]"));
         assert!(p.cut);
         assert_eq!(p.text, format!("{}{}", "a".repeat(150), "b".repeat(10)));
         assert!(!p.shown().contains('['), "no syntax: {}", p.shown());

@@ -23,7 +23,7 @@ use interweave_human_ui_model::{
     ContactsState, ConversationKey, FocusTarget, IdentityIntent, IdentityKey, Intent, KeyProblem,
     KeyStep, MoveInput, NotSavedText, OwnPhotoStep, OwnSaveState, Photo, PhotoChange, PhotoEdit,
     PhotoState, ProposalItem, ProposalNote, RowId, ShareForm, ShareState, UiModel, UiText,
-    ViewEvent, fill, isolated, name_problem, placeholder_en, short_peer,
+    ViewEvent, fill, initials, isolated, name_problem, placeholder_en, short_peer,
 };
 
 use interweave_transport_api::EndpointId;
@@ -462,21 +462,6 @@ fn key_reason(problem: &KeyProblem) -> &'static str {
         KeyProblem::NotNow => UiText::KeyNotNow,
         KeyProblem::Missing => UiText::KeyMissing,
     })
-}
-
-/// A name's initials, as the look spec draws an avatar without a photo:
-/// the first character of its first word and of its last, uppercased.
-pub(crate) fn initials(name: &str) -> String {
-    let words: Vec<&str> = name.split_whitespace().collect();
-    let first = words.first().and_then(|w| w.chars().next());
-    let last = (words.len() > 1)
-        .then(|| words.last().and_then(|w| w.chars().next()))
-        .flatten();
-    first
-        .into_iter()
-        .chain(last)
-        .flat_map(char::to_uppercase)
-        .collect()
 }
 
 const fn hue(hue: AvatarHue) -> i32 {
@@ -2979,12 +2964,17 @@ impl View {
                 // design 6.1): the name, with the same-name mark when
                 // another contact shares it.
                 let title = model.contact_row_title(c);
+                let (before, gap_before) = title.before_apart();
+                let (after, gap_after) = title.after_apart();
                 ContactListRow {
                     handle,
                     name: title.text().into(),
-                    title_before: title.before.into(),
-                    title_name: title.name.into(),
-                    title_after: title.after.into(),
+                    title_before: before.into(),
+                    title_gap_before: gap_before,
+                    title_name: title.name.as_str().into(),
+                    title_after: after.into(),
+                    title_gap_after: gap_after,
+                    title_strong: crate::first_strong(&c.name),
                     letters: initials(&c.name).into(),
                     hue: contact_hue(c),
                     has_photo: photo.is_some(),
@@ -3157,9 +3147,14 @@ impl View {
         // unchanged.
         let title = model.contact_row_title(&contact);
         window.set_contact_title(title.text().into());
-        window.set_contact_title_before(title.before.into());
-        window.set_contact_title_name(title.name.into());
-        window.set_contact_title_after(title.after.into());
+        let (before, gap_before) = title.before_apart();
+        let (after, gap_after) = title.after_apart();
+        window.set_contact_title_before(before.into());
+        window.set_contact_title_gap_before(gap_before);
+        window.set_contact_title_name(title.name.as_str().into());
+        window.set_contact_title_after(after.into());
+        window.set_contact_title_gap_after(gap_after);
+        window.set_contact_title_strong(crate::first_strong(&contact.name));
         if self.cards.contact_drawn.as_ref() == Some(&contact) {
             return;
         }

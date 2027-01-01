@@ -321,6 +321,11 @@ spin_on = { version = "0.1", default-features = false }
 # feature) to name the platform's monospaced family, which the toolkit's
 # `font-family` cannot ask for by its generic name.
 i-slint-common = { version = "=1.19.1", default-features = false, features = ["fontconfig-dlopen"] }
+# The XML reader the toolkit's font stack (fontique) reads Android's
+# fonts.xml with, already in the phone's graph at this version (MIT OR
+# Apache-2.0): the views read the same file for the fallbacks fontique
+# skips (ui-slint's android_fonts.rs, finding j424 D2).
+roxmltree = { version = "0.21.1", default-features = false, features = ["std"] }
 # Named to turn on `image-decoders`, which `slint` does not forward: the
 # views embed the window icon (a PNG), and without a decoder ui-slint
 # compiles only when a backend feature (desktop, android, or the testing

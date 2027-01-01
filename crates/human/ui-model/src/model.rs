@@ -1486,7 +1486,7 @@ impl UiModel {
                             table: Table::Kept,
                             row: kept_row,
                             received_at: item.local_at,
-                            preview: summaries::held_preview(&item.body),
+                            preview: summaries::held_preview(&item.body, &item.envelope.text),
                             card: item.card.is_some(),
                         },
                     );
@@ -1598,7 +1598,7 @@ impl UiModel {
             title_shows: self.title_shows(key),
             unread: 0,
             last_activity: at,
-            avatar: Avatar::of(key),
+            avatar: self.conversation_avatar(key),
             last,
             channel: None,
         };
@@ -1655,7 +1655,7 @@ impl UiModel {
                 card: item.card.is_some(),
                 preview: item
                     .preview
-                    .get_or_init(|| summaries::held_preview(&item.body))
+                    .get_or_init(|| summaries::held_preview(&item.body, &item.envelope.text))
                     .clone(),
             };
             let summary = by
@@ -1758,6 +1758,23 @@ impl UiModel {
                     &contact.name,
                 )))
             })
+    }
+
+    /// A conversation's avatar, as the Chats row and the conversation bar
+    /// draw it: the initials of the contact its title names, else
+    /// [`Avatar::of`]'s letters; the hue is the key's either way, so a
+    /// contact keeps its colour when it gains a name (contact-cards design
+    /// 6.1, Avatar).
+    #[must_use]
+    pub fn conversation_avatar(&self, key: &ConversationKey) -> Avatar {
+        let mut avatar = Avatar::of(key);
+        if let Some(contact) = self.titled_contact(key) {
+            let letters = crate::look::initials(&contact.name);
+            if !letters.is_empty() {
+                avatar.letters = letters;
+            }
+        }
+        avatar
     }
 
     /// The contact a direct conversation's title names, if any.
@@ -1866,12 +1883,21 @@ impl UiModel {
     /// The peers this session holds direct conversations with on more than
     /// one route: their titles carry the route (human-client-ui.md §4).
     /// Every conversation the session holds counts, a hidden one too: it
-    /// is still there to be told apart when it comes back.
+    /// is still there to be told apart when it comes back. A conversation
+    /// the store lists counts as one held: in the windowed mode a closed
+    /// conversation holds no rows, only its summary, and counted from rows
+    /// alone four routes of one peer titled alike until each was opened
+    /// (j424 D4; `routes_listed_and_not_held_are_told_apart_by_their_route`).
     fn peers_with_routes(&self) -> BTreeSet<&TransportIdentity> {
         let mut routes: BTreeMap<&TransportIdentity, BTreeSet<&ConversationKey>> = BTreeMap::new();
-        for item in self.items.values() {
-            if let ConversationKey::Direct { peer, .. } = &item.conversation {
-                routes.entry(peer).or_default().insert(&item.conversation);
+        let held = self.items.values().map(|item| &item.conversation);
+        let listed = self
+            .windowed
+            .iter()
+            .flat_map(|w| w.iter().map(|stored| &stored.conversation));
+        for key in held.chain(listed) {
+            if let ConversationKey::Direct { peer, .. } = key {
+                routes.entry(peer).or_default().insert(key);
             }
         }
         routes
