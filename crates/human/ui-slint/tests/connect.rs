@@ -9,6 +9,8 @@
 
 #![allow(clippy::expect_used, clippy::panic)]
 
+mod common;
+
 use i_slint_backend_testing::ElementHandle;
 use interweave_human_client_api::{
     AddressAnswer, AddressList, AddressOrigin, AddressOutcome, PeerAddress, TrustList, TrustRow,
@@ -568,6 +570,7 @@ fn connect_fits_a_320_px_window() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(320.0, 640.0));
+    common::phone_text(view.window().window());
     slint::platform::update_timers_and_animations();
     let (me, them) = (peer(), peer());
     let mut model = connect_open(&mut view, &me);

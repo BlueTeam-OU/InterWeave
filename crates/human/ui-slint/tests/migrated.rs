@@ -52,6 +52,7 @@ fn resize(view: &View, width: f32, height: f32) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, height));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     slint::platform::update_timers_and_animations();
 }
 

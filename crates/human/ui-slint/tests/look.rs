@@ -628,6 +628,7 @@ fn the_overflow_menu_holds_details_and_hide_exactly_when_offered() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let text = placeholder_en::text;
     // Something unread: Hide conversation is not offered.
@@ -672,6 +673,7 @@ fn opened(model: &UiModel, rtl: bool) -> View {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    common::phone_text(view.window().window());
     view.window().set_rtl(rtl);
     view.select(direct());
     let _ = view.take_events(model);
@@ -945,6 +947,7 @@ fn the_conversation_bar_and_its_menu_mirror_right_to_left() {
             view.window()
                 .window()
                 .set_size(slint::LogicalSize::new(width, 1600.0));
+            common::phone_or_desktop_text(view.window().window(), width < 600.0);
             view.render(&model);
             slint::platform::update_timers_and_animations();
             let edges = |label: &str| {
@@ -1459,6 +1462,7 @@ fn a_bubbles_time_of_day_is_drawn_unbroken() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    common::phone_text(view.window().window());
     view.select(direct());
     let _ = view.take_events(&model);
     view.render(&model);
@@ -1596,6 +1600,7 @@ fn the_lists_snackbar_keeps_its_margins_and_its_targets() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     view.render(&model);
     model.hide_conversation(&direct());
     view.render(&model);
@@ -2205,6 +2210,7 @@ fn the_list_follows_its_end_until_the_person_scrolls_away() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 600.0));
+    common::phone_text(view.window().window());
     settle();
     assert!(drawn(&view, "earlier 19"), "it opens at its end");
 

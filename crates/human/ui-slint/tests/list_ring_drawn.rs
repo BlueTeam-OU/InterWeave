@@ -19,6 +19,8 @@
 #![cfg(feature = "desktop")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use i_slint_backend_testing::ElementHandle;
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{Origin, Received};
@@ -123,6 +125,7 @@ fn a_focused_row_that_is_not_the_last_draws_its_whole_ring() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     view.window().show().expect("shown");
     let mut model = UiModel::new();
     let peers: Vec<_> = (0..3)

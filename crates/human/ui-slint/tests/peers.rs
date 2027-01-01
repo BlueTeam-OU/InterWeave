@@ -429,6 +429,7 @@ fn peers_and_the_add_page_fit_a_320_px_window() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(320.0, 800.0));
+    common::phone_text(view.window().window());
     slint::platform::update_timers_and_animations();
     let (me, c, a) = (peer(), peer(), peer());
     let configured = PeerAddress {

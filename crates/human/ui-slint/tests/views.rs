@@ -147,6 +147,7 @@ fn resize(view: &View, width: f32) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 800.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     slint::platform::update_timers_and_animations();
 }
 
@@ -1603,6 +1604,7 @@ fn a_narrow_window_shows_one_pane_at_a_time_with_a_way_back() {
         .window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(narrow.window().window());
     let mut model = UiModel::new();
     model.received(received(1, &alice, "hello"));
     narrow.render(&model);
@@ -4367,6 +4369,7 @@ fn the_narrow_settings_back_control_returns_to_the_list() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(400.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let bob = peer();
     model.received(received(1, &bob, "seen"));
@@ -4446,6 +4449,7 @@ fn a_resize_to_the_list_reads_nothing_before_its_handler_runs() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     model.received(received(2, &bob, "arrives as the window narrows"));
     view.render(&model);
     let raised = intents(&mut view, &mut model);
@@ -4860,10 +4864,12 @@ fn every_peer_id_on_trust_reads_whole_on_a_phone() {
 /// #304 F4: the entry's error sits under its field, and "Trust this peer"
 /// sits beside the field while both fit, under it when they do not. Here
 /// "do not" is a 360 px phone at twice the default font, the case the
-/// rule meets on a phone. At 100 % the label fits beside a 160 px field
-/// even in the narrowest 320 px window since Slint 1.19's text measure
+/// rule meets on a phone. At 100 % the label fitted beside a 160 px field
+/// even in the narrowest 320 px window once Slint 1.19's text measure
 /// (parley 0.12) drew it narrower, so a narrow window alone no longer
-/// reaches "under".
+/// reaches "under"; that was measured at Slint's own 12 px, and this case
+/// checks "beside" at the phone's 14 px (`common::PHONE_DEFAULT_FONT_PX`)
+/// at 390 px only.
 #[test]
 fn the_trust_field_keeps_its_error_under_it_and_its_button_where_it_fits() {
     let mut view = view();
@@ -4875,7 +4881,10 @@ fn the_trust_field_keeps_its_error_under_it_and_its_button_where_it_fits() {
     the(&view, text(UiText::TrustPeer)).invoke_accessible_default_action();
     let _ = intents(&mut view, &mut model);
     view.render(&model);
-    for (width, font, beside) in [(390.0, None, true), (360.0, Some(28.0), false)] {
+    for (width, font, beside) in [
+        (390.0, Some(common::PHONE_DEFAULT_FONT_PX), true),
+        (360.0, Some(28.0), false),
+    ] {
         i_slint_core::window::WindowInner::from_pub(view.window().window())
             .context()
             .set_platform_default_font_size(font.map(i_slint_core::lengths::LogicalLength::new));
@@ -6347,6 +6356,7 @@ fn bar_tab_order_conversation_header_is_the_same_right_to_left() {
         view.window()
             .window()
             .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        common::phone_text(view.window().window());
         view.window().set_rtl(rtl);
         model.received(received(1, &alice, "hi"));
         model.read(RowId::from_stored(1));

@@ -111,6 +111,7 @@ fn view(width: f32) -> View {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 800.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     view.window().show().expect("shown");
     view
 }
@@ -904,6 +905,7 @@ fn resize(view: &View, width: f32) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 800.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
 }
 
 /// Two held, named `first` (in front) and `second`.
@@ -1783,6 +1785,7 @@ fn paged(tags: &[&str], tag: &str, width: f32) -> (View, UiModel) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 1600.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     model.identities_mut().set_changes(true);
     model
         .identities_mut()

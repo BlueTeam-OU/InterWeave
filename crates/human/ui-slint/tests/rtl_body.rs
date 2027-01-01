@@ -413,6 +413,9 @@ impl Screen {
         let view = View::new(RuntimeHost::Daemon).expect("a window");
         view.window().show().expect("shown");
         view.window().set_rtl(rtl);
+        // A window narrower than the two-pane layout's 600 px is a
+        // phone's, and draws at its text size (`common::phone_text`).
+        common::phone_or_desktop_text(view.window().window(), width < 600);
         let mut screen = Self {
             window,
             now,

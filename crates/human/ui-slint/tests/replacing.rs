@@ -101,6 +101,7 @@ fn view_at((width, height): (f32, f32)) -> View {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, height));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     view.window().show().expect("shown");
     view
 }

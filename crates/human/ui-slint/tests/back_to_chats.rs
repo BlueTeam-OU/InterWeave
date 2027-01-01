@@ -124,9 +124,11 @@ fn view_of(host: RuntimeHost, width: f32) -> View {
     view
 }
 
-/// A phone-wide window, as the Pixel 9a's portrait one.
+/// A phone-wide window, as the Pixel 9a's portrait one, at its text size.
 fn narrow() -> View {
-    view_of(RuntimeHost::Daemon, 390.0)
+    let view = view_of(RuntimeHost::Daemon, 390.0);
+    common::phone_text(view.window().window());
+    view
 }
 
 fn elapse(ms: u64) {
@@ -1252,6 +1254,11 @@ fn a_front_notification_in_a_narrow_window_focuses_the_conversations_row() {
 fn a_front_notification_hides_the_snackbar_only_where_it_closes_the_conversation() {
     for (width, closes) in [(390.0_f32, true), (1000.0, false)] {
         let mut view = view_of(RuntimeHost::Daemon, width);
+        if closes {
+            common::phone_text(view.window().window());
+        } else {
+            common::desktop_text(view.window().window());
+        }
         let (mut model, peers) = chats(5);
         let left = direct(&peers[2]);
         view.render(&model);

@@ -1022,3 +1022,32 @@ fn the_refusal_window_and_its_dialog_stay_inside_a_narrow_window() {
         inside_and_whole(w, NARROW, &format!("refusal dialog from {from}"));
     }
 }
+
+/// The sizing helpers draw a window narrower than 600 px at a phone's
+/// 14 px text and a wider one at none (`common::set_size`), and keep a
+/// size the test set itself, large text's, whichever the width. Mutation
+/// (as run): `common::device_text` setting its size whatever is in force
+/// fails "the test's kept narrow".
+#[test]
+fn device_text_keeps_a_size_the_test_set() {
+    let view = view(NARROW, false);
+    let w = view.window().window();
+    let now = || {
+        i_slint_core::window::WindowInner::from_pub(w)
+            .context()
+            .platform_default_font_size()
+            .map(i_slint_core::lengths::LogicalLength::get)
+    };
+    assert_eq!(
+        now(),
+        Some(common::PHONE_DEFAULT_FONT_PX),
+        "narrow: the phone's"
+    );
+    common::set_width(view.window(), 1000.0);
+    assert_eq!(now(), None, "wide: the desktop's");
+    common::default_font(w, Some(28.0));
+    common::set_width(view.window(), NARROW);
+    assert_eq!(now(), Some(28.0), "the test's kept narrow");
+    common::set_width(view.window(), 1000.0);
+    assert_eq!(now(), Some(28.0), "the test's kept wide");
+}

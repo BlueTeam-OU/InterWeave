@@ -12,6 +12,8 @@
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use interweave_test_support::endpoint_keys::endpoint_id;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -510,6 +512,7 @@ fn the_window_follows_the_conversation_shown() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     view.window().set_list_shown(true);
     slint::platform::update_timers_and_animations();
     view.render(&model);

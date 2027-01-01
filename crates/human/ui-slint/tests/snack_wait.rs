@@ -12,6 +12,8 @@
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use interweave_test_support::endpoint_keys::endpoint_id;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -736,6 +738,7 @@ fn a_scrolled_out_anchor_has_not_left() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 600.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     for n in 1..=MANY {
@@ -1026,6 +1029,7 @@ fn windowed_read(n: i64) -> (View, UiModel, Clock, Vec<i32>) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 600.0));
+    common::phone_text(view.window().window());
     let alice = peer();
     let mut model = UiModel::new();
     model.started(

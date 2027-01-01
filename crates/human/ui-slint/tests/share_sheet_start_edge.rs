@@ -23,6 +23,8 @@
 #![cfg(feature = "desktop")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use i_slint_backend_testing::ElementHandle;
 use interweave_human_ui_model::RuntimeHost;
 use interweave_human_ui_slint::{AppWindow, View};
@@ -112,6 +114,7 @@ fn every_share_sheet_text_sits_at_the_start_edge() {
     let w = view.window();
     // Tall, so that nothing scrolls and every text is drawn.
     w.window().set_size(slint::LogicalSize::new(360.0, 1600.0));
+    common::phone_text(w.window());
     w.show().expect("shown");
     for form in FORMS {
         for not_sent in [false, true] {

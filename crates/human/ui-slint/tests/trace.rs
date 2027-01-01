@@ -1307,6 +1307,7 @@ fn the_arrows_reach_r3s_question_and_copy() {
         .window()
         .window()
         .set_size(slint::LogicalSize::new(360.0, 640.0));
+    common::phone_text(page.view.window().window());
     page.key("v");
     page.backtab();
     page.enter();
@@ -1337,6 +1338,7 @@ fn r3_notice_arrows(width: f32, keys: &[slint::platform::Key]) -> Vec<String> {
         .window()
         .window()
         .set_size(slint::LogicalSize::new(width, 640.0));
+    common::phone_or_desktop_text(page.view.window().window(), width < 600.0);
     page.key("v");
     page.backtab();
     page.enter();
@@ -2782,6 +2784,7 @@ fn r2s_full_list_opens_with_the_current_row_in_view() {
         .window()
         .window()
         .set_size(slint::LogicalSize::new(360.0, 640.0));
+    common::phone_text(page.view.window().window());
     text_size(&mut page, 28.0);
     interweave_human_ui_slint::apply_identity(&mut page.flow, IdentityInput::Slot(20));
     page.settle();
@@ -3382,6 +3385,7 @@ fn an_arrow_skips_a_position_scrolled_out_of_view() {
         .window()
         .window()
         .set_size(slint::LogicalSize::new(360.0, 640.0));
+    common::phone_text(page.view.window().window());
     page.settle();
     // A position the Flickable clips is not in the tree.
     let shown = |page: &Identity| -> Vec<usize> {
@@ -3432,6 +3436,7 @@ fn the_app_bar_arrow_is_back_on_every_screen_that_has_one() {
             .window()
             .window()
             .set_size(slint::LogicalSize::new(width, 640.0));
+        common::phone_text(page.view.window().window());
         page.settle();
     };
     let mut page = Identity::new(IdentityFlow::new(
@@ -3581,6 +3586,7 @@ fn the_migration_banner_is_named() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     slint::platform::update_timers_and_animations();
     let said = Rc::new(RefCell::new(Vec::<String>::new()));
     let to = Rc::clone(&said);
@@ -4032,6 +4038,7 @@ fn width(view: &View, px: f32) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(px, 640.0));
+    common::phone_or_desktop_text(view.window().window(), px < 600.0);
 }
 
 /// A key kept into a window on the other side of 340, the keypad's

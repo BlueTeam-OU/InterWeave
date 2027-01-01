@@ -20,6 +20,8 @@
 // Logical pixels of a positive layout, at scale 1, as buffer indices.
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 
+mod common;
+
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -229,6 +231,7 @@ fn the_title_after_add_returns_to_peers_is_peers() {
     ] {
         let what = format!("{width} px, rtl {rtl}, escape {escape}");
         screen.window.set_size(PhysicalSize::new(width, HEIGHT));
+        common::phone_or_desktop_text(view.window().window(), width < 600);
         view.window().set_rtl(rtl);
         turn(&mut view, &mut model);
         screen.frames(8);

@@ -13,6 +13,8 @@
 #![cfg(feature = "desktop")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use i_slint_backend_testing::ElementHandle;
 use interweave_human_ui_model::{
     ChannelsInput, ConversationKey, LeaveCounts, RuntimeHost, UiModel, UiText, placeholder_en,
@@ -50,6 +52,7 @@ fn the_leave_dialogs_leave_is_filled_in_the_error_role() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(360.0, 800.0));
+    common::phone_text(view.window().window());
     view.window().show().expect("shown");
     let x = ChannelId::parse("x").expect("valid");
     let mut model = UiModel::new();

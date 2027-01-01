@@ -80,6 +80,7 @@ fn phone(android: bool) -> (View, UiModel, TransportIdentity) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     view.set_window_focused(true);
     view.window()
         .global::<FocusMode<'_>>()
