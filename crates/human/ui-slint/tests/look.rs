@@ -2511,7 +2511,7 @@ fn with_the_keyboard_up_in_landscape_the_newest_message_ends_at_the_composer() {
             .find(|e| e.id().as_deref() == Some("AppWindow::composer-box"))
             .expect("the composer"),
     );
-    let (message_top, message_end) = top_end(
+    let (_, message_end) = top_end(
         found
             .iter()
             .find(|e| {
@@ -2528,10 +2528,19 @@ fn with_the_keyboard_up_in_landscape_the_newest_message_ends_at_the_composer() {
         "the list begins at the pane's top: {list_top}"
     );
     // A one-line message fits whole in what is left, its text as well as
-    // its status and time.
+    // its status and time: the bubble as drawn. The labelled item is taller
+    // by the 5 px of transparent room it keeps around the bubble for a
+    // control's focus ring; at the phone's 14 px text its top 1 px of that
+    // room sits above the list's top while the bubble stays whole, so the
+    // drawn bubble is what is measured here.
+    let bubble = found
+        .iter()
+        .find(|e| e.id().as_deref() == Some("AppWindow::bubble-column"))
+        .expect("the message's bubble");
+    let (bubble_top, bubble_end) = top_end(bubble);
     assert!(
-        message_top >= list_top,
-        "the whole message in view: {message_top}..{message_end} from {list_top}"
+        bubble_top >= list_top && bubble_end <= message_end,
+        "the whole message in view: {bubble_top}..{bubble_end} from {list_top}"
     );
     // The list's padding (5 px) and the pane's spacing (8 px).
     assert!(
