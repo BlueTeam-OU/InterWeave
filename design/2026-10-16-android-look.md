@@ -1144,12 +1144,12 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
    and "---" preview as "1.", "•", ">" and "---", and for each of
    these messages the `{body}` of its `Item` label is the same text as
    its preview, without "You: ". "> hello" previews as "hello", and
-   the `{body}` of its `Item` label is "hello". Check: a ui-model test
-   of the preview and a view test of the label, both owed. At
-   dd35500f3 the test
-   `an_empty_container_draws_its_marker_and_previews_it` asserts that
-   ">" previews as the empty string, which this acceptance item
-   contradicts.
+   the `{body}` of its `Item` label is "hello". Check: the preview by
+   the ui-model test `a_body_of_marks_alone_previews_as_it_was_typed`
+   (`crates/human/ui-model/src/body.rs`), and the preview with the
+   label's `{body}` by the view test
+   `a_marks_only_bubble_is_read_as_its_preview`
+   (`crates/human/ui-slint/tests/views.rs`).
 7. A conversation's app bar has the back arrow, avatar and name, and no
    subtitle. Offline, a notice banner under it says so; online or
    unknown, none shows. The overflow button is labelled "More options"
