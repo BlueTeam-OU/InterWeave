@@ -892,8 +892,9 @@ fn one_label_line(w: &interweave_human_ui_slint::AppWindow) -> f32 {
 /// 8 px. Mutations (as run): the beside action's least width not held
 /// to half (its label's whole width) fails "the button half the inner
 /// width" at 1000 px; no least width of its own (24 px) fails it too;
-/// the notice's `fits` made false fails "at the inner end
-/// edge", the button its whole label wide; the wrapping label's own least
+/// the notice's `fits` made false (in place of `action-wraps`; re-run
+/// after round 1's fix) fails "at the inner end edge", the button its
+/// whole label wide; the wrapping label's own least
 /// width (the Text's) kept fails at 360 px, the label past its button.
 #[test]
 fn a_label_wider_than_its_maximum_width_wraps() {
