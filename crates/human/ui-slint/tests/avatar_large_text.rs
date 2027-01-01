@@ -123,7 +123,9 @@ impl Screen {
             view,
             model: UiModel::new(),
         };
-        screen.settle();
+        // A 360 px window is a phone's and draws at its 14 px (100 %), not
+        // the toolkit's 12 px, before any case asks a size of its own.
+        screen.font(FONTS[0]);
         screen
     }
 

@@ -1532,6 +1532,10 @@ fn a_cards_separator_wraps_above_it_at_a_large_text_size() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(WIDTH, 2400.0));
+    // A phone-wide window draws at the phone's 14 px, the 100 % that the
+    // 42 px below is three times; left at the toolkit's 12 px, one line
+    // measured short of a phone's.
+    common::phone_text(view.window().window());
     settle();
     let one_line = labelled(&view, "Tuesday, 20 October 2026")[0].size().height;
     // 300 % of the default 14 px.

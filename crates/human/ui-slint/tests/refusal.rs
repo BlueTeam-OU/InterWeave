@@ -282,6 +282,9 @@ fn the_actions_stay_in_view_and_a_taller_window_keeps_the_path_under_its_reason(
     }
 
     window.set_size(slint::LogicalSize::new(520.0, 1200.0));
+    // Still a phone's text: the 14 px kept from 320 px, said here so the
+    // case does not hang on it.
+    common::phone_text(window);
     slint::platform::update_timers_and_animations();
     let path = the(&view, text(UiText::RefusalPath));
     let reason = edges(&view, text(UiText::RefusalStoreRecovery));
@@ -387,6 +390,7 @@ fn the_full_confirmation_lists_every_loss_and_cancel_has_focus() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(520.0, 900.0));
+    common::phone_text(view.window().window());
     let flow = confirming(DiscardKind::Full, 1);
     view.show_store_recovery(&flow);
     slint::platform::update_timers_and_animations();

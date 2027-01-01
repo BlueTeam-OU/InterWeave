@@ -2489,6 +2489,10 @@ fn with_the_keyboard_up_in_landscape_the_newest_message_ends_at_the_composer() {
     window
         .window()
         .set_size(slint::LogicalSize::new(923.0, 411.0));
+    // A phone in landscape is wider than the two-pane layout's 600 px and
+    // still draws at a phone's 14 px text: set here rather than kept from
+    // `opened`'s 390 px, so the case does not hang on what came before it.
+    common::default_font(window.window(), Some(common::PHONE_DEFAULT_FONT_PX));
     window.set_keyboard_overlap(270.0);
     for _ in 0..6 {
         slint::platform::update_timers_and_animations();
@@ -2539,8 +2543,8 @@ fn with_the_keyboard_up_in_landscape_the_newest_message_ends_at_the_composer() {
         .expect("the message's bubble");
     let (bubble_top, bubble_end) = top_end(bubble);
     assert!(
-        bubble_top >= list_top && bubble_end <= message_end,
-        "the whole message in view: {bubble_top}..{bubble_end} from {list_top}"
+        bubble_top >= list_top && bubble_end <= composer_top,
+        "the whole message in view: {bubble_top}..{bubble_end} from {list_top} to the composer at {composer_top}"
     );
     // The list's padding (5 px) and the pane's spacing (8 px).
     assert!(
