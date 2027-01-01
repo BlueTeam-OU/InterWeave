@@ -1249,27 +1249,45 @@ fn room_left_to_the_list_at_200_percent_is_reported() {
         );
         common::default_font(w.window(), None);
 
-        let view = chats_at(NARROW, rtl);
-        let w = view.window();
-        text_size(w, Some(28.0), NARROW);
-        let row = least_row(w);
-        no_reach_notice(w, placeholder_en::text(UiText::PeersTitle));
-        w.set_has_session_notice(true);
-        w.set_notice(s(placeholder_en::text(UiText::NetworkDenied)));
-        w.set_has_notice_action(true);
-        w.set_notice_action(s(placeholder_en::text(UiText::AllowNetwork)));
-        settle();
-        assert!(
-            says(w, placeholder_en::text(UiText::AllowNetwork)),
-            "control: the session notice on Chats"
-        );
-        let left = list_height(w, "::chats-flick");
-        eprintln!(
-            "case 6, no-reach above a session notice on Chats, rtl {rtl}: {left} px left to \
-             the list; least row {row} px; one row with its ring fits: {}",
-            row + 2.0 * common::REACH <= left
-        );
-        common::default_font(w.window(), None);
+        // The no-reach notice with the test's message (a sentence holding a
+        // whole PeerId) and with the build's own; the session notice with
+        // the build's NetworkDenied and Allow network.
+        for (which, message) in [
+            ("test message", naming(P)),
+            ("build message", placeholder_en::text(UiText::NoReachNotice).to_owned()),
+        ] {
+            let view = chats_at(NARROW, rtl);
+            let w = view.window();
+            text_size(w, Some(28.0), NARROW);
+            let row = least_row(w);
+            w.set_no_reach_text(s(&message));
+            w.set_peers_title(s(placeholder_en::text(UiText::PeersTitle)));
+            w.set_no_reach_shown(true);
+            w.set_has_session_notice(true);
+            w.set_notice(s(placeholder_en::text(UiText::NetworkDenied)));
+            w.set_has_notice_action(true);
+            w.set_notice_action(s(placeholder_en::text(UiText::AllowNetwork)));
+            settle();
+            assert!(
+                says(w, placeholder_en::text(UiText::AllowNetwork)),
+                "control: the session notice on Chats"
+            );
+            let heights: Vec<f32> = ElementQuery::from_root(w)
+                .find_all()
+                .into_iter()
+                .filter(|e| e.type_name().as_deref() == Some("NoticeCard"))
+                .filter(|e| e.computed_opacity() > 0.0 && e.size().width > 0.0)
+                .map(|e| e.size().height)
+                .collect();
+            let left = list_height(w, "::chats-flick");
+            eprintln!(
+                "case 6, no-reach ({which}) above a session notice on Chats, rtl {rtl}: \
+                 notices {heights:?} px tall; {left} px left to the list; least row {row} px; \
+                 one row with its ring fits: {}",
+                row + 2.0 * common::REACH <= left
+            );
+            common::default_font(w.window(), None);
+        }
     }
 }
 
