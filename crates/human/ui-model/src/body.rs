@@ -395,7 +395,8 @@ fn word_cut(head: &str, cap: usize) -> Option<usize> {
 /// section 5.2: markup gone, a link's text kept). When no line draws text
 /// -- a body of marks alone, ">" or "---" -- the first non-blank line of
 /// `source`, the text `rendered` was rendered from, marks and all. Empty
-/// only when the source is blank.
+/// only when the source is blank
+/// (`a_body_of_marks_alone_previews_as_it_was_typed`).
 pub fn first_line(rendered: &Rendered, source: &str, image: &dyn Fn(&str) -> String) -> String {
     let mut body = Whole::default();
     match rendered {
@@ -414,7 +415,9 @@ pub fn first_line(rendered: &Rendered, source: &str, image: &dyn Fn(&str) -> Str
     // A line that draws only its marker -- an empty list item -- previews
     // as that marker, so "1." alone is not an empty preview (j424 D1); a
     // marker beside text is markup and goes. A body that draws no text
-    // previews as it was typed (android-look 5.2, item 6).
+    // previews as it was typed (android-look 5.2, item 6;
+    // `an_empty_container_draws_its_marker_and_previews_it`,
+    // `a_body_of_marks_alone_previews_as_it_was_typed`).
     body.lines
         .iter()
         .find_map(|line| {
@@ -489,7 +492,8 @@ impl Walk<'_> {
             // its own: its lines come only from its inner blocks, so "1."
             // or a bare ">" -- CommonMark's list with one empty item, its
             // empty quote -- would otherwise draw nothing at all, and the
-            // person's message would be an empty bubble (j424 D1).
+            // person's message would be an empty bubble (j424 D1;
+            // `an_empty_container_draws_its_marker_and_previews_it`).
             Block::Quote(blocks) if blocks.is_empty() => {
                 self.body.lines.push(Line {
                     depth: depth + 1,

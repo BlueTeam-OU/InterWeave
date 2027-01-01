@@ -1887,7 +1887,7 @@ impl UiModel {
     /// the store lists counts as one held: in the windowed mode a closed
     /// conversation holds no rows, only its summary, and counted from rows
     /// alone four routes of one peer titled alike until each was opened
-    /// (j424 D4).
+    /// (j424 D4; `routes_listed_and_not_held_are_told_apart_by_their_route`).
     fn peers_with_routes(&self) -> BTreeSet<&TransportIdentity> {
         let mut routes: BTreeMap<&TransportIdentity, BTreeSet<&ConversationKey>> = BTreeMap::new();
         let held = self.items.values().map(|item| &item.conversation);

@@ -12,7 +12,10 @@
 //! them, so every Hebrew string drew as boxes. And no family without a
 //! `lang` is read at all, so a symbol such as U+25BE, a Common character
 //! that takes the script of the text around it (Latin when it stands
-//! alone, `parley_engine`'s itemizer), finds no font either.
+//! alone, `parley_engine`'s itemizer), finds no font either. Which
+//! families are of either kind is held against a Pixel excerpt of the
+//! file (`the_pixel_excerpt_completes_exactly_the_file_named_families`,
+//! `a_family_fontique_maps_is_left_alone_even_beside_its_serif`).
 //!
 //! [`completion`] reads which families those are, a pure function of the
 //! file's text and a lookup from a font file to a family; the Android
@@ -95,7 +98,8 @@ pub(crate) fn completion<F: Copy + PartialEq>(
         symbols: Vec::new(),
     };
     for family in root.children().filter(|c| c.tag_name().name() == "family") {
-        // A named family is fontique's `name` branch, never a fallback.
+        // A named family is fontique's `name` branch, never a fallback
+        // (`a_file_named_locale_family_completes_its_tag_and_reads_its_face_index`).
         if family.attribute("name").is_some() {
             continue;
         }
