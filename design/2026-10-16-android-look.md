@@ -595,8 +595,10 @@ From the top:
     boundaries, and the button grows taller than 48 dp to hold every
     line. A word longer than a line breaks at the line's end. A label
     is never cut and never ends in an ellipsis. In the Beside form
-    the message keeps the rest of the inner width, less the 8 dp gap,
-    so it is never narrower than about 280 dp.
+    the message keeps the rest of the inner width, less the 8 dp gap:
+    half the inner width less 8 dp. The banner is set 12 dp in from
+    each side of its space, so at a space of 600 dp the inner width is
+    552 dp and the message is never narrower than about 268 dp.
   - The reading and focus order is the message, then the action, in
     both forms and both directions (§7's RTL item).
   - When a resize, a split-screen change or a fold takes the width of
@@ -636,8 +638,8 @@ From the top:
     message. Capping the action at a share of the width squeezes the
     message too, and on a narrow space the cap wraps even short labels.
     In the Beside form the space is 600 dp or more, so the half-width
-    cap leaves the message at least about 280 dp, and it wraps only a
-    label wider than about 288 dp on one line (review F4 of PR #988).
+    cap leaves the message at least about 268 dp, and it wraps only a
+    label wider than about 276 dp on one line (review F4 of PR #988).
   - *Left open.* At 200 % text on a 360 × 560 window, a stacked
     `NetworkDenied` notice in a conversation, or the no-reach notice
     above a session notice on Chats, may leave the list below without
@@ -1991,7 +1993,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
     | On Android, a rotation across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
     | On Android, a fold or unfold that takes the space across 600 dp, the action focused by the keyboard | the action, its ring as it was | owed; blocked, since no test phone folds |
-    | On Android, the app's language changed while the action holds focus, which remakes the window | the action, as `design/2026-10-19-android-identity.md` says of a recreation | the Pixel 9a run, owed |
+    | On Android, the app's language changed while a conversation is open and its notice's action holds focus, which remakes the window | the action, as `design/2026-10-19-android-identity.md` says of a recreation | the Pixel 9a run, owed |
     | A form change while a screen reader is on | the action, if it held focus; nothing is read out again | a person's check with Orca on the desktop, owed; on the phone, blocked until TalkBack reaches the app (item 19) |
     | TalkBack | the same targets as above, the message read before the action | a person's check, blocked until TalkBack reaches the app (item 19) |
 
