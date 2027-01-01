@@ -1801,16 +1801,25 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     in a conversation's bar, in both directions, and on a contact page
     with the layout set right to left. With the layout set left to
     right, a name in full-width letters had two full-width initials in a
-    row's avatar and in a conversation bar's avatar. The run found these
+    row's avatar and in a conversation bar's avatar. The run found this
     not met, reported to rust-ui-dev-02 (OBSERVATION 01a2d0ee): with the
     layout set right to left, a contact page's bar cut the name with an
     ellipsis although the whole title fitted, and drew two spaces before
-    the mark; and with the layout set left to right, a sentence that
-    names an identity drew one space more after the name than the text
-    has ("Remove rt ?", "rt  joined"). The cases not run in the third
-    run include: the two-pane cases; a channel post's author line;
-    "2026" with a mark; a cut Hebrew title or a cut Latin title; the
-    reply line; an own card row; the bubble of a received "1."; with the
+    the mark. The run also reported that, with the layout set left to
+    right, a sentence that names an identity drew one space more after
+    the name than the text has ("Remove rt ?", "rt  joined"). That was
+    not a gap in the build: the names of those identities had been
+    typed into the phone with a space at their end, so the space drawn
+    was part of the name (as the contact page's "Trusted by j455 " was).
+    The name of the contact whose page's bar was cut, a name and a
+    surname, was entered without that space, and rust-ui-dev-02 checked
+    that the join of a name and a surname puts one space between them
+    and none after (REPLY 01a2d100), so the gap of the contact page's
+    bar stands. The cases not run in the third run include: the
+    two-pane cases; a channel post's author line; "2026" with a mark; a
+    cut Hebrew title or a cut Latin title; the reply line; an own card
+    row; a sentence that names an identity whose name has no space at
+    its end; the bubble of a received "1."; with the
     layout set right to left, the body of the Peers page; with the
     layout set left to right, a contact page's bar; and the spoken
     labels. A case met in the second run and not run in the third run is
@@ -1818,4 +1827,4 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     run and pass on a build in which the gaps found in the second run
     and in the third run are fixed: the cases not run in the third run,
     the cases met in the second run and not run in the third run, and
-    the cases that showed the two gaps of the third run.
+    the case that showed the gap of the third run.
