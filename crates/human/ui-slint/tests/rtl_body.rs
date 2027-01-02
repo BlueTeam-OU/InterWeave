@@ -158,7 +158,10 @@
 //! and under `DejaVu Sans` alone
 //! `a_received_hebrew_then_latin_paragraph_stands_at_the_right`; the last
 //! line given it too -- fails
-//! `a_last_line_short_by_an_unhung_space_is_at_no_side`. Peers: the add
+//! `a_last_line_short_by_an_unhung_space_is_at_no_side`; a typed field
+//! read as lines (`side_of` in `typed_case`) -- fails
+//! `typed_punctuation_alone_stands_at_the_start_edge` under `DejaVu Sans`
+//! alone. Peers: the add
 //! page's helper without `root.start-text` -- fails
 //! `the_add_pages_first_step_mirrors_its_places` at "add (true, true,
 //! true) 412x915 rtl=true" on the helper's ink; a Peers row's columns not
@@ -1265,7 +1268,26 @@ const UNHUNG_SPACE: f32 = 6.0;
 /// last may stand an [`UNHUNG_SPACE`] further in; the last line, with no
 /// break after it, may not.
 fn side_of(ink: &Ink, b: Edges, what: &str) -> Side {
-    let lines = ink.lines(b);
+    side_of_lines(&ink.lines(b), b, what)
+}
+
+/// [`side_of`] for a field that is one line by its own declaration
+/// (`single-line: true`): all its ink is that one line. [`Ink::lines`]
+/// splits a line where a row of pixels between its glyphs' parts draws
+/// nothing, and "?!.," has one in both fonts measured -- the row
+/// between the stems of "?" and "!" and their dots -- so it was read as
+/// two lines, the upper ending 12 px short of the right edge in `DejaVu
+/// Sans` (9 px in `Noto Sans`, inside the allowance for a line before
+/// the last, which passed by that alone).
+fn side_of_one_line(ink: &Ink, b: Edges, what: &str) -> Side {
+    let line = ink.lines(b).into_iter().reduce(|a, l| Line {
+        first: a.first.min(l.first),
+        last: a.last.max(l.last),
+    });
+    side_of_lines(line.as_slice(), b, what)
+}
+
+fn side_of_lines(lines: &[Line], b: Edges, what: &str) -> Side {
     assert!(!lines.is_empty(), "{what}: drew nothing in {b:?}");
     let near = |at: usize| {
         BEARING
@@ -1331,6 +1353,25 @@ fn a_line_short_by_an_unhung_space_before_the_last_stands_at_its_side() {
 fn a_last_line_short_by_an_unhung_space_is_at_no_side() {
     let (ink, b) = three_lines([(1, 100), (40, 100), (60, 94)]);
     side_of(&ink, b, "last line 6 short");
+}
+
+/// One line drawn as parts with empty rows between them, as "?!.," is
+/// (the stems above, the dots and the commas below), its upper parts
+/// ending 12 px short of the right edge, as `DejaVu Sans` drew it: read
+/// as one line it stands at the right ([`side_of_one_line`]), where read
+/// as lines it is at no side, the test below.
+#[test]
+fn a_one_line_fields_parts_read_as_its_one_line() {
+    let (ink, b) = three_lines([(70, 88), (70, 88), (72, 100)]);
+    assert_eq!(side_of_one_line(&ink, b, "one line in parts"), Side::Right);
+}
+
+/// The control for the test above: the same ink read as lines.
+#[test]
+#[should_panic(expected = "no one side")]
+fn a_one_line_fields_parts_read_as_lines_are_at_no_side() {
+    let (ink, b) = three_lines([(70, 88), (70, 88), (72, 100)]);
+    side_of(&ink, b, "one line in parts, as lines");
 }
 
 /// Where the caret stands in `b`: the columns some frame of `later`
@@ -1444,7 +1485,9 @@ fn typed_case(size: (u32, u32), rtl: bool, which: Field, typed: &'static str) ->
         "{what}: the field holds it"
     );
     let ink = screen.drawn();
-    side_of(&ink, Edges::of(&input), &what)
+    // Both fields are one line: the name's TextInput says
+    // `single-line: true`, the composer's takes Slint's default, true.
+    side_of_one_line(&ink, Edges::of(&input), &what)
 }
 
 /// The side `typed` stands at in the name field and the composer, at both

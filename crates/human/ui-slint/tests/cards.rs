@@ -11719,6 +11719,13 @@ fn the_contacts_list_stays_inside_a_narrow_window() {
 /// A made-up name whose surname is one word of 35 letters.
 const LONG_NAME: &str = "Annika Vastrikivimaanlahdenpohjoisrantalai";
 
+/// A made-up name of one word of 60 letters: wider than what a 360 px
+/// window's share-sheet preview leaves beside its photo in both fonts
+/// the suite runs in (469 px from 100 px in `Noto Sans`, unbroken),
+/// where [`LONG_NAME`]'s 35-letter surname is so in `DejaVu Sans` alone
+/// (292 px from 100 px, CI run 53207755100).
+const ONE_WORD: &str = "Vastrikivimaanlahdenpohjoisrantalaisenkylanvanhimmanpoikanen";
+
 /// The window `from` wide and tall enough that no page's scroll clips
 /// what is checked (the testing tree leaves out what a Flickable clips),
 /// in `rtl`.
@@ -11843,11 +11850,15 @@ fn a_contacts_menus_and_move_stay_inside_a_narrow_window() {
 /// Your card's editor with a long name typed and its overflow menu, the
 /// discard dialog over it, and the share sheet of a conversation with a
 /// long-named card, at 360 px in both directions, shown narrow and shown
-/// wide then narrowed, and the sheet again for a card whose key folder is
-/// unsafe: nothing lies outside the window. It passed before any change
-/// here, and the mutations tried (the preview heading's `min-width: 0px`
-/// removed; `PathField`'s `char-wrap` made `word-wrap`) do not fail it:
-/// it guards later changes rather than a fix made here.
+/// wide then narrowed, the sheet of a card named one word wider than the
+/// preview's row (`ONE_WORD`, broken onto two lines), and the sheet again
+/// for a card whose key folder is unsafe: nothing lies outside the
+/// window. Mutation (as run): the preview name's `min-width: 0px`
+/// removed -- fails on "the share sheet, one word" in either font, and
+/// in `DejaVu Sans` (CI's) already on "the share sheet", whose 35-letter
+/// surname it drew 292 px wide from 100 px. Tried and not failing it:
+/// the preview heading's `min-width: 0px` removed; `PathField`'s
+/// `char-wrap` made `word-wrap`.
 #[test]
 fn the_own_card_menu_discard_and_share_sheet_stay_inside_a_narrow_window() {
     let long_card = || IdentityView {
@@ -11893,6 +11904,37 @@ fn the_own_card_menu_discard_and_share_sheet_stay_inside_a_narrow_window() {
             sheet_from_the_overflow(&mut view, &mut model);
             narrowed(&view);
             common::assert_inside(view.window(), 360.0, &at("the share sheet"));
+
+            // The sheet of a card named one word wider than what the
+            // preview's photo leaves it in any font: the name breaks
+            // inside the word, on two lines or more, and the row stays in
+            // the window. One line of the name's type is Ada's.
+            let sheet_of = |name: &str| {
+                let mut view = narrow_view(from, rtl);
+                let mut model = UiModel::new();
+                model.identity_shown(IdentityView {
+                    name: name.to_owned(),
+                    ..sharer()
+                });
+                model.received(message(1, "hello", NOW - MINUTE));
+                sheet_from_the_overflow(&mut view, &mut model);
+                narrowed(&view);
+                let shown: Vec<f32> = labelled(&view, &isolated(name))
+                    .iter()
+                    .filter(|e| e.type_name().as_deref() == Some("Text"))
+                    .map(|e| e.size().height)
+                    .collect();
+                assert_eq!(shown.len(), 1, "{}: the preview's name", at(name));
+                (view, shown[0])
+            };
+            let (_, line) = sheet_of("Ada");
+            let (view, height) = sheet_of(ONE_WORD);
+            common::assert_inside(view.window(), 360.0, &at("the share sheet, one word"));
+            assert!(
+                height >= 2.0 * line - 0.5,
+                "{}: the premise, the word broken onto two lines: {height} against {line}",
+                at("the one-word name")
+            );
 
             // The sheet of a card whose key folder is unsafe: the reason
             // and the folder's whole path in its place.
