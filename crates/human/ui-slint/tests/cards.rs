@@ -1056,19 +1056,21 @@ fn a_twin_contacts_row_and_page_title_carry_its_short_peer_id_and_no_routes_mark
 }
 
 /// Contact-cards design 6.1 ("Long names"), 6.3: at a phone's width of
-/// 390 px a twin's name too long for its line is ellipsised and its mark
-/// stays whole -- as wide as beside a short name, inside the line's clip
-/// and after the name -- on the Contacts row and on the contact page's
-/// title. The premises, checked: a short name is not cut, a long one
-/// takes every width its mark leaves. Mutations: the name's minimum width
-/// its whole width (the mark is pushed out of the line); the mark
-/// ellipsised and stretching beside an uncapped name (it is squeezed).
+/// 390 px and its 14 px text (`common::phone_text`) a twin's name too
+/// long for its line is ellipsised and its mark stays whole -- as wide as
+/// beside a short name, inside the line's clip and after the name -- on
+/// the Contacts row and on the contact page's title. The premises,
+/// checked: a short name is not cut, a long one takes every width its
+/// mark leaves. Mutations: the name's minimum width its whole width (the
+/// mark is pushed out of the line); the mark ellipsised and stretching
+/// beside an uncapped name (it is squeezed).
 #[test]
 fn a_long_twin_names_mark_stays_whole_at_a_phones_width() {
     let mut view = view();
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let long = "Augusta Ada King Noel Byron Countess of Lovelace of Ockham Park";
     let twins = |name: &str| vec![contact("c1", name, P), contact("c2", name, Q)];
     let mut model = UiModel::new();
@@ -1306,6 +1308,7 @@ fn a_card_between_messages_is_whole_at_a_phones_width() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(420.0, 2400.0));
+    common::phone_text(view.window().window());
     let _ = shown(&mut view, &mut model, P);
     settle();
     let card = ElementHandle::find_by_element_type_name(view.window(), "ProposalCard")
@@ -1529,6 +1532,10 @@ fn a_cards_separator_wraps_above_it_at_a_large_text_size() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(WIDTH, 2400.0));
+    // A phone-wide window draws at the phone's 14 px, the 100 % that the
+    // 42 px below is three times; left at the toolkit's 12 px, one line
+    // measured short of a phone's.
+    common::phone_text(view.window().window());
     settle();
     let one_line = labelled(&view, "Tuesday, 20 October 2026")[0].size().height;
     // 300 % of the default 14 px.
@@ -3230,6 +3237,7 @@ fn a_beside_sheet_closes_at_an_opening_only_when_its_conversation_goes() {
             view.window()
                 .window()
                 .set_size(slint::LogicalSize::new(390.0, 1600.0));
+            common::phone_text(view.window().window());
         }
         let mut model = UiModel::new();
         model.identity_shown(sharer());
@@ -3279,6 +3287,7 @@ fn the_sheet_closes_with_its_line_when_another_identity_or_chats_shows() {
         view.window()
             .window()
             .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        common::phone_text(view.window().window());
         let mut model = UiModel::new();
         model.identity_shown(sharer());
         sheet_from_the_overflow(&mut view, &mut model);
@@ -3498,6 +3507,7 @@ fn saving_editor_of(photo: bool, held: usize) -> (View, UiModel, Option<u64>) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    common::phone_text(view.window().window());
     record_picks(&mut view);
     let mut model = held_model(held);
     model.identity_shown(if held == 1 {
@@ -3958,6 +3968,7 @@ fn your_identities_over_a_change_asks_first() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    common::phone_text(view.window().window());
     let mut model = held_model(2);
     model.identity_shown(ada(false, ready()));
     view.render(&model);
@@ -4263,6 +4274,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
             view.window()
                 .window()
                 .set_size(slint::LogicalSize::new(width, 720.0));
+            common::phone_or_desktop_text(view.window().window(), width < 600.0);
             view.window().set_rtl(rtl);
             let mut model = UiModel::new();
             model.contacts_listed(vec![contact("c1", "Ada", P)]);
@@ -4289,6 +4301,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
             view.window()
                 .window()
                 .set_size(slint::LogicalSize::new(width, 720.0));
+            common::phone_or_desktop_text(view.window().window(), width < 600.0);
             view.window().set_rtl(rtl);
             let mut model = held_model(1);
             model.identity_shown(ada(
@@ -4342,6 +4355,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
             view.window()
                 .window()
                 .set_size(slint::LogicalSize::new(width, 720.0));
+            common::phone_or_desktop_text(view.window().window(), width < 600.0);
             view.window().set_rtl(rtl);
             let mut model = UiModel::new();
             open_contacts(&mut view, &mut model);
@@ -4351,6 +4365,7 @@ fn the_cards_app_bar_mirrors_right_to_left_and_tabs_in_reading_order() {
             view.window()
                 .window()
                 .set_size(slint::LogicalSize::new(width, 720.0));
+            common::phone_or_desktop_text(view.window().window(), width < 600.0);
             view.window().set_rtl(rtl);
             settle();
             assert!(
@@ -4458,6 +4473,7 @@ fn delete_contact_is_in_the_overflow_and_deletes_at_once_with_undo() {
     view.window()
         .window()
         .set_size(slint::PhysicalSize::new(360, 720));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let ada = contact("c1", "Ada", P);
     let bob = contact("c2", "Bob", Q);
@@ -5195,6 +5211,7 @@ fn a_proposal_row_is_as_tall_as_what_it_says() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     model.card_received(proposal(1, P, card("Ada", false), context()));
     let _ = shown(&mut view, &mut model, P);
@@ -5696,6 +5713,7 @@ fn link_page_then_front(width: f32) -> View {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 1600.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     let mut model = UiModel::new();
     model.contacts_listed(vec![contact("c1", "Ada", Q)]);
     model.card_received(proposal(
@@ -6168,6 +6186,7 @@ fn own_editor(identity: IdentityView) -> (View, UiModel) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    common::phone_text(view.window().window());
     record_picks(&mut view);
     let mut model = UiModel::new();
     model.identity_shown(identity);
@@ -6984,6 +7003,7 @@ fn only_the_contact_rows_in_view_read_their_photos() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = windowed_contacts(200);
     view.render(&model);
     press(&view, text(UiText::AppOptions));
@@ -7414,9 +7434,11 @@ fn the_card_page_scrolls_to_its_last_line_at_a_phones_sizes() {
     };
     // One view, as the platform is set up once per test.
     let (mut view, mut model) = own_editor(keyless(KeyProblem::Damaged));
-    // The phone's fonts measure taller than these: the default size, then
-    // large text, so the line is not met by a few pixels' luck.
-    for font in [None, Some(28.0)] {
+    // The phone's fonts measure taller than these: the phone's default
+    // size (14 px at 100 %, `common::PHONE_DEFAULT_FONT_PX`; Slint's own
+    // 12 px before j385), then large text, so the line is not met by a
+    // few pixels' luck.
+    for font in [Some(common::PHONE_DEFAULT_FONT_PX), Some(28.0)] {
         i_slint_core::window::WindowInner::from_pub(view.window().window())
             .context()
             .set_platform_default_font_size(font.map(i_slint_core::lengths::LogicalLength::new));
@@ -7919,6 +7941,7 @@ fn add_form(
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 1400.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     let mut model = held_model(if from == AddFrom::Identities { 2 } else { 1 });
     if from == AddFrom::Identities {
         model
@@ -11376,6 +11399,7 @@ fn the_offer_stays_inside_a_360_px_window_in_both_directions() {
         view.window()
             .window()
             .set_size(slint::LogicalSize::new(360.0, 720.0));
+        common::phone_text(view.window().window());
         view.window().set_rtl(rtl);
         let mut model = UiModel::new();
         model.identity_shown(sharer());
@@ -11695,6 +11719,13 @@ fn the_contacts_list_stays_inside_a_narrow_window() {
 /// A made-up name whose surname is one word of 35 letters.
 const LONG_NAME: &str = "Annika Vastrikivimaanlahdenpohjoisrantalai";
 
+/// A made-up name of one word of 60 letters: wider than what a 360 px
+/// window's share-sheet preview leaves beside its photo in both fonts
+/// the suite runs in (469 px from 100 px in `Noto Sans`, unbroken),
+/// where [`LONG_NAME`]'s 35-letter surname is so in `DejaVu Sans` alone
+/// (292 px from 100 px, CI run 53207755100).
+const ONE_WORD: &str = "Vastrikivimaanlahdenpohjoisrantalaisenkylanvanhimmanpoikanen";
+
 /// The window `from` wide and tall enough that no page's scroll clips
 /// what is checked (the testing tree leaves out what a Flickable clips),
 /// in `rtl`.
@@ -11819,11 +11850,15 @@ fn a_contacts_menus_and_move_stay_inside_a_narrow_window() {
 /// Your card's editor with a long name typed and its overflow menu, the
 /// discard dialog over it, and the share sheet of a conversation with a
 /// long-named card, at 360 px in both directions, shown narrow and shown
-/// wide then narrowed, and the sheet again for a card whose key folder is
-/// unsafe: nothing lies outside the window. It passed before any change
-/// here, and the mutations tried (the preview heading's `min-width: 0px`
-/// removed; `PathField`'s `char-wrap` made `word-wrap`) do not fail it:
-/// it guards later changes rather than a fix made here.
+/// wide then narrowed, the sheet of a card named one word wider than the
+/// preview's row (`ONE_WORD`, broken onto two lines), and the sheet again
+/// for a card whose key folder is unsafe: nothing lies outside the
+/// window. Mutation (as run): the preview name's `min-width: 0px`
+/// removed -- fails on "the share sheet, one word" in either font, and
+/// in `DejaVu Sans` (CI's) already on "the share sheet", whose 35-letter
+/// surname it drew 292 px wide from 100 px. Tried and not failing it:
+/// the preview heading's `min-width: 0px` removed; `PathField`'s
+/// `char-wrap` made `word-wrap`.
 #[test]
 fn the_own_card_menu_discard_and_share_sheet_stay_inside_a_narrow_window() {
     let long_card = || IdentityView {
@@ -11869,6 +11904,37 @@ fn the_own_card_menu_discard_and_share_sheet_stay_inside_a_narrow_window() {
             sheet_from_the_overflow(&mut view, &mut model);
             narrowed(&view);
             common::assert_inside(view.window(), 360.0, &at("the share sheet"));
+
+            // The sheet of a card named one word wider than what the
+            // preview's photo leaves it in any font: the name breaks
+            // inside the word, on two lines or more, and the row stays in
+            // the window. One line of the name's type is Ada's.
+            let sheet_of = |name: &str| {
+                let mut view = narrow_view(from, rtl);
+                let mut model = UiModel::new();
+                model.identity_shown(IdentityView {
+                    name: name.to_owned(),
+                    ..sharer()
+                });
+                model.received(message(1, "hello", NOW - MINUTE));
+                sheet_from_the_overflow(&mut view, &mut model);
+                narrowed(&view);
+                let shown: Vec<f32> = labelled(&view, &isolated(name))
+                    .iter()
+                    .filter(|e| e.type_name().as_deref() == Some("Text"))
+                    .map(|e| e.size().height)
+                    .collect();
+                assert_eq!(shown.len(), 1, "{}: the preview's name", at(name));
+                (view, shown[0])
+            };
+            let (_, line) = sheet_of("Ada");
+            let (view, height) = sheet_of(ONE_WORD);
+            common::assert_inside(view.window(), 360.0, &at("the share sheet, one word"));
+            assert!(
+                height >= 2.0 * line - 0.5,
+                "{}: the premise, the word broken onto two lines: {height} against {line}",
+                at("the one-word name")
+            );
 
             // The sheet of a card whose key folder is unsafe: the reason
             // and the folder's whole path in its place.

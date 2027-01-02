@@ -236,6 +236,7 @@ fn a_long_path_wraps_inside_the_narrowest_window() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(320.0, 800.0));
+    common::phone_text(view.window().window());
     slint::platform::update_timers_and_animations();
     let path = the(&view, text(UiText::RefusalPath));
     assert_eq!(path.accessible_value().as_deref(), Some(long.as_str()));
@@ -270,6 +271,7 @@ fn the_actions_stay_in_view_and_a_taller_window_keeps_the_path_under_its_reason(
     );
     // The smallest window: the text scrolls, the actions stay in view.
     window.set_size(slint::LogicalSize::new(320.0, 200.0));
+    common::phone_text(window);
     slint::platform::update_timers_and_animations();
     for label in [text(UiText::TryAgain), text(UiText::Close)] {
         let (_, bottom, right) = edges(&view, label);
@@ -280,6 +282,9 @@ fn the_actions_stay_in_view_and_a_taller_window_keeps_the_path_under_its_reason(
     }
 
     window.set_size(slint::LogicalSize::new(520.0, 1200.0));
+    // Still a phone's text: the 14 px kept from 320 px, said here so the
+    // case does not hang on it.
+    common::phone_text(window);
     slint::platform::update_timers_and_animations();
     let path = the(&view, text(UiText::RefusalPath));
     let reason = edges(&view, text(UiText::RefusalStoreRecovery));
@@ -340,6 +345,7 @@ fn the_recovery_screen_offers_delete_stored_data_apart_and_try_again_keeps_focus
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(320.0, 600.0));
+    common::phone_text(view.window().window());
     slint::platform::update_timers_and_animations();
     for label in [
         text(UiText::DiscardStore),
@@ -384,6 +390,7 @@ fn the_full_confirmation_lists_every_loss_and_cancel_has_focus() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(520.0, 900.0));
+    common::phone_text(view.window().window());
     let flow = confirming(DiscardKind::Full, 1);
     view.show_store_recovery(&flow);
     slint::platform::update_timers_and_animations();

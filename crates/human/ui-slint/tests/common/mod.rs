@@ -226,6 +226,62 @@ pub(crate) fn modal_tab(
     to
 }
 
+/// The window's default font size on a phone at 100 % text, in logical
+/// px: the Android backend sets it to 14 x `Configuration.fontScale`
+/// (`i-slint-backend-android-activity` 1.19, `javahelper.rs`
+/// `font_scale_to_logical_length`, applied in `lib.rs` as the
+/// configuration changes), Material's body medium. The testing platform
+/// sets none, so a test window draws at Slint's own 12 px
+/// (`i_slint_core::textlayout::DEFAULT_FONT_SIZE`), and app.slint's type
+/// scale, written in `rem / 14`, draws 14 % smaller than on the phone: a
+/// line that fits a phone-wide test window could be elided on the phone
+/// (the contact page's title and twin mark, seen on a Pixel, j385).
+pub(crate) const PHONE_DEFAULT_FONT_PX: f32 = 14.0;
+
+/// Sets the default font size of every window on this thread (it is the
+/// platform context's, not one window's) to `px`, or back to Slint's own
+/// with `None`.
+pub(crate) fn default_font(window: &slint::Window, px: Option<f32>) {
+    i_slint_core::window::WindowInner::from_pub(window)
+        .context()
+        .set_platform_default_font_size(px.map(i_slint_core::lengths::LogicalLength::new));
+}
+
+/// A phone's text at 100 %: a test, or a helper of one, that lays out at
+/// a phone's size calls this after sizing the window, so it measures what
+/// the phone draws. A size the test set itself, large text's 28 px, is
+/// kept (`device_text_keeps_a_size_the_test_set`, narrow.rs), so a sizing
+/// helper may call it after the test chose one.
+pub(crate) fn phone_text(window: &slint::Window) {
+    device_text(window, Some(PHONE_DEFAULT_FONT_PX));
+}
+
+/// No platform size, as the testing platform starts: the desktop-wide
+/// case of a test that also lays out at a phone's size, since the size is
+/// the thread's and outlives the phone-wide window. A size the test set
+/// itself is kept, as `phone_text` keeps it.
+pub(crate) fn desktop_text(window: &slint::Window) {
+    device_text(window, None);
+}
+
+/// `phone_text` when `phone`, else `desktop_text`: a test or helper that
+/// lays out at both sizes in turn.
+pub(crate) fn phone_or_desktop_text(window: &slint::Window, phone: bool) {
+    device_text(window, phone.then_some(PHONE_DEFAULT_FONT_PX));
+}
+
+/// The device's size at 100 %, unless the one in force is neither a
+/// phone's nor unset: that one a test chose.
+fn device_text(window: &slint::Window, px: Option<f32>) {
+    let now = i_slint_core::window::WindowInner::from_pub(window)
+        .context()
+        .platform_default_font_size()
+        .map(i_slint_core::lengths::LogicalLength::get);
+    if now.is_none() || now == Some(PHONE_DEFAULT_FONT_PX) {
+        default_font(window, px);
+    }
+}
+
 /// The testing platform, once per thread: a second call panics, and a test
 /// that opens one screen in each direction makes two views.
 pub(crate) fn init_platform_once() {
@@ -434,10 +490,14 @@ pub(crate) fn set_width(root: &impl slint::ComponentHandle, width: f32) {
 
 /// Sizes the window, and lays it out again. A page checked whole wants a
 /// window taller than it: the testing tree leaves out what a Flickable
-/// clips, so what is scrolled out of view is checked by no one.
+/// clips, so what is scrolled out of view is checked by no one. A window
+/// narrower than the two-pane layout's 600 px (app.slint `narrow`) is a
+/// phone's and draws at its text size, a wider one at the desktop's
+/// (`phone_or_desktop_text`, which keeps a size the test set itself).
 pub(crate) fn set_size(root: &impl slint::ComponentHandle, width: f32, height: f32) {
     root.window()
         .set_size(slint::LogicalSize::new(width, height));
+    phone_or_desktop_text(root.window(), width < 600.0);
     slint::platform::update_timers_and_animations();
 }
 

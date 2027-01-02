@@ -628,6 +628,7 @@ fn the_overflow_menu_holds_details_and_hide_exactly_when_offered() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let text = placeholder_en::text;
     // Something unread: Hide conversation is not offered.
@@ -672,6 +673,7 @@ fn opened(model: &UiModel, rtl: bool) -> View {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    common::phone_text(view.window().window());
     view.window().set_rtl(rtl);
     view.select(direct());
     let _ = view.take_events(model);
@@ -945,6 +947,7 @@ fn the_conversation_bar_and_its_menu_mirror_right_to_left() {
             view.window()
                 .window()
                 .set_size(slint::LogicalSize::new(width, 1600.0));
+            common::phone_or_desktop_text(view.window().window(), width < 600.0);
             view.render(&model);
             slint::platform::update_timers_and_animations();
             let edges = |label: &str| {
@@ -1459,6 +1462,7 @@ fn a_bubbles_time_of_day_is_drawn_unbroken() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    common::phone_text(view.window().window());
     view.select(direct());
     let _ = view.take_events(&model);
     view.render(&model);
@@ -1596,6 +1600,7 @@ fn the_lists_snackbar_keeps_its_margins_and_its_targets() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     view.render(&model);
     model.hide_conversation(&direct());
     view.render(&model);
@@ -2205,6 +2210,7 @@ fn the_list_follows_its_end_until_the_person_scrolls_away() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 600.0));
+    common::phone_text(view.window().window());
     settle();
     assert!(drawn(&view, "earlier 19"), "it opens at its end");
 
@@ -2483,6 +2489,10 @@ fn with_the_keyboard_up_in_landscape_the_newest_message_ends_at_the_composer() {
     window
         .window()
         .set_size(slint::LogicalSize::new(923.0, 411.0));
+    // A phone in landscape is wider than the two-pane layout's 600 px and
+    // still draws at a phone's 14 px text: set here rather than kept from
+    // `opened`'s 390 px, so the case does not hang on what came before it.
+    common::default_font(window.window(), Some(common::PHONE_DEFAULT_FONT_PX));
     window.set_keyboard_overlap(270.0);
     for _ in 0..6 {
         slint::platform::update_timers_and_animations();
@@ -2505,7 +2515,7 @@ fn with_the_keyboard_up_in_landscape_the_newest_message_ends_at_the_composer() {
             .find(|e| e.id().as_deref() == Some("AppWindow::composer-box"))
             .expect("the composer"),
     );
-    let (message_top, message_end) = top_end(
+    let (_, message_end) = top_end(
         found
             .iter()
             .find(|e| {
@@ -2522,10 +2532,19 @@ fn with_the_keyboard_up_in_landscape_the_newest_message_ends_at_the_composer() {
         "the list begins at the pane's top: {list_top}"
     );
     // A one-line message fits whole in what is left, its text as well as
-    // its status and time.
+    // its status and time: the bubble as drawn. The labelled item is taller
+    // by the 5 px of transparent room it keeps around the bubble for a
+    // control's focus ring; at the phone's 14 px text its top 1 px of that
+    // room sits above the list's top while the bubble stays whole, so the
+    // drawn bubble is what is measured here.
+    let bubble = found
+        .iter()
+        .find(|e| e.id().as_deref() == Some("AppWindow::bubble-column"))
+        .expect("the message's bubble");
+    let (bubble_top, bubble_end) = top_end(bubble);
     assert!(
-        message_top >= list_top,
-        "the whole message in view: {message_top}..{message_end} from {list_top}"
+        bubble_top >= list_top && bubble_end <= composer_top,
+        "the whole message in view: {bubble_top}..{bubble_end} from {list_top} to the composer at {composer_top}"
     );
     // The list's padding (5 px) and the pane's spacing (8 px).
     assert!(

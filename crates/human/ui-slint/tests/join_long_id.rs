@@ -17,6 +17,8 @@
 #![cfg(feature = "desktop")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use i_slint_backend_testing::ElementHandle;
 use interweave_human_ui_model::{ChannelsInput, RuntimeHost, UiModel};
 use interweave_human_ui_slint::{View, ViewEvent};
@@ -57,6 +59,7 @@ fn a_long_id_breaks_and_is_never_cut() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, height));
+    common::phone_text(view.window().window());
     view.window().show().expect("shown");
     let mut model = UiModel::new();
     model.channels_listed(Vec::new(), Vec::new());

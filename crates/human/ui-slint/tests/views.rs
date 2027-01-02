@@ -147,6 +147,7 @@ fn resize(view: &View, width: f32) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 800.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     slint::platform::update_timers_and_animations();
 }
 
@@ -1603,6 +1604,7 @@ fn a_narrow_window_shows_one_pane_at_a_time_with_a_way_back() {
         .window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(narrow.window().window());
     let mut model = UiModel::new();
     model.received(received(1, &alice, "hello"));
     narrow.render(&model);
@@ -1815,29 +1817,77 @@ fn every_tab_stop_draws_exactly_one_focus_ring() {
     assert!(trust.iter().any(|r| r.starts_with("peer:")), "{trust:?}");
 }
 
-/// A button is never narrower than its label: the storage notice's
-/// action, beside the notice's wrapping text, keeps at a phone's width
-/// the width it has with room to spare (its label ran out of the button
-/// in the rendered window).
+/// A button is never narrower than its label (app.slint `ActionButton`'s
+/// `min-width`, the branch for a button that neither `wraps` nor `fits`).
+/// The storage notice's action, at 1000 px beside the notice's long
+/// message in a conversation's pane, where the banner's grid gives way
+/// because the message's one line is wider than the banner, is as wide
+/// as it is at 360 px stacked under the message, where nothing squeezes
+/// it. Its label fits its maximum width at both (android-look §6
+/// (notices), acceptance 28), so it is a button that does not `fits`, and
+/// both widths draw at a phone's 14 px (`common::PHONE_DEFAULT_FONT_PX`)
+/// so the label measures the same at both. Its label ran out of the
+/// button in the rendered window once. Mutation (as run): that branch
+/// made `root.target` fails "as wide beside a long message as stacked",
+/// the action squeezed to 58.5 px beside the message against 142 px
+/// stacked.
 #[test]
 fn the_notice_action_keeps_its_labels_width_when_the_window_narrows() {
     let mut view = view();
     let mut model = UiModel::new();
+    let bob = peer();
+    model.received(received(1, &bob, "hello"));
     model.client_event(ClientEvent::Session(SessionState::StorageDegraded));
     view.render(&model);
     resize(&view, 1000.0);
+    common::default_font(view.window().window(), Some(common::PHONE_DEFAULT_FONT_PX));
+    slint::platform::update_timers_and_animations();
+    open(&mut view, &mut model, &direct(&bob));
+    slint::platform::update_timers_and_animations();
     let label = view.window().get_notice_action().to_string();
     assert!(!label.is_empty(), "control: the notice offers its action");
-    let action = || the(&view, &label);
-    let roomy = action().size().width;
+    let message = text(UiText::StorageDegraded);
+    let places = |view: &View| {
+        let action = the(view, &label);
+        let said = labelled(view, message)
+            .into_iter()
+            .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Text))
+            .expect("the notice's message");
+        let (a, m) = (action.absolute_position(), said.absolute_position());
+        (
+            (a.x, a.y, action.size().width, action.size().height),
+            (m.x, m.y, said.size().width, said.size().height),
+        )
+    };
+    let (beside, message_beside) = places(&view);
+    assert!(
+        beside.1 < message_beside.1 + message_beside.3 && message_beside.1 < beside.1 + beside.3,
+        "control: at 1000 the action {beside:?} beside the message {message_beside:?}"
+    );
+    // The grid gave way: the message wraps to two lines or more (at 14 px
+    // one line is about 17 px, two at least twice the size), so the
+    // action's least width is what held it; the action itself stretches
+    // to the row, so its height tells nothing.
+    assert!(
+        message_beside.3 >= 2.0 * common::PHONE_DEFAULT_FONT_PX,
+        "control: at 1000 the message {message_beside:?} wrapped beside the action {beside:?}"
+    );
     resize(&view, 360.0);
+    common::default_font(view.window().window(), Some(common::PHONE_DEFAULT_FONT_PX));
     view.window().set_list_shown(false);
     slint::platform::update_timers_and_animations();
-    let narrow = action().size().width;
-    assert!(roomy > 0.0, "control: the action is laid out");
+    let (stacked, message_stacked) = places(&view);
     assert!(
-        narrow >= roomy,
-        "as wide at 360 as at 1000: {narrow} < {roomy}"
+        stacked.1 >= message_stacked.1 + message_stacked.3,
+        "control: at 360 the action {stacked:?} under the message {message_stacked:?}"
+    );
+    common::default_font(view.window().window(), None);
+    assert!(stacked.2 > 48.0, "control: a label wider than the target");
+    assert!(
+        (beside.2 - stacked.2).abs() <= 0.5,
+        "as wide beside a long message as stacked: {} beside, {} stacked",
+        beside.2,
+        stacked.2
     );
 }
 fn buttons(view: &View) -> Vec<String> {
@@ -4367,6 +4417,7 @@ fn the_narrow_settings_back_control_returns_to_the_list() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(400.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let bob = peer();
     model.received(received(1, &bob, "seen"));
@@ -4446,6 +4497,7 @@ fn a_resize_to_the_list_reads_nothing_before_its_handler_runs() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     model.received(received(2, &bob, "arrives as the window narrows"));
     view.render(&model);
     let raised = intents(&mut view, &mut model);
@@ -4860,10 +4912,12 @@ fn every_peer_id_on_trust_reads_whole_on_a_phone() {
 /// #304 F4: the entry's error sits under its field, and "Trust this peer"
 /// sits beside the field while both fit, under it when they do not. Here
 /// "do not" is a 360 px phone at twice the default font, the case the
-/// rule meets on a phone. At 100 % the label fits beside a 160 px field
-/// even in the narrowest 320 px window since Slint 1.19's text measure
+/// rule meets on a phone. At 100 % the label fitted beside a 160 px field
+/// even in the narrowest 320 px window once Slint 1.19's text measure
 /// (parley 0.12) drew it narrower, so a narrow window alone no longer
-/// reaches "under".
+/// reaches "under"; that was measured at Slint's own 12 px, and this case
+/// checks "beside" at the phone's 14 px (`common::PHONE_DEFAULT_FONT_PX`)
+/// at 390 px only.
 #[test]
 fn the_trust_field_keeps_its_error_under_it_and_its_button_where_it_fits() {
     let mut view = view();
@@ -4875,7 +4929,10 @@ fn the_trust_field_keeps_its_error_under_it_and_its_button_where_it_fits() {
     the(&view, text(UiText::TrustPeer)).invoke_accessible_default_action();
     let _ = intents(&mut view, &mut model);
     view.render(&model);
-    for (width, font, beside) in [(390.0, None, true), (360.0, Some(28.0), false)] {
+    for (width, font, beside) in [
+        (390.0, Some(common::PHONE_DEFAULT_FONT_PX), true),
+        (360.0, Some(28.0), false),
+    ] {
         i_slint_core::window::WindowInner::from_pub(view.window().window())
             .context()
             .set_platform_default_font_size(font.map(i_slint_core::lengths::LogicalLength::new));
@@ -6347,6 +6404,7 @@ fn bar_tab_order_conversation_header_is_the_same_right_to_left() {
         view.window()
             .window()
             .set_size(slint::LogicalSize::new(390.0, 1600.0));
+        common::phone_text(view.window().window());
         view.window().set_rtl(rtl);
         model.received(received(1, &alice, "hi"));
         model.read(RowId::from_stored(1));

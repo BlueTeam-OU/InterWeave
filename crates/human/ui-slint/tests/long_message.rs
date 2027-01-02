@@ -613,6 +613,7 @@ fn locked_notice_after_the_reader(width: f32) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 4000.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     let mut model = UiModel::new();
     let alice = peer();
     model.received(received(1, &alice, &paragraphs(60)));
@@ -1292,6 +1293,7 @@ fn tab_onto_a_tall_message_in_view_in_part_shows_its_top() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(411.0, 891.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     let headings = (0..40)
@@ -1358,6 +1360,7 @@ fn tab_crosses_messages_taller_than_the_list() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(411.0, 891.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     let headings = (0..40)
@@ -1413,6 +1416,7 @@ fn tab_crosses_a_link_control_taller_than_the_list() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(411.0, 891.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     // "W" draws wide in any font with Latin letters (U+FDFD draws short
@@ -1493,6 +1497,7 @@ fn reader_on(body: &str) -> (View, UiModel) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(411.0, 891.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     model.received(received(1, &alice, body));
@@ -1798,6 +1803,7 @@ fn a_slow_opening_shows_nothing_then_its_bar_until_the_rows_are_in() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(411.0, 891.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     model.received(received(1, &alice, &many_places()));
@@ -2172,6 +2178,7 @@ fn escape_while_the_reader_opens_closes_it_for_good() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(411.0, 891.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     model.received(received(1, &alice, &many_places()));

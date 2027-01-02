@@ -12,6 +12,8 @@
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use interweave_test_support::endpoint_keys::endpoint_id;
 use std::time::Duration;
 
@@ -76,6 +78,7 @@ fn phone() -> View {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     view.set_window_focused(true);
     view
 }
@@ -810,6 +813,7 @@ fn a_proposals_menu_closes_when_its_row_moves() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 1600.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     proposal(&mut model, 1, &alice, judged(None, false, false));

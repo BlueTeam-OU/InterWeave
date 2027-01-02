@@ -1307,15 +1307,32 @@ component ActionButton inherits FocusScope {
     // centred, rather than set its width (contact-cards design section
     // 5.4's actions, one per line at every width and text scale).
     in property <bool> wraps;
+    // A button whose label is wider than the width its user holds it to,
+    // and wraps at a word inside that width: as `wraps`, its least width
+    // is its target and not its label -- the one case that overrides
+    // "never narrower than its label" below -- and it grows taller to hold
+    // each line. A notice's action sets it only while its label is wider
+    // than its maximum width (android-look §6 (notices), acceptance 28;
+    // narrow.rs `a_label_wider_than_its_maximum_width_wraps`).
+    in property <bool> fits;
+    property <bool> wrapping: root.wraps || root.fits;
     // Work under way (contact-cards design 5.3, "While Share runs"): a
     // ring in place of the label, the button keeping the size its label
     // gives it; `name` then says what is under way.
     in property <bool> progress;
     in property <bool> reduced-motion;
-    min-height: root.target;
-    // Never narrower than its label: squeezed beside a wrapping text, the
-    // label ran out of the button (seen in the rendered window).
-    min-width: root.wraps ? root.target
+    // A button that `fits` grows to hold every line of its label: its
+    // own least height would otherwise hold the target alone, and a
+    // wrapped label ran out of it at 200 % (narrow.rs
+    // `a_notice_stacks_below_600_px_of_space`, the 280 px list pane).
+    min-height: root.fits ? max(root.target, label.preferred-height + 24px) : root.target;
+    // Never narrower than its label, unless it `wraps` or `fits`: squeezed
+    // beside a wrapping text, the label ran out of the button (seen in the
+    // rendered window; views.rs
+    // `the_notice_action_keeps_its_labels_width_when_the_window_narrows`
+    // squeezes, beside a long message, a notice's action whose label fits
+    // its maximum width, so `fits` is false).
+    min-width: root.wrapping ? root.target
         : max(root.target, label.preferred-width + (root.filled || root.tonal ? 48px : 16px));
     Rectangle {
         opacity: root.enabled-action ? 1 : 0.38;
@@ -1328,14 +1345,22 @@ component ActionButton inherits FocusScope {
         HorizontalLayout {
             padding-left: root.filled || root.tonal ? 24px : 8px;
             padding-right: root.filled || root.tonal ? 24px : 8px;
-            padding-top: root.wraps ? 12px : 0px;
-            padding-bottom: root.wraps ? 12px : 0px;
+            padding-top: root.wrapping ? 12px : 0px;
+            padding-bottom: root.wrapping ? 12px : 0px;
             // The caption is the button's label already: not a second node.
             label := Text {
                 text: root.text;
-                wrap: root.wraps ? word-wrap : no-wrap;
+                wrap: root.wrapping ? word-wrap : no-wrap;
+                // Wrapping, no least width of its own: the button's sets
+                // the row's, and the measured least width of a long
+                // label's words (389 px for narrow.rs `WIDER_ACTION` at
+                // 14 px, wider than any of them) held the label past a
+                // 312 px button (narrow.rs
+                // `a_label_wider_than_its_maximum_width_wraps`). Not
+                // wrapping, its one line, as the Text's own is.
+                min-width: root.wrapping ? 0px : self.preferred-width;
                 min-height: self.preferred-height;
-                horizontal-alignment: root.wraps ? center : left;
+                horizontal-alignment: root.wrapping ? center : left;
                 font-size: root.text-button || root.filled || root.tonal ? Type.label-large : Type.body-medium;
                 font-weight: root.text-button || root.filled || root.tonal ? 500 : 400;
                 color: root.progress ? transparent
@@ -2700,19 +2725,69 @@ component NoticeCard inherits Rectangle {
     // and the action still the stop after it (the look's section 7;
     // tests/rtl_body.rs `the_no_reach_banner_mirrors_its_places`).
     in property <bool> rtl;
+    // The width of the space the banner is drawn in, passed in from the
+    // window's own width (AppWindow's `chats-notice-space` and
+    // `pane-notice-space`): below 600 px the
+    // notice stacks (android-look §6 (notices), acceptance 28), its
+    // message the banner's whole inner width and its action 8 px under
+    // it at the end edge, with a 48 px target and its whole label,
+    // wrapping at a word only when it is wider than its maximum width.
+    // Beside the message the action took its label's width and squeezed
+    // the message to a few words a line: at a phone's 14 px a "no
+    // address" notice grew to 236 px and left the messages 140 px
+    // (narrow.rs `a_conversation_stays_inside_a_narrow_window`). The
+    // window decides, never the card's own width: a form read off the
+    // card would loop through its layout, and would flip as the words or
+    // the text size change (narrow.rs `a_notice_stacks_below_600_px_of_space`,
+    // `a_notice_stands_beside_its_action_from_600_px_of_space`).
+    in property <length> space;
+    property <bool> stacked: root.space < 600px && root.has-action;
+    // How far in from the space's sides the banner stands: the 12 px
+    // padding of every place a NoticeCard is put (Chats' row around it,
+    // the conversation pane's column). With it the banner's inner width
+    // is known from the space, so the action's maximum width -- the inner
+    // width stacked, half of it beside -- never reads the banner's own
+    // laid-out width, which its maximum width feeds (narrow.rs
+    // `a_label_wider_than_its_maximum_width_wraps` at 1000 px holds the
+    // half, and so this inset).
+    in property <length> inset: 12px;
+    property <length> inner: root.space - 2 * root.inset - 24px;
+    // The action's maximum width: the inner width stacked, half of it
+    // beside (android-look §6 (notices), acceptance 28).
+    property <length> action-max: root.stacked ? root.inner : root.inner / 2;
+    // Whether the action's label, on one line as the button draws it
+    // (8 px each side), is wider than that maximum width: read off a Text
+    // of its own, since the label's own measure follows its `wrap`, which
+    // this decides.
+    property <bool> action-wraps: action-measure.preferred-width + 16px > root.action-max;
+    // The label's one-line width, whatever `wrap` the button's own label
+    // takes. Placed (x, y) so the card's layout does not count it, and not
+    // drawn, so the window tests' outside-the-window check skips it.
+    action-measure := Text {
+        x: 0;
+        y: 0;
+        visible: false;
+        text: root.action;
+        font-size: Type.body-medium;
+        font-weight: 400;
+        accessible-role: none;
+    }
     callback pressed();
     callback focused(string);
     background: Palette.notice-background;
     border-radius: 12px;
     // A grid, so the places mirror while the children keep their reading
     // order; without the action the message's column is the first, so no
-    // empty column is spaced.
+    // empty column is spaced. Stacked, both are in the first column, the
+    // action in the second row: the same children in the same order, so
+    // reading and focus order stay message then action in either form.
     GridLayout {
         padding: 12px;
         spacing-horizontal: 8px;
+        spacing-vertical: 8px;
         Text {
             row: 0;
-            col: root.rtl && root.has-action ? 1 : 0;
+            col: root.rtl && root.has-action && !root.stacked ? 1 : 0;
             text: root.message;
             min-width: 0px;
             color: Palette.notice-text;
@@ -2728,21 +2803,65 @@ component NoticeCard inherits Rectangle {
         // which its live region says only when the notice appears -- a
         // return to a notice already shown would read "Unlock, button"
         // alone (unlock note section 11, F12).
-        if root.has-action: ActionButton {
-            row: 0;
-            col: root.rtl ? 0 : 1;
-            text: root.action;
-            detail: root.message;
-            focus-key: root.action-key;
-            focus-seq: root.focus-seq;
-            focus-wanted: root.focus-wanted;
-            enabled-action: root.action-enabled;
-            on-notice: true;
-            pressed => {
-                root.by-key = self.by-key;
-                root.pressed();
+        // One button in both forms, moved by its cell: a button made
+        // again when the form changed would drop focus and its ring in a
+        // resize (acceptance 28; narrow.rs
+        // `focus_stays_on_a_notices_action_across_a_resize`). Its maximum
+        // width is the inner width stacked and half of it beside, where
+        // the message keeps the rest less the 8 px gap; it takes its
+        // label's width up to that, and no stretch, so the message gives
+        // way first; past it the label wraps and the button grows (`fits`;
+        // narrow.rs `a_label_wider_than_its_maximum_width_wraps`). Stacked,
+        // it stands at the end edge: right to left a grid places nothing
+        // mirrored on its own.
+        if root.has-action: HorizontalLayout {
+            row: root.stacked ? 1 : 0;
+            col: root.stacked || root.rtl ? 0 : 1;
+            horizontal-stretch: 0;
+            // Never wider than its maximum width, whatever room the message
+            // leaves: a least width caps nothing, and beside a short
+            // message a label wider than half took its whole width
+            // (narrow.rs
+            // `a_beside_action_is_never_wider_than_half_its_banner`).
+            max-width: root.action-max;
+            // A label that fits: the button's own least width, which is
+            // its label's (ActionButton `min-width`; views.rs
+            // `the_notice_action_keeps_its_labels_width_when_the_window_narrows`).
+            // A label that wraps, beside: exactly half the inner width --
+            // the grid, shrinking an over-long message and action from
+            // their one-line widths, gives each cell its least width, and
+            // a wrapping button's is its target: a 28 px label was left
+            // 152 px of the 336 its half holds (narrow.rs
+            // `a_label_wider_than_its_maximum_width_wraps` at 1000 px).
+            // Stacked, the column is the inner width, and `alignment`
+            // lays out a wider button at the column's width.
+            min-width: !root.action-wraps ? action-button.min-width
+                : root.stacked ? 48px : root.action-max;
+            alignment: !root.stacked ? LayoutAlignment.stretch
+                : root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+            action-button := ActionButton {
+                text: root.action;
+                detail: root.message;
+                focus-key: root.action-key;
+                focus-seq: root.focus-seq;
+                focus-wanted: root.focus-wanted;
+                enabled-action: root.action-enabled;
+                on-notice: true;
+                // Only a label wider than its maximum width wraps and
+                // grows the button: one that fits keeps the geometry every
+                // notice's action had before the stack -- beside, a 24 px
+                // target with no padding, so the notice is as tall as it
+                // was; stacked, the 48 px target (narrow.rs
+                // `a_beside_action_that_fits_keeps_its_height`).
+                fits: root.action-wraps;
+                target: root.stacked ? 48px : 24px;
+                preferred-width: max(self.target, action-measure.preferred-width + 16px);
+                pressed => {
+                    root.by-key = self.by-key;
+                    root.pressed();
+                }
+                focused(k) => { root.focused(k); }
             }
-            focused(k) => { root.focused(k); }
         }
     }
 }
@@ -5114,8 +5233,12 @@ component FocusLine inherits FocusScope {
         if (self.has-focus) { root.focused(root.focus-key); }
     }
     VerticalLayout {
+        // Its least width zero, as `ProposalCard`'s name lines: a line
+        // naming a contact (an answered card's) would otherwise take the
+        // name's longest word as its least width.
         Text {
             text: root.text;
+            min-width: 0px;
             font-family: root.font-family;
             font-size: root.font-size;
             wrap: word-wrap;
@@ -5280,9 +5403,20 @@ component ProposalCard inherits Rectangle {
                 alignment: start;
                 NeutralAvatar {}
             }
+            // A wrapped Text's least width is its longest word, and a
+            // claimed name is one word as long as its sender wrote it: at
+            // the phone's 14 px text the test's long name set this heading,
+            // and the card, 343 px wide in a 360 px window (tests/cards.rs
+            // `a_received_card_and_its_menu_stay_inside_a_narrow_window`;
+            // this `min-width` removed fails it). At zero the card's width
+            // reaches the text, and a word too wide for it breaks inside
+            // the word. The context and the notes carry a contact's name
+            // and take the same; no test yet holds a name long enough to
+            // bind them.
             Text {
                 horizontal-stretch: 1;
                 text: root.card.heading;
+                min-width: 0px;
                 font-size: Type.title-medium;
                 wrap: word-wrap;
                 min-height: self.preferred-height;
@@ -5363,6 +5497,7 @@ component ProposalCard inherits Rectangle {
         }
         if root.card.context != "": Text {
             text: root.card.context;
+            min-width: 0px;
             font-size: Type.body-medium;
             wrap: word-wrap;
             min-height: self.preferred-height;
@@ -5374,6 +5509,7 @@ component ProposalCard inherits Rectangle {
             spacing: FocusMode.ring-reach;
             Text {
                 text: note.text;
+                min-width: 0px;
                 font-size: Type.body-medium;
                 font-weight: note.warning ? 700 : 400;
                 wrap: word-wrap;
@@ -6254,6 +6390,19 @@ export component AppWindow inherits Window {
     // from a conversation's "More options" since both show side by side
     // on a wide window. Trust and Peers are its entries.
     in property <string> app-options-label;
+    // The width of the space a notice banner is drawn in, which chooses
+    // its form (NoticeCard `space`; android-look §6 (notices), acceptance
+    // 28): on a narrow window the window; on a wide one the pane the
+    // banner stands in -- the 280 px list pane for a notice on Chats, the
+    // window less that list and its 1 px divider for a conversation's.
+    // They read the window alone, never `list-width`: that follows
+    // `list-aside`, which reads the notice's own height, and a form that
+    // changed the notice's height would then change the space that chose
+    // it (narrow.rs `a_notice_stacks_below_600_px_of_space`,
+    // `the_form_changes_at_600_px_of_space`).
+    property <length> window-space: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
+    property <length> chats-notice-space: root.narrow ? root.window-space : 280px;
+    property <length> pane-notice-space: root.window-space - (root.narrow ? 0px : 281px);
     // The list pane's width, which the app's options menu is placed by.
     property <length> list-width: root.list-aside ? 0px
         : !root.narrow ? 280px
@@ -6265,6 +6414,9 @@ export component AppWindow inherits Window {
     out property <length> chats-bar-height: chats-bar.height;
     out property <length> chats-title-whole: chats-bar.title-whole;
     out property <length> chats-title-word: chats-bar.title-word;
+    // The switch's minimum that the row count takes (identities section
+    // 12): acceptance 26 has the test measure the one row's sum itself.
+    out property <length> chats-switch-least: chats-switch.least-any;
     in-out property <bool> chats-menu-open;
     // Bumped when the menu closes or Trust is left: focus goes back to
     // the button.
@@ -6417,6 +6569,23 @@ export component AppWindow inherits Window {
     in property <string> scan-code-label;
     in property <string> open-image-label;
     in property <string> paste-image-label;
+    // Each scan control's least width as `ActionButton` lays out its
+    // label on one line: the label and 8 px each side, at least the
+    // 48 px target (tests/peers.rs
+    // `a_short_scan_label_counts_its_controls_target`). Measured apart (`scan-code-measure` and the two
+    // beside it), since a button's own label follows the `fits` this
+    // feeds.
+    property <length> scan-code-least: max(48px, scan-code-measure.preferred-width + 16px);
+    property <length> open-image-least: max(48px, open-image-measure.preferred-width + 16px);
+    property <length> paste-image-least: max(48px, paste-image-measure.preferred-width + 16px);
+    // The scan controls' one row: those offered with the 8 px between
+    // them. The add page stacks them when its column is narrower; the
+    // tests measure the form against it (tests/peers.rs
+    // `the_scan_controls_take_one_row_exactly_when_their_sum_fits`).
+    out property <length> scan-row-least: (root.scan-camera ? root.scan-code-least : 0px)
+        + (root.scan-images ? root.open-image-least : 0px)
+        + (root.scan-paste ? root.paste-image-least : 0px)
+        + 8px * max(0, (root.scan-camera ? 1 : 0) + (root.scan-images ? 1 : 0) + (root.scan-paste ? 1 : 0) - 1);
     in property <string> add-action-label;
     // The page's add awaits its outcome, its read back included: Add keeps focus, takes no press,
     // and reads `add-waiting-label` beside a progress mark (design 5.3).
@@ -6695,6 +6864,14 @@ export component AppWindow inherits Window {
     // The trust page's inner width, from the window alone.
     property <length> trust-width: (root.narrow || root.list-aside ? root.width : root.width - 281px)
         - root.safe-area-insets.left - root.safe-area-insets.right - 24px;
+    // The Peers column's inner width, from the window alone: inside the
+    // pane's 12 px padding and the column's 5 px. Read off the scroll it
+    // looped, since the column's maximum width, which the scan row's form
+    // feeds, is the scroll's. tests/peers.rs
+    // `the_scan_controls_take_one_row_exactly_when_their_sum_fits` holds
+    // it to the column the layout draws.
+    property <length> peers-room: (root.narrow || root.list-aside ? root.width : root.width - 281px)
+        - root.safe-area-insets.left - root.safe-area-insets.right - 34px;
     // "Trust this peer"'s label width, measured apart by `add-measure`.
     property <length> add-label-width: add-measure.preferred-width;
     property <length> message-width: max(0px,
@@ -7978,6 +8155,7 @@ export component AppWindow inherits Window {
                     padding-right: 12px;
                     NoticeCard {
                         rtl: root.rtl;
+                        space: root.chats-notice-space;
                         message: root.no-reach-text;
                         has-action: true;
                         action: root.peers-title;
@@ -7997,6 +8175,7 @@ export component AppWindow inherits Window {
                     padding-right: 12px;
                     NoticeCard {
                         rtl: root.rtl;
+                        space: root.chats-notice-space;
                         message: root.notice;
                         has-action: root.has-notice-action;
                         action: root.notice-action;
@@ -8015,6 +8194,7 @@ export component AppWindow inherits Window {
                     padding-right: 12px;
                     NoticeCard {
                         rtl: root.rtl;
+                        space: root.chats-notice-space;
                         message: root.migrated-banner;
                         has-action: true;
                         action: root.migrated-details-label;
@@ -8033,6 +8213,7 @@ export component AppWindow inherits Window {
                     padding-right: 12px;
                     NoticeCard {
                         rtl: root.rtl;
+                        space: root.chats-notice-space;
                         message: root.unlock-notice;
                         has-action: true;
                         action: root.unlock-details-label;
@@ -9417,19 +9598,42 @@ export component AppWindow inherits Window {
                         // places mirror right to left while Tab keeps the
                         // reading order; each takes its place among those
                         // offered, so no empty column is spaced.
+                        //
+                        // One row while the offered controls' measured sum
+                        // fits the column, else one control per row: at 200 %
+                        // text, or in CI's DejaVu Sans at a phone's text, the
+                        // row ran past the window (tests/peers.rs
+                        // the_scan_controls_*). The same controls in both
+                        // forms, moved by their cells: a control made again
+                        // on a change of form would drop the focus it held
+                        // (tests/peers.rs
+                        // `focus_stays_on_a_scan_control_as_its_row_stacks_and_back`).
+                        // Each stands in a row of its own that aligns it, so
+                        // stacked it keeps its own width at the start edge
+                        // rather than the widest one's.
                         if root.add-step-one && (root.scan-camera || root.scan-images || root.scan-paste): HorizontalLayout {
                             alignment: root.start-row;
                             scan-grid := GridLayout {
                             spacing-horizontal: 8px;
+                            spacing-vertical: 8px;
                             // How many are offered, and each one's place in
                             // reading order, which right to left counts from
                             // the right.
                             property <int> offered: (root.scan-camera ? 1 : 0) + (root.scan-images ? 1 : 0) + (root.scan-paste ? 1 : 0);
                             property <int> images-at: root.scan-camera ? 1 : 0;
                             property <int> paste-at: self.images-at + (root.scan-images ? 1 : 0);
-                            if root.scan-camera: ActionButton {
+                            property <length> room: root.peers-room;
+                            property <bool> stacked: root.scan-row-least > self.room;
+                            if root.scan-camera: HorizontalLayout {
                                 row: 0;
-                                col: root.rtl ? scan-grid.offered - 1 : 0;
+                                col: root.rtl && !scan-grid.stacked ? scan-grid.offered - 1 : 0;
+                                alignment: root.start-row;
+                            ActionButton {
+                                // A label wider than the column wraps inside
+                                // its button, never past the window
+                                // (tests/peers.rs
+                                // `a_scan_label_wider_than_the_column_wraps_inside_its_button`).
+                                fits: root.scan-code-least > scan-grid.room;
                                 text: root.scan-code-label;
                                 target: 48px;
                                 focus-key: "scan-code";
@@ -9439,9 +9643,14 @@ export component AppWindow inherits Window {
                                 pressed => { root.peers-scan(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
-                            if root.scan-images: ActionButton {
-                                row: 0;
-                                col: root.rtl ? scan-grid.offered - 1 - scan-grid.images-at : scan-grid.images-at;
+                            }
+                            if root.scan-images: HorizontalLayout {
+                                row: scan-grid.stacked ? scan-grid.images-at : 0;
+                                col: scan-grid.stacked ? 0
+                                    : root.rtl ? scan-grid.offered - 1 - scan-grid.images-at : scan-grid.images-at;
+                                alignment: root.start-row;
+                            ActionButton {
+                                fits: root.open-image-least > scan-grid.room;
                                 text: root.open-image-label;
                                 target: 48px;
                                 focus-key: "open-image";
@@ -9451,9 +9660,14 @@ export component AppWindow inherits Window {
                                 pressed => { root.peers-open-image(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
-                            if root.scan-paste: ActionButton {
-                                row: 0;
-                                col: root.rtl ? scan-grid.offered - 1 - scan-grid.paste-at : scan-grid.paste-at;
+                            }
+                            if root.scan-paste: HorizontalLayout {
+                                row: scan-grid.stacked ? scan-grid.paste-at : 0;
+                                col: scan-grid.stacked ? 0
+                                    : root.rtl ? scan-grid.offered - 1 - scan-grid.paste-at : scan-grid.paste-at;
+                                alignment: root.start-row;
+                            ActionButton {
+                                fits: root.paste-image-least > scan-grid.room;
                                 text: root.paste-image-label;
                                 target: 48px;
                                 focus-key: "paste-image";
@@ -9462,6 +9676,7 @@ export component AppWindow inherits Window {
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-paste-image(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                            }
                             }
                             }
                         }
@@ -11290,6 +11505,7 @@ export component AppWindow inherits Window {
                 }
                 if root.has-notice && !root.notice-aside: NoticeCard {
                     rtl: root.rtl;
+                    space: root.pane-notice-space;
                     message: root.notice;
                     has-action: root.has-notice-action;
                     action: root.notice-action;
@@ -11303,6 +11519,7 @@ export component AppWindow inherits Window {
                 }
                 if root.pane-migrated && !root.notice-aside: NoticeCard {
                     rtl: root.rtl;
+                    space: root.pane-notice-space;
                     message: root.migrated-banner;
                     has-action: true;
                     action: root.migrated-details-label;
@@ -11316,6 +11533,7 @@ export component AppWindow inherits Window {
                 }
                 if root.pane-unlock && !root.notice-aside: NoticeCard {
                     rtl: root.rtl;
+                    space: root.pane-notice-space;
                     message: root.unlock-notice;
                     has-action: true;
                     action: root.unlock-details-label;
@@ -13288,6 +13506,36 @@ export component AppWindow inherits Window {
             text: root.add-label;
             font-size: Type.label-large;
             font-weight: 500;
+            accessible-role: none;
+        }
+        // Not drawn (`visible: false`): the scan controls' labels on one line, in their
+        // buttons' font, for `scan-row-least`; placed so they take no room
+        // in any layout.
+        scan-code-measure := Text {
+            x: 0;
+            y: 0;
+            visible: false;
+            text: root.scan-code-label;
+            font-size: Type.body-medium;
+            font-weight: 400;
+            accessible-role: none;
+        }
+        open-image-measure := Text {
+            x: 0;
+            y: 0;
+            visible: false;
+            text: root.open-image-label;
+            font-size: Type.body-medium;
+            font-weight: 400;
+            accessible-role: none;
+        }
+        paste-image-measure := Text {
+            x: 0;
+            y: 0;
+            visible: false;
+            text: root.paste-image-label;
+            font-size: Type.body-medium;
+            font-weight: 400;
             accessible-role: none;
         }
         // Never drawn: what one body line, one piece of a body's source, or
@@ -15525,10 +15773,11 @@ export component AppWindow inherits Window {
                                     // Wrapped: on one line a long title ran past
                                     // the sheet's edge at a phone's width (tests/cards.rs
                                     // `every_share_sheet_form_fits_a_phone_with_large_text`).
-                                    // `min-width: 0px` as for every wrapped Text
-                                    // here, whose least width is otherwise its
-                                    // longest word; the sheet's own width is set,
-                                    // so no case was measured that needs it.
+                                    // `min-width: 0px`, whose least width is
+                                    // otherwise its longest word: the sheet's own
+                                    // width is set, so no case was measured that
+                                    // needs it here, where the name beside the
+                                    // photo below does.
                                     wrap: word-wrap;
                                     min-width: 0px;
                                     min-height: self.preferred-height;
@@ -15558,6 +15807,15 @@ export component AppWindow inherits Window {
                                             text: root.share-preview-name;
                                             font-size: Type.title-medium;
                                             wrap: word-wrap;
+                                            // Beside the photo, the name's least
+                                            // width would be its longest word: a
+                                            // surname wider than what the photo
+                                            // leaves held the row past a 360 px
+                                            // window (32 px in DejaVu Sans, CI's
+                                            // font), where it breaks inside the
+                                            // word (tests/cards.rs
+                                            // `the_own_card_menu_discard_and_share_sheet_stay_inside_a_narrow_window`).
+                                            min-width: 0px;
                                             min-height: self.preferred-height;
                                             color: Palette.on-surface;
                                             accessible-role: text;
@@ -16026,9 +16284,19 @@ export component RefusalWindow inherits Window {
             padding-left: 24px - FocusMode.ring-reach;
             padding-right: 24px - FocusMode.ring-reach;
             spacing: 16px;
-            Flickable {
+            refusal-flick := Flickable {
                 vertical-stretch: 1;
                 content-height: body.preferred-height;
+                // The path field took focus: shown with its ring's reach of
+                // room (`Reveal.room`). Left to the toolkit, at a phone's
+                // 14 px text in a 560 px window TAB to the field scrolled
+                // nothing (the field's top was in view), and the field's
+                // end and its ring stayed under the scroll's end (tests/narrow.rs
+                // `the_refusal_window_and_its_dialog_stay_inside_a_narrow_window`).
+                function ring-room(top: length, height: length) {
+                    self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
+                        height, self.height, self.content-height);
+                }
                 body := VerticalLayout {
                     width: parent.width;
                     padding-left: FocusMode.ring-reach;
@@ -16116,7 +16384,10 @@ export component RefusalWindow inherits Window {
                                 accessible-label: Drawn.spoken(root.path-label);
                                 accessible-value: self.text;
                                 changed has-focus => {
-                                    if (self.has-focus) { root.focus-id = "path"; }
+                                    if (self.has-focus) {
+                                        root.focus-id = "path";
+                                        refusal-flick.ring-room(path-box.absolute-position.y, path-box.height);
+                                    }
                                 }
                             }
                             FocusRing {

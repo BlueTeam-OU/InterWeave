@@ -153,6 +153,7 @@ fn view_on(host: RuntimeHost, width: f32) -> View {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 1600.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     view.window().show().expect("shown");
     view.set_window_focused(true);
     view

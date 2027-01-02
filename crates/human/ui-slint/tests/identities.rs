@@ -111,6 +111,7 @@ fn view(width: f32) -> View {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 800.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     view.window().show().expect("shown");
     view
 }
@@ -904,6 +905,7 @@ fn resize(view: &View, width: f32) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 800.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
 }
 
 /// Two held, named `first` (in front) and `second`.
@@ -1085,15 +1087,52 @@ fn at_twice_the_text_the_title_is_whole_or_wrapped_never_cut() {
     assert!(two_rows(&view));
 }
 
-/// Criterion 26: on a 360 dp phone at 100 % text the title, the switch
-/// at its minimum and the app's options fit, and the bar is one row, as
-/// high as with one identity.
+/// The width the Chats bar's one row needs, measured as criterion 26
+/// says: the whole title, the switch at its minimum (the widest held
+/// identity's) and the app's options, with the bar's paddings and gaps
+/// -- 16 px before the title, 8 px after it and after the switch, the
+/// options' 48 px and their ring's reach from the window's edge.
+fn one_row_width(view: &View) -> f32 {
+    let window = view.window();
+    16.0 + window.get_chats_title_whole()
+        + 8.0
+        + window.get_chats_switch_least()
+        + 8.0
+        + 48.0
+        + common::REACH
+}
+
+/// Criterion 26: on a 360 dp phone at 100 % text the bar has the rows
+/// its measured sum needs (`one_row_width`): one when it is at most
+/// 360 px, two otherwise. Whether 360 px holds one row is the font's:
+/// the sum is 340 px in `Noto Sans` and 361 px in `DejaVu Sans` (CI's),
+/// two rows being the section's designed fallback. So the one-row form
+/// is also read at the least width its sum gives, whatever the font:
+/// one row there, as high as with one identity, in reading order, and
+/// two rows 1 px narrower. Mutations (as run, in both fonts): the row
+/// decision answering two rows always -- fails at 360 px in `Noto Sans`
+/// and on "one row at 361 px" in `DejaVu Sans`; the switch's minimum
+/// dropped from the decision's sum -- fails on "two rows 1 px narrower"
+/// in `Noto Sans` and at 360 px in `DejaVu Sans`.
 #[test]
 fn on_a_phone_at_the_default_text_the_chats_bar_is_one_row() {
     let (mut model, _) = model_with(&["a", "b"]);
     let mut view = view(360.0);
     turn(&mut view, &mut model);
-    assert!(!two_rows(&view), "one row at 360 px");
+    let need = one_row_width(&view);
+    assert_eq!(
+        two_rows(&view),
+        need > 360.0,
+        "at 360 px the rows a {need} px sum needs"
+    );
+    let least = need.ceil();
+    resize(&view, least);
+    turn(&mut view, &mut model);
+    assert!(
+        (one_row_width(&view) - need).abs() < 0.5,
+        "the premise: the sum is the width's at the phone's text"
+    );
+    assert!(!two_rows(&view), "one row at {least} px");
     assert!((view.window().get_chats_bar_height() - 64.0).abs() < 0.5);
     let [title, _, switch, options] = bar(&view);
     assert!(title.2 - title.0 >= view.window().get_chats_title_whole());
@@ -1101,19 +1140,31 @@ fn on_a_phone_at_the_default_text_the_chats_bar_is_one_row() {
         title.2 <= switch.0 && switch.2 <= options.0,
         "in reading order"
     );
+    resize(&view, least - 1.0);
+    turn(&mut view, &mut model);
+    assert!(
+        two_rows(&view),
+        "two rows 1 px narrower, at {}",
+        least - 1.0
+    );
 }
 
 /// Criterion 26 and section 11: Tab from the title reaches the switch,
 /// then the app's options, in both layouts and in either direction, the
-/// places mirrored right to left. Mutation: the app's options declared
-/// before the switch.
+/// places mirrored right to left. The one row is read at the phone's
+/// text at the least width its measured sum gives (`one_row_width`),
+/// not at 360 px, which holds one row in `Noto Sans` and two in `DejaVu
+/// Sans` (its sum 361 px). Mutation: the app's options declared before
+/// the switch.
 #[test]
 fn tab_from_the_title_reaches_the_switch_then_the_options_in_both_layouts() {
     let (mut model, _) = model_with(&["a", "b"]);
-    let mut view = view(1000.0);
+    let mut view = view(360.0);
+    turn(&mut view, &mut model);
+    let phone = one_row_width(&view).ceil().max(360.0);
     for rtl in [false, true] {
         view.window().set_rtl(rtl);
-        for (width, rows) in [(1000.0, true), (360.0, false)] {
+        for (width, rows) in [(1000.0, true), (phone, false)] {
             resize(&view, width);
             turn(&mut view, &mut model);
             assert_eq!(two_rows(&view), rows, "rtl={rtl} {width}");
@@ -1783,6 +1834,7 @@ fn paged(tags: &[&str], tag: &str, width: f32) -> (View, UiModel) {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(width, 1600.0));
+    common::phone_or_desktop_text(view.window().window(), width < 600.0);
     model.identities_mut().set_changes(true);
     model
         .identities_mut()

@@ -13,6 +13,8 @@
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+mod common;
+
 use interweave_test_support::endpoint_keys::endpoint_id;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -758,6 +760,7 @@ fn a_resize_to_the_list_closes_the_conversations_snackbar() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     slint::platform::update_timers_and_animations();
     let _ = turn(&mut view, &mut model);
     assert!(model.snackbar().is_none());
@@ -775,6 +778,7 @@ fn an_undo_before_a_resize_to_the_list_is_honoured() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     slint::platform::update_timers_and_animations();
     let _ = turn(&mut view, &mut model);
     assert_eq!(model.messages(&key).len(), 1, "back in its place");
@@ -790,6 +794,7 @@ fn leaving_and_coming_back_in_one_take_closes_the_snackbar() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     read(&mut model, 1, &alice, "first");
@@ -817,6 +822,7 @@ fn a_snackbar_made_after_coming_back_stays_up() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     read(&mut model, 1, &alice, "first");
@@ -856,6 +862,7 @@ fn no_undo_is_offered_after_leaving_and_coming_back() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     read(&mut model, 1, &alice, "first");
@@ -1040,6 +1047,7 @@ fn dismiss_leave_and_come_back(keystroke: bool) {
         view.window()
             .window()
             .set_size(slint::LogicalSize::new(390.0, 800.0));
+        common::phone_text(view.window().window());
         let mut model = UiModel::new();
         let alice = peer();
         read(&mut model, 1, &alice, "first");
@@ -1085,6 +1093,7 @@ fn a_dismiss_then_a_resize_to_the_list_in_one_take_leaves_no_snackbar() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     slint::platform::update_timers_and_animations();
     let _ = turn(&mut view, &mut model);
     assert!(
@@ -1709,6 +1718,7 @@ fn leaving_with_focus_on_the_undo_focuses_the_conversations_row() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     read(&mut model, 1, &alice, "first");
@@ -1854,6 +1864,7 @@ fn a_cancels_success_after_leaving_by_back_is_only_announced() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     let cancel = cancel_waiting(&mut view, &mut model, &alice);
@@ -1915,6 +1926,7 @@ fn platform_back_leaves_the_conversation_then_the_app() {
     view.window()
         .window()
         .set_size(slint::LogicalSize::new(390.0, 800.0));
+    common::phone_text(view.window().window());
     let mut model = UiModel::new();
     let alice = peer();
     read(&mut model, 1, &alice, "first");

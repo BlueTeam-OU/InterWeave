@@ -142,6 +142,7 @@ impl Page {
         view.window()
             .window()
             .set_size(slint::LogicalSize::new(width, height));
+        common::phone_or_desktop_text(view.window().window(), width < 600.0);
         view.window().show().expect("shown");
         view.render(&UiModel::new());
         let queued = Rc::new(RefCell::new(Vec::new()));

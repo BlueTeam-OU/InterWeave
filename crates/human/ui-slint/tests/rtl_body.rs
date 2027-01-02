@@ -91,7 +91,10 @@
 //!   the start edge, its lines and `PeerId` from the left; with no address,
 //!   its lines at the start edge. The add page's first step with three,
 //!   two or one scan control: the first offered and Add at the start edge,
-//!   each control after the one before it in reading order, the field's
+//!   each control after the one before it in reading order on one row, or
+//!   each at the start edge on a row of its own where the one row's
+//!   measured sum is wider than the column (the wide window always takes
+//!   one row), the field's
 //!   label and helper at the start edge, and Add's progress mark after it
 //!   once pressed. Its second step: Trust at the start edge, Not now after
 //!   it, Copy `PeerId` at the start edge, the full `PeerId` from the left.
@@ -158,7 +161,10 @@
 //! and under `DejaVu Sans` alone
 //! `a_received_hebrew_then_latin_paragraph_stands_at_the_right`; the last
 //! line given it too -- fails
-//! `a_last_line_short_by_an_unhung_space_is_at_no_side`. Peers: the add
+//! `a_last_line_short_by_an_unhung_space_is_at_no_side`; a typed field
+//! read as lines (`side_of` in `typed_case`) -- fails
+//! `typed_punctuation_alone_stands_at_the_start_edge` under `DejaVu Sans`
+//! alone. Peers: the add
 //! page's helper without `root.start-text` -- fails
 //! `the_add_pages_first_step_mirrors_its_places` at "add (true, true,
 //! true) 412x915 rtl=true" on the helper's ink; a Peers row's columns not
@@ -413,6 +419,9 @@ impl Screen {
         let view = View::new(RuntimeHost::Daemon).expect("a window");
         view.window().show().expect("shown");
         view.window().set_rtl(rtl);
+        // A window narrower than the two-pane layout's 600 px is a
+        // phone's, and draws at its text size (`common::phone_text`).
+        common::phone_or_desktop_text(view.window().window(), width < 600);
         let mut screen = Self {
             window,
             now,
@@ -1262,7 +1271,26 @@ const UNHUNG_SPACE: f32 = 6.0;
 /// last may stand an [`UNHUNG_SPACE`] further in; the last line, with no
 /// break after it, may not.
 fn side_of(ink: &Ink, b: Edges, what: &str) -> Side {
-    let lines = ink.lines(b);
+    side_of_lines(&ink.lines(b), b, what)
+}
+
+/// [`side_of`] for a field that is one line by its own declaration
+/// (`single-line: true`): all its ink is that one line. [`Ink::lines`]
+/// splits a line where a row of pixels between its glyphs' parts draws
+/// nothing, and "?!.," has one in both fonts measured -- the row
+/// between the stems of "?" and "!" and their dots -- so it was read as
+/// two lines, the upper ending 12 px short of the right edge in `DejaVu
+/// Sans` (9 px in `Noto Sans`, inside the allowance for a line before
+/// the last, which passed by that alone).
+fn side_of_one_line(ink: &Ink, b: Edges, what: &str) -> Side {
+    let line = ink.lines(b).into_iter().reduce(|a, l| Line {
+        first: a.first.min(l.first),
+        last: a.last.max(l.last),
+    });
+    side_of_lines(line.as_slice(), b, what)
+}
+
+fn side_of_lines(lines: &[Line], b: Edges, what: &str) -> Side {
     assert!(!lines.is_empty(), "{what}: drew nothing in {b:?}");
     let near = |at: usize| {
         BEARING
@@ -1328,6 +1356,25 @@ fn a_line_short_by_an_unhung_space_before_the_last_stands_at_its_side() {
 fn a_last_line_short_by_an_unhung_space_is_at_no_side() {
     let (ink, b) = three_lines([(1, 100), (40, 100), (60, 94)]);
     side_of(&ink, b, "last line 6 short");
+}
+
+/// One line drawn as parts with empty rows between them, as "?!.," is
+/// (the stems above, the dots and the commas below), its upper parts
+/// ending 12 px short of the right edge, as `DejaVu Sans` drew it: read
+/// as one line it stands at the right ([`side_of_one_line`]), where read
+/// as lines it is at no side, the test below.
+#[test]
+fn a_one_line_fields_parts_read_as_its_one_line() {
+    let (ink, b) = three_lines([(70, 88), (70, 88), (72, 100)]);
+    assert_eq!(side_of_one_line(&ink, b, "one line in parts"), Side::Right);
+}
+
+/// The control for the test above: the same ink read as lines.
+#[test]
+#[should_panic(expected = "no one side")]
+fn a_one_line_fields_parts_read_as_lines_are_at_no_side() {
+    let (ink, b) = three_lines([(70, 88), (70, 88), (72, 100)]);
+    side_of(&ink, b, "one line in parts, as lines");
 }
 
 /// Where the caret stands in `b`: the columns some frame of `later`
@@ -1441,7 +1488,9 @@ fn typed_case(size: (u32, u32), rtl: bool, which: Field, typed: &'static str) ->
         "{what}: the field holds it"
     );
     let ink = screen.drawn();
-    side_of(&ink, Edges::of(&input), &what)
+    // Both fields are one line: the name's TextInput says
+    // `single-line: true`, the composer's takes Slint's default, true.
+    side_of_one_line(&ink, Edges::of(&input), &what)
 }
 
 /// The side `typed` stands at in the name field and the composer, at both
@@ -3037,7 +3086,14 @@ fn no_reach_case(size: (u32, u32), rtl: bool) -> Vec<String> {
     let peers = Edges::of(&screen.one_in(&action, card, &what));
     at_start_edge(words, rtl, edges, &format!("{what}: its words"));
     at_end_edge(peers, rtl, edges, &format!("{what}: its Peers"));
-    after_in_reading(words, peers, rtl, &format!("{what}: Peers after its words"));
+    // The no-reach notice stands in Chats' pane, under 600 px at every
+    // window width, so its action is always stacked under its words
+    // (android-look §6 (notices), acceptance 28 case 1 and 2): read after
+    // them in both directions because it is below them, at the end edge.
+    assert!(
+        peers.top >= words.bottom,
+        "{what}: Peers {peers:?} under its words {words:?}"
+    );
     let ink = screen.drawn();
     words_at_start(&ink, words, rtl, &format!("{what}: {message:?}"));
     screen.tab_ids(12)
@@ -3312,9 +3368,10 @@ fn show_my_address_stands_its_words_at_the_start_and_its_lines_at_the_left() {
 /// The add page's step one, the scan controls `scans` offered: the
 /// field's label, its helper and every text of the app's at the start
 /// edge, the first scan control and Add at the start edge, each scan
-/// control after the one before it in reading order; Add pressed, its
-/// progress after it. Returns the Tab walk.
-fn add_case(size: (u32, u32), rtl: bool, scans: (bool, bool, bool)) -> Vec<String> {
+/// control after the one before it in reading order, beside it on one
+/// row or under it at the start edge stacked; Add pressed, its progress
+/// after it. Returns the Tab walk and whether the controls stacked.
+fn add_case(size: (u32, u32), rtl: bool, scans: (bool, bool, bool)) -> (Vec<String>, bool) {
     let mut screen = Screen::new(size, rtl);
     let what = format!("add {scans:?} {}x{} rtl={rtl}", size.0, size.1);
     screen.view.offer_scans(scans.0, scans.1, scans.2);
@@ -3334,14 +3391,19 @@ fn add_case(size: (u32, u32), rtl: bool, scans: (bool, bool, bool)) -> Vec<Strin
         .iter()
         .map(|label| Edges::of(&screen.one_in(label, body, &what)))
         .collect();
+    // The form the measured one row takes in this column, whatever the
+    // font: one row, mirrored, or one control per row, each at the start
+    // edge (tests/peers.rs `the_scan_controls_*` hold the switch).
+    let stacked = window.get_scan_row_least() > edges.1 - edges.0;
     at_start_edge(boxes[0], rtl, edges, &format!("{what}: {:?}", offered[0]));
     for (i, pair) in boxes.windows(2).enumerate() {
-        after_in_reading(
-            pair[0],
-            pair[1],
-            rtl,
-            &format!("{what}: {:?} after {:?}", offered[i + 1], offered[i]),
-        );
+        let said = format!("{what}: {:?} after {:?}", offered[i + 1], offered[i]);
+        if stacked {
+            at_start_edge(pair[1], rtl, edges, &said);
+            assert!(pair[1].top >= pair[0].bottom, "{said}: on the next row");
+        } else {
+            after_in_reading(pair[0], pair[1], rtl, &said);
+        }
     }
     let add_label = window.get_add_action_label().to_string();
     at_start_edge(
@@ -3368,7 +3430,7 @@ fn add_case(size: (u32, u32), rtl: bool, scans: (bool, bool, bool)) -> Vec<Strin
     at_start_edge(add, rtl, edges, &format!("{what}: Add waiting"));
     let mark = Edges::of(&screen.by_id("AppWindow::add-wait-mark"));
     after_in_reading(add, mark, rtl, &format!("{what}: the progress after Add"));
-    walk
+    (walk, stacked)
 }
 
 /// Item 27's Peers part, the add page's step one: see the file's header.
@@ -3382,8 +3444,19 @@ fn the_add_pages_first_step_mirrors_its_places() {
             (false, true, true),
             (true, false, false),
         ] {
-            let ltr = on_own_thread(move || add_case(size, false, scans));
-            let rtl = on_own_thread(move || add_case(size, true, scans));
+            let (ltr, stacked) = on_own_thread(move || add_case(size, false, scans));
+            let (rtl, rtl_stacked) = on_own_thread(move || add_case(size, true, scans));
+            assert_eq!(
+                stacked, rtl_stacked,
+                "{size:?} {scans:?}: one form both ways"
+            );
+            // The wide window's pane holds every set on one row in any
+            // font, so the mirrored row is read there whatever the phone's
+            // width gives.
+            assert!(
+                size != WIDE || !stacked,
+                "{size:?} {scans:?}: one row on the wide window"
+            );
             assert_eq!(ltr, rtl, "{size:?} {scans:?}: the same stops");
             let order: Vec<&str> = ltr
                 .iter()
