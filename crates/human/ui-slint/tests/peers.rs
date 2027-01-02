@@ -6693,7 +6693,10 @@ fn add_page_stops(view: &View) -> Vec<(&'static str, common::Edges)> {
         ("scan-code", the_one(view, text(UiText::ScanCode))),
         ("open-image", the_one(view, text(UiText::OpenCodeImage))),
         ("paste-image", the_one(view, text(UiText::PasteCodeImage))),
-        ("add-page-note", the_one(view, FIRST_NOTE)),
+        (
+            "add-page-note",
+            the_one(view, window.get_scan_note().as_str()),
+        ),
         (
             "open-settings",
             the_one(view, text(UiText::OpenAppSettings)),
@@ -6720,6 +6723,28 @@ fn add_page_with_every_stop(rtl: bool, height: f32) -> (View, f32) {
         .window()
         .set_size(slint::LogicalSize::new(one_row, height));
     slint::platform::update_timers_and_animations();
+    (view, one_row)
+}
+
+/// A refused scan's refusal as the line under the scan controls: the
+/// whole sentence, drawn as a group of the lead, the line refused and the
+/// reason (`RefusedLines`), one stop (add-a-peer section 5.5).
+const REFUSED_LEAD: &str = "Nothing was added:";
+const REFUSED_LINE: &str = "not-an-address";
+const REFUSED_REASON: &str = "that is not an address.";
+
+/// `add_page_with_every_stop`, with the line under the scan controls a
+/// refused scan's group when `refused`.
+fn add_page_with_the_line(rtl: bool, refused: bool, height: f32) -> (View, f32) {
+    let (view, one_row) = add_page_with_every_stop(rtl, height);
+    if refused {
+        let window = view.window();
+        window.set_scan_note(format!("{REFUSED_LEAD} {REFUSED_LINE} {REFUSED_REASON}").into());
+        window.set_refused_head(REFUSED_LEAD.into());
+        window.set_refused_line(REFUSED_LINE.into());
+        window.set_refused_tail(REFUSED_REASON.into());
+        slint::platform::update_timers_and_animations();
+    }
     (view, one_row)
 }
 
@@ -6790,18 +6815,23 @@ fn through_the_forms(view: &View, one_row: f32, height: f32, then: impl Fn(&View
 /// none") and false at `close-peers` ("a ring"); Scan a code, the address
 /// box or Add's row made a `for` over a model that changes with the form,
 /// so it is made again, fails at `scan-code`, `address-field` and
-/// `add-action` ("a ring").
+/// `add-action` ("a ring"); the line under the scan controls a refused
+/// scan's group (`refused`: the lead, the line refused and the reason as
+/// one stop, section 5.5), made again on a change of form only when the
+/// refused words are set, fails at `add-page-note rtl=false refused=true`
+/// ("a ring") and leaves the plain note's cases green. Each case runs
+/// with the line a plain note and a refused scan's group.
 #[test]
 fn focus_stays_on_every_stop_of_the_add_page_as_the_scan_controls_stack_and_back() {
-    for rtl in [false, true] {
+    for (rtl, refused) in [(false, false), (true, false), (false, true), (true, true)] {
         let keys: Vec<&str> = {
-            let (view, _) = add_page_with_every_stop(rtl, 1600.0);
+            let (view, _) = add_page_with_the_line(rtl, refused, 1600.0);
             add_page_stops(&view).iter().map(|(k, _)| *k).collect()
         };
         for key in keys {
-            let (view, one_row) = add_page_with_every_stop(rtl, 1600.0);
+            let (view, one_row) = add_page_with_the_line(rtl, refused, 1600.0);
             tab_to(&view, key);
-            let what = format!("{key} rtl={rtl}");
+            let what = format!("{key} rtl={rtl} refused={refused}");
             assert_stop_ring(&view, key, &format!("{what}, one row"));
             let said = announcements(&view);
             through_the_forms(&view, one_row, 1600.0, |view, when| {
@@ -6845,21 +6875,24 @@ fn touch_at(view: &View, at: (f32, f32)) {
 /// `close-peers` ("no ring"); Scan a code, the address box or Add's row
 /// made again on a change of form fails at `scan-code`, `address-field`
 /// and `add-action` ("Tab goes on from it"; without that assertion the
-/// first of them passed).
+/// first of them passed); the refused scan's group made again on a change
+/// of form fails at `add-page-note rtl=false refused=true` ("Tab goes on
+/// from it"). Each case runs with the line under the scan controls a
+/// plain note and a refused scan's group.
 #[test]
 fn a_focus_with_no_ring_drawn_stays_so_on_every_stop_as_the_scan_controls_stack_and_back() {
     use slint::ComponentHandle as _;
-    for rtl in [false, true] {
+    for (rtl, refused) in [(false, false), (true, false), (false, true), (true, true)] {
         let keys: Vec<&str> = {
-            let (view, _) = add_page_with_every_stop(rtl, 1600.0);
+            let (view, _) = add_page_with_the_line(rtl, refused, 1600.0);
             add_page_stops(&view).iter().map(|(k, _)| *k).collect()
         };
         for (i, key) in keys.iter().copied().enumerate() {
-            let (view, one_row) = add_page_with_every_stop(rtl, 1600.0);
+            let (view, one_row) = add_page_with_the_line(rtl, refused, 1600.0);
             view.window()
                 .global::<interweave_human_ui_slint::FocusMode<'_>>()
                 .set_touch_ends_keyboard(true);
-            let what = format!("{key} rtl={rtl}");
+            let what = format!("{key} rtl={rtl} refused={refused}");
             tab_to(
                 &view,
                 if key == "address-field" {
