@@ -864,20 +864,22 @@ From the top:
     a wide window else the migration notice, else the P-up notice (the
     build's render in `crates/human/ui-slint/src/lib.rs`, which
     `app.slint`'s `has-notice`, `pane-migrated` and `pane-unlock`
-    follow). "The notices" below are that one slot's. They are drawn
-    in one of two ways, and the room for a message decides which way.
-    This holds on both clients, on a narrow window and in a wide
+    follow). The notices of this bullet's heading are that slot's, and
+    "the notice" below is the one notice that the slot shows. The
+    notice is drawn in one of two ways, and the room for a message decides which
+    way. This holds on both clients, on a narrow window and in a wide
     window's right-hand pane.
     - The room is the height of the conversation's pane under its app
       bar, less the composer's height when the composer is drawn, less
-      the height of every notice shown there. The composer's height is
+      the height of the notice shown there. The composer's height is
       counted with one line in its field, whatever the draft holds: the
       field grows as the draft gets longer, and on the desktop, where no
       keyboard rises, a growing draft would otherwise change the way
-      the notices are drawn while the person types. As on Chats, a notice's
-      height is read at the banner's own width, the banner keeps that
-      width and its 12 dp margins in both ways, and so the choice has
-      no layout loop. The snackbar is not counted, as on Chats.
+      the notice is drawn while the person types. As on Chats, a
+      notice's height is read at the banner's own width, the banner
+      keeps that width and its 12 dp margins in both ways, and so the
+      choice has no layout loop. The snackbar is not counted, as on
+      Chats.
     - "One message", in the test below, is the tallest message with
       one line of text that the text size, the locale and the kind of
       conversation can draw, whatever messages the conversation holds:
@@ -887,87 +889,88 @@ From the top:
       build measures that message with the locale's longest status
       words and records which status it used. Why the tallest, as on
       Chats: messages arrive and change their status while a person
-      reads, and the way the notices are drawn must not change with
+      reads, and the way the notice is drawn must not change with
       them.
     - When the room is at least one message plus its ring's reach
-      above and below, the notices stay fixed under the app bar, as
-      before 2027-01-02, and the messages scroll under them.
-    - When the room is less, the notices become the last items of the
-      conversation's list: after the newest message, in the same order
-      as when they are fixed, and they scroll with the messages. The
-      composer, when it is drawn, stays fixed at the bottom, under the
-      list.
+      above and below, the notice stays fixed under the app bar, and
+      the messages scroll under it. This is the only way that the build
+      drew before 2027-01-02.
+    - When the room is less, the notice becomes the last item of the
+      conversation's list. It comes after the newest message and
+      scrolls with the messages. The composer, when it is drawn, stays fixed
+      at the bottom, under the list.
     - *Where the list opens.* A conversation opens at its end, and the
-      list stays pinned there while its messages or its space change,
-      until the person moves it (the Android review's S3 and F9 step 5;
-      the build's `pinned` in `app.slint`). When the notices scroll
-      with the messages, the list's end holds the notices: the
-      conversation opens with the notices whole at the bottom of the
-      list's view, and above them as much of the newest messages as
+      list stays pinned there while its messages or its height change,
+      until the person moves the list (the Android review's S3 and F9 step 5;
+      the build's `pinned` in `app.slint`). When the notice scrolls
+      with the messages, the list's end holds the notice: the
+      conversation opens with the notice whole at the bottom of the
+      list's view, and above it as much of the newest messages as
       fits. A message that arrives while the list is pinned is added
-      above the notices, and the notices stay in view. When the
-      notices together are taller than the list's view, the list opens,
-      and is pinned, with the first notice's top at the top of the
-      view instead, so that the first notice's message is in view; the
-      rest of the notices is drawn as the list scrolls down, and the
-      messages as it scrolls up. When the messages and the notices
-      together are shorter than the list's view (a conversation with
-      no messages, or with a few short ones), the list does not scroll:
-      its items stand from the view's top, as a short conversation's
-      messages do today, and the notices stand right after the newest
-      message, with the empty space under them. Every line of every notice's message
-      and action is drawn at some scroll position of the list, and the
+      above the notice, and the notice stays in view. When the notice
+      is taller than the list's view, the list opens, and is pinned,
+      with the notice's top at the top of the view instead, so that
+      the notice's message is in view; the rest of the notice is drawn
+      as the list scrolls down, and the messages as it scrolls up.
+      When the messages and the notice together are shorter than the
+      list's view (a conversation with no messages, or with a few
+      short ones), the list does not scroll: its items stand from the
+      view's top, as a short conversation's messages do in the build,
+      and the notice stands right after the newest message, with the
+      empty space under it. Every line of the notice's message and
+      action is drawn at some scroll position of the list, and the
       action is drawn whole, with its ring, when it holds focus. No
       notice is removed, shortened or cut, and no message is made
       smaller.
-    - The reading and focus order, when the notices scroll with the
-      messages, is the app bar, the messages, each notice's message and
+    - The reading and focus order, when the notice scrolls with the
+      messages, is the app bar, the messages, the notice's message and
       then its action, and then the composer when it is drawn. It is
-      not the fixed way's order, in which the notices come before the
+      not the fixed way's order, in which the notice comes before the
       messages. In both ways the order is the order on the screen
       (WCAG 2.4.3, focus order, and 1.3.2, meaningful sequence): an
-      order that went from the app bar to notices drawn at the bottom,
+      order that went from the app bar to a notice drawn at the bottom,
       past every message, would not match what a person sees. With a
-      keyboard, the notice's action is then reached after every
-      message, as the composer is in both ways, because it stands where
-      the composer stands. This note does not change where focus goes
-      when a conversation opens.
+      hardware keyboard, the notice's action is then reached after every
+      message, as the composer is in both ways, because the notice
+      stands next to the composer. This bullet does not change where
+      focus goes when a conversation opens.
     - When a change of text size, of the window's height, of the
-      notices shown or of the composer takes the room across the test
+      notice shown or of the composer moves the room across the test
       (one message plus its ring's reach above and below), the Chats
       bullet above that begins "When a change of text size" applies,
       with the conversation's list in place of the Chats list: focus
       and its ring, nothing read out again, the swap in one slot, and
       the layout once the change is complete. What the list shows after
       the change is this bullet's: a list that was pinned stays pinned,
-      at its end, or at the first notice's top when the notices are
-      taller than its view; otherwise the control that holds focus stays
-      in view; and when no control in the pane holds focus, the message
+      at its end, or at the notice's top when the notice is taller
+      than its view; otherwise the control that holds focus stays in
+      view; and when no control in the pane holds focus, the message
       at the top of the list's view stays where it was on the screen.
-    - A notice that takes focus when it shows, the `NetworkDenied`
-      notice when the composer that held focus disappears (the
-      composer bullet above) among them, is scrolled into view as the
-      Chats bullet above that begins "A notice that takes focus" says.
+    - A notice that takes focus when it shows is scrolled into view as
+      the Chats bullet above that begins "A notice that takes focus"
+      says. One such notice is the `NetworkDenied` notice, when the
+      composer that held focus disappears (the composer bullet above).
       A notice that takes no focus and shows while the list is not
       pinned moves nothing on the screen, as on Chats (*Deliberately
-      left out* above); while the list is pinned, it stays pinned, and
-      so the notice shows.
-    - A drag that starts on a notice in the list, on its action too,
-      scrolls the list as a drag on a message does, and once it has
-      moved it presses nothing, as on Chats.
-    - *While the keyboard is up* (Android), this test is not applied,
-      and the Android review's F9 steps are: every notice in the pane
-      steps aside on F9's step 2 when F9 says, with *N* the notices'
-      height as last drawn, which is the same in both ways. A notice
-      that F9 does not step aside keeps the way it had when the
-      keyboard opened, and the list stays anchored so that the newest
-      message's end is in view (F9 step 5); a notice in the list below
-      it is then drawn as the list scrolls down. When the keyboard
-      closes, the notices come back in the way that they had, and the
-      test is then applied to the layout once it is complete. Why: the
-      keyboard takes height from the pane, and F9 and this test both
-      read the notices' height; with both applied while the keyboard
-      is up, one could step a notice aside and the other bring it back.
+      left out* above). When such a notice shows while the list is
+      pinned, the list stays pinned, and so the notice comes into view.
+    - A drag that starts on the notice in the list, including one that
+      starts on its action, scrolls the list as a drag on a message
+      does, and once it has moved it presses nothing, as on Chats.
+    - *While the keyboard is up* (Android), this test is not applied.
+      The Android review's F9 steps are applied instead: the notice
+      steps aside on F9's step 2 when F9 says so, with *N* the
+      notice's height as last drawn, which is the same in both ways.
+      A notice that F9 does not step aside keeps the way it had when
+      the keyboard opened, and the list stays anchored so that the
+      newest message's end is in view (F9 step 5); a notice in the
+      list below that message is then drawn as the list scrolls down.
+      When the keyboard closes, the notice comes back in the way that
+      it had, and the test is then applied to the layout once it is
+      complete. Why: the keyboard takes height from the pane, and F9
+      and this test both read the notice's height; with both applied
+      while the keyboard is up, one could step the notice aside and
+      the other bring it back.
     - *Why.* With the `NetworkDenied` notice stacked at 200 % text on
       a 360 × 560 window, rust-ui-dev-02 measured 166 px of height left
       for the messages with the host's Noto Sans, where the newest
@@ -977,38 +980,40 @@ From the top:
       and the message needed 110 px (desktop renderer, QUESTION
       01a2d5ab, 2027-01-02; REPLY 01a2d28b had measured 156 px left
       and 112 px needed with Noto Sans, before the notice's words were
-      shortened in #989). The
-      desktop ships no font of its own, so a person can meet this
-      conversation, and a longer translation or a landscape phone
-      leaves less. With the notice fixed, the newest message was cut
-      at the view's bottom edge, and its focus ring could not be drawn
-      whole (§7's focus scroll). The notices are put at the list's end,
-      not at its start as on Chats, because a conversation opens at
-      its end and Chats at its top: in both, the notices are in view
-      when the screen opens. At the start of a conversation's list,
-      the notices would be out of view whenever the conversation is
-      long enough to scroll, and in `NetworkDenied` the person would
-      see no composer and nothing saying why; that notice must always
-      say why nothing can be sent (the composer bullet above). At the
-      end, it stands where the composer would be, next to what it
-      explains (the Gestalt principle of proximity), and by the
-      composer when the composer is drawn.
+      shortened in #989). The desktop ships no font of its own, so a
+      person can see this conversation, and a longer translation or a
+      landscape phone leaves less room. With the notice fixed, the
+      newest message was cut at the view's bottom edge, and its focus
+      ring could not be drawn whole (§7's focus scroll). The notice is
+      put at the list's end, not at its start as on Chats, because a
+      conversation opens at its end and Chats at its top: in both, the
+      notices are in view when the screen opens. At the start of a
+      conversation's list, the notice would be out of view whenever
+      the conversation is long enough to scroll, and in
+      `NetworkDenied` the person would see no composer and nothing
+      saying why; that notice must always say why nothing can be sent
+      (the composer bullet above). At the end, it stands where the
+      composer would be, next to what it explains (the Gestalt
+      principle of proximity), and next to the composer when the
+      composer is drawn.
       Two other options were rejected. A notice area with a scroll of
       its own puts two scrolling areas on one short screen, draws a
       notice cut at the area's edge until the person scrolls it, and
-      makes a drag move one or the other by where it starts. Keeping
-      the notices fixed and drawing as much of the newest message as
-      fits, as F9 accepts with the keyboard up, leaves the message's
-      ring, status and time out of view, with no way to bring them in.
+      makes a drag move one area or the other, by where the drag
+      starts. Keeping the notice fixed and drawing as much of the
+      newest message as fits, as F9 accepts with the keyboard up,
+      leaves the message's ring, status and time out of view, with no
+      way to bring them in.
       A hypothesis, not tested with a person: a person who scrolls up
-      to older messages knows that the notices are at the end, because
-      the conversation opened with them in view. A person who scrolls
-      up, then cannot say why nothing can be sent, would show it wrong.
-    - *Deliberately left out.* Whether the conversation's notices
-      count in the desktop window's minimum height is left as the
-      build has it. A drag that starts on a notice fixed under a
-      conversation's app bar is left as the build has it: the Chats
-      drag rule is not extended to it here.
+      to older messages knows that the notice is at the end, because
+      the conversation opened with it in view. A person who scrolls up
+      and then cannot say why nothing can be sent would show that this
+      hypothesis is wrong.
+    - *Deliberately left out.* Whether a conversation's notice counts
+      in the desktop window's minimum height is left as the build has
+      it. A drag that starts on a notice fixed under a conversation's
+      app bar is left as the build has it: the Chats drag rule is not
+      extended to it here.
 
 ## 7. Snackbar, focus, motion
 
@@ -2354,14 +2359,15 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
          leave no room for a message"), at 28 px, with the
          `NetworkDenied` notice stacked and so no composer. The room is
          reported in px, with the height of §6's "one message" (the
-         tallest) and the status it was measured with. Before "one
-         message" was the tallest, the newest message of one line
-         needed 102 px, as the QUESTION gives it, and 166 px were
-         left, with the host's Noto Sans; with CI's DejaVu Sans, 97 px were left
+         tallest) and the status it was measured with. When the room
+         was measured with the newest message, before §6 made "one
+         message" the tallest, the newest message of one line needed
+         102 px, as the QUESTION gives it, and 166 px were left, with
+         the host's Noto Sans; with CI's DejaVu Sans, 97 px were left
          and 110 px were needed with its ring's reach (QUESTION
-         01a2d5ab). These figures set
-         no pass or fail; each check below sets its window's height by
-         measurement, as this case's opening says.
+         01a2d5ab). These figures set no pass or fail; each check below
+         sets its window's height by measurement, as this case's
+         opening says.
          - *Fixed.* In a window 360 dp wide, tall enough that the room
            holds one message with its ring's reach: as a control, the
            notice is fixed under the app bar. Tab to the newest message
@@ -2410,17 +2416,17 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
          - *Across the test.* At 28 px, with the list at its end, the
            window's height changed from the *Fixed* check's to the *In
            the list* check's and back: after each change the list is
-           at its end, and in the list's way the notice is whole in
-           view. The focus cases of this change are in the focus table
+           at its end, and while the notice is in the list it is whole
+           in view. The focus cases of this change are in the focus table
            below.
          The test of the first check, ignored on CI while this design
-         was owed, is rewritten to these checks by rust-ui-dev-02's
+         was owed, is to be rewritten as these checks in rust-ui-dev-02's
          j386 build; until they are built, its ignore names this item
          as not met. The check below that reports the height for each
          locale runs on every font. On the Pixel 9a, the run of this
          item checks the *In the list* case at 200 % text in landscape,
          and, with the offline notice and the keyboard up, that F9's
-         steps hold with the notices in the list.
+         steps hold with the offline notice in the list.
        - At 28 px, in a window 360 dp wide whose height the test sets
          by measurement, so that the room that the notices leave holds
          the shortest Chats row (one line each for the name, the last
@@ -2512,10 +2518,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | The window of the row above that begins "Chats with the locked notice already shown", with no notice shown on Chats, so that the room under the app bar is at least one Chats row with its ring's reach; Tab to a row in the middle of the list, its ring drawn; then the locked notice shows and takes focus (the unlock note's F12, after L3's prompt is cancelled at a return; a launch does not fit this setup, because at a launch the Activity is created anew and no row can hold focus before the notice shows), so that its showing takes the room across the test and the notices scroll with the list | the locked notice (its text), scrolled into view with its action, its ring drawn whole; not the row that held focus | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, owed with the run of that row |
     | Chats at 28 px in a window 360 dp wide whose height the view test sets by measurement, so that the notices scroll with the list when the no-reach and `NetworkDenied` notices are shown, also scroll with it when the no-reach and P-up notices are shown, and are fixed when the no-reach notice is shown alone (the test records the window's height and each notice's height); at least ten conversations; the list scrolled so that the notices and at least one row are above the view, and the rows below the view are taller together than the `NetworkDenied` notice and taller together than the P-up notice; no control in the list or its notices has focus; then `NetworkDenied` clears and the P-up notice takes its place, in one model update | focus does not move, and each row in view stays where it was on the screen; the list is never at its top | view test: check the focused element and each row's position on the screen before and after the swap |
     | A change of the way the notices are drawn while a screen reader is on, checked three times: once with focus on a Chats row and once with focus on the no-reach notice's action, both while no notice takes focus, and once in the setup of the table row above that begins "The window of", with the change made by the locked notice as it shows and takes focus | in the first two checks, the control that held focus, and nothing is read out again; in the third check, the locked notice, its text read out once, and nothing else read out | the first two checks: each a person's check with Orca on the desktop, owed. The third check: blocked on the desktop, because the desktop's root never reports that authentication is needed (`apps/human-desktop/src/app.rs`, `DesktopOpener::authenticate`) and no test-hooks build shows the locked notice, so only a view test, which has no screen reader, reaches the third check's setup. All three checks on the phone: blocked until TalkBack reaches the app (item 19) |
-    | A conversation at 28 px in the setup of case 6's *Across the test* check, the list at its end; Tab to the `NetworkDenied` notice's action in the list's way, its ring drawn; then the window's height changed so that the notice is fixed, and back | the action, at each height, drawn whole in view with its ring; nothing read out again | view test: check the focused element, its ring and its place in the view after each change |
+    | A conversation at 28 px in the setup of case 6's *Across the test* check, the list at its end; Tab to the `NetworkDenied` notice's action while the notice is in the list, its ring drawn; then the window's height changed so that the notice is fixed, and back | the action, at each height, drawn whole in view with its ring; nothing read out again | view test: check the focused element, its ring and its place in the view after each change |
     | The same setup and changes, with Tab to the newest message instead | the newest message, at each height, drawn whole in view with its ring | view test |
     | The same setup and changes, with focus on the newest message and no ring drawn (after a touch) | focus does not move, and no ring appears | view test |
-    | A conversation at 28 px, 360 dp wide, with the offline notice, so that the composer is drawn, in a window whose height the view test sets by measurement so that the offline notice is in the list and `NetworkDenied` would be too (the test records the heights); at least twenty messages, the list at its end, the composer holding focus; then the model shows `NetworkDenied`, which takes the offline banner's place in the pane's one slot, and the composer goes | the `NetworkDenied` notice, scrolled into view as §6's bullet that begins "A notice that takes focus" says, its ring drawn whole; the list at its end | view test with the model's notices; on Android a revoke is expected to end the process (§6, the composer bullet), so on the phone this setup is not reached |
+    | A conversation at 28 px, 360 dp wide, with the offline notice, so that the composer is drawn, in a window whose height the view test sets by measurement so that the offline notice is in the list and `NetworkDenied` would be too (the test records the heights); at least twenty messages, the list at its end, the composer holding focus; then the model shows `NetworkDenied`, which takes the offline banner's place in the pane's one slot, and the composer disappears | the `NetworkDenied` notice, scrolled into view as §6's bullet that begins "A notice that takes focus" says, its ring drawn whole; the list at its end | view test with the model's notices; on Android a revoke is expected to end the process (§6, the composer bullet), so on the phone this setup is not reached |
     | A conversation in the setup of case 6's *In the list* check, the list scrolled up by ten messages, no control focused; then the P-up notice shows in the list (it never takes focus) | focus does not move, and each message in view stays where it was on the screen | view test |
     | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
     | On Android, a rotation that takes the space across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
