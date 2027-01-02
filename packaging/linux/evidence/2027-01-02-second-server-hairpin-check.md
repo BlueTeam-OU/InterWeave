@@ -43,11 +43,22 @@ fabric-h2's operator with devex-tooling. It lies in a range the provider forward
 
 ## The profiles
 
+Both files are shown as the run script wrote them. fabric-h2's operator ran that script verbatim (the file they
+ran has sha256 `09e5abc87bb5adb68fb4c535562fa1fb716f5aa13cb3f16133b6e9f22e4709ae`) and holds a read-back of both
+files, with the public address replaced. That read-back is not in the tree.
+
 The go/no-go alone needs neither client, so the two trust lists name only each other. The clients' PeerIds would
 have been added for the 60 + 10 minutes, with a fresh start of both nodes.
 
-The seed's run differs from the first run's in only three ways. It has `autonat.server.enabled: true`. It has
-node2 in `infrastructure.allowed_peers`. Its trust list names node2.
+The seed's profile differs from the first run's (`2027-01-01-kademlia-between-real-hosts.md`, "The profiles") in
+five places:
+
+- `profile.name`: `j186-seed` in place of `j178-seed`.
+- The Kademlia `network_id`: `"j186-second-seed"` in place of `"j178-rule7"`, so the two runs' nodes speak
+  different Kademlia protocols.
+- `autonat.server.enabled: true` in place of `false`.
+- `infrastructure.allowed_peers` names node2 in place of being empty.
+- The trust list names node2 in place of the two clients.
 
 ```yaml
 schema_version: 2
@@ -160,22 +171,29 @@ seed, then node2, and confirmed that both daemons answered `status` within 60 s.
 | time | what |
 |---|---|
 | 09:30:59 | the seed's log: `Failed to trigger bootstrap: No known peers` (a seed with no seed of its own, as in the first run) |
-| 09:31:01 | phase started: the seed, then node2 |
+| 09:31:01 | the script's `phase enabled started` line, printed after it had launched the seed and, 2 s later, node2 (so the seed's line above comes first) |
 | 09:31:06 | the seed's first read |
-| 09:31:11 .. 09:40:54 | node2's log, 15 times, about every 40 s: `reconnect refused peer=<seed> class=PeerBackoff` |
+| 09:31:11 .. 09:40:54 | node2's log, 15 times, about every 40 s, as fabric-h2's operator quoted it (the peer replaced; not verbatim): `reconnect refused peer=<seed> class=PeerBackoff` |
 | 09:41:08 | NO-GO: node2 not `verified_public` within 10 minutes; both daemons shut down (`stopped events_dropped=0 restart=false`) |
 
 ## What the reads show
 
 - **The seed accepted nothing.** Its `pre_auth` block read `{"tracked_sources":0,"pending_total":0}` at the first
-  read (09:31:06Z) and at the last (09:41:08Z). The seed's log records no inbound connection, and every read
-  shows no peers and `routing_peer_count` 0. The counter is live: in the first run the same counter went from 0
-  to 1 when the clients connected from outside. So on this day no TCP connection from node2 reached the seed's
-  daemon at all, not even one later refused.
+  read (09:31:06Z) and at the last (09:41:08Z). A tracked source leaves that table only by eviction when it is
+  full (`crates/transport/runtime/src/preauth.rs`, `make_room_for_source`), so 0 at the last read means no source
+  was ever admitted. The counter is live: in the first run the same counter went from 0 to 1 when the clients
+  connected from outside. So on this day no TCP connection from node2 reached the seed's daemon at all, not even
+  one later refused. Every read also shows no peers and `routing_peer_count` 0. (The seed's log is no evidence
+  either way: it ran at the default level, and a connection is logged only at `debug`, `peer connected` in
+  `crates/transport/composition/src/gate.rs`.)
 - **node2 never had a connection to the seed.** Its last `admin.status` reads `direct_inbound: unknown`,
   `relay_inbound: unavailable`, Kademlia `routing_peer_count` 0, and `ingress.direct_tracked_peers` 0. At INFO
-  its log records no dial outcome other than the backoff refusals. Those are node2's own dial gate refusing to
-  redial a peer whose dial had just failed, as it is built to. They show the first dial failed, not why.
+  its log records no dial outcome other than the backoff refusals; a failed dial is logged only at `debug`
+  (`dial failed`, `crates/transport/composition/src/gate.rs`). The gate logs a reconnect refusal of one class
+  once per streak, and a streak ends only when a reconnect dial is admitted (`ReconnectRefusals::changed` and
+  `admitted` in the same file). So each of the 15 lines after the first follows an admitted redial: about 15
+  dials to the seed's public address were made, about 40 s apart, and none of them connected. The lines do not
+  show why.
 - **No address was observed.** Node2's own addresses stayed its private listener on 47198. No external
   address was added, and with no connection there was no Identify exchange to observe one. AutoNAT never had a
   candidate to probe, so the check failed before AutoNAT was reached. It is not a mismatch between the observed
@@ -183,11 +201,18 @@ seed, then node2, and confirmed that both daemons answered `status` within 60 s.
 
 ## What this rules out, and what it does not show
 
-**Ruled out:** under this build's advertisement rule, a second server-mode node on fabric-h2 cannot get a
-verdict from the seed, so it cannot advertise the forwarded address to clients on other hosts. A second
-server-mode node for the discovery run needs a host with its own reachable address on another network. That host
-is architect-cto's to put to the owner. Such a host also removes two limits this check would have carried: one
-host and one public address, and a one-observer verdict on a hairpin.
+**Ruled out:** the route architect-cto ruled. In its 10 minutes node2 made no connection to the seed through the
+forwarded address, so it got no verdict: NO-GO, and under that ruling no other route to a verdict is tried on
+fabric-h2.
+
+**Inferred, not shown:** if the cause is a provider NAT that does not hairpin (below), a second server-mode node
+on fabric-h2 can never get a verdict from a seed on the same host. It then never carries the forwarded address
+in Identify, and so never reaches Kademlia peers on other hosts: `advertise_unverified_public_direct` is
+`literal[false]` in `architecture/config/config.schema.yaml`. (A relay server's `declared_addresses` in the same
+schema are a different channel, addresses handed to relay clients in reservations; they are not Identify's.) On
+that inference, the second server-mode node of the discovery run needs a host with its own reachable address
+on another network. That host is architect-cto's to put to the owner. Such a host would also remove two limits
+this check would have carried: one host and one public address, and a one-observer verdict on a hairpin.
 
 **Not shown:**
 
