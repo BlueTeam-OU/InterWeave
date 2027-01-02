@@ -860,13 +860,14 @@ From the top:
   - *When the notices in a conversation leave no room for a message.*
     A conversation's pane shows at most one notice at a time, in one
     slot under the app bar: a session notice (`NetworkDenied` among
-    them), else the offline banner, else the notice shown once, and
-    only on a wide window else the migration notice, else the P-up
-    notice: a narrow conversation shows neither of those two (the
-    build's render in `crates/human/ui-slint/src/lib.rs`, which
-    `app.slint`'s `has-notice`, `pane-migrated` and `pane-unlock`
-    follow). The notices of this bullet's heading are that slot's, and
-    "the notice" below is the one notice that the slot shows. The
+    them), else the offline banner, else the notice shown once, else,
+    on a wide window only, the migration notice, else the P-up notice.
+    On a narrow window, a conversation shows neither the migration
+    notice nor the P-up notice (the build's render in
+    `crates/human/ui-slint/src/lib.rs`, which `app.slint`'s
+    `has-notice`, `pane-migrated` and `pane-unlock` follow). The
+    notices of this bullet's heading are that slot's, and "the notice"
+    below is the one notice that the slot shows. The
     notice is drawn in one of two ways, and the room for a message decides which
     way. This holds on both clients, on a narrow window and in a wide
     window's right-hand pane.
@@ -975,11 +976,11 @@ From the top:
     - *Why.* With the `NetworkDenied` notice stacked at 200 % text on
       a 360 × 560 window, rust-ui-dev-02 measured 166 px of height left
       for the messages with the host's Noto Sans, where the newest
-      message of one line needed 102 px, and 112 px with its ring's
-      reach (rust-ui-dev-02, REPLY 01a2d683). With
-      DejaVu Sans, the font that CI draws with and that many Linux
-      desktops use by default, the notice was taller: 97 px were left,
-      and the message needed 110 px (desktop renderer, QUESTION
+      message of one line needed 102 px, or 112 px with its ring's
+      reach (rust-ui-dev-02, REPLY 01a2d683). With DejaVu Sans, the
+      font that CI draws with and that many Linux desktops use by
+      default, the notice was taller: 97 px were left, and the message
+      needed 110 px with its ring's reach (desktop renderer, QUESTION
       01a2d5ab, 2027-01-02; REPLY 01a2d28b had measured 156 px left
       and 112 px needed with Noto Sans, before the notice's words were
       shortened in #989). The desktop ships no font of its own, so a
@@ -2361,16 +2362,15 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
          leave no room for a message"), at 28 px, with the
          `NetworkDenied` notice stacked and so no composer. The room is
          reported in px, with the height of §6's "one message" (the
-         tallest) and the status it was measured with. When the room
-         was measured with the newest message, before §6 made "one
-         message" the tallest, the newest message of one line needed
-         102 px, and 112 px with its ring's reach (rust-ui-dev-02,
-         REPLY 01a2d683), and 166 px were left, with
-         the host's Noto Sans; with CI's DejaVu Sans, 97 px were left
-         and 110 px were needed with its ring's reach (QUESTION
-         01a2d5ab). These figures set no pass or fail; each check below
-         sets its window's height by measurement, as this case's
-         opening says.
+         tallest) and the status it was measured with. Before §6 made
+         "one message" the tallest, the room was measured with the
+         newest message: with the host's Noto Sans, 166 px were left,
+         and the newest message of one line needed 102 px, or 112 px
+         with its ring's reach (rust-ui-dev-02, REPLY 01a2d683); with
+         CI's DejaVu Sans, 97 px were left and 110 px were needed with
+         its ring's reach (QUESTION 01a2d5ab). These figures set no
+         pass or fail; each check below sets its window's height by
+         measurement, as this case's opening says.
          - *Fixed.* In a window 360 dp wide, tall enough that the room
            holds one message with its ring's reach: as a control, the
            notice is fixed under the app bar. Tab to the newest message
@@ -2525,7 +2525,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | The same setup and changes, with Tab to the newest message instead | the newest message, at each height, drawn whole in view with its ring | view test |
     | The same setup and changes, with focus on the newest message and no ring drawn (after a touch) | focus does not move, and no ring appears | view test |
     | A conversation at 28 px, 360 dp wide, with the offline notice, so that the composer is drawn, in a window whose height the view test sets by measurement so that the offline notice is in the list and `NetworkDenied` would be too (the test records the heights); at least twenty messages, the list at its end, the composer holding focus; then the model shows `NetworkDenied`, which takes the offline banner's place in the pane's one slot, and the composer disappears | the `NetworkDenied` notice, scrolled into view as §6's bullet that begins "A notice that takes focus" says, its ring drawn whole; the list at its end | view test with the model's notices; on Android a revoke is expected to end the process (§6, the composer bullet), so on the phone this setup is not reached |
-    | A conversation at 28 px in a window 360 dp wide whose height the view test sets by measurement, so that the offline banner, once shown, is in the list (the test records the window's height and the banner's); no notice shown before; at least twenty messages, the list scrolled up by ten messages from its end, no control focused; then the model shows the offline banner, which takes no focus | focus does not move, and each message in view stays where it was on the screen | view test: check the focused element and each message's position on the screen before and after the banner shows |
+    | A conversation at 28 px in a window 360 dp wide whose height the view test sets by measurement, so that the offline banner, once shown, is in the list (the test records the window's height and the banner's); no notice shown before the banner shows; at least twenty messages, the list scrolled up by ten messages from its end, no control focused; then the model shows the offline banner, which takes no focus | focus does not move, and each message in view stays where it was on the screen | view test: check the focused element and each message's position on the screen before and after the banner shows |
     | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
     | On Android, a rotation that takes the space across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
     | On Android, a fold or unfold that takes the space across 600 dp, the action focused by the keyboard | the action, its ring as it was | owed; blocked, because no test phone folds |
@@ -2576,8 +2576,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     makes case 6's *In the list* check fail, testing the room with the
     newest message in place of §6's "one message" makes its *The
     tallest message* check fail, and scrolling the list to its end when
-    a notice that takes no focus shows makes the focus table's
-    conversation row with the offline banner fail.
+    a notice that takes no focus shows makes the focus table's row
+    for the offline banner in a conversation fail.
     The view tests of this item are in
     `crates/human/ui-slint/tests/narrow.rs` (rust-ui-dev-02's j385 and
     j386, commit 85de69937), each with the mutations it was run
