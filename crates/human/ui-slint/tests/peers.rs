@@ -6652,3 +6652,391 @@ fn focus_stays_on_a_scan_control_as_its_row_stacks_and_back() {
         }
     }
 }
+
+// What the next tests check on EVERY focus stop of the add page, in the
+// order Tab reaches them (add-a-peer §8 items 1 and 11): the back arrow,
+// the title, the address field, Scan a code, Open an image, Paste an
+// image, the line under the scan controls, Open settings, Add and the
+// line under Add.
+//
+// Not reachable on the desktop, and why: Scan a code (the camera), the
+// camera's lines under the scan controls and Open settings are offered
+// only where `offer_scans` offers the camera, which the desktop never
+// does ("an image file, never a webcam", apps/human-desktop
+// `window.rs` `SCANS`); Android alone shows them, and there Scan a code
+// stands alone, so the scan controls never change form (§5.3). The tests
+// offer all three controls -- the one window both platforms share -- so
+// these stops are held in the one window in which their position moves
+// with the form, and the line and Open settings are given to the window
+// as the camera's refusal gives them (`a_camera_refused_for_good_offers_open_settings`
+// drives the model to the same properties).
+
+const FIRST_NOTE: &str = "That picture holds no address code.";
+const LAST_NOTE: &str = "Add is not permitted while the list cannot be read.";
+
+/// Every stop of the add page, with the box its ring stands 5 px outside.
+fn add_page_stops(view: &View) -> Vec<(&'static str, common::Edges)> {
+    let window = view.window();
+    let field = ElementHandle::find_by_element_id(window, "AppWindow::address-box")
+        .next()
+        .expect("the address field's box");
+    vec![
+        (
+            "close-peers",
+            the_one(view, window.get_add_close_label().as_str()),
+        ),
+        (
+            "peers-title",
+            the_one(view, window.get_add_title().as_str()),
+        ),
+        ("address-field", common::Edges::of(&field)),
+        ("scan-code", the_one(view, text(UiText::ScanCode))),
+        ("open-image", the_one(view, text(UiText::OpenCodeImage))),
+        ("paste-image", the_one(view, text(UiText::PasteCodeImage))),
+        (
+            "add-page-note",
+            the_one(view, window.get_scan_note().as_str()),
+        ),
+        (
+            "open-settings",
+            the_one(view, text(UiText::OpenAppSettings)),
+        ),
+        ("add-action", the_one(view, text(UiText::AddAction))),
+        ("add-note", the_one(view, LAST_NOTE)),
+    ]
+}
+
+/// The add page with every stop drawn, one row wide (the width, with the
+/// measured sum), `rtl` either way, `height` tall.
+fn add_page_with_every_stop(rtl: bool, height: f32) -> (View, f32) {
+    let sum = add_page(412.0, None, rtl, (true, true, true))
+        .window()
+        .get_scan_row_least();
+    let one_row = sum + 2.0 * 12.0 + 2.0 * 5.0 + 1.0;
+    let view = add_page(one_row, None, rtl, (true, true, true));
+    let window = view.window();
+    window.set_scan_note(FIRST_NOTE.into());
+    window.set_open_settings_shown(true);
+    window.set_open_settings_label(text(UiText::OpenAppSettings).into());
+    window.set_add_note(LAST_NOTE.into());
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(one_row, height));
+    slint::platform::update_timers_and_animations();
+    (view, one_row)
+}
+
+/// A refused scan's refusal as the line under the scan controls: the
+/// whole sentence, drawn as a group of the lead, the line refused and the
+/// reason (`RefusedLines`), one stop (add-a-peer section 5.5).
+const REFUSED_LEAD: &str = "Nothing was added:";
+const REFUSED_LINE: &str = "not-an-address";
+const REFUSED_REASON: &str = "that is not an address.";
+
+/// `add_page_with_every_stop`, with the line under the scan controls a
+/// refused scan's group when `refused`.
+fn add_page_with_the_line(rtl: bool, refused: bool, height: f32) -> (View, f32) {
+    let (view, one_row) = add_page_with_every_stop(rtl, height);
+    if refused {
+        let window = view.window();
+        window.set_scan_note(format!("{REFUSED_LEAD} {REFUSED_LINE} {REFUSED_REASON}").into());
+        window.set_refused_head(REFUSED_LEAD.into());
+        window.set_refused_line(REFUSED_LINE.into());
+        window.set_refused_tail(REFUSED_REASON.into());
+        slint::platform::update_timers_and_animations();
+    }
+    (view, one_row)
+}
+
+fn box_of(view: &View, key: &str) -> common::Edges {
+    add_page_stops(view)
+        .into_iter()
+        .find(|(k, _)| *k == key)
+        .expect("a stop")
+        .1
+}
+
+/// The shown ring stands round `at`: no side nearer than it, none more
+/// than the ring's reach and a pixel past it.
+fn assert_ring_at(view: &View, at: &common::Edges, what: &str) {
+    let ring = common::shown_ring(view.window()).unwrap_or_else(|| panic!("{what}: a ring"));
+    let ring = common::Edges::of(&ring);
+    let (lo, hi) = (common::REACH - 1.0, common::REACH + 1.0);
+    let gaps = [
+        at.left - ring.left,
+        ring.right - at.right,
+        at.top - ring.top,
+        ring.bottom - at.bottom,
+    ];
+    assert!(
+        gaps.iter().all(|g| (lo..=hi).contains(g)),
+        "{what}: the ring round the control: {gaps:?} against the reach"
+    );
+}
+
+/// The ring of the stop `key`: round its box, or none for the title,
+/// which takes focus and draws no ring (`FocusHeading`).
+fn assert_stop_ring(view: &View, key: &str, what: &str) {
+    if key == "peers-title" {
+        assert!(
+            common::shown_ring(view.window()).is_none(),
+            "{what}: the title draws none"
+        );
+    } else {
+        assert_ring_at(view, &box_of(view, key), what);
+    }
+}
+
+/// Each change of form the other tests make, in turn, ending one row:
+/// the width `one_row - 2` px (stacked) and `one_row`, then 28 px text
+/// (stacked) and a phone's 14 px. `then` sees the view after each.
+fn through_the_forms(view: &View, one_row: f32, height: f32, then: impl Fn(&View, &str)) {
+    for width in [one_row - 2.0, one_row] {
+        view.window()
+            .window()
+            .set_size(slint::LogicalSize::new(width, height));
+        slint::platform::update_timers_and_animations();
+        then(view, &format!("{width} px wide"));
+    }
+    for px in [28.0, common::PHONE_DEFAULT_FONT_PX] {
+        common::default_font(view.window().window(), Some(px));
+        slint::platform::update_timers_and_animations();
+        then(view, &format!("{px} px text"));
+    }
+}
+
+/// Focus on each stop of the add page stays on it across a change of
+/// form, one row to stacked and back, by the window's width and by the
+/// text size, left to right and right to left, with its ring round it
+/// and nothing said again (`focus_stays_on_a_scan_control_as_its_row_stacks_and_back`
+/// is the exact-box test of Open and Paste). Mutations (as run, at the
+/// first narrowing, each restored): the scan grid's `changed stacked`
+/// setting `FocusMode.keyboard` true fails at `peers-title` ("draws
+/// none") and false at `close-peers` ("a ring"); Scan a code, the address
+/// box or Add's row made a `for` over a model that changes with the form,
+/// so it is made again, fails at `scan-code`, `address-field` and
+/// `add-action` ("a ring"); the line under the scan controls a refused
+/// scan's group (`refused`: the lead, the line refused and the reason as
+/// one stop, section 5.5), made again on a change of form only when the
+/// refused words are set, fails at `add-page-note rtl=false refused=true`
+/// ("a ring") and leaves the plain note's cases green. Each case runs
+/// with the line a plain note and a refused scan's group.
+#[test]
+fn focus_stays_on_every_stop_of_the_add_page_as_the_scan_controls_stack_and_back() {
+    for (rtl, refused) in [(false, false), (true, false), (false, true), (true, true)] {
+        let keys: Vec<&str> = {
+            let (view, _) = add_page_with_the_line(rtl, refused, 1600.0);
+            add_page_stops(&view).iter().map(|(k, _)| *k).collect()
+        };
+        for key in keys {
+            let (view, one_row) = add_page_with_the_line(rtl, refused, 1600.0);
+            tab_to(&view, key);
+            let what = format!("{key} rtl={rtl} refused={refused}");
+            assert_stop_ring(&view, key, &format!("{what}, one row"));
+            let said = announcements(&view);
+            through_the_forms(&view, one_row, 1600.0, |view, when| {
+                let what = format!("{what}, {when}");
+                assert_eq!(view.window().get_focus_id(), key, "{what}: focus stays");
+                assert_stop_ring(view, key, &what);
+                assert_eq!(announcements(view), said, "{what}: nothing said again");
+            });
+        }
+    }
+}
+
+/// A touch's lift on `view`'s window at `at`.
+fn touch_at(view: &View, at: (f32, f32)) {
+    use i_slint_core::input::TouchPhase;
+    use i_slint_core::platform::InternalEvent;
+    use slint::platform::WindowEvent;
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        view.window()
+            .window()
+            .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                id: 0,
+                position: i_slint_core::lengths::LogicalPoint::new(at.0, at.1),
+                phase,
+                event_time: None,
+                history: i_slint_core::input::TouchHistory::default(),
+            }));
+        slint::platform::update_timers_and_animations();
+    }
+}
+
+/// A focus whose ring is not drawn stays where it is, with no ring, across
+/// the change of form both ways, by width and by text size, on every stop
+/// of the add page. Only a text field takes focus from a press, so the
+/// address field is given it by a touch after a Tab (keyboard mode ends as
+/// the finger lifts); each other stop is reached by Tab and its ring ended
+/// by a touch that reaches nothing. The last assertion is a Tab: the
+/// focus id outlives a control made again, so only where Tab goes says
+/// the control still holds focus. Mutations (as run, each restored): the
+/// grid's `changed stacked` setting `FocusMode.keyboard` true fails at
+/// `close-peers` ("no ring"); Scan a code, the address box or Add's row
+/// made again on a change of form fails at `scan-code`, `address-field`
+/// and `add-action` ("Tab goes on from it"; without that assertion the
+/// first of them passed); the refused scan's group made again on a change
+/// of form fails at `add-page-note rtl=false refused=true` ("Tab goes on
+/// from it"). Each case runs with the line under the scan controls a
+/// plain note and a refused scan's group.
+#[test]
+fn a_focus_with_no_ring_drawn_stays_so_on_every_stop_as_the_scan_controls_stack_and_back() {
+    use slint::ComponentHandle as _;
+    for (rtl, refused) in [(false, false), (true, false), (false, true), (true, true)] {
+        let keys: Vec<&str> = {
+            let (view, _) = add_page_with_the_line(rtl, refused, 1600.0);
+            add_page_stops(&view).iter().map(|(k, _)| *k).collect()
+        };
+        for (i, key) in keys.iter().copied().enumerate() {
+            let (view, one_row) = add_page_with_the_line(rtl, refused, 1600.0);
+            view.window()
+                .global::<interweave_human_ui_slint::FocusMode<'_>>()
+                .set_touch_ends_keyboard(true);
+            let what = format!("{key} rtl={rtl} refused={refused}");
+            tab_to(
+                &view,
+                if key == "address-field" {
+                    "scan-code"
+                } else {
+                    key
+                },
+            );
+            // A heading's focus has no ring to end: nothing to touch.
+            let heading = key == "peers-title";
+            assert_eq!(
+                common::shown_ring(view.window()).is_some(),
+                !heading,
+                "{what}: control"
+            );
+            if heading {
+            } else if key == "address-field" {
+                let at = box_of(&view, key);
+                touch_at(
+                    &view,
+                    (
+                        f32::midpoint(at.left, at.right),
+                        f32::midpoint(at.top, at.bottom),
+                    ),
+                );
+            } else {
+                touch_at(&view, (1.0, 1590.0));
+            }
+            assert_eq!(view.window().get_focus_id(), key, "{what}: focus");
+            assert!(
+                common::shown_ring(view.window()).is_none(),
+                "{what}: no ring"
+            );
+            let said = announcements(&view);
+            through_the_forms(&view, one_row, 1600.0, |view, when| {
+                let what = format!("{what}, {when}");
+                assert_eq!(view.window().get_focus_id(), key, "{what}: focus stays");
+                assert!(
+                    common::shown_ring(view.window()).is_none(),
+                    "{what}: no ring"
+                );
+                assert_eq!(announcements(view), said, "{what}: nothing said again");
+            });
+            // The focus id is the last control to say it had focus, so a
+            // control made again would leave it standing: the next Tab
+            // must go on from this stop, not from the window's start.
+            if let Some(next) = keys.get(i + 1) {
+                let tab: slint::SharedString = slint::platform::Key::Tab.into();
+                let window = view.window().window();
+                window
+                    .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: tab.clone() });
+                window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: tab });
+                slint::platform::update_timers_and_animations();
+                assert_eq!(
+                    view.window().get_focus_id(),
+                    *next,
+                    "{what}: Tab goes on from it"
+                );
+            }
+        }
+    }
+}
+
+/// A window short enough that stacking the scan controls moves Add out of
+/// the page's scroll view, measured (figures in px at a phone's 14 px
+/// text, left to right, the one-row width 1 px over the measured sum,
+/// every stop drawn, the host's Noto Sans): the scroll view
+/// runs from 84 px to the window's bottom less 12. With Add focused by
+/// Tab, a window 500 px tall holds Add at 414..462 (ring 409..467) in the
+/// one row, inside the view to 488; stacked, the form's two added rows
+/// move Add to 526..574 (ring 521..579) where no scroll was made, past
+/// the view's 488. The window holds the premise between 479 px (the row's
+/// ring still fits) and 590 px (stacked's would not).
+///
+/// After the change the focused control stands in the scroll view with
+/// its ring whole (add-a-peer section 5.3, look spec section 7's focus
+/// scroll). Before the scroll was built the toolkit alone held it: stacked,
+/// Add was scrolled to 440..488 -- its box flush with the view's bottom --
+/// and its ring 435..493 ran 5 px past the view, which `ring_cut`
+/// reported. Built: each stop below the scan grid, holding focus, asks the
+/// Peers scroll for `Reveal.room` when the grid's `stacked` changes
+/// (`peers-flick.form-seq`); measured, stacked, Add stands at 435..483 and
+/// its ring 430..488, the view's bottom, in both directions. Mutation (as run, restored): the grid's
+/// `changed stacked` left out fails at the first stacking ("373 px wide",
+/// Add 440..488 in the view 84..488) with the ring cut by 5 px.
+#[test]
+fn the_focused_control_is_scrolled_into_view_with_its_ring_whole_as_the_form_changes() {
+    const SHORT: f32 = 500.0;
+    for rtl in [false, true] {
+        // The premise, from a tall window where nothing scrolls.
+        let (tall, one_row) = add_page_with_every_stop(rtl, 1600.0);
+        let add_row = the_one(&tall, text(UiText::AddAction));
+        tall.window()
+            .window()
+            .set_size(slint::LogicalSize::new(one_row - 2.0, 1600.0));
+        slint::platform::update_timers_and_animations();
+        let add_stacked = the_one(&tall, text(UiText::AddAction));
+
+        let (view, one_row) = add_page_with_every_stop(rtl, SHORT);
+        tab_to(&view, "add-action");
+        let scroll = |view: &View| {
+            common::Edges::of(
+                &ElementHandle::find_by_element_id(view.window(), "AppWindow::peers-flick")
+                    .next()
+                    .expect("the Peers scroll"),
+            )
+        };
+        let shown = scroll(&view);
+        let reach = common::REACH;
+        assert!(
+            add_row.bottom + reach <= shown.bottom,
+            "the premise: the one row's Add and ring fit the {SHORT} px window"
+        );
+        assert!(
+            add_stacked.bottom + reach > shown.bottom,
+            "the premise: unscrolled, stacked Add's ring ends {} past the view's {}",
+            add_stacked.bottom + reach,
+            shown.bottom
+        );
+        let whole = |view: &View, what: &str| {
+            let view_box = scroll(view);
+            let add = the_one(view, text(UiText::AddAction));
+            assert_eq!(view.window().get_focus_id(), "add-action", "{what}: focus");
+            assert!(
+                add.top >= view_box.top && add.bottom <= view_box.bottom,
+                "{what}: Add {}..{} in the view {}..{}",
+                add.top,
+                add.bottom,
+                view_box.top,
+                view_box.bottom
+            );
+            assert_eq!(
+                common::ring_cut(view.window()),
+                Some(Vec::new()),
+                "{what}: the ring whole, Add {}..{} in the view {}..{}",
+                add.top,
+                add.bottom,
+                view_box.top,
+                view_box.bottom
+            );
+        };
+        whole(&view, "one row");
+        through_the_forms(&view, one_row, SHORT, |view, when| {
+            whole(view, &format!("rtl={rtl}, {when}"));
+        });
+    }
+}
