@@ -91,7 +91,10 @@
 //!   the start edge, its lines and `PeerId` from the left; with no address,
 //!   its lines at the start edge. The add page's first step with three,
 //!   two or one scan control: the first offered and Add at the start edge,
-//!   each control after the one before it in reading order, the field's
+//!   each control after the one before it in reading order on one row, or
+//!   each at the start edge on a row of its own where the one row's
+//!   measured sum is wider than the column (the wide window always takes
+//!   one row), the field's
 //!   label and helper at the start edge, and Add's progress mark after it
 //!   once pressed. Its second step: Trust at the start edge, Not now after
 //!   it, Copy `PeerId` at the start edge, the full `PeerId` from the left.
@@ -3365,9 +3368,10 @@ fn show_my_address_stands_its_words_at_the_start_and_its_lines_at_the_left() {
 /// The add page's step one, the scan controls `scans` offered: the
 /// field's label, its helper and every text of the app's at the start
 /// edge, the first scan control and Add at the start edge, each scan
-/// control after the one before it in reading order; Add pressed, its
-/// progress after it. Returns the Tab walk.
-fn add_case(size: (u32, u32), rtl: bool, scans: (bool, bool, bool)) -> Vec<String> {
+/// control after the one before it in reading order, beside it on one
+/// row or under it at the start edge stacked; Add pressed, its progress
+/// after it. Returns the Tab walk and whether the controls stacked.
+fn add_case(size: (u32, u32), rtl: bool, scans: (bool, bool, bool)) -> (Vec<String>, bool) {
     let mut screen = Screen::new(size, rtl);
     let what = format!("add {scans:?} {}x{} rtl={rtl}", size.0, size.1);
     screen.view.offer_scans(scans.0, scans.1, scans.2);
@@ -3387,14 +3391,19 @@ fn add_case(size: (u32, u32), rtl: bool, scans: (bool, bool, bool)) -> Vec<Strin
         .iter()
         .map(|label| Edges::of(&screen.one_in(label, body, &what)))
         .collect();
+    // The form the measured one row takes in this column, whatever the
+    // font: one row, mirrored, or one control per row, each at the start
+    // edge (tests/peers.rs `the_scan_controls_*` hold the switch).
+    let stacked = window.get_scan_row_least() > edges.1 - edges.0;
     at_start_edge(boxes[0], rtl, edges, &format!("{what}: {:?}", offered[0]));
     for (i, pair) in boxes.windows(2).enumerate() {
-        after_in_reading(
-            pair[0],
-            pair[1],
-            rtl,
-            &format!("{what}: {:?} after {:?}", offered[i + 1], offered[i]),
-        );
+        let said = format!("{what}: {:?} after {:?}", offered[i + 1], offered[i]);
+        if stacked {
+            at_start_edge(pair[1], rtl, edges, &said);
+            assert!(pair[1].top >= pair[0].bottom, "{said}: on the next row");
+        } else {
+            after_in_reading(pair[0], pair[1], rtl, &said);
+        }
     }
     let add_label = window.get_add_action_label().to_string();
     at_start_edge(
@@ -3421,7 +3430,7 @@ fn add_case(size: (u32, u32), rtl: bool, scans: (bool, bool, bool)) -> Vec<Strin
     at_start_edge(add, rtl, edges, &format!("{what}: Add waiting"));
     let mark = Edges::of(&screen.by_id("AppWindow::add-wait-mark"));
     after_in_reading(add, mark, rtl, &format!("{what}: the progress after Add"));
-    walk
+    (walk, stacked)
 }
 
 /// Item 27's Peers part, the add page's step one: see the file's header.
@@ -3435,8 +3444,19 @@ fn the_add_pages_first_step_mirrors_its_places() {
             (false, true, true),
             (true, false, false),
         ] {
-            let ltr = on_own_thread(move || add_case(size, false, scans));
-            let rtl = on_own_thread(move || add_case(size, true, scans));
+            let (ltr, stacked) = on_own_thread(move || add_case(size, false, scans));
+            let (rtl, rtl_stacked) = on_own_thread(move || add_case(size, true, scans));
+            assert_eq!(
+                stacked, rtl_stacked,
+                "{size:?} {scans:?}: one form both ways"
+            );
+            // The wide window's pane holds every set on one row in any
+            // font, so the mirrored row is read there whatever the phone's
+            // width gives.
+            assert!(
+                size != WIDE || !stacked,
+                "{size:?} {scans:?}: one row on the wide window"
+            );
             assert_eq!(ltr, rtl, "{size:?} {scans:?}: the same stops");
             let order: Vec<&str> = ltr
                 .iter()

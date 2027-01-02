@@ -6294,3 +6294,343 @@ fn the_pages_own_add_through_its_read_back_is_one_wait() {
         "never the other-change line"
     );
 }
+
+/// The add page's step one `width` wide, tall enough to hold it whole,
+/// `scans` offered, at `px` text or, with `None`, a phone's at 100 %.
+fn add_page(width: f32, px: Option<f32>, rtl: bool, scans: (bool, bool, bool)) -> View {
+    let mut view = view();
+    let mut model = UiModel::new();
+    match px {
+        Some(px) => common::default_font(view.window().window(), Some(px)),
+        None => common::phone_text(view.window().window()),
+    }
+    view.window().set_rtl(rtl);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(width, 1600.0));
+    view.offer_scans(scans.0, scans.1, scans.2);
+    open_peers(&mut view, &mut model, &peer(), &[], &[]);
+    press(&view, text(UiText::AddAddress));
+    let _ = intents(&mut view, &mut model);
+    assert!(view.window().get_add_step_one(), "the add page");
+    slint::platform::update_timers_and_animations();
+    view
+}
+
+/// The offered scan controls' labels and focus keys, in reading order.
+fn offered_scans(scans: (bool, bool, bool)) -> Vec<(&'static str, &'static str)> {
+    [
+        (scans.0, text(UiText::ScanCode), "scan-code"),
+        (scans.1, text(UiText::OpenCodeImage), "open-image"),
+        (scans.2, text(UiText::PasteCodeImage), "paste-image"),
+    ]
+    .into_iter()
+    .filter(|(on, _, _)| *on)
+    .map(|(_, label, key)| (label, key))
+    .collect()
+}
+
+fn the_one(view: &View, label: &str) -> common::Edges {
+    let found = labelled(view, label);
+    assert_eq!(found.len(), 1, "one {label:?}");
+    common::Edges::of(&found[0])
+}
+
+/// The Peers column's content edges: the scroll's, less the column's
+/// 5 px padding each side.
+fn column_edges(view: &View) -> (f32, f32) {
+    let flick = ElementHandle::find_by_element_id(view.window(), "AppWindow::peers-flick")
+        .next()
+        .expect("the Peers scroll");
+    let b = common::Edges::of(&flick);
+    (b.left + 5.0, b.right - 5.0)
+}
+
+fn starts_at(b: &common::Edges, rtl: bool, (left, right): (f32, f32)) -> bool {
+    if rtl {
+        (b.right - right).abs() < 0.5
+    } else {
+        (b.left - left).abs() < 0.5
+    }
+}
+
+/// Each of `labels` at the start edge, one per row in reading order.
+fn assert_stacked_at_start(view: &View, labels: &[&str], rtl: bool, what: &str) {
+    let column = column_edges(view);
+    let boxes: Vec<common::Edges> = labels.iter().map(|l| the_one(view, l)).collect();
+    for (label, b) in labels.iter().zip(&boxes) {
+        assert!(
+            starts_at(b, rtl, column),
+            "{what}: {label:?} at the start edge of {column:?}: {} .. {}",
+            b.left,
+            b.right
+        );
+    }
+    for (i, pair) in boxes.windows(2).enumerate() {
+        assert!(
+            pair[1].top >= pair[0].bottom,
+            "{what}: {:?} on a row under {:?}",
+            labels[i + 1],
+            labels[i]
+        );
+    }
+}
+
+/// Each of `labels` drawn whole: every Text its button draws lies inside
+/// the button's box, so no line of it is cut at the button's edge.
+fn assert_labels_whole(view: &View, labels: &[&str], what: &str) {
+    for label in labels {
+        let found = labelled(view, label);
+        assert_eq!(found.len(), 1, "{what}: one {label:?}");
+        let button = common::Edges::of(&found[0]);
+        let texts: Vec<ElementHandle> = found[0]
+            .query_descendants()
+            .find_all()
+            .into_iter()
+            .filter(|e| e.type_name().as_deref() == Some("Text") && e.size().width > 0.0)
+            .collect();
+        assert!(!texts.is_empty(), "{what}: {label:?} draws its label");
+        for t in &texts {
+            let b = common::Edges::of(t);
+            assert!(
+                b.left >= button.left - 0.5
+                    && b.right <= button.right + 0.5
+                    && b.top >= button.top - 0.5
+                    && b.bottom <= button.bottom + 0.5,
+                "{what}: {label:?}'s text {} .. {} x {} .. {} inside its button {} .. {} x {} .. {}",
+                b.left,
+                b.right,
+                b.top,
+                b.bottom,
+                button.left,
+                button.right,
+                button.top,
+                button.bottom
+            );
+        }
+    }
+}
+
+/// Each of `labels` on one row from the start edge, each past the one
+/// before it in the reading direction, the row as wide as `sum`.
+fn assert_one_row(view: &View, labels: &[&str], rtl: bool, sum: f32, what: &str) {
+    let column = column_edges(view);
+    let boxes: Vec<common::Edges> = labels.iter().map(|l| the_one(view, l)).collect();
+    assert!(
+        starts_at(&boxes[0], rtl, column),
+        "{what}: the first at the start edge"
+    );
+    for (i, pair) in boxes.windows(2).enumerate() {
+        assert!((pair[1].top - pair[0].top).abs() < 0.5, "{what}: one row");
+        let after = if rtl {
+            pair[1].right <= pair[0].left
+        } else {
+            pair[1].left >= pair[0].right
+        };
+        assert!(after, "{what}: {:?} after {:?}", labels[i + 1], labels[i]);
+    }
+    let (first, last) = (&boxes[0], &boxes[boxes.len() - 1]);
+    let extent = if rtl {
+        first.right - last.left
+    } else {
+        last.right - first.left
+    };
+    assert!(
+        (extent - sum).abs() < 0.5,
+        "{what}: the row is the measured {sum} px: {extent}"
+    );
+}
+
+/// At 200 % text on a 412 px phone the scan controls' one row is wider
+/// than the column, all three offered and the desktop's Open and Paste
+/// alike: they stand one per row at the start edge, in reading and Tab
+/// order, the same stops in both directions, and every element of the
+/// page -- Add at the start edge too -- stays inside the window
+/// (acceptance: every screen at 200 % text). Mutation (as run, in
+/// `DejaVu Sans` and `Noto Sans`): the measured decision answering one
+/// row always fails here, the scan grid running to 711 px and 632 px of
+/// the 412, and fails the three tests after this one too.
+#[test]
+fn the_scan_controls_stack_at_the_start_edge_at_twice_the_text() {
+    const PHONE: f32 = 412.0;
+    for scans in [(true, true, true), (false, true, true)] {
+        let offered = offered_scans(scans);
+        let labels: Vec<&str> = offered.iter().map(|(l, _)| *l).collect();
+        let keys: Vec<&str> = offered.iter().map(|(_, k)| *k).collect();
+        let mut walks = Vec::new();
+        for rtl in [false, true] {
+            let what = format!("{scans:?} rtl={rtl}");
+            let view = add_page(PHONE, Some(28.0), rtl, scans);
+            let window = view.window();
+            let column = column_edges(&view);
+            assert!(
+                window.get_scan_row_least() > column.1 - column.0,
+                "{what}: the premise, a row wider than the column: {} against {column:?}",
+                window.get_scan_row_least()
+            );
+            common::assert_inside(window, PHONE, &what);
+            assert_stacked_at_start(&view, &labels, rtl, &what);
+            assert_labels_whole(&view, &labels, &what);
+            let add = the_one(&view, text(UiText::AddAction));
+            assert!(
+                starts_at(&add, rtl, column),
+                "{what}: Add at the start edge"
+            );
+            assert_eq!(
+                common::reading_order(window, &labels),
+                labels,
+                "{what}: reading order"
+            );
+            walks.push(common::tab_walk(
+                window.window(),
+                || view.window().get_focus_id().to_string(),
+                slint::platform::update_timers_and_animations,
+                10,
+            ));
+        }
+        common::assert_tab_order_unmirrored(&walks[0], &walks[1], &keys);
+    }
+}
+
+/// A scan control's label wider than the column wraps inside its button,
+/// which stays at the start edge and inside the window, growing taller
+/// to hold its lines. Mutation (as run, both fonts): Open an image's
+/// `fits: false` fails here, the grid running past the window.
+#[test]
+fn a_scan_label_wider_than_the_column_wraps_inside_its_button() {
+    const PHONE: f32 = 412.0;
+    const LONG: &str =
+        "Open an image of a code from this device's files or a folder shared with it";
+    for rtl in [false, true] {
+        let what = format!("rtl={rtl}");
+        let view = add_page(PHONE, Some(28.0), rtl, (true, true, true));
+        view.window().set_open_image_label(LONG.into());
+        slint::platform::update_timers_and_animations();
+        common::assert_inside(view.window(), PHONE, &what);
+        let labels = [text(UiText::ScanCode), LONG, text(UiText::PasteCodeImage)];
+        assert_stacked_at_start(&view, &labels, rtl, &what);
+        assert_labels_whole(&view, &labels, &what);
+        let open = the_one(&view, LONG);
+        let scan = the_one(&view, text(UiText::ScanCode));
+        assert!(
+            open.bottom - open.top > 1.5 * (scan.bottom - scan.top),
+            "{what}: wrapped, taller than a one-line button"
+        );
+    }
+}
+
+/// The form follows the measured sum, whatever the font draws: with all
+/// three offered at a phone's text, a column 1 px wider than the one
+/// row's sum holds the row, mirrored right to left, and 1 px narrower
+/// stacks it. At 412 px the sum is under the column in `Noto Sans` and
+/// over it in `DejaVu Sans`, CI's, so a phone's width alone tests one
+/// form per font.
+#[test]
+fn the_scan_controls_take_one_row_exactly_when_their_sum_fits() {
+    let scans = (true, true, true);
+    let labels: Vec<&str> = offered_scans(scans).iter().map(|(l, _)| *l).collect();
+    // The pane's 12 px padding and the column's 5 px, each side.
+    let side = 2.0 * 12.0 + 2.0 * 5.0;
+    for rtl in [false, true] {
+        let sum = add_page(412.0, None, rtl, scans)
+            .window()
+            .get_scan_row_least();
+        let wider = add_page(sum + side + 1.0, None, rtl, scans);
+        let column = column_edges(&wider);
+        assert!(
+            (column.1 - column.0 - (sum + 1.0)).abs() < 0.5,
+            "the premise: a column 1 px wider than {sum}: {column:?}"
+        );
+        assert_one_row(
+            &wider,
+            &labels,
+            rtl,
+            sum,
+            &format!("{sum} + 1 px rtl={rtl}"),
+        );
+        let narrower = add_page(sum + side - 1.0, None, rtl, scans);
+        assert_stacked_at_start(&narrower, &labels, rtl, &format!("{sum} - 1 px rtl={rtl}"));
+    }
+}
+
+/// Tab until the control `key` holds focus.
+fn tab_to(view: &View, key: &str) {
+    use slint::platform::{Key, WindowEvent};
+    let tab: slint::SharedString = Key::Tab.into();
+    for _ in 0..24 {
+        if view.window().get_focus_id() == key {
+            return;
+        }
+        let window = view.window().window();
+        window.dispatch_event(WindowEvent::KeyPressed { text: tab.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: tab.clone() });
+        slint::platform::update_timers_and_animations();
+    }
+    panic!("Tab never reached {key}");
+}
+
+/// Focus on `label`'s control, its ring drawn round it.
+fn assert_ring_round(view: &View, key: &str, label: &str, what: &str) {
+    assert_eq!(view.window().get_focus_id(), key, "{what}: focus on it");
+    let ring = common::shown_ring(view.window()).unwrap_or_else(|| panic!("{what}: a ring"));
+    let (ring, at) = (common::Edges::of(&ring), the_one(view, label));
+    let reach = common::REACH;
+    assert!(
+        (ring.left - (at.left - reach)).abs() < 0.5
+            && (ring.right - (at.right + reach)).abs() < 0.5
+            && (ring.top - (at.top - reach)).abs() < 0.5
+            && (ring.bottom - (at.bottom + reach)).abs() < 0.5,
+        "{what}: the ring round {label:?}"
+    );
+}
+
+/// A change between one row and stacked, by the window's width and by
+/// the text size, leaves focus on the scan control that held it with its
+/// ring round it, nothing said again: the controls are moved, never made
+/// again, and which one has focus decides nothing of the form. Mutation
+/// (as run, both fonts): Paste an image split into two `if`s, one per
+/// form, fails at the first narrowing, "a ring".
+#[test]
+fn focus_stays_on_a_scan_control_as_its_row_stacks_and_back() {
+    let scans = (true, true, true);
+    let labels: Vec<&str> = offered_scans(scans).iter().map(|(l, _)| *l).collect();
+    let side = 2.0 * 12.0 + 2.0 * 5.0;
+    for rtl in [false, true] {
+        for (label, key) in [
+            (text(UiText::OpenCodeImage), "open-image"),
+            (text(UiText::PasteCodeImage), "paste-image"),
+        ] {
+            let sum = add_page(412.0, None, rtl, scans)
+                .window()
+                .get_scan_row_least();
+            let one_row = sum + side + 1.0;
+            let view = add_page(one_row, None, rtl, scans);
+            tab_to(&view, key);
+            let what = format!("{key} rtl={rtl}");
+            assert_one_row(&view, &labels, rtl, sum, &format!("{what}, one row"));
+            assert_ring_round(&view, key, label, &format!("{what}, one row"));
+            let said = announcements(&view);
+            let form = |view: &View, stacked: bool, what: &str| {
+                if stacked {
+                    assert_stacked_at_start(view, &labels, rtl, what);
+                } else {
+                    assert_one_row(view, &labels, rtl, sum, what);
+                }
+                assert_ring_round(view, key, label, what);
+                assert_eq!(announcements(view), said, "{what}: nothing said again");
+            };
+            for (width, stacked) in [(one_row - 2.0, true), (one_row, false)] {
+                view.window()
+                    .window()
+                    .set_size(slint::LogicalSize::new(width, 1600.0));
+                slint::platform::update_timers_and_animations();
+                form(&view, stacked, &format!("{what}, {width} px wide"));
+            }
+            for (px, stacked) in [(28.0, true), (common::PHONE_DEFAULT_FONT_PX, false)] {
+                common::default_font(view.window().window(), Some(px));
+                slint::platform::update_timers_and_animations();
+                form(&view, stacked, &format!("{what}, {px} px text"));
+            }
+        }
+    }
+}

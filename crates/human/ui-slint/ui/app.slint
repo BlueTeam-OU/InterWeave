@@ -6569,6 +6569,22 @@ export component AppWindow inherits Window {
     in property <string> scan-code-label;
     in property <string> open-image-label;
     in property <string> paste-image-label;
+    // Each scan control's least width as `ActionButton` lays out its
+    // label on one line: the label and 8 px each side, never under the
+    // 48 px target. Measured apart (`scan-code-measure` and the two
+    // beside it), since a button's own label follows the `fits` this
+    // feeds.
+    property <length> scan-code-least: max(48px, scan-code-measure.preferred-width + 16px);
+    property <length> open-image-least: max(48px, open-image-measure.preferred-width + 16px);
+    property <length> paste-image-least: max(48px, paste-image-measure.preferred-width + 16px);
+    // The scan controls' one row: those offered with the 8 px between
+    // them. The add page stacks them when its column is narrower; the
+    // tests measure the form against it (tests/peers.rs
+    // `the_scan_controls_take_one_row_exactly_when_their_sum_fits`).
+    out property <length> scan-row-least: (root.scan-camera ? root.scan-code-least : 0px)
+        + (root.scan-images ? root.open-image-least : 0px)
+        + (root.scan-paste ? root.paste-image-least : 0px)
+        + 8px * max(0, (root.scan-camera ? 1 : 0) + (root.scan-images ? 1 : 0) + (root.scan-paste ? 1 : 0) - 1);
     in property <string> add-action-label;
     // The page's add awaits its outcome, its read back included: Add keeps focus, takes no press,
     // and reads `add-waiting-label` beside a progress mark (design 5.3).
@@ -6847,6 +6863,14 @@ export component AppWindow inherits Window {
     // The trust page's inner width, from the window alone.
     property <length> trust-width: (root.narrow || root.list-aside ? root.width : root.width - 281px)
         - root.safe-area-insets.left - root.safe-area-insets.right - 24px;
+    // The Peers column's inner width, from the window alone: inside the
+    // pane's 12 px padding and the column's 5 px. Read off the scroll it
+    // looped, since the column's maximum width, which the scan row's form
+    // feeds, is the scroll's. tests/peers.rs
+    // `the_scan_controls_take_one_row_exactly_when_their_sum_fits` holds
+    // it to the column the layout draws.
+    property <length> peers-room: (root.narrow || root.list-aside ? root.width : root.width - 281px)
+        - root.safe-area-insets.left - root.safe-area-insets.right - 34px;
     // "Trust this peer"'s label width, measured apart by `add-measure`.
     property <length> add-label-width: add-measure.preferred-width;
     property <length> message-width: max(0px,
@@ -9573,19 +9597,42 @@ export component AppWindow inherits Window {
                         // places mirror right to left while Tab keeps the
                         // reading order; each takes its place among those
                         // offered, so no empty column is spaced.
+                        //
+                        // One row while the offered controls' measured sum
+                        // fits the column, else one control per row: at 200 %
+                        // text, or in CI's DejaVu Sans at a phone's text, the
+                        // row ran past the window (tests/peers.rs
+                        // the_scan_controls_*). The same controls in both
+                        // forms, moved by their cells: a control made again
+                        // on a change of form would drop the focus it held
+                        // (tests/peers.rs
+                        // `focus_stays_on_a_scan_control_as_its_row_stacks_and_back`).
+                        // Each stands in a row of its own that aligns it, so
+                        // stacked it keeps its own width at the start edge
+                        // rather than the widest one's.
                         if root.add-step-one && (root.scan-camera || root.scan-images || root.scan-paste): HorizontalLayout {
                             alignment: root.start-row;
                             scan-grid := GridLayout {
                             spacing-horizontal: 8px;
+                            spacing-vertical: 8px;
                             // How many are offered, and each one's place in
                             // reading order, which right to left counts from
                             // the right.
                             property <int> offered: (root.scan-camera ? 1 : 0) + (root.scan-images ? 1 : 0) + (root.scan-paste ? 1 : 0);
                             property <int> images-at: root.scan-camera ? 1 : 0;
                             property <int> paste-at: self.images-at + (root.scan-images ? 1 : 0);
-                            if root.scan-camera: ActionButton {
+                            property <length> room: root.peers-room;
+                            property <bool> stacked: root.scan-row-least > self.room;
+                            if root.scan-camera: HorizontalLayout {
                                 row: 0;
-                                col: root.rtl ? scan-grid.offered - 1 : 0;
+                                col: root.rtl && !scan-grid.stacked ? scan-grid.offered - 1 : 0;
+                                alignment: root.start-row;
+                            ActionButton {
+                                // A label wider than the column wraps inside
+                                // its button, never past the window
+                                // (tests/peers.rs
+                                // `a_scan_label_wider_than_the_column_wraps_inside_its_button`).
+                                fits: root.scan-code-least > scan-grid.room;
                                 text: root.scan-code-label;
                                 target: 48px;
                                 focus-key: "scan-code";
@@ -9595,9 +9642,14 @@ export component AppWindow inherits Window {
                                 pressed => { root.peers-scan(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
-                            if root.scan-images: ActionButton {
-                                row: 0;
-                                col: root.rtl ? scan-grid.offered - 1 - scan-grid.images-at : scan-grid.images-at;
+                            }
+                            if root.scan-images: HorizontalLayout {
+                                row: scan-grid.stacked ? scan-grid.images-at : 0;
+                                col: scan-grid.stacked ? 0
+                                    : root.rtl ? scan-grid.offered - 1 - scan-grid.images-at : scan-grid.images-at;
+                                alignment: root.start-row;
+                            ActionButton {
+                                fits: root.open-image-least > scan-grid.room;
                                 text: root.open-image-label;
                                 target: 48px;
                                 focus-key: "open-image";
@@ -9607,9 +9659,14 @@ export component AppWindow inherits Window {
                                 pressed => { root.peers-open-image(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
                             }
-                            if root.scan-paste: ActionButton {
-                                row: 0;
-                                col: root.rtl ? scan-grid.offered - 1 - scan-grid.paste-at : scan-grid.paste-at;
+                            }
+                            if root.scan-paste: HorizontalLayout {
+                                row: scan-grid.stacked ? scan-grid.paste-at : 0;
+                                col: scan-grid.stacked ? 0
+                                    : root.rtl ? scan-grid.offered - 1 - scan-grid.paste-at : scan-grid.paste-at;
+                                alignment: root.start-row;
+                            ActionButton {
+                                fits: root.paste-image-least > scan-grid.room;
                                 text: root.paste-image-label;
                                 target: 48px;
                                 focus-key: "paste-image";
@@ -9618,6 +9675,7 @@ export component AppWindow inherits Window {
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-paste-image(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                            }
                             }
                             }
                         }
@@ -13447,6 +13505,36 @@ export component AppWindow inherits Window {
             text: root.add-label;
             font-size: Type.label-large;
             font-weight: 500;
+            accessible-role: none;
+        }
+        // Never drawn: the scan controls' labels on one line, in their
+        // buttons' font, for `scan-row-least`; placed so they take no room
+        // in any layout.
+        scan-code-measure := Text {
+            x: 0;
+            y: 0;
+            visible: false;
+            text: root.scan-code-label;
+            font-size: Type.body-medium;
+            font-weight: 400;
+            accessible-role: none;
+        }
+        open-image-measure := Text {
+            x: 0;
+            y: 0;
+            visible: false;
+            text: root.open-image-label;
+            font-size: Type.body-medium;
+            font-weight: 400;
+            accessible-role: none;
+        }
+        paste-image-measure := Text {
+            x: 0;
+            y: 0;
+            visible: false;
+            text: root.paste-image-label;
+            font-size: Type.body-medium;
+            font-weight: 400;
             accessible-role: none;
         }
         // Never drawn: what one body line, one piece of a body's source, or
