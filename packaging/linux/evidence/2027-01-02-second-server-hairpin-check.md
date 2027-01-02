@@ -190,10 +190,12 @@ seed, then node2, and confirmed that both daemons answered `status` within 60 s.
   `relay_inbound: unavailable`, Kademlia `routing_peer_count` 0, and `ingress.direct_tracked_peers` 0. At INFO
   its log records no dial outcome other than the backoff refusals; a failed dial is logged only at `debug`
   (`dial failed`, `crates/transport/composition/src/gate.rs`). The gate logs a reconnect refusal of one class
-  once per streak, and a streak ends only when a reconnect dial is admitted (`ReconnectRefusals::changed` and
-  `admitted` in the same file). So each of the 15 lines after the first follows an admitted redial: about 15
-  dials to the seed's public address were made, about 40 s apart, and none of them connected. The lines do not
-  show why.
+  once per streak (`ReconnectRefusals::changed` in the same file). A streak ends when a reconnect dial is admitted,
+  when the peer connects, or when the peer leaves the trust list, and a refusal of another class starts a new one
+  (`admitted` and `forget` in `gate.rs`; their callers in `crates/transport/composition/src/runtime.rs`). Here
+  node2 never connected to the seed (the seed's counter above), its trust list did not change, and no other
+  class was logged. So each of the 15 lines after the first follows an admitted redial: about 15 dials to the
+  seed's public address were made, about 40 s apart, and none of them connected. The lines do not show why.
 - **No address was observed.** Node2's own addresses stayed its private listener on 47198. No external
   address was added, and with no connection there was no Identify exchange to observe one. AutoNAT never had a
   candidate to probe, so the check failed before AutoNAT was reached. It is not a mismatch between the observed
