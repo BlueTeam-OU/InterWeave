@@ -709,7 +709,8 @@ process.**
 - **Connectivity** reads offline.
 - **The locked notice** (`AuthenticationNeeded`, with Unlock) shows in
   the session notices' slot, under the app bar of Chats and of an open
-  conversation. It is the first of the session notices; P-up's notice
+  conversation (or where the look spec's §6 moves that slot when the
+  notices leave no room for a row or a message). It is the first of the session notices; P-up's notice
   is the last (§4).
 - **The conversation list, and an open conversation, stay** as they
   were. A refused restart neither empties them nor closes them, so the

@@ -433,8 +433,9 @@ From the top:
   - the name in title medium, alone and centred in the bar's height.
     No subtitle: the connectivity line is the device's and moves to
     Chats, and the path line is left out for now (Android review F7).
-    When the device is offline, a notice banner under the app bar says
-    so (F7);
+    When the device is offline, a notice banner says so (F7), under
+    the app bar, or after the newest message when the notices leave no
+    room for a message (below, "When the notices in a conversation");
   - an overflow menu (⋮, "More options") holding "Hide conversation"
     when the conversation is offered for hiding (swipe spec §10), and
     "Details". "Details" opens a dialog with the full peer id, or a
@@ -857,15 +858,23 @@ From the top:
       that begins "A notice that takes focus", whether or not showing it
       changes the way the notices are drawn.
   - *When the notices in a conversation leave no room for a message.*
-    A conversation's notices are every notice that its pane shows
-    under the app bar: the network notice (`NetworkDenied`, or the
-    offline banner), the session notices, the migration notice and
-    the P-up notice. They are drawn in one of two ways, and the room
-    for a message decides which way. This holds on both clients, on a
-    narrow window and in a wide window's right-hand pane.
+    A conversation's pane shows at most one notice at a time, in one
+    slot under the app bar: a session notice (`NetworkDenied` among
+    them), else the offline banner, else the notice shown once, and on
+    a wide window else the migration notice, else the P-up notice (the
+    build's render in `crates/human/ui-slint/src/lib.rs`, which
+    `app.slint`'s `has-notice`, `pane-migrated` and `pane-unlock`
+    follow). "The notices" below are that one slot's. They are drawn
+    in one of two ways, and the room for a message decides which way.
+    This holds on both clients, on a narrow window and in a wide
+    window's right-hand pane.
     - The room is the height of the conversation's pane under its app
       bar, less the composer's height when the composer is drawn, less
-      the height of every notice shown there. As on Chats, a notice's
+      the height of every notice shown there. The composer's height is
+      counted with one line in its field, whatever the draft holds: the
+      field grows as the draft gets longer, and on the desktop, where no
+      keyboard rises, a growing draft would otherwise change the way
+      the notices are drawn while the person types. As on Chats, a notice's
       height is read at the banner's own width, the banner keeps that
       width and its 12 dp margins in both ways, and so the choice has
       no layout loop. The snackbar is not counted, as on Chats.
@@ -901,7 +910,12 @@ From the top:
       and is pinned, with the first notice's top at the top of the
       view instead, so that the first notice's message is in view; the
       rest of the notices is drawn as the list scrolls down, and the
-      messages as it scrolls up. Every line of every notice's message
+      messages as it scrolls up. When the messages and the notices
+      together are shorter than the list's view (a conversation with
+      no messages, or with a few short ones), the list does not scroll:
+      its items stand from the view's top, as a short conversation's
+      messages do today, and the notices stand right after the newest
+      message, with the empty space under them. Every line of every notice's message
       and action is drawn at some scroll position of the list, and the
       action is drawn whole, with its ring, when it holds focus. No
       notice is removed, shortened or cut, and no message is made
@@ -913,7 +927,11 @@ From the top:
       messages. In both ways the order is the order on the screen
       (WCAG 2.4.3, focus order, and 1.3.2, meaningful sequence): an
       order that went from the app bar to notices drawn at the bottom,
-      past every message, would not match what a person sees.
+      past every message, would not match what a person sees. With a
+      keyboard, the notice's action is then reached after every
+      message, as the composer is in both ways, because it stands where
+      the composer stands. This note does not change where focus goes
+      when a conversation opens.
     - When a change of text size, of the window's height, of the
       notices shown or of the composer takes the room across the test
       (one message plus its ring's reach above and below), the Chats
@@ -953,12 +971,13 @@ From the top:
     - *Why.* With the `NetworkDenied` notice stacked at 200 % text on
       a 360 × 560 window, rust-ui-dev-02 measured 166 px of height left
       for the messages with the host's Noto Sans, where the newest
-      message of one line, with its ring's reach, needed 112 px. With
+      message of one line needed 102 px, as the QUESTION gives it. With
       DejaVu Sans, the font that CI draws with and that many Linux
       desktops use by default, the notice was taller: 97 px were left,
       and the message needed 110 px (desktop renderer, QUESTION
-      01a2d5ab, 2027-01-02; REPLY 01a2d28b had measured 156 px with
-      Noto Sans before the notice's words were shortened in #989). The
+      01a2d5ab, 2027-01-02; REPLY 01a2d28b had measured 156 px left
+      and 112 px needed with Noto Sans, before the notice's words were
+      shortened in #989). The
       desktop ships no font of its own, so a person can meet this
       conversation, and a longer translation or a landscape phone
       leaves less. With the notice fixed, the newest message was cut
@@ -1890,7 +1909,8 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     with the not-trusted reason. With the app's network access
     withheld, no composer and no Send are drawn, nothing is drawn in
     their place, and the `NetworkDenied` notice with its action shows
-    under the app bar.
+    under the app bar, or after the newest message when it leaves no
+    room for a message (§6, "When the notices in a conversation").
 24. **Back to Chats** (§5), in a narrow window: a phone-wide portrait
     window on the Pixel 9a, and a desktop window narrower than the
     two-pane width. The two rows of the table below that begin "the
@@ -2336,9 +2356,10 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
          reported in px, with the height of §6's "one message" (the
          tallest) and the status it was measured with. Before "one
          message" was the tallest, the newest message of one line
-         needed 112 px with its ring's reach, and 166 px were left, with
-         the host's Noto Sans; with CI's DejaVu Sans, 97 px were left
-         and 110 px were needed (QUESTION 01a2d5ab). These figures set
+         needed 102 px, as the QUESTION gives it, and 166 px were
+         left, with the host's Noto Sans; with CI's DejaVu Sans, 97 px were left
+         and 110 px were needed with its ring's reach (QUESTION
+         01a2d5ab). These figures set
          no pass or fail; each check below sets its window's height by
          measurement, as this case's opening says.
          - *Fixed.* In a window 360 dp wide, tall enough that the room
@@ -2374,12 +2395,18 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
            the notice fixed there, and this check fails.
          - *Taller than the view.* At 28 px, in a window 360 dp wide
            whose height the test sets by measurement, so that the
-           migration notice and the `NetworkDenied` notice together are
-           taller than the list's view (their heights and the view's
-           recorded): the conversation opens with the migration
-           notice's top at the top of the list's view, its message
-           drawn. As the list scrolls down, every line of both notices
-           is drawn; as it scrolls up, the messages are.
+           `NetworkDenied` notice is taller than the list's view (the
+           notice's and the view's heights recorded), and at least
+           twenty messages: the conversation opens with the notice's
+           top at the top of the list's view, its message drawn. As the
+           list scrolls down, every line of the notice and its action
+           is drawn; as it scrolls up, the messages are. A message that
+           arrives moves nothing on the screen.
+         - *Short.* In the *In the list* check's window, with no
+           messages, and then with one message of one line: the list
+           does not scroll, the notice stands right after the newest
+           message (at the view's top with no messages), and it is
+           drawn whole with its action.
          - *Across the test.* At 28 px, with the list at its end, the
            window's height changed from the *Fixed* check's to the *In
            the list* check's and back: after each change the list is
@@ -2488,7 +2515,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | A conversation at 28 px in the setup of case 6's *Across the test* check, the list at its end; Tab to the `NetworkDenied` notice's action in the list's way, its ring drawn; then the window's height changed so that the notice is fixed, and back | the action, at each height, drawn whole in view with its ring; nothing read out again | view test: check the focused element, its ring and its place in the view after each change |
     | The same setup and changes, with Tab to the newest message instead | the newest message, at each height, drawn whole in view with its ring | view test |
     | The same setup and changes, with focus on the newest message and no ring drawn (after a touch) | focus does not move, and no ring appears | view test |
-    | A conversation at 28 px, 360 dp wide, with the offline notice, so that the composer is drawn, in a window whose height the view test sets by measurement so that the offline notice is in the list and `NetworkDenied` would be too (the test records the heights); at least twenty messages, the list at its end, the composer holding focus; then the model shows `NetworkDenied` in the network notice's slot, and the composer goes | the `NetworkDenied` notice, scrolled into view as §6's bullet that begins "A notice that takes focus" says, its ring drawn whole; the list at its end | view test with the model's notices; on Android a revoke is expected to end the process (§6, the composer bullet), so on the phone this setup is not reached |
+    | A conversation at 28 px, 360 dp wide, with the offline notice, so that the composer is drawn, in a window whose height the view test sets by measurement so that the offline notice is in the list and `NetworkDenied` would be too (the test records the heights); at least twenty messages, the list at its end, the composer holding focus; then the model shows `NetworkDenied`, which takes the offline banner's place in the pane's one slot, and the composer goes | the `NetworkDenied` notice, scrolled into view as §6's bullet that begins "A notice that takes focus" says, its ring drawn whole; the list at its end | view test with the model's notices; on Android a revoke is expected to end the process (§6, the composer bullet), so on the phone this setup is not reached |
     | A conversation in the setup of case 6's *In the list* check, the list scrolled up by ten messages, no control focused; then the P-up notice shows in the list (it never takes focus) | focus does not move, and each message in view stays where it was on the screen | view test |
     | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
     | On Android, a rotation that takes the space across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
