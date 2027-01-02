@@ -681,29 +681,30 @@ From the top:
     banner's width, and its 12 dp margin on each side, are the same in
     both ways, so a notice is as tall in the list as when it is fixed,
     and the choice has no layout loop. A banner drawn narrower inside
-    the list would be taller there. Its height could then take the room
-    back to the other side of the test below (one Chats row plus its
-    ring's reach above and below), and the choice would loop. For that
+    the list would be taller there. Its height could then move the room
+    back across the test below (one Chats row plus its ring's reach
+    above and below), and the choice would loop. For that
     reason, the banner keeps its width even where the list has padding
     of its own (rust-ui-dev-02 measured the padding of the list's
     column as 5 px on each side, REPLY 01a2d309, 2027-01-01).
-    The snackbar is not counted in the room: it stands over the list's
-    end for a few seconds and goes by itself (§7), and counting it
-    would change the way the notices are drawn while a person reads.
+    The snackbar is not counted in the room: it stands over the
+    bottom of the list for a few seconds and then is gone (§7), and
+    counting it would change the way the notices are drawn while a
+    person reads.
     "One Chats row", in the test below, is the tallest row that the
     text size and the locale can draw, whatever rows the list holds:
     the name and the last message on one line each, the time in its
     date form, wrapped at its spaces as the time column does (§5), and
-    the unread badge under it. The build measures that row with the
-    longest date that the locale's date form draws, and records the
-    date it used. Why the tallest and not the least: a row taller than
-    the least, with its time wrapped or its badge shown, must still be
-    drawn whole with its ring when it has focus while the notices are
-    fixed (§7's focus scroll). Why a row the text size draws and not a
-    row the list holds: the rows' times and badges change as messages
-    arrive, and the way the notices are drawn would change with them,
-    under a person who is reading, with no change of text size, window
-    or notices.
+    the unread badge under the time. The build measures that row with
+    the longest date that the locale's date form draws, and records the
+    date it used. Why the tallest row and not the shortest: a row taller
+    than the shortest, with its time wrapped or its badge shown, must
+    still be drawn whole with its ring when it has focus while the
+    notices are fixed (§7's focus scroll). Why a row that the text size
+    and the locale draw, and not a row that the list holds: the rows'
+    times and badges change as messages arrive, and the way the notices
+    are drawn would change with them while a person is reading, with no
+    change of text size, window or notices.
     - When that room is at least the height of one Chats row plus the
       reach of the row's focus ring above and below it, the notices
       stay fixed under the app bar, as they were before 2027-01-01,
@@ -716,26 +717,27 @@ From the top:
       rest of its lines as the list scrolls down: every line of its
       message and every line of its action's label is drawn at some
       scroll position of the list, and the action is drawn whole, with
-      its ring, when it holds focus. A notice taller than the room
+      its ring, when it holds focus. A notice taller than the height
       under the app bar is never drawn whole at once, but nothing in it
       is cut. Scrolling down takes the notices off the screen, and
       scrolling back to the top brings them back. No notice is removed,
       shortened or cut, and no row is made smaller.
-    - A drag does the same in both ways. A drag that starts on a
-      notice, on its action too, scrolls the list once it moves past
-      the platform's drag threshold, as a drag on a row does: fixed,
-      the notices stay and the rows scroll under them; scrolling with
-      the list, the notices move with it. Once the drag has moved, it
-      presses nothing: the action is not activated when the finger or
-      the button is let go. A tap on a fixed notice outside its action
-      does nothing, and never opens the row that the notice covers.
-      The wheel, the keys and Tab scroll the list as before, so the
-      drag has its equivalents. Why: a person who drags over the top
-      of the screen to scroll expects the list to move, as it does in
-      any other list, and before this change a drag on a fixed notice
-      did nothing (rust-ui-dev-02, QUESTION 01a2d5ab, 2027-01-02). On
-      the Pixel, a drag from the action is checked with the run of
-      acceptance 28.
+    - A drag scrolls the list in both ways. A drag that starts on a
+      notice, including one that starts on its action, scrolls the list
+      once it moves past the platform's drag threshold, as a drag on a
+      row does. When the notices are fixed, they stay where they are
+      and the rows scroll under them; when they scroll with the list,
+      they move with it. Once the drag has moved, it presses nothing:
+      the action is not activated when the finger or the button is
+      released. A tap on a fixed notice outside its action does
+      nothing, and never opens the row that the notice covers. The
+      wheel, the keys and Tab scroll the list as before, so a person
+      who does not drag can still scroll it. Why: a person who drags
+      over the top of the screen to scroll expects the list to move, as
+      it does in any other list, and before this drag rule a drag on a
+      fixed notice did nothing (rust-ui-dev-02, QUESTION 01a2d5ab,
+      2027-01-02). On the Pixel 9a, a drag from the action is checked
+      with the run of acceptance 28.
     - These two ways apply to Chats on a narrow window and to the
       280 dp list pane of a wide window. On a wide window the session
       notice stands in the right-hand pane, so the list pane carries
@@ -777,17 +779,17 @@ From the top:
       change when the model makes it in one update.
       The test is applied to the notices as they are laid out once the
       change is complete, never to a notice that is still being built:
-      the toolkit builds a new notice over more than one pass, and a
-      swap measured 497 px, then 273 px, then 531 px of notices. The
+      the toolkit builds a new notice over more than one pass, and in
+      one swap the notices measured 497 px, then 273 px, then 531 px. The
       way the notices are drawn, the list's scroll and the focus scroll
       follow the last of these. A way taken from the middle figure sent
       the list to its top (rust-ui-dev-02, QUESTION 01a2d5ab,
-      2027-01-02). The build takes the way one event turn after the
-      change. Whether a real window draws one frame in the way that the
-      middle figure gives, or draws the slot empty, is not measured: a
-      frame-by-frame recording of the swap, on the desktop and on the
-      Pixel, is owed (acceptance 28).
-    - The notices on Chats do not raise the window's least height,
+      2027-01-02). The build chooses the way one turn of the event loop
+      after the change. Whether a real window draws one frame in the
+      way that the middle figure gives, or draws the slot empty, is not
+      measured: a frame-by-frame recording of the swap, on the desktop
+      and on the Pixel, is owed (acceptance 28).
+    - The notices on Chats do not raise the window's minimum height,
       because they scroll with the list when the room is short. The
       window can be made shorter than the notices, and then they scroll
       with the list.
@@ -835,19 +837,20 @@ From the top:
       top of the list, because the list opened with them in view.
     - A notice that takes focus when it shows (the locked notice after
       a cancelled prompt, add-a-peer §5.1 and the unlock note's F12) is
-      scrolled into view with its action, whether or not the person
-      had scrolled the notices away. §7's focus scroll does the same
-      for any control that the app focuses.
-      When a notice's part takes focus while the notices scroll with
+      scrolled into view, whether or not the person had scrolled the
+      notices away: with its action when the whole notice fits, and
+      otherwise as the rest of this bullet says. §7's focus scroll does
+      the same for any control that the app focuses.
+      When a part of a notice takes focus while the notices scroll with
       the list, the whole notice is scrolled into view, with its ring's
       reach above and below, when it fits in the list's view that way.
       When it does not fit, the part that holds focus is scrolled into
       view with its ring drawn whole: the action when Tab reaches it,
       and the notice's message when the notice takes focus as it shows.
       The rest of the notice is then drawn at some scroll position of
-      the list, as for any notice taller than the room. Showing the
-      action alone when the message holds focus would leave the text
-      that is read out above the view (rust-ui-dev-02, QUESTION
+      the list, as for any notice taller than the height under the app
+      bar. Showing the action alone when the message holds focus would
+      leave the text that is read out above the view (rust-ui-dev-02, QUESTION
       01a2d5ab, 2027-01-02).
     - *Deliberately left out.* When a notice that takes no focus shows
       while the person has scrolled the notices away, and showing it
@@ -855,7 +858,7 @@ From the top:
       the list before it showed and still do), the list does not scroll
       back to the top, because that would move what the person is
       reading: the rows in view stay where they were on the screen,
-      also when the new notice takes the place of one that clears. The
+      including when the new notice takes the place of one that clears. The
       person sees the new notice when they scroll back to the top. When
       showing such a notice does change the way the notices are drawn,
       the bullet above that begins "When a change of text size" applies.
@@ -2223,17 +2226,18 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
          (§6, *Deliberately left out*, job j469), not because of a
          defect in the build. Until that design lands, the test is
          ignored on CI, its ignore names this item as not met, and the
-         report below runs on every font.
+         check below that reports the height for each locale runs on
+         every font.
        - At 28 px, in a window 360 dp wide whose height the test sets
          by measurement, so that the room that the notices leave holds
-         the least Chats row (one line each for the name, the last
+         the shortest Chats row (one line each for the name, the last
          message and the time, no badge) with its ring's reach above
          and below, and does not hold §6's "one Chats row" (the time in
          its date form, wrapped, with the badge) with its ring's reach:
          the notices scroll with the list, also while every row of the
          list shows a time of day and no badge. The test records both
          rows' heights and the date it used. Mutation: testing the room
-         with the least row keeps the notices fixed there, and this
+         with the shortest row keeps the notices fixed there, and this
          check fails.
        - At 28 px on Chats, with the no-reach notice above the
          `NetworkDenied` session notice, the build's words for both,
@@ -2310,7 +2314,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | The same three changes (the text size, the window's height, a notice shown or taken away) while no ring is drawn: Tab to the no-reach notice's action, then a pointer press on empty surface (§7), which hides the ring and presses nothing | the no-reach notice's action, focus not moved, and no ring appears | view test |
     | The same three changes while no control in the list or its notices has focus, the list scrolled to its middle first | focus does not move; after each change the list shows its top | view test: scroll the list to its middle, make the change, check the list's scroll position |
     | Chats with the locked notice already shown, alone where the session notice stands, and at least ten conversations, at 28 px, in a window 360 dp wide whose height the view test sets by measurement, so that the room that the locked notice leaves under the app bar is less than one Chats row with its ring's reach, and the notices scroll with the list, and yet the locked notice with its ring's reach above and below fits in the height under the app bar (the test records the window's height and the notice's height); the list scrolled to its end; then a later cancelled prompt makes the locked notice, shown all along, take focus, so that nothing takes the room across the test | the locked notice (its text), scrolled into view with its action, and the locked notice's ring drawn whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, a run at 200 % text in a split-screen window in which the heights measured on the phone meet both height conditions (the run records the window's width and height and the notice's height, and is blocked, not passed, when no split-screen size on the phone meets both), owed, separate from the unlock note's A16 |
-| The setup of the row above, in a window 360 dp wide whose height the view test sets by measurement so that the locked notice with its ring's reach above and below does not fit in the height under the app bar, and its message with its ring's reach does (the test records the window's height, the notice's height and its message's height); the list scrolled to its end; then a later cancelled prompt makes the locked notice take focus | the locked notice's message, scrolled into view with its ring drawn whole; the notice's action is drawn at some scroll position of the list, and Tab from the message reaches it | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, owed with the run of the row above |
+    | The setup of the row above, in a window 360 dp wide whose height the view test sets by measurement so that the locked notice with its ring's reach above and below does not fit in the height under the app bar, and its message with its ring's reach does (the test records the window's height, the notice's height and its message's height); the list scrolled to its end; then a later cancelled prompt makes the locked notice take focus | the locked notice's message, scrolled into view with its ring drawn whole; the notice's action is drawn at some scroll position of the list, and Tab from the message reaches it | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, owed with the run of the row above |
     | At 360 × 400 and 28 px, the no-reach notice alone and at least ten conversations, so that the notices scroll with the list (there, the room that the no-reach notice leaves under the app bar is less than one Chats row with its ring's reach); the list scrolled to its end; then the P-up notice, shown by the model, appears where the session notice stands (it never takes focus, unlock note F1) | focus does not move, and the rows in view stay where they were on the screen | view test: check the focused element and each row's position on the screen before and after the P-up notice appears |
     | The window of the row above that begins "Chats with the locked notice already shown", with no notice shown on Chats, so that the room under the app bar is at least one Chats row with its ring's reach; Tab to a row in the middle of the list, its ring drawn; then the locked notice shows and takes focus (the unlock note's F12, after L3's prompt is cancelled at a return; a launch does not fit this setup, because at a launch the Activity is created anew and no row can hold focus before the notice shows), so that its showing takes the room across the test and the notices scroll with the list | the locked notice (its text), scrolled into view with its action, its ring drawn whole; not the row that held focus | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, owed with the run of that row |
     | Chats at 28 px in a window 360 dp wide whose height the view test sets by measurement, so that the notices scroll with the list when the no-reach and `NetworkDenied` notices are shown, also scroll with it when the no-reach and P-up notices are shown, and are fixed when the no-reach notice is shown alone (the test records the window's height and each notice's height); at least ten conversations; the list scrolled so that the notices and at least one row are above the view, and the rows below the view are taller together than the `NetworkDenied` notice and taller together than the P-up notice; no control in the list or its notices has focus; then `NetworkDenied` clears and the P-up notice takes its place, in one model update | focus does not move, and each row in view stays where it was on the screen; the list is never at its top | view test: check the focused element and each row's position on the screen before and after the swap |
