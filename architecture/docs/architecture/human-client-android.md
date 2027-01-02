@@ -125,7 +125,7 @@ language-culture's):
    on Chats, which opens at its top; the last item in a
    conversation, which opens at its end; look spec §6). It then
    leaves the view only while the person scrolls through their own
-   content; a fixed notice that cuts a row would withhold it. In
+   content; a fixed notice that cuts a row would withhold that row. In
    both forms nothing is sent or joined and no send control shows.
 
 4. **Revoked while running.** A revoke of the network permission ended the
