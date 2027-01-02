@@ -687,6 +687,23 @@ From the top:
     reason, the banner keeps its width even where the list has padding
     of its own (rust-ui-dev-02 measured the padding of the list's
     column as 5 px on each side, REPLY 01a2d309, 2027-01-01).
+    The snackbar is not counted in the room: it stands over the list's
+    end for a few seconds and goes by itself (§7), and counting it
+    would change the way the notices are drawn while a person reads.
+    "One Chats row", in the test below, is the tallest row that the
+    text size and the locale can draw, whatever rows the list holds:
+    the name and the last message on one line each, the time in its
+    date form, wrapped at its spaces as the time column does (§5), and
+    the unread badge under it. The build measures that row with the
+    longest date that the locale's date form draws, and records the
+    date it used. Why the tallest and not the least: a row taller than
+    the least, with its time wrapped or its badge shown, must still be
+    drawn whole with its ring when it has focus while the notices are
+    fixed (§7's focus scroll). Why a row the text size draws and not a
+    row the list holds: the rows' times and badges change as messages
+    arrive, and the way the notices are drawn would change with them,
+    under a person who is reading, with no change of text size, window
+    or notices.
     - When that room is at least the height of one Chats row plus the
       reach of the row's focus ring above and below it, the notices
       stay fixed under the app bar, as they were before 2027-01-01,
@@ -704,6 +721,21 @@ From the top:
       is cut. Scrolling down takes the notices off the screen, and
       scrolling back to the top brings them back. No notice is removed,
       shortened or cut, and no row is made smaller.
+    - A drag does the same in both ways. A drag that starts on a
+      notice, on its action too, scrolls the list once it moves past
+      the platform's drag threshold, as a drag on a row does: fixed,
+      the notices stay and the rows scroll under them; scrolling with
+      the list, the notices move with it. Once the drag has moved, it
+      presses nothing: the action is not activated when the finger or
+      the button is let go. A tap on a fixed notice outside its action
+      does nothing, and never opens the row that the notice covers.
+      The wheel, the keys and Tab scroll the list as before, so the
+      drag has its equivalents. Why: a person who drags over the top
+      of the screen to scroll expects the list to move, as it does in
+      any other list, and before this change a drag on a fixed notice
+      did nothing (rust-ui-dev-02, QUESTION 01a2d5ab, 2027-01-02). On
+      the Pixel, a drag from the action is checked with the run of
+      acceptance 28.
     - These two ways apply to Chats on a narrow window and to the
       280 dp list pane of a wide window. On a wide window the session
       notice stands in the right-hand pane, so the list pane carries
@@ -743,25 +775,51 @@ From the top:
       reads `session_notice` also calls `render_unlock_notice`, on
       origin/main at d162d02fc), so the swap reaches the screen as one
       change when the model makes it in one update.
+      The test is applied to the notices as they are laid out once the
+      change is complete, never to a notice that is still being built:
+      the toolkit builds a new notice over more than one pass, and a
+      swap measured 497 px, then 273 px, then 531 px of notices. The
+      way the notices are drawn, the list's scroll and the focus scroll
+      follow the last of these. A way taken from the middle figure sent
+      the list to its top (rust-ui-dev-02, QUESTION 01a2d5ab,
+      2027-01-02). The build takes the way one event turn after the
+      change. Whether a real window draws one frame in the way that the
+      middle figure gives, or draws the slot empty, is not measured: a
+      frame-by-frame recording of the swap, on the desktop and on the
+      Pixel, is owed (acceptance 28).
+    - The notices on Chats do not raise the window's least height,
+      because they scroll with the list when the room is short. The
+      window can be made shorter than the notices, and then they scroll
+      with the list.
     - In a conversation, the notices stay fixed under the app bar.
       With the `NetworkDenied` notice stacked at 200 % text on a
-      360 × 560 window, rust-ui-dev-02 measured 156 px of height left
-      for the messages, and one message of one line with its ring
-      needs 112 px (desktop renderer, REPLY 01a2d28b, 2027-01-01).
-      Acceptance 28, case 6, reports that height and passes when one
-      such message fits in it.
+      360 × 560 window, rust-ui-dev-02 measured 166 px of height left
+      for the messages with the host's Noto Sans, and one message of
+      one line with its ring needs 112 px (desktop renderer, QUESTION
+      01a2d5ab, 2027-01-02; REPLY 01a2d28b had measured 156 px before
+      the notice's words were shortened in #989). With DejaVu Sans,
+      the font that CI draws with and that many Linux desktops use as
+      their default, the notice is taller: 97 px are left, and the
+      message needs 110 px. The desktop does not ship a font of its
+      own, so this is a conversation that a person can meet, the case
+      that the *Deliberately left out* bullet below names. Acceptance
+      28, case 6, reports that height and passes when one such message
+      fits in it. On DejaVu Sans it does not pass, and item 28 is not
+      met until that conversation is designed.
     - *Why.* On Chats at 200 % text on a 360 × 560 window, the no-reach
       notice with its Peers action (215 px tall with the build's words)
       above the `NetworkDenied` session notice with its action (282 px)
-      left no room for the list, and a Chats row is 89 px tall, 99 px
-      with its ring's reach (rust-ui-dev-02, REPLY 01a2d309,
+      left no room for the list, and a Chats row of one line for each
+      text and no badge is 89 px tall, 99 px with its ring's reach
+      (rust-ui-dev-02, REPLY 01a2d309,
       2027-01-01, desktop renderer, #989 after its first review round;
       REPLY 01a2d28f had measured 225 px and 292 px before that round).
       The session notice ran 29 px past the window's bottom edge, and
       its "Allow network access" action ended 17 px below that edge, so
       the person could neither see nor touch the action. Either notice
-      alone left room for a row: 253 px with the no-reach notice, 186 px
-      with the session notice.
+      alone left room for such a row: 253 px with the no-reach notice,
+      186 px with the session notice (these figures are the host's Noto
+      Sans).
       Neither notice can be removed. The no-reach notice is shown when
       its two facts are true, and for nothing else (add-a-peer §5.6),
       and the notice for network access withheld must always say why
@@ -780,6 +838,17 @@ From the top:
       scrolled into view with its action, whether or not the person
       had scrolled the notices away. §7's focus scroll does the same
       for any control that the app focuses.
+      When a notice's part takes focus while the notices scroll with
+      the list, the whole notice is scrolled into view, with its ring's
+      reach above and below, when it fits in the list's view that way.
+      When it does not fit, the part that holds focus is scrolled into
+      view with its ring drawn whole: the action when Tab reaches it,
+      and the notice's message when the notice takes focus as it shows.
+      The rest of the notice is then drawn at some scroll position of
+      the list, as for any notice taller than the room. Showing the
+      action alone when the message holds focus would leave the text
+      that is read out above the view (rust-ui-dev-02, QUESTION
+      01a2d5ab, 2027-01-02).
     - *Deliberately left out.* When a notice that takes no focus shows
       while the person has scrolled the notices away, and showing it
       does not change the way the notices are drawn (they scrolled with
@@ -798,7 +867,11 @@ From the top:
       translation or on a landscape phone. Acceptance 28, case 6,
       reports the height left for the messages for each locale that the
       build ships, and this file decides what such a conversation does
-      once those heights are known.
+      once those heights are known. One is known now: 97 px with
+      DejaVu Sans on the desktop (the conversation bullet above). The
+      design of that conversation is owed, as ux-designer-01's job
+      j469. Until it is written, the build draws what it draws today:
+      the notice fixed and the messages in the height left.
 
 ## 7. Snackbar, focus, motion
 
@@ -2130,12 +2203,38 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
        come in the same order in both layout directions.
     6. *Room at 28 px and 14 px* (§6, "When the notices on Chats leave
        no room for a row"). In both layout directions, and on
-       360 × 560 unless a check names another window:
+       360 × 560 unless a check names another window. The heights
+       depend on the font: the host's Noto Sans and CI's DejaVu Sans
+       give different figures, and each figure written here names its
+       font. Where a check, or a row of the focus table below, needs
+       the notices drawn in one way and the font can give the other at
+       the window named, the test sets the window's height by
+       measurement, records it with the heights it was set from, and
+       asserts first, as a control, that the notices are drawn in the
+       way the check needs.
        - At 28 px, with the `NetworkDenied` notice stacked in a
          conversation whose newest message is one line, and the notice
          fixed under the app bar: the height left for the messages, in
          px, is reported, and one message of one line, with its
-         ring's reach above and below, fits in that height.
+         ring's reach above and below, fits in that height. With the
+         host's Noto Sans, 166 px are left and 112 px are needed. With
+         CI's DejaVu Sans, 97 px are left and 110 px are needed, so
+         this check fails, and it fails because the design is owed
+         (§6, *Deliberately left out*, job j469), not because of a
+         defect in the build. Until that design lands, the test is
+         ignored on CI, its ignore names this item as not met, and the
+         report below runs on every font.
+       - At 28 px, in a window 360 dp wide whose height the test sets
+         by measurement, so that the room that the notices leave holds
+         the least Chats row (one line each for the name, the last
+         message and the time, no badge) with its ring's reach above
+         and below, and does not hold §6's "one Chats row" (the time in
+         its date form, wrapped, with the badge) with its ring's reach:
+         the notices scroll with the list, also while every row of the
+         list shows a time of day and no badge. The test records both
+         rows' heights and the date it used. Mutation: testing the room
+         with the least row keeps the notices fixed there, and this
+         check fails.
        - At 28 px on Chats, with the no-reach notice above the
          `NetworkDenied` session notice, the build's words for both,
          and enough conversations that the list scrolls at 14 px with
@@ -2157,11 +2256,19 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
        - At 28 px, with the list at its top, each notice's banner is
          measured twice. The first time, both notices are shown, and
          they scroll with the list. The second time, the other notice
-         is taken away, and the notice that is left stays fixed:
-         253 px are left for the list with the no-reach notice alone,
-         and 186 px with the session notice alone (figures from
-         REPLY 01a2d309). The banner has the same width, the same
-         x position and the same height both times.
+         is taken away, and the notice that is left stays fixed. With
+         the host's Noto Sans it stays fixed at 360 × 560: 253 px are
+         left for the list with the no-reach notice alone, and 186 px
+         with the session notice alone (figures from REPLY 01a2d309,
+         before §6's "one Chats row" was the tallest row). Where the
+         notice left alone still scrolls at 560 px (with CI's DejaVu
+         Sans, the session notice alone left 68 px), the second time is
+         measured in a window of the same width, tall enough that the
+         notice stays fixed (360 × 900), because the window's height
+         sets neither the banner's width nor its height. The banner has
+         the same width, the same x position and the same height both
+         times, and each time it stands 12 dp from each side of the
+         space.
        - At 915 × 411, a wide window, with the no-reach notice in the
          280 dp list pane, no notice in the right-hand pane, and at
          least ten conversations: at 14 px, the notice stays fixed
@@ -2174,6 +2281,16 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
        - At 28 px, the height left for the messages in a conversation,
          as in the first check, is reported for each locale that the
          build ships, with that locale's words.
+       - In each way, with at least ten conversations: a drag that
+         starts on a notice's message, and one that starts on its
+         action, scroll the list; the drag from the action opens
+         nothing. With the notices fixed, a tap on a notice outside its
+         action opens no row, and the notices stay where they were.
+       - A frame-by-frame recording of the swap of the focus table's
+         row that begins "Chats at 28 px in a window 360 dp wide whose
+         height", on the desktop and on the Pixel 9a: no frame draws
+         the session slot empty, and no frame draws the list at its
+         top. Owed; a view test does not draw frames.
     7. *The 600 dp boundary.* A wide window whose right-hand pane is
        599 dp wide, and one whose pane is 600 dp wide (each window is
        as wide as its pane plus the 280 dp list and the divider), with
@@ -2193,6 +2310,7 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | The same three changes (the text size, the window's height, a notice shown or taken away) while no ring is drawn: Tab to the no-reach notice's action, then a pointer press on empty surface (§7), which hides the ring and presses nothing | the no-reach notice's action, focus not moved, and no ring appears | view test |
     | The same three changes while no control in the list or its notices has focus, the list scrolled to its middle first | focus does not move; after each change the list shows its top | view test: scroll the list to its middle, make the change, check the list's scroll position |
     | Chats with the locked notice already shown, alone where the session notice stands, and at least ten conversations, at 28 px, in a window 360 dp wide whose height the view test sets by measurement, so that the room that the locked notice leaves under the app bar is less than one Chats row with its ring's reach, and the notices scroll with the list, and yet the locked notice with its ring's reach above and below fits in the height under the app bar (the test records the window's height and the notice's height); the list scrolled to its end; then a later cancelled prompt makes the locked notice, shown all along, take focus, so that nothing takes the room across the test | the locked notice (its text), scrolled into view with its action, and the locked notice's ring drawn whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, a run at 200 % text in a split-screen window in which the heights measured on the phone meet both height conditions (the run records the window's width and height and the notice's height, and is blocked, not passed, when no split-screen size on the phone meets both), owed, separate from the unlock note's A16 |
+| The setup of the row above, in a window 360 dp wide whose height the view test sets by measurement so that the locked notice with its ring's reach above and below does not fit in the height under the app bar, and its message with its ring's reach does (the test records the window's height, the notice's height and its message's height); the list scrolled to its end; then a later cancelled prompt makes the locked notice take focus | the locked notice's message, scrolled into view with its ring drawn whole; the notice's action is drawn at some scroll position of the list, and Tab from the message reaches it | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, owed with the run of the row above |
     | At 360 × 400 and 28 px, the no-reach notice alone and at least ten conversations, so that the notices scroll with the list (there, the room that the no-reach notice leaves under the app bar is less than one Chats row with its ring's reach); the list scrolled to its end; then the P-up notice, shown by the model, appears where the session notice stands (it never takes focus, unlock note F1) | focus does not move, and the rows in view stay where they were on the screen | view test: check the focused element and each row's position on the screen before and after the P-up notice appears |
     | The window of the row above that begins "Chats with the locked notice already shown", with no notice shown on Chats, so that the room under the app bar is at least one Chats row with its ring's reach; Tab to a row in the middle of the list, its ring drawn; then the locked notice shows and takes focus (the unlock note's F12, after L3's prompt is cancelled at a return; a launch does not fit this setup, because at a launch the Activity is created anew and no row can hold focus before the notice shows), so that its showing takes the room across the test and the notices scroll with the list | the locked notice (its text), scrolled into view with its action, its ring drawn whole; not the row that held focus | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, owed with the run of that row |
     | Chats at 28 px in a window 360 dp wide whose height the view test sets by measurement, so that the notices scroll with the list when the no-reach and `NetworkDenied` notices are shown, also scroll with it when the no-reach and P-up notices are shown, and are fixed when the no-reach notice is shown alone (the test records the window's height and each notice's height); at least ten conversations; the list scrolled so that the notices and at least one row are above the view, and the rows below the view are taller together than the `NetworkDenied` notice and taller together than the P-up notice; no control in the list or its notices has focus; then `NetworkDenied` clears and the P-up notice takes its place, in one model update | focus does not move, and each row in view stays where it was on the screen; the list is never at its top | view test: check the focused element and each row's position on the screen before and after the swap |
@@ -2214,9 +2332,17 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     notices fixed under the app bar whatever the room for a row makes
     case 6's Chats check at 28 px fail; letting them scroll with the
     list whatever the room for a row makes case 6's Chats check at
-    14 px fail. Drawing a banner inside the list with its 12 dp margin
-    inside the list's 5 px padding, so 5 px narrower on each side than
-    the fixed banner, makes case 6's check of the banner's width fail.
+    14 px fail. Drawing the banner inside the list's 5 px padding only
+    while the notices scroll with the list, or drawing each notice
+    twice, once for each way, does not build: the Slint compiler
+    refuses both as the binding loop that §6 describes, because the
+    way reads the notices' height and the banner would then follow the
+    way (rust-ui-dev-02, QUESTION 01a2d5ab). Drawing the banner inside
+    that padding in both ways builds, and makes case 6's check that the
+    banner stands 12 dp from each side of the space fail. Showing the
+    action alone when the locked notice's message takes focus makes
+    the focus table's row that begins "The setup of the row above"
+    fail.
     Leaving the list where it was when a notice takes focus makes the
     focus table's row that begins "Chats with the locked notice already
     shown" fail; scrolling the list to its top when a notice that takes
@@ -2235,9 +2361,14 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     space only while the list is drawn is a mutation that no check can
     detect, because no notice in the right-hand pane is drawn while the
     list has stepped aside (§6, the *Why* of a notice with an action).
-    On origin/main at
-    2679f57ee, no test of this item exists, and no build draws a
-    stacked notice. The tests and their mutations are owed by
-    rust-ui-dev-02's j385. A view test is not the phone run. The run on
+    The view tests of this item are in
+    `crates/human/ui-slint/tests/narrow.rs` (rust-ui-dev-02's j385 and
+    j386, commit 85de69937), each with the mutations it was run
+    against in its comment. Three checks written on 2027-01-02 are
+    owed by j386: case 6's check of the tallest row, the check of a
+    drag from a fixed notice (its message and its action), and the
+    focus table's row that begins "The setup of the row above". Case
+    6's first check is ignored on CI until job j469's design lands
+    (above). A view test is not the phone run. The run on
     the Pixel 9a at 100 % and 200 %, with Android's fonts, is owed, and
     this item is not met until that run is made.
