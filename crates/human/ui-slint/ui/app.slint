@@ -1188,7 +1188,13 @@ component ActionButton inherits FocusScope {
     focus-on-click: false;
     focus-gained(reason) => {
         if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
+        root.gained();
     }
+    // Focus arrived, before the toolkit scrolls the button into view:
+    // where a scroll gives its ring room (`Reveal.room`), as
+    // IdentityStop's `gained`. `focused` comes of a change handler,
+    // after that scroll.
+    callback gained();
     in property <string> text;
     // Its accessible name, when it differs from what it shows: one that
     // begins with the visible text (WCAG 2.5.3), the alias Copy's.
@@ -2774,6 +2780,20 @@ component NoticeCard inherits Rectangle {
     }
     callback pressed();
     callback focused(string);
+    // The action took focus, before the toolkit's reveal (ActionButton's
+    // `gained`): the card at `card` and `card-height` in the window, the
+    // action at `top` and `height`. Where the notice stands in a scroll,
+    // the scroll shows it, its ring given room.
+    callback gained(card: length, card-height: length, top: length, height: length);
+    // The action's focus kept (`true`) or lost: a Chats notice tells its
+    // list whether focus is in it.
+    callback action-focus(bool);
+    // Each change of `reveal-seq` asks the action, if it holds focus, to
+    // say where the card and it stand, as `gained` does (`reveal`): a
+    // Chats notice when the way its list draws the notices changes
+    // (app.slint's `chats-flick`).
+    in property <int> reveal-seq;
+    callback reveal(card: length, card-height: length, top: length, height: length);
     background: Palette.notice-background;
     border-radius: 12px;
     // A grid, so the places mirror while the children keep their reading
@@ -2839,6 +2859,13 @@ component NoticeCard inherits Rectangle {
                 : root.stacked ? 48px : root.action-max;
             alignment: !root.stacked ? LayoutAlignment.stretch
                 : root.rtl ? LayoutAlignment.start : LayoutAlignment.end;
+            property <int> reveal-seq: root.reveal-seq;
+            changed reveal-seq => {
+                if (action-button.has-focus) {
+                    root.reveal(root.absolute-position.y, root.height,
+                        action-button.absolute-position.y, action-button.height);
+                }
+            }
             action-button := ActionButton {
                 text: root.action;
                 detail: root.message;
@@ -2861,6 +2888,11 @@ component NoticeCard inherits Rectangle {
                     root.pressed();
                 }
                 focused(k) => { root.focused(k); }
+                gained => {
+                    root.gained(root.absolute-position.y, root.height,
+                        self.absolute-position.y, self.height);
+                }
+                focus-changed(on) => { root.action-focus(on); }
             }
         }
     }
@@ -6402,6 +6434,29 @@ export component AppWindow inherits Window {
     // `the_form_changes_at_600_px_of_space`).
     property <length> window-space: root.width - root.safe-area-insets.left - root.safe-area-insets.right;
     property <length> chats-notice-space: root.narrow ? root.window-space : 280px;
+    // The room the notices on Chats leave for a row (android-look §6
+    // (notices), "When the notices on Chats leave no room for a row"): the
+    // height of Chats under its app bar less every notice shown there. The
+    // snackbar over the list's end is left out: it comes and goes on its
+    // own, and would turn the way back and forth under a person.
+    out property <length> chats-room: list-column.height - chats-bar.height - chats-notices.height;
+    // The least height of a Chats row at the text size in force: a row of
+    // one line each, no badge (`chats-row-measure`).
+    out property <length> chats-row-least: max(72px, chats-row-measure.preferred-height);
+    // Whether the notices scroll with the list: the room holds less than
+    // one row with its ring's reach above and below. The notices' heights
+    // are read at the banner's own width, the same in both ways (the
+    // banner keeps its 12 px margins from the pane's sides and takes no
+    // part of the list column's 5 px padding; narrow.rs
+    // `case_6_a_banner_is_as_wide_and_as_tall_in_either_way`), and the
+    // rows' from the text size: neither follows the way, so the choice has
+    // no layout loop.
+    out property <bool> chats-notices-scroll:
+        root.chats-room < root.chats-row-least + 2 * FocusMode.ring-reach;
+    // How far the Chats list is scrolled from its top, for the tests: the
+    // testing tree leaves out what the list clips, the rows' column once
+    // its top is scrolled away included.
+    out property <length> chats-scrolled: -chats-flick.content-y;
     property <length> pane-notice-space: root.window-space - (root.narrow ? 0px : 281px);
     // The list pane's width, which the app's options menu is placed by.
     property <length> list-width: root.list-aside ? 0px
@@ -7968,6 +8023,29 @@ export component AppWindow inherits Window {
                 // both fail without this line, as run).
                 min-height: self.visible ? list-column.min-height : 0px;
                 background: root.narrow ? Palette.surface : Palette.surface-container;
+            // A Chats row's least height, laid out as a row's `summary` is
+            // with one line of each text and no badge: the room test's row
+            // (`chats-row-least`). Placed and hidden, outside the pane's
+            // layout; narrow.rs `a_chats_rows_least_height_is_a_drawn_rows`
+            // holds it to the least row drawn, at 14 px and at 28 px.
+            chats-row-measure := HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                visible: false;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 16px;
+                Rectangle { width: 40px; height: 40px; }
+                VerticalLayout {
+                    OneLine { text: "0"; font-size: Type.body-large; }
+                    OneLine { text: "0"; font-size: Type.body-medium; }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "0"; font-size: Type.body-small; accessible-role: none; }
+                    HorizontalLayout {}
+                }
+            }
             list-column := VerticalLayout {
                 // The top app bar (section 5): the title at the start, the
                 // app's options at the end (#304 F12), Trust among them by
@@ -8147,6 +8225,187 @@ export component AppWindow inherits Window {
                         focused(k) => { root.focus-id = k; }
                     }
                 }
+                // Any number of conversations: the list scrolls rather than
+                // raising the window's minimum height past the screen. A row
+                // keyboard focus reaches is brought into view by the toolkit,
+                // which reveals an item when it takes focus, flush with the
+                // list's edge; a stop Tab reaches is first given its ring's
+                // reach of room (`ring-room`), the column's padding giving
+                // the first and the last row theirs (j334's rule, narrow.rs
+                // `the_chats_list_keeps_a_rings_room_where_tab_scrolls_it`).
+                //
+                // The notices on Chats stand in the list's scroll, above the
+                // rows, drawn one of two ways (android-look §6 (notices),
+                // "When the notices on Chats leave no room for a row";
+                // `chats-notices-scroll`): fixed under the app bar while the
+                // room they leave holds one row with its ring's reach above
+                // and below, the rows scrolling under them; else the first
+                // items of the list, scrolling with it. One element of each
+                // notice in both ways, moved, never made again: a notice made
+                // again as the way changed would drop the focus and the ring
+                // on its action. In the scroll and not over it, so an action
+                // scrolled away is still a Tab stop: the toolkit passes over
+                // a control a clip hides, unless the clip is a Flickable's
+                // (i-slint-core 1.19.1 `is_visible_or_clipped_by_flickable`).
+                // The rows stand below the notices in the content in both
+                // ways. Tests: narrow.rs `case_6_*` (acceptance 28, case 6)
+                // and the focus table's Chats rows after them
+                // (`chats_notices_*`, `a_notice_*`).
+                chats-flick := Flickable {
+                    vertical-stretch: 1;
+                    content-height: chats-notices.height + conversations-column.preferred-height;
+                    interactive: !root.swipe-tracking;
+                    // Fixed, the notices cover the list's top: what shows a
+                    // row starts under them.
+                    property <length> covered: root.chats-notices-scroll ? 0px : chats-notices.height;
+                    // A stop in the list took focus, at `top` and `height` in
+                    // the window: with its ring drawn it is shown with the
+                    // ring's reach of room (`Reveal.room`) in the part of the
+                    // list the fixed notices leave; a press leaves the list
+                    // where it is, unless fixed notices are over it, when the
+                    // stop is shown flush with their edge.
+                    function ring-room(top: length, height: length) {
+                        if (!FocusMode.keyboard && self.covered == 0px) { return; }
+                        self.show(top, height);
+                    }
+                    // Show the stop at `top` and `height` in the window, in
+                    // the part of the list the fixed notices leave: with its
+                    // ring's reach of room while the ring is drawn, else flush
+                    // with the view's edge.
+                    function show(top: length, height: length) {
+                        let y = top - self.absolute-position.y - self.covered;
+                        let view = self.height - self.covered;
+                        let content = self.content-height - self.covered;
+                        if (FocusMode.keyboard) {
+                            self.content-y = Reveal.room(self.content-y, y, height, view, content);
+                        } else {
+                            let low = max(min(0px, view - content), self.content-y - max(0px, y + height - view));
+                            let at = y + low - self.content-y;
+                            self.content-y = at < 0px ? min(0px, low - at) : low;
+                        }
+                    }
+                    // A notice's action took focus, by Tab or asked by the
+                    // app (the locked notice after a cancelled prompt, the
+                    // same section's "A notice that takes focus"): scrolling
+                    // with the list, the notice is brought into view
+                    // (`show-notice`); fixed, it is in view already.
+                    function notice-room(card: length, card-height: length, top: length, height: length) {
+                        if (root.chats-notices-scroll) { self.show-notice(card, card-height, top, height); }
+                    }
+                    // Show the notice whose card stands at `card` and
+                    // `card-height` in the window, its action at `top` and
+                    // `height`: the whole card, its message read before its
+                    // action, where it fits with the ring's reach above and
+                    // below; else the action, with its ring (`show`).
+                    function show-notice(card: length, card-height: length, top: length, height: length) {
+                        if (card-height + 2 * Reveal.ring-reach <= self.height - self.covered) {
+                            self.show(card, card-height);
+                        } else {
+                            self.show(top, height);
+                        }
+                    }
+                    // The control in the list or its notices that holds focus,
+                    // by its key, "" for none. Each reports its focus kept and
+                    // lost, and a loss clears only its own key, so the order of
+                    // two reports does not matter.
+                    property <string> holder;
+                    function hold(key: string, on: bool) {
+                        if (on) {
+                            self.holder = key;
+                        } else if (self.holder == key) {
+                            self.holder = "";
+                        }
+                    }
+                    // A change of way (the same section: "When a change of
+                    // text size, of the window's height, or of the notices
+                    // shown") asks the control that holds focus to show itself
+                    // (`way-seq`); with none held the list shows its top.
+                    // Taken on the turn after the change, by `way-taken`, and
+                    // only if the way then still differs from the one the list
+                    // last took (`held-way`): the toolkit makes a notice that
+                    // shows over more than one pass, running change handlers
+                    // between them (i-slint-core 1.19.1
+                    // `ensure_tree_instantiated`), and a new card is first
+                    // measured without its action and with its message on one
+                    // line. A swap of `NetworkDenied` for the P-up notice in
+                    // one model update measured 497, then 273, then 531 px of
+                    // notices, the middle one fixed: taken at once, it sent the
+                    // list to its top (narrow.rs
+                    // `a_notice_that_takes_the_place_of_one_that_clears_is_one_change`).
+                    // The way the list last took, set at its creation and by
+                    // `take-way`: bound, it would follow the way, and the
+                    // timer, which runs while the two differ, would not run.
+                    property <bool> held-way;
+                    out property <int> way-seq;
+                    way-taken := Timer {
+                        interval: 0ms;
+                        running: chats-flick.held-way != root.chats-notices-scroll;
+                        triggered => { chats-flick.take-way(); }
+                    }
+                    function take-way() {
+                        self.held-way = root.chats-notices-scroll;
+                        if (self.holder == "") {
+                            self.content-y = 0px;
+                        } else {
+                            self.way-seq += 1;
+                        }
+                    }
+                    // A notice shown or gone while the notices scroll with the
+                    // list and it is scrolled from its top: the rows in view
+                    // keep their places on the screen (the same section's
+                    // "Deliberately left out"). `rows-at` is where the rows'
+                    // column stands in the list's view, kept through every
+                    // scroll but this one's own (`set-y`); a change of the
+                    // notices' height sets the scroll from it, never moves it
+                    // by the change's size, so the passes a notice is made in,
+                    // each measuring it anew, end where the last one puts it.
+                    // At its top the list stays there, showing the notices
+                    // first.
+                    property <length> notices-h: chats-notices.height;
+                    property <length> rows-at;
+                    property <bool> at-top: true;
+                    // The scroll the last change of the notices' height set;
+                    // 1px, above the list's top, for none.
+                    property <length> set-y: 1px;
+                    init => {
+                        self.held-way = root.chats-notices-scroll;
+                        self.rows-at = self.content-y + self.notices-h;
+                    }
+                    flicked => { self.set-y = 1px; }
+                    changed content-y => {
+                        if (abs(self.content-y - self.set-y) < 0.5px) { return; }
+                        self.rows-at = self.content-y + self.notices-h;
+                        self.at-top = self.content-y >= 0px;
+                    }
+                    changed notices-h => {
+                        if (self.held-way && !self.at-top) {
+                            self.set-y = min(0px, max(self.height - self.content-height,
+                                self.rows-at - self.notices-h));
+                            self.content-y = self.set-y;
+                        } else {
+                            self.rows-at = self.content-y + self.notices-h;
+                        }
+                    }
+                // Over the rows while fixed, which scroll under it: drawn
+                // above them by `z`, a binding and not a constant, so the
+                // element order, which is the reading and focus order, stays
+                // the notices' before the rows' (i-slint-compiler 1.19.1
+                // passes/z_order.rs moves the children for a constant `z`).
+                chats-notices := Rectangle {
+                    x: 0px;
+                    y: root.chats-notices-scroll ? 0px : -chats-flick.content-y;
+                    z: root.chats-notices-scroll ? 0 : 1;
+                    width: parent.width;
+                    height: notices-column.preferred-height;
+                    background: root.narrow ? Palette.surface : Palette.surface-container;
+                    // A press on a notice outside its action is no row's: a
+                    // row the fixed notices cover would otherwise take it
+                    // (narrow.rs `a_tap_on_a_fixed_notice_opens_no_row_under_it`).
+                    // A drag from here, or from the action, still scrolls the
+                    // list, the Flickable taking the press once it moves
+                    // (`a_drag_on_a_notice_scrolls_the_list`).
+                    TouchArea {}
+                notices-column := VerticalLayout {
                 // The no-reach notice (section 5.6), in reading order after the
                 // app bar, on Chats at every width: it is about this device,
                 // not a conversation.
@@ -8164,6 +8423,10 @@ export component AppWindow inherits Window {
                         focus-wanted: root.focus-target == "no-reach-peers";
                         pressed => { root.open-peers-page("no-reach-peers"); }
                         focused(k) => { root.focus-id = k; }
+                        gained(card, card-height, top, height) => { chats-flick.notice-room(card, card-height, top, height); }
+                        action-focus(on) => { chats-flick.hold(self.action-key, on); }
+                        reveal-seq: chats-flick.way-seq;
+                        reveal(card, card-height, top, height) => { chats-flick.show-notice(card, card-height, top, height); }
                     }
                 }
                 // A phone shows Chats or a conversation, never both, so the
@@ -8184,6 +8447,10 @@ export component AppWindow inherits Window {
                         focus-wanted: root.focus-target == "chats-notice";
                         pressed => { root.notice-pressed(); }
                         focused(k) => { root.focus-id = k; }
+                        gained(card, card-height, top, height) => { chats-flick.notice-room(card, card-height, top, height); }
+                        action-focus(on) => { chats-flick.hold(self.action-key, on); }
+                        reveal-seq: chats-flick.way-seq;
+                        reveal(card, card-height, top, height) => { chats-flick.show-notice(card, card-height, top, height); }
                     }
                 }
                 // The migration banner (migration notice section 3): Rust
@@ -8203,6 +8470,10 @@ export component AppWindow inherits Window {
                         focus-wanted: root.focus-target == "migrated-details";
                         pressed => { root.open-migrated(self.by-key); }
                         focused(k) => { root.focus-id = k; }
+                        gained(card, card-height, top, height) => { chats-flick.notice-room(card, card-height, top, height); }
+                        action-focus(on) => { chats-flick.hold(self.action-key, on); }
+                        reveal-seq: chats-flick.way-seq;
+                        reveal(card, card-height, top, height) => { chats-flick.show-notice(card, card-height, top, height); }
                     }
                 }
                 // The P-up notice: Rust shows it only where no session,
@@ -8222,30 +8493,16 @@ export component AppWindow inherits Window {
                         focus-wanted: root.focus-target == "unlock-details";
                         pressed => { root.open-unlock-details(); }
                         focused(k) => { root.focus-id = k; }
+                        gained(card, card-height, top, height) => { chats-flick.notice-room(card, card-height, top, height); }
+                        action-focus(on) => { chats-flick.hold(self.action-key, on); }
+                        reveal-seq: chats-flick.way-seq;
+                        reveal(card, card-height, top, height) => { chats-flick.show-notice(card, card-height, top, height); }
                     }
                 }
-                // Any number of conversations: the list scrolls rather than
-                // raising the window's minimum height past the screen. A row
-                // keyboard focus reaches is brought into view by the toolkit,
-                // which reveals an item when it takes focus, flush with the
-                // list's edge; a stop Tab reaches is first given its ring's
-                // reach of room (`ring-room`), the column's padding giving
-                // the first and the last row theirs (j334's rule, narrow.rs
-                // `the_chats_list_keeps_a_rings_room_where_tab_scrolls_it`).
-                chats-flick := Flickable {
-                    vertical-stretch: 1;
-                    content-height: conversations-column.preferred-height;
-                    interactive: !root.swipe-tracking;
-                    // A stop in the list took focus, at `top` and `height` in
-                    // the window: with its ring drawn it is shown with the
-                    // ring's reach of room (`Reveal.room`); a press leaves the
-                    // list where it is.
-                    function ring-room(top: length, height: length) {
-                        if (!FocusMode.keyboard) { return; }
-                        self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
-                            height, self.height, self.content-height);
-                    }
+                }
+                }
                 conversations-column := VerticalLayout {
+                    y: chats-notices.height;
                     width: parent.width;
                     // Room for a row's focus ring, which the list would clip.
                     padding: 5px;
@@ -8299,6 +8556,13 @@ export component AppWindow inherits Window {
                     }
                     changed has-focus => {
                         if (self.has-focus) { root.focus-id = "conversation:" + row.handle; }
+                        chats-flick.hold(self.swipe-key, self.has-focus);
+                    }
+                    // The way the notices are drawn changed: the row that
+                    // holds focus stays in view (`chats-flick.way-seq`).
+                    property <int> way-seq: chats-flick.way-seq;
+                    changed way-seq => {
+                        if (self.has-focus) { chats-flick.show(self.absolute-position.y, self.height); }
                     }
                     // At least 72 px, and taller when the text is: at 200 % the
                     // name and preview grow, and nothing is cut but the

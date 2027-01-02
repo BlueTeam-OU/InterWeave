@@ -1349,87 +1349,686 @@ fn least_row(w: &interweave_human_ui_slint::AppWindow) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
-/// Acceptance 28, case 6: at 28 px on 360 x 560, the height left to the
-/// list under a stacked `NetworkDenied` notice in a conversation, and
-/// under the no-reach notice above a session notice on Chats, and
-/// whether one row with its ring's reach above and below fits. It has no
-/// pass yet (android-look §6, "Left open"): it prints the figures, run
-/// with `--nocapture`, and asserts only that what it measures is shown.
+// ---- Acceptance 28, case 6: room at 28 px and 14 px ----
+//
+// android-look §6 (notices), "When the notices on Chats leave no room
+// for a row": the notices on Chats stay fixed under the app bar while
+// the room they leave holds one Chats row with its ring's reach above
+// and below, and scroll with the list as its first items otherwise. What
+// each check below proves is the geometry the testing backend lays out
+// with this host's fonts (and CI's DejaVu); the Pixel run with Android's
+// fonts is item 28's own and not this file's.
+
+/// Acceptance 28, case 6, first check: at 28 px, with the
+/// `NetworkDenied` notice stacked and fixed under a conversation's app
+/// bar, the height left for the messages is reported, and one message of
+/// one line with its ring's reach above and below fits in it.
 #[test]
-fn room_left_to_the_list_at_200_percent_is_reported() {
+fn case_6_a_conversation_at_200_percent_leaves_room_for_one_message() {
     use interweave_human_ui_model::{UiText, placeholder_en};
     for rtl in [false, true] {
-        let (mut view, mut model) = conversation_at(NARROW, rtl);
-        // The fixture's messages are long words and whole ids, rows of
-        // hundreds of px at 28 px; the newest a one-line reply, so the least
-        // row is what one short message takes.
-        // Received after the fixture's sends, so it is the newest row and
-        // the one the list ends on: the testing tree leaves out rows the
-        // list clips.
-        let mut reply = received(9, P, "OK");
-        reply.received_at = NOW + 60_000;
-        model.received(reply);
-        view.render(&model);
-        settle();
-        let w = view.window();
-        text_size(w, Some(28.0), NARROW);
-        assert!(says(w, "OK"), "control: the one-line message");
-        let row = least_row(w);
-        model.network_access(false);
-        view.render(&model);
-        settle();
-        let w = view.window();
-        assert!(
-            says(w, placeholder_en::text(UiText::AllowNetwork)),
-            "control: NetworkDenied's action"
-        );
-        let left = list_height(w, "::messages-flick");
+        let (left, row) = conversation_room(rtl, &|t| placeholder_en::text(t).to_owned());
         eprintln!(
-            "case 6, NetworkDenied in a conversation, rtl {rtl}: {left} px left to the list; \
-             least row {row} px; one row with its ring fits: {}",
-            row + 2.0 * common::REACH <= left
+            "case 6, NetworkDenied in a conversation, en, rtl {rtl}: {left} px left to the \
+             messages; one-line message {row} px"
+        );
+        assert!(
+            row + 2.0 * common::REACH <= left,
+            "rtl {rtl}: one message of {row} px with its ring's reach fits in {left} px ({})",
+            placeholder_en::text(UiText::NetworkDenied)
+        );
+    }
+}
+
+/// Acceptance 28, case 6, last check: the same height, reported for each
+/// locale the build ships with that locale's words. The build ships one,
+/// English (`placeholder_en`); a locale added owes its line here. A
+/// report, not a pass: what such a conversation does is the design's to
+/// decide once the heights are known (§6, "Deliberately left out").
+#[test]
+fn case_6_the_room_left_in_a_conversation_is_reported_for_each_locale() {
+    use interweave_human_ui_model::placeholder_en;
+    let locales: [(&str, &dyn Fn(interweave_human_ui_model::UiText) -> String); 1] =
+        [("en", &|t| placeholder_en::text(t).to_owned())];
+    for (locale, words) in locales {
+        for rtl in [false, true] {
+            let (left, row) = conversation_room(rtl, words);
+            eprintln!(
+                "case 6, NetworkDenied in a conversation, {locale}, rtl {rtl}: {left} px left \
+                 to the messages; one-line message {row} px; fits: {}",
+                row + 2.0 * common::REACH <= left
+            );
+        }
+    }
+}
+
+/// At 28 px on 360 x 560, a conversation whose newest message is one line
+/// and whose `NetworkDenied` notice is stacked under its app bar, in the
+/// words `words` gives: the messages' list's height, and the least
+/// message row, measured before the notice shows (the testing tree leaves
+/// out what the list clips).
+fn conversation_room(
+    rtl: bool,
+    words: &dyn Fn(interweave_human_ui_model::UiText) -> String,
+) -> (f32, f32) {
+    use interweave_human_ui_model::UiText;
+    let (mut view, mut model) = conversation_at(NARROW, rtl);
+    // Received after the fixture's sends, so it is the newest row and the
+    // one the list ends on.
+    let mut reply = received(9, P, "OK");
+    reply.received_at = NOW + 60_000;
+    model.received(reply);
+    view.render(&model);
+    settle();
+    let w = view.window();
+    text_size(w, Some(28.0), NARROW);
+    assert!(says(w, "OK"), "control: the one-line message");
+    let row = least_row(w);
+    model.network_access(false);
+    view.render(&model);
+    settle();
+    let w = view.window();
+    // The window's words, as the render set them, in the locale's.
+    w.set_notice(s(&words(UiText::NetworkDenied)));
+    w.set_notice_action(s(&words(UiText::AllowNetwork)));
+    settle();
+    assert!(
+        says(w, &words(UiText::AllowNetwork)),
+        "control: NetworkDenied's action"
+    );
+    let left = list_height(w, "::messages-flick");
+    common::default_font(w.window(), None);
+    (left, row)
+}
+
+/// `MANY` conversations more than `filled` holds: enough that the Chats
+/// list scrolls at 14 px with the notices fixed (case 6 asks ten).
+fn chats_full(width: f32, height: f32, rtl: bool, px: Option<f32>) -> View {
+    use slint::Model as _;
+    let mut view = view(width, rtl);
+    let mut model = filled();
+    for (n, p) in many_peers().iter().enumerate() {
+        model.received(received(
+            100 + i64::try_from(n).expect("small"),
+            p.as_str(),
+            &format!("message {n:02}"),
+        ));
+    }
+    view.render(&model);
+    assert!(
+        view.window().get_conversations().row_count() >= 10,
+        "control: ten conversations or more"
+    );
+    common::set_size(view.window(), width, height);
+    common::default_font(view.window().window(), px);
+    settle();
+    view
+}
+
+/// The no-reach and `NetworkDenied` notices on Chats in the build's
+/// words, each shown or not, after the last render.
+fn build_notices(w: &interweave_human_ui_slint::AppWindow, no_reach: bool, session: bool) {
+    use interweave_human_ui_model::{UiText, placeholder_en};
+    let text = placeholder_en::text;
+    w.set_no_reach_text(s(text(UiText::NoReachNotice)));
+    w.set_peers_title(s(text(UiText::PeersTitle)));
+    w.set_no_reach_shown(no_reach);
+    w.set_has_notice(session);
+    w.set_has_session_notice(session);
+    w.set_notice(s(text(UiText::NetworkDenied)));
+    w.set_has_notice_action(session);
+    w.set_notice_action(s(text(UiText::AllowNetwork)));
+    settle();
+}
+
+/// The box of the element whose id ends `id`.
+fn by_id(w: &interweave_human_ui_slint::AppWindow, id: &str) -> Box4 {
+    ElementQuery::from_root(w)
+        .find_all()
+        .into_iter()
+        .find(|e| e.id().is_some_and(|i| i.ends_with(id)))
+        .map_or_else(|| panic!("{id}"), |e| box_of(&e))
+}
+
+/// Chats' geometry: the app bar's bottom edge, the list's box, and every
+/// notice card drawn, top to bottom.
+struct ChatsDrawn {
+    bar: f32,
+    list: Box4,
+    cards: Vec<Box4>,
+}
+
+fn chats_drawn(w: &interweave_human_ui_slint::AppWindow) -> ChatsDrawn {
+    let mut cards: Vec<Box4> = ElementQuery::from_root(w)
+        .find_all()
+        .into_iter()
+        .filter(|e| e.type_name().as_deref() == Some("NoticeCard"))
+        .filter(|e| e.computed_opacity() > 0.0 && e.size().width > 0.0)
+        .map(|e| box_of(&e))
+        .collect();
+    cards.sort_by(|a, b| a.1.total_cmp(&b.1));
+    ChatsDrawn {
+        bar: by_id(w, "::chats-bar").3,
+        list: by_id(w, "::chats-flick"),
+        cards,
+    }
+}
+
+/// How far the Chats list is scrolled from its top, in px (0 at its top),
+/// as the window says it (`chats-scrolled`): the testing tree leaves out
+/// the rows' column once its top is scrolled away.
+fn chats_scrolled(w: &interweave_human_ui_slint::AppWindow) -> f32 {
+    w.get_chats_scrolled()
+}
+
+/// A wheel's scroll of the Chats list by `dy` px, down for a negative
+/// one, over the list's lower end, where no notice stands.
+fn wheel(w: &interweave_human_ui_slint::AppWindow, dy: f32) {
+    let list = by_id(w, "::chats-flick");
+    w.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(f32::midpoint(list.0, list.2), list.3 - 10.0),
+            delta_x: 0.0,
+            delta_y: dy,
+        });
+    settle();
+}
+
+/// The Chats rows drawn: each one's label and box, top to bottom.
+fn rows_drawn(w: &interweave_human_ui_slint::AppWindow) -> Vec<(String, Box4)> {
+    let mut rows: Vec<(String, Box4)> = ElementQuery::from_root(w)
+        .find_all()
+        .into_iter()
+        .filter(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::ListItem))
+        .filter(|e| e.size().height > 0.0)
+        .map(|e| {
+            (
+                e.accessible_label().unwrap_or_default().to_string(),
+                box_of(&e),
+            )
+        })
+        .collect();
+    rows.sort_by(|a, b| a.1.1.total_cmp(&b.1.1));
+    rows
+}
+
+/// The focus ring drawn whole: shown, inside the window and the scroll
+/// holding it (`common::ring_cut`), and, while notices stand fixed over
+/// the list's top, below them.
+fn assert_ring_whole(w: &interweave_human_ui_slint::AppWindow, what: &str) -> Box4 {
+    let ring = box_of(&common::shown_ring(w).unwrap_or_else(|| panic!("{what}: a ring")));
+    let cut = common::ring_cut(w).expect("a ring");
+    assert!(cut.is_empty(), "{what}: the ring {ring:?} cut: {cut:#?}");
+    let d = chats_drawn(w);
+    assert!(
+        ring.1 >= d.bar - 0.5,
+        "{what}: the ring {ring:?} below the app bar's {}",
+        d.bar
+    );
+    if !w.get_chats_notices_scroll() {
+        let covered = d.cards.last().map_or(d.bar, |c| c.3);
+        let on_a_notice = d.cards.iter().any(|c| ring.1 < c.3 && c.1 < ring.3);
+        assert!(
+            on_a_notice || ring.1 >= covered - 0.5,
+            "{what}: the ring {ring:?} below the fixed notices' {covered}"
+        );
+    }
+    ring
+}
+
+/// Tab until focus is on `key`, at most 48 stops.
+fn tab_to(w: &interweave_human_ui_slint::AppWindow, key: &str) {
+    for _ in 0..48 {
+        if w.get_focus_id() == key {
+            return;
+        }
+        press_tab(w);
+    }
+    panic!("Tab never reached {key:?}, at {:?}", w.get_focus_id());
+}
+
+fn press_backtab(w: &interweave_human_ui_slint::AppWindow) {
+    let tab: slint::SharedString = slint::platform::Key::Backtab.into();
+    w.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyPressed { text: tab.clone() });
+    w.window()
+        .dispatch_event(slint::platform::WindowEvent::KeyReleased { text: tab });
+    settle();
+}
+
+/// The action labelled `label` drawn, with its label's box: the Text
+/// inside it.
+fn action_drawn(w: &interweave_human_ui_slint::AppWindow, label: &str) -> (Box4, Box4) {
+    let all = ElementQuery::from_root(w).find_all();
+    let a = all
+        .iter()
+        .find(|e| {
+            e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+                && e.accessible_label().as_deref() == Some(label)
+        })
+        .map_or_else(|| panic!("the action {label:?} drawn"), box_of);
+    let inside = |b: Box4, of: Box4| {
+        b.0 >= of.0 - 0.5 && b.1 >= of.1 - 0.5 && b.2 <= of.2 + 0.5 && b.3 <= of.3 + 0.5
+    };
+    let text = all
+        .iter()
+        .filter(|e| e.type_name().as_deref() == Some("Text"))
+        .map(box_of)
+        .find(|b| inside(*b, a) && b.2 > b.0)
+        .unwrap_or_else(|| panic!("{label:?}'s label"));
+    (a, text)
+}
+
+/// The focused action `label` drawn whole: its ring whole round it
+/// (`assert_ring_whole`), its whole label inside it, and the action
+/// inside the list under the app bar.
+fn assert_action_whole(w: &interweave_human_ui_slint::AppWindow, label: &str, what: &str) {
+    let ring = assert_ring_whole(w, what);
+    let (a, text) = action_drawn(w, label);
+    let reach = common::REACH;
+    assert!(
+        near(ring.0, a.0 - reach) && near(ring.1, a.1 - reach) && near(ring.3, a.3 + reach),
+        "{what}: the ring {ring:?} round the action {a:?}"
+    );
+    assert!(
+        text.0 >= a.0 - 0.5 && text.2 <= a.2 + 0.5 && text.1 >= a.1 - 0.5 && text.3 <= a.3 + 0.5,
+        "{what}: the label {text:?} inside the action {a:?}"
+    );
+    let d = chats_drawn(w);
+    assert!(
+        a.1 >= d.list.1 && a.3 <= d.list.3,
+        "{what}: the action {a:?} in the list {:?}",
+        d.list
+    );
+}
+
+/// The first Chats row in the list's order holds focus, drawn whole with
+/// its ring.
+fn assert_first_row_focused(w: &interweave_human_ui_slint::AppWindow, what: &str) {
+    use slint::Model as _;
+    let first = w
+        .get_conversations()
+        .row_data(0)
+        .expect("a first row")
+        .handle;
+    assert_eq!(
+        w.get_focus_id().as_str(),
+        format!("conversation:{first}"),
+        "{what}: the first row"
+    );
+    let ring = assert_ring_whole(w, what);
+    let row = rows_drawn(w)
+        .into_iter()
+        .map(|(_, b)| b)
+        .find(|b| near(b.1, ring.1 + common::REACH) && near(b.3, ring.3 - common::REACH))
+        .unwrap_or_else(|| panic!("{what}: a row under the ring {ring:?}"));
+    let d = chats_drawn(w);
+    assert!(
+        row.1 >= d.list.1 && row.3 <= d.list.3,
+        "{what}: the row {row:?} whole in the list {:?}",
+        d.list
+    );
+}
+
+/// Acceptance 28, case 6, the Chats check at 28 px: on 360 x 560 the
+/// no-reach notice above the `NetworkDenied` notice, the build's words,
+/// and ten conversations or more. The notices are the list's first
+/// items, the no-reach notice first under the app bar, the session
+/// notice under it; Tab reaches the session notice's action and the list
+/// shows it whole with its ring; scrolling down, the session banner is
+/// drawn whole before it leaves; Tab goes on to the first row, whole with
+/// its ring; the list's end shows the last row whole; Shift+Tab from the
+/// first row comes back to the session action, whole. Both directions.
+/// Mutation (as run): the notices fixed whatever the room
+/// (`chats-notices-scroll: false`) fails at "the session notice's action
+/// whole", its ring under the window's edge.
+#[test]
+fn case_6_at_200_percent_the_notices_on_chats_scroll_with_the_list() {
+    use interweave_human_ui_model::{UiText, placeholder_en};
+    let allow = placeholder_en::text(UiText::AllowNetwork);
+    for rtl in [false, true] {
+        let what = format!("rtl {rtl}");
+        let view = chats_full(NARROW, SHORT, rtl, Some(28.0));
+        let w = view.window();
+        let row = least_row(w);
+        build_notices(w, true, true);
+        let d = chats_drawn(w);
+        eprintln!(
+            "case 6, 360 x 560 at 28 px, {what}: app bar ends at {}, room {} px, least row {row} \
+             px ({} measured), notices {:?}",
+            d.bar,
+            w.get_chats_room(),
+            w.get_chats_row_least(),
+            d.cards.iter().map(|c| c.3 - c.1).collect::<Vec<_>>()
+        );
+        assert!(w.get_chats_notices_scroll(), "{what}: the notices scroll");
+        assert_eq!(d.cards.len(), 2, "{what}: both notices at the list's top");
+        assert!(
+            near(d.cards[0].1, d.bar),
+            "{what}: the no-reach notice {:?} first under the app bar at {}",
+            d.cards[0],
+            d.bar
+        );
+        assert!(
+            near(d.cards[1].1, d.cards[0].3),
+            "{what}: the session notice {:?} under it",
+            d.cards[1]
+        );
+        assert!(
+            says(w, placeholder_en::text(UiText::NoReachNotice))
+                && says(w, placeholder_en::text(UiText::NetworkDenied)),
+            "{what}: the no-reach notice drawn before the session one"
+        );
+
+        tab_to(w, "no-reach-peers");
+        press_tab(w);
+        assert_eq!(
+            w.get_focus_id(),
+            "notice",
+            "{what}: Tab to the session action"
+        );
+        assert_action_whole(
+            w,
+            allow,
+            &format!("{what}: the session notice's action whole"),
+        );
+
+        // Down from the top by small steps: the session banner is drawn
+        // whole in the list at one of them before it leaves.
+        wheel(w, 10_000.0);
+        let denied = placeholder_en::text(UiText::NetworkDenied);
+        let mut whole_at = None;
+        for step in 0..80 {
+            let d = chats_drawn(w);
+            let Some(m) = message_box_opt(w, denied) else {
+                break;
+            };
+            let card = d
+                .cards
+                .iter()
+                .copied()
+                .find(|c| m.1 >= c.1 - 0.5 && m.3 <= c.3 + 0.5)
+                .expect("the session banner round its message");
+            if card.1 >= d.list.1 - 0.5 && card.3 <= d.list.3 + 0.5 {
+                whole_at = Some(step * 10);
+                break;
+            }
+            wheel(w, -10.0);
+        }
+        eprintln!("case 6, {what}: the session banner whole {whole_at:?} px from the top");
+        assert!(
+            whole_at.is_some(),
+            "{what}: the session banner drawn whole once as the list scrolls"
+        );
+
+        wheel(w, 10_000.0);
+        tab_to(w, "notice");
+        press_tab(w);
+        assert_first_row_focused(w, &format!("{what}: Tab from the session action"));
+
+        assert_last_row_whole_at_the_end(w, &what);
+
+        wheel(w, 100_000.0);
+        tab_to(w, "notice");
+        press_tab(w);
+        press_backtab(w);
+        assert_eq!(
+            w.get_focus_id(),
+            "notice",
+            "{what}: Shift+Tab to the session action"
+        );
+        assert_action_whole(w, allow, &format!("{what}: back on the session action"));
+        common::default_font(w.window(), None);
+    }
+}
+
+/// Acceptance 28, case 6, the Chats check at 14 px: the same notices and
+/// conversations, the notices fixed under the app bar while the list
+/// scrolls to its end, and the last row whole under them. Mutation (as
+/// run): the notices scrolling whatever the room
+/// (`chats-notices-scroll: true`) fails at "the notices stay", the
+/// no-reach card gone from under the bar.
+#[test]
+fn case_6_at_100_percent_the_notices_on_chats_stay_fixed() {
+    for rtl in [false, true] {
+        let what = format!("rtl {rtl}");
+        let view = chats_full(NARROW, SHORT, rtl, Some(common::PHONE_DEFAULT_FONT_PX));
+        let w = view.window();
+        build_notices(w, true, true);
+        assert!(!w.get_chats_notices_scroll(), "{what}: fixed");
+        let top = chats_drawn(w);
+        eprintln!(
+            "case 6, 360 x 560 at 14 px, {what}: room {} px, least row {} px, notices {:?}",
+            w.get_chats_room(),
+            w.get_chats_row_least(),
+            top.cards.iter().map(|c| c.3 - c.1).collect::<Vec<_>>()
+        );
+        assert_eq!(top.cards.len(), 2, "control: {what}, both notices");
+        let rows_before = rows_drawn(w);
+        wheel(w, -100_000.0);
+        let end = chats_drawn(w);
+        assert!(
+            chats_scrolled(w) > 0.0,
+            "control: {what}, the list scrolled"
+        );
+        assert_eq!(
+            end.cards, top.cards,
+            "{what}: the notices stay under the app bar"
+        );
+        assert!(near(end.cards[0].1, end.bar), "{what}: right under it");
+        assert_ne!(
+            rows_drawn(w),
+            rows_before,
+            "control: {what}, the rows moved"
+        );
+        let row = assert_last_row_whole_at_the_end(w, &what);
+        assert!(
+            row.1 >= end.cards[1].3 - 0.5,
+            "{what}: the last row {row:?} under the notices {:?}",
+            end.cards
         );
         common::default_font(w.window(), None);
+    }
+}
 
-        // The no-reach notice with the test's message (a sentence holding a
-        // whole PeerId) and with the build's own; the session notice with
-        // the build's NetworkDenied and Allow network.
-        for (which, message) in [
-            ("test message", naming(P)),
-            (
-                "build message",
-                placeholder_en::text(UiText::NoReachNotice).to_owned(),
-            ),
-        ] {
-            let view = chats_at(NARROW, rtl);
+/// Acceptance 28, case 6, the banner measured twice at 28 px: with both
+/// notices shown, scrolling with the list at its top, then with the
+/// other taken away, fixed: the same width, x position and height, and
+/// the room each leaves alone reported (253 px and 186 px in REPLY
+/// 01a2d309, on this host's fonts). Mutation (as run): the notices drawn
+/// inside the list column's 5 px padding while they scroll (the notices'
+/// `x: 5px`, `width: parent.width - 10px`) fails at "the same box".
+#[test]
+fn case_6_a_banner_is_as_wide_and_as_tall_in_either_way() {
+    for rtl in [false, true] {
+        for (which, alone) in [("no-reach", (true, false)), ("session", (false, true))] {
+            let what = format!("rtl {rtl}, the {which} notice");
+            let view = chats_full(NARROW, SHORT, rtl, Some(28.0));
             let w = view.window();
-            text_size(w, Some(28.0), NARROW);
-            let row = least_row(w);
-            w.set_no_reach_text(s(&message));
-            w.set_peers_title(s(placeholder_en::text(UiText::PeersTitle)));
-            w.set_no_reach_shown(true);
-            w.set_has_session_notice(true);
-            w.set_notice(s(placeholder_en::text(UiText::NetworkDenied)));
-            w.set_has_notice_action(true);
-            w.set_notice_action(s(placeholder_en::text(UiText::AllowNetwork)));
-            settle();
+            build_notices(w, true, true);
             assert!(
-                says(w, placeholder_en::text(UiText::AllowNetwork)),
-                "control: the session notice on Chats"
+                w.get_chats_notices_scroll(),
+                "control: {what}, scrolling with both"
             );
-            let heights: Vec<f32> = ElementQuery::from_root(w)
-                .find_all()
-                .into_iter()
-                .filter(|e| e.type_name().as_deref() == Some("NoticeCard"))
-                .filter(|e| e.computed_opacity() > 0.0 && e.size().width > 0.0)
-                .map(|e| e.size().height)
-                .collect();
-            let left = list_height(w, "::chats-flick");
+            let both = chats_drawn(w).cards;
+            let scrolled = if which == "no-reach" {
+                both[0]
+            } else {
+                both[1]
+            };
+            build_notices(w, alone.0, alone.1);
+            assert!(!w.get_chats_notices_scroll(), "{what}: alone, fixed");
+            let fixed = chats_drawn(w).cards;
+            assert_eq!(fixed.len(), 1, "control: {what}, alone");
             eprintln!(
-                "case 6, no-reach ({which}) above a session notice on Chats, rtl {rtl}: \
-                 notices {heights:?} px tall; {left} px left to the list; least row {row} px; \
-                 one row with its ring fits: {}",
-                row + 2.0 * common::REACH <= left
+                "case 6, {what} alone at 28 px: {} px left for the list",
+                w.get_chats_room()
+            );
+            assert!(
+                near(scrolled.0, fixed[0].0)
+                    && near(scrolled.2, fixed[0].2)
+                    && near(scrolled.3 - scrolled.1, fixed[0].3 - fixed[0].1),
+                "{what}: the same box, scrolling {scrolled:?} and fixed {:?}",
+                fixed[0]
+            );
+            assert!(
+                near(fixed[0].0, 12.0) && near(fixed[0].2, NARROW - 12.0),
+                "{what}: 12 px from each side, {:?}",
+                fixed[0]
+            );
+            common::default_font(w.window(), None);
+        }
+    }
+}
+
+/// Acceptance 28, case 6, the landscape check: 915 x 411, the no-reach
+/// notice in the 280 px list pane and none in the right-hand pane, ten
+/// conversations or more. At 14 px the notice stays fixed while the list
+/// scrolls to its end; at 28 px Tab to its action scrolls the list so the
+/// action is whole with its ring, every line of its message is drawn at
+/// some position as the list scrolls down from its top, and Tab from the
+/// action reaches the first row, whole with its ring.
+#[test]
+fn case_6_a_landscape_window_scrolls_its_list_panes_notice_at_200_percent() {
+    use interweave_human_ui_model::{UiText, placeholder_en};
+    let peers = placeholder_en::text(UiText::PeersTitle);
+    for rtl in [false, true] {
+        let what = format!("915 x 411, rtl {rtl}");
+        let view = chats_full(915.0, 411.0, rtl, Some(common::PHONE_DEFAULT_FONT_PX));
+        let w = view.window();
+        build_notices(w, true, false);
+        assert!(!w.get_chats_notices_scroll(), "{what}, 14 px: fixed");
+        let top = chats_drawn(w);
+        assert_eq!(top.cards.len(), 1, "control: {what}, the no-reach notice");
+        eprintln!(
+            "case 6, {what} at 14 px: room {} px, notice {} px",
+            w.get_chats_room(),
+            top.cards[0].3 - top.cards[0].1
+        );
+        assert!(
+            top.cards[0].2 - top.cards[0].0 <= 280.0 - 24.0 + 0.5,
+            "control: {what}, in the list pane {:?}",
+            top.cards[0]
+        );
+        wheel(w, -100_000.0);
+        assert!(
+            chats_scrolled(w) > 0.0,
+            "control: {what}, 14 px, the list scrolled"
+        );
+        assert_eq!(
+            chats_drawn(w).cards,
+            top.cards,
+            "{what}, 14 px: the notice stays"
+        );
+
+        common::default_font(w.window(), Some(28.0));
+        settle();
+        wheel(w, 100_000.0);
+        assert!(w.get_chats_notices_scroll(), "{what}, 28 px: scrolling");
+        let at_top = chats_drawn(w);
+        eprintln!(
+            "case 6, {what} at 28 px: room {} px, notice {} px, least row {} px",
+            w.get_chats_room(),
+            at_top.cards[0].3 - at_top.cards[0].1,
+            w.get_chats_row_least()
+        );
+        tab_to(w, "no-reach-peers");
+        assert_action_whole(w, peers, &format!("{what}, 28 px: the action whole"));
+
+        // Every line of the message drawn at some scroll position: the
+        // parts of its box inside the list, gathered from the top down,
+        // cover it.
+        wheel(w, 100_000.0);
+        let message = message_box(w, placeholder_en::text(UiText::NoReachNotice));
+        let (mut seen_to, mut moved) = (message.1, 0.0);
+        for _ in 0..200 {
+            let list = chats_drawn(w).list;
+            if let Some(m) = message_box_opt(w, placeholder_en::text(UiText::NoReachNotice)) {
+                if m.1.max(list.1) <= seen_to + 0.5 {
+                    seen_to = seen_to.max(m.3.min(list.3));
+                }
+            } else {
+                break;
+            }
+            if seen_to >= message.3 - 0.5 {
+                break;
+            }
+            wheel(w, -10.0);
+            moved += 10.0;
+        }
+        assert!(
+            seen_to >= message.3 - 0.5,
+            "{what}, 28 px: the message {message:?} drawn to {seen_to}, scrolled {moved} px"
+        );
+
+        wheel(w, 100_000.0);
+        tab_to(w, "no-reach-peers");
+        press_tab(w);
+        assert_first_row_focused(w, &format!("{what}, 28 px: Tab from the action"));
+        common::default_font(w.window(), None);
+    }
+}
+
+/// The Text whose label says `said`, if drawn.
+fn message_box_opt(w: &interweave_human_ui_slint::AppWindow, said: &str) -> Option<Box4> {
+    ElementQuery::from_root(w)
+        .find_all()
+        .into_iter()
+        .find(|e| {
+            e.type_name().as_deref() == Some("Text")
+                && e.accessible_label().is_some_and(|l| l.contains(said))
+        })
+        .map(|e| box_of(&e))
+}
+
+/// Scroll the Chats list to its end: the last row in the list's order is
+/// the lowest drawn, whole inside the list. Its box.
+fn assert_last_row_whole_at_the_end(w: &interweave_human_ui_slint::AppWindow, what: &str) -> Box4 {
+    use slint::Model as _;
+    wheel(w, -100_000.0);
+    let rows = w.get_conversations();
+    let last = rows
+        .row_data(rows.row_count() - 1)
+        .expect("the last row")
+        .title;
+    let d = chats_drawn(w);
+    let (label, end) = rows_drawn(w)
+        .pop()
+        .unwrap_or_else(|| panic!("{what}: a row drawn at the list's end"));
+    assert!(
+        label.contains(last.as_str()),
+        "{what}: the lowest row drawn {label:?} is the last, {last:?}"
+    );
+    assert!(
+        end.1 >= d.list.1 - 0.5 && end.3 <= d.list.3 + 0.5,
+        "{what}: the last row {end:?} whole in {:?}",
+        d.list
+    );
+    end
+}
+
+fn message_box(w: &interweave_human_ui_slint::AppWindow, said: &str) -> Box4 {
+    message_box_opt(w, said).unwrap_or_else(|| panic!("the message {said:?}"))
+}
+
+/// The room test's row is a drawn row: `chats-row-least`, laid out as a
+/// row's summary is, is the least Chats row drawn, at 14 px and at 28 px,
+/// in both directions.
+#[test]
+fn a_chats_rows_least_height_is_a_drawn_rows() {
+    for rtl in [false, true] {
+        for px in TEXT_SIZES {
+            let view = chats_full(NARROW, SHORT, rtl, px);
+            let w = view.window();
+            let drawn = least_row(w);
+            eprintln!(
+                "Chats row at {px:?}, rtl {rtl}: least drawn {drawn} px, measured {} px",
+                w.get_chats_row_least()
+            );
+            assert!(
+                near(drawn, w.get_chats_row_least()),
+                "rtl {rtl}, {px:?}: drawn {drawn}, measured {}",
+                w.get_chats_row_least()
             );
             common::default_font(w.window(), None);
         }
@@ -1496,9 +2095,10 @@ fn whole(notices: &[DrawnNotice], window: Box4) -> Vec<String> {
 }
 
 /// For the ux designer (android-look §6 (notices), acceptance 28, case 6's
-/// figures, beside `room_left_to_the_list_at_200_percent_is_reported`):
-/// with the build's strings (`NoReachNotice` and `PeersTitle`,
-/// `NetworkDenied` and `AllowNetwork`), the room left to the Chats list
+/// figures, beside the `case_6_*` tests that hold its passes): with the
+/// build's strings (`NoReachNotice` and `PeersTitle`, `NetworkDenied` and
+/// `AllowNetwork`), the room the notices leave the Chats list for a row
+/// (`chats-room`) and whether they scroll with it
 /// (a) at 28 px on 360 x 560 under each notice alone, (b) there with both,
 /// and whether each notice and its action is drawn whole, and (c) in a
 /// landscape window of 915 x 411, its list pane 280 px, at 14 px and at
@@ -1547,8 +2147,10 @@ fn notice_room_on_chats_is_reported() {
             );
             let l = list(w);
             eprintln!(
-                "{which}, 360 x 560 at 28 px, rtl {rtl}: list {l:?}, {} px left to it; notices {:?} px tall",
-                l.3 - l.1,
+                "{which}, 360 x 560 at 28 px, rtl {rtl}: list {l:?}, {} px left for a row, \
+                 scrolling {}; notices {:?} px tall",
+                w.get_chats_room(),
+                w.get_chats_notices_scroll(),
                 notices.iter().map(|(c, _)| c.3 - c.1).collect::<Vec<_>>()
             );
             for line in whole(&notices, (0.0, 0.0, NARROW, SHORT)) {
@@ -1571,10 +2173,11 @@ fn notice_room_on_chats_is_reported() {
             );
             let l = list(w);
             eprintln!(
-                "(c) both, 915 x 411 at {px:?}, rtl {rtl}: list {l:?} ({} px wide), {} px left to it; \
-                 notices {:?}",
+                "(c) both, 915 x 411 at {px:?}, rtl {rtl}: list {l:?} ({} px wide), {} px left for \
+                 a row, scrolling {}; notices {:?}",
                 l.2 - l.0,
-                l.3 - l.1,
+                w.get_chats_room(),
+                w.get_chats_notices_scroll(),
                 notices
                     .iter()
                     .map(|(c, a)| (c.2 - c.0, c.3 - c.1, a.as_ref().map(|a| a.0.clone())))
@@ -2114,4 +2717,668 @@ fn device_text_keeps_a_size_the_test_set() {
     assert_eq!(now(), Some(28.0), "the test's kept narrow");
     common::set_width(view.window(), 1000.0);
     assert_eq!(now(), Some(28.0), "the test's kept wide");
+}
+
+// ---- Acceptance 28's focus table, the Chats rows ----
+//
+// A change that takes the room across the test (one Chats row with its
+// ring's reach above and below) changes only the way the notices are
+// drawn: focus stays, its ring drawn or not as it was, the control that
+// holds it in view, and with none held in the list or its notices the
+// list shows its top (android-look §6 (notices)). The notices come from
+// the model here, as the root's renders draw them. Not here: the rows a
+// person's check with Orca, or the Pixel run, holds (the table's last
+// column).
+
+/// A model for the table's Chats rows: its session ready, so no session
+/// notice shows unless a case makes one; `MANY` conversations more than
+/// none; and with `no_reach`, both lists read and empty, so Chats shows
+/// the no-reach notice.
+fn table_model(no_reach: bool) -> UiModel {
+    use interweave_human_client_api::{AddressList, ClientEvent, SessionState, TrustList};
+    let mut model = UiModel::new();
+    model.client_event(ClientEvent::Session(SessionState::Ready {
+        endpoint: Some(human()),
+    }));
+    if no_reach {
+        let _ = model.trust_settings_mut().opened();
+        model.trust_settings_mut().read(Ok(TrustList {
+            local_peer: Some(peer(P)),
+            allowed: Vec::new(),
+        }));
+        let _ = model.read_addresses();
+        model.addresses_read(Ok(AddressList::default()));
+        assert!(model.no_reach(), "control: the no-reach notice wanted");
+    }
+    for (n, p) in many_peers().iter().enumerate() {
+        model.received(received(
+            100 + i64::try_from(n).expect("small"),
+            p.as_str(),
+            &format!("message {n:02}"),
+        ));
+    }
+    model
+}
+
+/// Chats drawn from `model` on a window 360 px wide and `height` tall, at
+/// 28 px.
+fn table_view(rtl: bool, height: f32, model: &UiModel) -> View {
+    let mut view = view(NARROW, rtl);
+    view.render(model);
+    common::set_size(view.window(), NARROW, height);
+    common::default_font(view.window().window(), Some(28.0));
+    settle();
+    view
+}
+
+fn redraw(view: &mut View, model: &UiModel) {
+    view.render(model);
+    settle();
+}
+
+/// P-up as the unlock note's cases start: user presence configured, a
+/// background-compatible record in force, Storage.
+fn p_up() -> interweave_human_ui_model::UnlockFacts {
+    use interweave_human_ui_model::{KeyUnlock, ResealLeft, UnlockFacts, UnlockReason};
+    UnlockFacts {
+        in_force: KeyUnlock::BackgroundCompatible,
+        configured: Some(KeyUnlock::UserPresence),
+        pending: Some(ResealLeft::Failed(UnlockReason::Storage)),
+        restart_needs_unlock: Some(false),
+    }
+}
+
+/// One of the three changes the table walks, each made and then undone:
+/// the text size 28 -> 14 -> 28, the window's height 560 -> 900 -> 560,
+/// the `NetworkDenied` notice taken away and shown again. Each half takes
+/// the room across the test, which `step` checks: fixed after the first,
+/// scrolling after the second.
+#[derive(Clone, Copy, Debug)]
+enum Change {
+    TextSize,
+    Height,
+    Notice,
+}
+
+const CHANGES: [Change; 3] = [Change::TextSize, Change::Height, Change::Notice];
+
+/// Make half `half` (0 or 1) of `change`.
+fn step(view: &mut View, model: &mut UiModel, change: Change, half: usize, what: &str) {
+    match (change, half) {
+        (Change::TextSize, 0) => common::default_font(view.window().window(), Some(14.0)),
+        (Change::TextSize, _) => common::default_font(view.window().window(), Some(28.0)),
+        (Change::Height, 0) => common::set_size(view.window(), NARROW, 900.0),
+        (Change::Height, _) => common::set_size(view.window(), NARROW, SHORT),
+        (Change::Notice, 0) => {
+            model.network_access(true);
+            view.render(model);
+        }
+        (Change::Notice, _) => {
+            model.network_access(false);
+            view.render(model);
+        }
+    }
+    settle();
+    assert_eq!(
+        view.window().get_chats_notices_scroll(),
+        half == 1,
+        "control: {what}, {change:?} half {half} takes the room across the test (room {})",
+        view.window().get_chats_room()
+    );
+}
+
+/// Chats at 28 px on 360 x 560 with the no-reach and `NetworkDenied`
+/// notices, scrolling with the list.
+fn both_notices(rtl: bool) -> (View, UiModel) {
+    let mut model = table_model(true);
+    model.network_access(false);
+    let view = table_view(rtl, SHORT, &model);
+    assert!(
+        view.window().get_chats_notices_scroll(),
+        "control: rtl {rtl}, the notices scroll"
+    );
+    (view, model)
+}
+
+/// Acceptance 28's focus table, its Chats rows with the ring drawn: the
+/// session notice's action across the text size, and the same action
+/// across the window's height, then the no-reach notice's action across
+/// the session notice taken away and shown again: focus on the action,
+/// its ring drawn whole and in view, at each. Mutations (as run): the
+/// way-change reveal (`way-seq`) not asked fails the text size row at 14
+/// px, the action under the fixed notices' edge; the notices drawn twice,
+/// once per way, fails each row at its first change, focus lost.
+#[test]
+fn chats_notices_keep_focus_and_its_ring_in_view_as_the_way_changes() {
+    use interweave_human_ui_model::{UiText, placeholder_en};
+    for rtl in [false, true] {
+        for change in CHANGES {
+            let (key, label) = match change {
+                Change::Notice => ("no-reach-peers", placeholder_en::text(UiText::PeersTitle)),
+                _ => ("notice", placeholder_en::text(UiText::AllowNetwork)),
+            };
+            let what = format!("rtl {rtl}, {change:?}, {key}");
+            let (mut view, mut model) = both_notices(rtl);
+            tab_to(view.window(), key);
+            assert_action_whole(view.window(), label, &format!("{what}: control"));
+            for half in [0, 1] {
+                if half == 1 {
+                    // Fixed, the rows scrolled to the list's end under the
+                    // notices, the action in view: as the notices go back to
+                    // the list's top, the list follows the action there.
+                    wheel(view.window(), -100_000.0);
+                    assert!(
+                        chats_scrolled(view.window()) > 100.0,
+                        "control: {what}, the list scrolled under the fixed notices"
+                    );
+                    assert_action_whole(
+                        view.window(),
+                        label,
+                        &format!("{what}: control, scrolled"),
+                    );
+                }
+                step(&mut view, &mut model, change, half, &what);
+                let w = view.window();
+                assert_eq!(w.get_focus_id(), key, "{what}, half {half}: focus kept");
+                assert_action_whole(w, label, &format!("{what}, half {half}"));
+            }
+            common::default_font(view.window().window(), None);
+        }
+    }
+}
+
+/// The table's row for the same three changes with no ring drawn: Tab to
+/// the no-reach notice's action, then a pointer press on the Chats
+/// heading, which takes no focus and ends keyboard mode; across each
+/// change focus stays on the action and no ring appears.
+#[test]
+fn chats_notices_move_no_focus_and_draw_no_ring_after_a_press() {
+    for rtl in [false, true] {
+        for change in CHANGES {
+            let what = format!("rtl {rtl}, {change:?}");
+            let (mut view, mut model) = both_notices(rtl);
+            tab_to(view.window(), "no-reach-peers");
+            let heading = ElementHandle::find_by_accessible_label(
+                view.window(),
+                view.window().get_conversations_heading().as_str(),
+            )
+            .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Text))
+            .expect("the Chats heading");
+            common::tap(view.window().window(), &heading);
+            settle();
+            assert_eq!(
+                view.window().get_focus_id(),
+                "no-reach-peers",
+                "control: {what}, the press moved no focus"
+            );
+            assert!(
+                common::shown_ring(view.window()).is_none(),
+                "control: {what}, the press hid the ring"
+            );
+            for half in [0, 1] {
+                step(&mut view, &mut model, change, half, &what);
+                let w = view.window();
+                assert_eq!(
+                    w.get_focus_id(),
+                    "no-reach-peers",
+                    "{what}, half {half}: focus"
+                );
+                assert!(
+                    common::shown_ring(w).is_none(),
+                    "{what}, half {half}: no ring"
+                );
+            }
+            common::default_font(view.window().window(), None);
+        }
+    }
+}
+
+/// The table's row for the same three changes with no control in the
+/// list or its notices holding focus, the list scrolled to its middle
+/// first: focus does not move, and after each change the list shows its
+/// top. Mutation (as run): the change of way leaving the list where it
+/// was (`changed scroll` without its `content-y = 0px`) fails at "the
+/// list at its top".
+#[test]
+fn chats_notices_bring_the_list_to_its_top_as_the_way_changes_with_no_focus_in_it() {
+    for rtl in [false, true] {
+        for change in CHANGES {
+            let what = format!("rtl {rtl}, {change:?}");
+            let (mut view, mut model) = both_notices(rtl);
+            let before = view.window().get_focus_id();
+            assert!(
+                !before.starts_with("conversation:")
+                    && !["no-reach-peers", "notice"].contains(&before.as_str()),
+                "control: {what}, no focus in the list, {before:?}"
+            );
+            for half in [0, 1] {
+                wheel(view.window(), -400.0);
+                assert!(
+                    chats_scrolled(view.window()) > 100.0,
+                    "control: {what}, half {half}, the list in its middle"
+                );
+                step(&mut view, &mut model, change, half, &what);
+                let w = view.window();
+                assert_eq!(w.get_focus_id(), before, "{what}, half {half}: focus");
+                assert!(
+                    chats_scrolled(w).abs() < 0.5,
+                    "{what}, half {half}: the list at its top, scrolled {}",
+                    chats_scrolled(w)
+                );
+            }
+            common::default_font(view.window().window(), None);
+        }
+    }
+}
+
+/// The locked notice's card drawn, by its message.
+fn locked_card(w: &interweave_human_ui_slint::AppWindow) -> Option<Box4> {
+    use interweave_human_ui_model::{UiText, placeholder_en};
+    let m = message_box_opt(w, placeholder_en::text(UiText::AuthenticationNeeded))?;
+    chats_drawn(w)
+        .cards
+        .into_iter()
+        .find(|c| m.1 >= c.1 - 0.5 && m.3 <= c.3 + 0.5)
+}
+
+/// The window's height the table's locked-notice rows set by
+/// measurement, at 28 px on a window 360 px wide: the locked notice alone
+/// leaves less than one row with its ring's reach under the app bar, and
+/// the notice with its ring's reach above and below fits there. Measured
+/// on a window 900 px tall: the app bar's height, the notice's and the
+/// least row's.
+fn locked_height(rtl: bool) -> (f32, f32) {
+    let mut model = table_model(false);
+    model.authentication_needed(true);
+    let view = table_view(rtl, 900.0, &model);
+    let w = view.window();
+    let (bar, card, row) = (
+        chats_drawn(w).bar,
+        locked_card(w).expect("the locked notice"),
+        w.get_chats_row_least(),
+    );
+    let notice = card.3 - card.1;
+    let height = (bar + notice + 2.0 * common::REACH + row / 2.0).round();
+    common::default_font(w.window(), None);
+    (height, notice)
+}
+
+/// The table's row "Chats with the locked notice already shown": at 28 px
+/// in a window 360 px wide whose height is set by measurement
+/// (`locked_height`), the locked notice alone scrolls with the list; the
+/// list scrolled to its end with focus on its last row; a later cancelled
+/// prompt makes the notice take focus (`focus_locked_notice`), taking
+/// nothing across the test. Focus goes to its Unlock, the notice scrolled
+/// into view with its action, whole, the ring whole. Mutation (as run):
+/// the notice's `gained` asking no room (`notice-room` returning at once)
+/// fails at "the ring", cut at the list's top by the reach: the toolkit's
+/// own reveal leaves the action flush with the list's top.
+#[test]
+fn a_notice_that_takes_focus_is_scrolled_into_view_with_its_ring() {
+    for rtl in [false, true] {
+        let (height, notice) = locked_height(rtl);
+        let mut model = table_model(false);
+        model.authentication_needed(true);
+        let mut view = table_view(rtl, height, &model);
+        let w = view.window();
+        let what = format!("rtl {rtl}, 360 x {height}");
+        eprintln!(
+            "focus table, the locked notice: window 360 x {height}, notice {notice} px, room {} px, \
+             least row {} px",
+            w.get_chats_room(),
+            w.get_chats_row_least()
+        );
+        assert!(
+            w.get_chats_notices_scroll(),
+            "control: {what}, the notice scrolls"
+        );
+        assert!(
+            notice + 2.0 * common::REACH <= height - chats_drawn(w).bar,
+            "control: {what}, the notice with its ring's reach fits under the bar"
+        );
+        // Focus on a row, the ring drawn, then the list to its end.
+        tab_to_a_row(w);
+        wheel(w, -100_000.0);
+        assert!(
+            locked_card(w).is_none(),
+            "control: {what}, the notice scrolled away"
+        );
+        view.focus_locked_notice();
+        redraw(&mut view, &model);
+        let w = view.window();
+        assert!(w.get_chats_notices_scroll(), "{what}: still scrolling");
+        assert_eq!(
+            w.get_focus_id(),
+            "notice",
+            "{what}: focus on the locked notice"
+        );
+        let card = locked_card(w).unwrap_or_else(|| panic!("{what}: the notice drawn"));
+        let d = chats_drawn(w);
+        assert!(
+            card.1 >= d.list.1 - 0.5 && card.3 <= d.list.3 + 0.5,
+            "{what}: the notice {card:?} whole in the list {:?}",
+            d.list
+        );
+        assert_action_whole(
+            w,
+            w.get_notice_action().as_str(),
+            &format!("{what}: Unlock"),
+        );
+        common::default_font(w.window(), None);
+    }
+}
+
+/// Tab until a Chats row holds focus, its ring drawn: the one in the
+/// list's middle, or the first past the notices.
+fn tab_to_a_row(w: &interweave_human_ui_slint::AppWindow) -> String {
+    use slint::Model as _;
+    let rows = w.get_conversations();
+    let middle = rows.row_data(rows.row_count() / 2).expect("a row").handle;
+    let key = format!("conversation:{middle}");
+    tab_to(w, &key);
+    assert!(common::shown_ring(w).is_some(), "control: the row's ring");
+    key
+}
+
+/// The table's row "The window of the row above": that window, no notice
+/// on Chats, so the room holds a row; Tab to a row in the list's middle;
+/// then the locked notice shows and takes focus, its showing taking the
+/// room across the test. Focus goes to the notice's Unlock, not the row,
+/// the notice scrolled into view with its action, whole, its ring whole.
+/// Mutation (as run): the locked notice's focus ask left unasked when it
+/// shows (lib.rs `follow_locked_notice` not calling `focus_new_control`)
+/// fails at "focus on the locked notice", the row keeping it.
+#[test]
+fn a_notice_that_shows_and_takes_focus_across_the_test_takes_it_from_a_row() {
+    for rtl in [false, true] {
+        let (height, _) = locked_height(rtl);
+        let mut model = table_model(false);
+        let mut view = table_view(rtl, height, &model);
+        let what = format!("rtl {rtl}, 360 x {height}");
+        assert!(
+            !view.window().get_chats_notices_scroll(),
+            "control: {what}, no notice, room for a row"
+        );
+        let row = tab_to_a_row(view.window());
+        model.authentication_needed(true);
+        view.focus_locked_notice();
+        redraw(&mut view, &model);
+        let w = view.window();
+        assert!(
+            w.get_chats_notices_scroll(),
+            "control: {what}, across the test"
+        );
+        assert_eq!(
+            w.get_focus_id(),
+            "notice",
+            "{what}: focus on the locked notice, not {row}"
+        );
+        let card = locked_card(w).unwrap_or_else(|| panic!("{what}: the notice drawn"));
+        let d = chats_drawn(w);
+        assert!(
+            card.1 >= d.list.1 - 0.5 && card.3 <= d.list.3 + 0.5,
+            "{what}: the notice {card:?} whole in the list {:?}",
+            d.list
+        );
+        assert_action_whole(
+            w,
+            w.get_notice_action().as_str(),
+            &format!("{what}: Unlock"),
+        );
+        common::default_font(w.window(), None);
+    }
+}
+
+/// Each row drawn whole in the list, by label: where it is on the screen.
+fn rows_in_view(w: &interweave_human_ui_slint::AppWindow) -> Vec<(String, f32)> {
+    let list = chats_drawn(w).list;
+    rows_drawn(w)
+        .into_iter()
+        .filter(|(_, b)| b.1 >= list.1 - 0.5 && b.3 <= list.3 + 0.5)
+        .map(|(l, b)| (l, b.1))
+        .collect()
+}
+
+fn assert_rows_stay(before: &[(String, f32)], after: &[(String, f32)], what: &str) {
+    assert!(!before.is_empty(), "control: {what}, rows in view");
+    let labels = |rows: &[(String, f32)]| rows.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        labels(before),
+        labels(after),
+        "{what}: the same rows in view"
+    );
+    for ((l, y0), (_, y1)) in before.iter().zip(after) {
+        assert!(near(*y0, *y1), "{what}: {l:?} moved from {y0} to {y1}");
+    }
+}
+
+/// The table's row "At 360 x 400": at 28 px the no-reach notice alone
+/// scrolls with the list; the list scrolled to its end; then the P-up
+/// notice, which takes no focus, appears where the session notice stands.
+/// Focus does not move, and every row in view stays where it was on the
+/// screen. Mutations (as run): the list sent to its top as the notices'
+/// height changes fails at "the same rows in view"; the notices' height
+/// change not followed (`changed notices-h` without its `content-y`)
+/// fails at the first row, moved by the P-up notice's height.
+#[test]
+fn a_notice_that_takes_no_focus_moves_no_row_in_view_as_it_shows() {
+    for rtl in [false, true] {
+        let what = format!("rtl {rtl}, 360 x 400");
+        let mut model = table_model(true);
+        let mut view = table_view(rtl, 400.0, &model);
+        let w = view.window();
+        assert!(w.get_chats_notices_scroll(), "control: {what}, scrolling");
+        eprintln!(
+            "focus table, 360 x 400 at 28 px: room {} px with the no-reach notice alone, least \
+             row {} px",
+            w.get_chats_room(),
+            w.get_chats_row_least()
+        );
+        wheel(w, -100_000.0);
+        let (focus, before) = (w.get_focus_id(), rows_in_view(w));
+        model.unlock_facts(Some(p_up()), 1, false);
+        redraw(&mut view, &model);
+        let w = view.window();
+        assert!(
+            w.get_unlock_notice_shown(),
+            "control: {what}, the P-up notice"
+        );
+        assert_eq!(w.get_focus_id(), focus, "{what}: focus");
+        assert_rows_stay(&before, &rows_in_view(w), &what);
+        wheel(w, 100_000.0);
+        assert_eq!(
+            chats_drawn(w).cards.len(),
+            2,
+            "{what}: both notices at the top"
+        );
+        common::default_font(w.window(), None);
+    }
+}
+
+/// The table's swap row: at 28 px in a window 360 px wide whose height is
+/// set by measurement, the notices scroll with the list with the
+/// no-reach and `NetworkDenied` notices, and with the no-reach and P-up
+/// notices, and are fixed with the no-reach notice alone; the list
+/// scrolled so the notices and a row are above the view, with more rows
+/// below it than either notice is tall; nothing in the list focused; then
+/// `NetworkDenied` clears and the P-up notice takes its place in one model
+/// update. Focus does not move, each row in view stays where it was, and
+/// the list is not at its top. Mutations (as run): the new notice's whole
+/// height added to the scroll (`- self.notices-h` for the change) fails at
+/// the first row, moved by `NetworkDenied`'s height; the room tested with
+/// the slot empty between the two (the render that clears the session
+/// notice applied before the P-up notice's) fails at "not at its top".
+#[test]
+fn a_notice_that_takes_the_place_of_one_that_clears_is_one_change() {
+    for rtl in [false, true] {
+        // Measured at 900 px tall: the app bar, each notice, the least row.
+        let mut model = table_model(true);
+        model.unlock_facts(Some(p_up()), 1, false);
+        model.network_access(false);
+        let mut view = table_view(rtl, 900.0, &model);
+        let w = view.window();
+        let cards = chats_drawn(w).cards;
+        assert_eq!(
+            cards.len(),
+            2,
+            "control: rtl {rtl}, no-reach and NetworkDenied"
+        );
+        let (bar, row) = (chats_drawn(w).bar, w.get_chats_row_least());
+        let (no_reach, denied) = (cards[0].3 - cards[0].1, cards[1].3 - cards[1].1);
+        model.network_access(true);
+        redraw(&mut view, &model);
+        let w = view.window();
+        assert!(
+            w.get_unlock_notice_shown(),
+            "control: rtl {rtl}, the P-up notice"
+        );
+        let cards = chats_drawn(w).cards;
+        let pup = cards[1].3 - cards[1].1;
+        let height = (bar + no_reach + row + 2.0 * common::REACH + denied.min(pup) / 2.0).round();
+        let what = format!("rtl {rtl}, 360 x {height}");
+        eprintln!(
+            "focus table, the swap: window 360 x {height}; no-reach {no_reach} px, NetworkDenied \
+             {denied} px, P-up {pup} px, least row {row} px"
+        );
+        assert!(
+            height - bar - no_reach >= row + 2.0 * common::REACH,
+            "control: {what}, the no-reach notice alone fixed"
+        );
+        common::set_size(w, NARROW, height);
+        settle();
+        assert!(
+            w.get_chats_notices_scroll(),
+            "control: {what}, no-reach and P-up scroll"
+        );
+        model.network_access(false);
+        redraw(&mut view, &model);
+        let w = view.window();
+        assert!(
+            w.get_chats_notices_scroll() && !w.get_unlock_notice_shown(),
+            "control: {what}, no-reach and NetworkDenied scroll"
+        );
+        // The notices and a row above the view, and below it more rows
+        // than either notice is tall.
+        wheel(w, -100_000.0);
+        let end = chats_scrolled(w);
+        wheel(w, 100_000.0);
+        let down = no_reach + denied + row + 40.0;
+        wheel(w, -down);
+        assert!(
+            near(chats_scrolled(w), down),
+            "control: {what}, scrolled {down}"
+        );
+        assert!(
+            end - down > denied.max(pup),
+            "control: {what}, {} px of rows below the view",
+            end - down
+        );
+        let focus = w.get_focus_id();
+        assert!(
+            !focus.starts_with("conversation:") && focus != "no-reach-peers",
+            "control: {what}, no focus in the list, {focus:?}"
+        );
+        let before = rows_in_view(w);
+        model.network_access(true);
+        redraw(&mut view, &model);
+        let w = view.window();
+        assert!(
+            w.get_unlock_notice_shown(),
+            "control: {what}, the swap made"
+        );
+        assert_eq!(w.get_focus_id(), focus, "{what}: focus");
+        assert!(chats_scrolled(w) > 0.5, "{what}: not at its top");
+        assert_rows_stay(&before, &rows_in_view(w), &what);
+        common::default_font(w.window(), None);
+    }
+}
+
+/// The notices stand in the list's scroll: a drag that starts on a
+/// notice's message, or on its action, scrolls the list like a drag on a
+/// row, and the press on the action presses nothing. On the testing
+/// backend's mouse, at 28 px with both notices scrolling.
+#[test]
+fn a_drag_on_a_notice_scrolls_the_list() {
+    use interweave_human_ui_model::{UiText, placeholder_en};
+    use slint::platform::{PointerEventButton, WindowEvent};
+    for rtl in [false, true] {
+        for on in ["message", "action"] {
+            let what = format!("rtl {rtl}, from the {on}");
+            let (mut view, mut model) = both_notices(rtl);
+            let w = view.window();
+            let start = if on == "message" {
+                message_box(w, placeholder_en::text(UiText::NoReachNotice))
+            } else {
+                action_drawn(w, placeholder_en::text(UiText::PeersTitle)).0
+            };
+            let (x, y) = (
+                f32::midpoint(start.0, start.2),
+                f32::midpoint(start.1, start.3),
+            );
+            let button = PointerEventButton::Left;
+            w.window().dispatch_event(WindowEvent::PointerPressed {
+                position: slint::LogicalPosition::new(x, y),
+                button,
+            });
+            for k in 1..=20u8 {
+                i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(16));
+                w.window().dispatch_event(WindowEvent::PointerMoved {
+                    position: slint::LogicalPosition::new(x, y - 10.0 * f32::from(k)),
+                });
+            }
+            w.window().dispatch_event(WindowEvent::PointerReleased {
+                position: slint::LogicalPosition::new(x, y - 200.0),
+                button,
+            });
+            settle();
+            eprintln!("a drag {what}: the list scrolled {} px", chats_scrolled(w));
+            assert!(chats_scrolled(w) > 50.0, "{what}: the list scrolled");
+            assert!(
+                take(&mut view, &mut model).is_empty(),
+                "{what}: the drag pressed nothing"
+            );
+            assert!(!view.window().get_peers_page(), "{what}: Peers not opened");
+            common::default_font(view.window().window(), None);
+        }
+    }
+}
+
+/// Fixed, the notices stand over the rows the list scrolled under them:
+/// a tap on a notice's message is no row's, and opens nothing. At 14 px
+/// with both notices, the list scrolled so rows lie under them. Mutation
+/// (as run): the notices' `TouchArea` taken off fails at "opened
+/// nothing", the row under the message chosen.
+#[test]
+fn a_tap_on_a_fixed_notice_opens_no_row_under_it() {
+    use interweave_human_ui_model::{UiText, placeholder_en};
+    for rtl in [false, true] {
+        let what = format!("rtl {rtl}");
+        let mut model = table_model(true);
+        model.network_access(false);
+        let mut view = table_view(rtl, SHORT, &model);
+        common::default_font(view.window().window(), Some(common::PHONE_DEFAULT_FONT_PX));
+        settle();
+        let w = view.window();
+        assert!(!w.get_chats_notices_scroll(), "control: {what}, fixed");
+        wheel(w, -300.0);
+        assert!(
+            chats_scrolled(w) > 200.0,
+            "control: {what}, rows under the notices"
+        );
+        let at = ElementQuery::from_root(w)
+            .find_all()
+            .into_iter()
+            .filter(|e| e.type_name().as_deref() == Some("Text"))
+            .find(|e| {
+                e.accessible_label()
+                    .is_some_and(|l| l.contains(placeholder_en::text(UiText::NoReachNotice)))
+            })
+            .expect("the message");
+        common::tap(w.window(), &at);
+        settle();
+        let intents = take(&mut view, &mut model);
+        assert!(intents.is_empty(), "{what}: opened nothing, {intents:?}");
+        assert!(view.window().get_list_shown(), "{what}: Chats still shown");
+        common::default_font(view.window().window(), None);
+    }
 }
