@@ -113,6 +113,21 @@ language-culture's):
    lease; in this posture it owns a store and no runtime, and it is not
    promoted to a foreground service — there is no runtime to keep alive. The
    person's own data is never withheld for want of a network.
+
+   **Where the state shows (A 2027-01-02).** "One state with one
+   primary action" bounds what the window offers, not where it is
+   drawn: no second state and no second primary action stand beside
+   it. The notice that carries the state and its action is in view
+   when a surface opens, and whenever its list is back where it
+   opened. Where the room under a fixed notice is less than one row
+   with its focus ring, the notice becomes an item of the list and
+   scrolls with it, at the end where the list opens (the first item
+   on Chats, which opens at its top; the last item in a
+   conversation, which opens at its end; look spec §6). It then
+   leaves the view only while the person scrolls through their own
+   content; a fixed notice that cuts a row would withhold it. In
+   both forms nothing is sent or joined and no send control shows.
+
 4. **Revoked while running.** A revoke of the network permission ended the
    process in the one recorded run (ux-designer's measurement, not repeated
    here: on the Pixel 9a under GrapheneOS, in stay-reachable mode,
