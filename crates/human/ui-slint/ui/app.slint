@@ -9265,6 +9265,28 @@ export component AppWindow inherits Window {
                             self.content-y = Reveal.room(self.content-y, top - self.absolute-position.y,
                                 height, self.height, self.content-height);
                         }
+                        // The scan controls changed form (`scan-grid`'s
+                        // `stacked`, one row to one per line and back), which
+                        // moves what stands below them and may leave the
+                        // control that holds focus out of view: each of those
+                        // stops, holding focus, asks for it to be shown
+                        // (`form-seq`), with the ring's reach of room where
+                        // the ring is drawn (`Reveal.room`), else flush with
+                        // the view's edge. No focus moves and nothing is
+                        // said (add-a-peer section 5.3; tests/peers.rs
+                        // `the_focused_control_is_scrolled_into_view_with_its_ring_whole_as_the_form_changes`).
+                        out property <int> form-seq;
+                        function form-room(top: length, height: length) {
+                            if (FocusMode.keyboard) {
+                                self.ring-room(top, height);
+                            } else {
+                                let y = top - self.absolute-position.y;
+                                let view = self.height;
+                                let low = max(min(0px, view - self.content-height), self.content-y - max(0px, y + height - view));
+                                let at = y + low - self.content-y;
+                                self.content-y = at < 0px ? min(0px, low - at) : low;
+                            }
+                        }
                     peers-column := VerticalLayout {
                         width: parent.width;
                         // Room for a control's focus ring, which the list would clip.
@@ -9888,6 +9910,7 @@ export component AppWindow inherits Window {
                             property <int> paste-at: self.images-at + (root.scan-images ? 1 : 0);
                             property <length> room: root.peers-room;
                             property <bool> stacked: root.scan-row-least > self.room;
+                            changed stacked => { peers-flick.form-seq += 1; }
                             if root.scan-camera: HorizontalLayout {
                                 row: 0;
                                 col: root.rtl && !scan-grid.stacked ? scan-grid.offered - 1 : 0;
@@ -9906,6 +9929,10 @@ export component AppWindow inherits Window {
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-scan(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                                property <int> form-seq: peers-flick.form-seq;
+                                changed form-seq => {
+                                    if (self.has-focus) { peers-flick.form-room(self.absolute-position.y, self.height); }
+                                }
                             }
                             }
                             if root.scan-images: HorizontalLayout {
@@ -9923,6 +9950,10 @@ export component AppWindow inherits Window {
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-open-image(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                                property <int> form-seq: peers-flick.form-seq;
+                                changed form-seq => {
+                                    if (self.has-focus) { peers-flick.form-room(self.absolute-position.y, self.height); }
+                                }
                             }
                             }
                             if root.scan-paste: HorizontalLayout {
@@ -9940,6 +9971,10 @@ export component AppWindow inherits Window {
                                 held: root.add-waiting-other;
                                 pressed => { root.peers-paste-image(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                                property <int> form-seq: peers-flick.form-seq;
+                                changed form-seq => {
+                                    if (self.has-focus) { peers-flick.form-room(self.absolute-position.y, self.height); }
+                                }
                             }
                             }
                             }
@@ -9956,6 +9991,10 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "add-page-note";
                             focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                            property <int> form-seq: peers-flick.form-seq;
+                            changed form-seq => {
+                                if (self.has-focus) { peers-flick.form-room(self.absolute-position.y, self.height); }
+                            }
                         }
                         if root.add-step-one && root.open-settings-shown: HorizontalLayout {
                             alignment: root.start-row;
@@ -9965,6 +10004,10 @@ export component AppWindow inherits Window {
                                 focus-key: "open-settings";
                                 pressed => { root.peers-open-settings(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                                property <int> form-seq: peers-flick.form-seq;
+                                changed form-seq => {
+                                    if (self.has-focus) { peers-flick.form-room(self.absolute-position.y, self.height); }
+                                }
                             }
                         }
                         // Add and its progress beside it, at the start edge: the
@@ -9990,6 +10033,10 @@ export component AppWindow inherits Window {
                                 held: root.add-waiting-other;
                                 pressed => { root.commit-composition(false); root.peers-add(); }
                                 focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                                property <int> form-seq: peers-flick.form-seq;
+                                changed form-seq => {
+                                    if (self.has-focus) { peers-flick.form-room(self.absolute-position.y, self.height); }
+                                }
                             }
                             if root.add-waiting: VerticalLayout {
                                 row: 0;
@@ -10025,6 +10072,10 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "add-note";
                             focused(k) => { peers-flick.ring-room(self.absolute-position.y, self.height); root.focus-id = k; }
+                            property <int> form-seq: peers-flick.form-seq;
+                            changed form-seq => {
+                                if (self.has-focus) { peers-flick.form-room(self.absolute-position.y, self.height); }
+                            }
                         }
                         // Step one done: one line naming what was added, then step
                         // two, one block per PeerId not trusted yet.

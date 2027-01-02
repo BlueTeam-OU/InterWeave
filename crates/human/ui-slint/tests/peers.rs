@@ -6935,12 +6935,17 @@ fn a_focus_with_no_ring_drawn_stays_so_on_every_stop_as_the_scan_controls_stack_
 /// ring still fits) and 590 px (stacked's would not).
 ///
 /// After the change the focused control stands in the scroll view with
-/// its ring whole (add-a-peer §5.3, look spec §7's focus scroll).
-/// Measured on the build: stacked, Add is scrolled to 440..488 -- its
-/// box flush with the view's bottom -- and its ring 435..493 runs 5 px
-/// past the view, which `ring_cut` reports.
+/// its ring whole (add-a-peer section 5.3, look spec section 7's focus
+/// scroll). Before the scroll was built the toolkit alone held it: stacked,
+/// Add was scrolled to 440..488 -- its box flush with the view's bottom --
+/// and its ring 435..493 ran 5 px past the view, which `ring_cut`
+/// reported. Built: each stop below the scan grid, holding focus, asks the
+/// Peers scroll for `Reveal.room` when the grid's `stacked` changes
+/// (`peers-flick.form-seq`); measured, stacked, Add stands at 435..483 and
+/// its ring 430..488, the view's bottom, in both directions. Mutation (as run, restored): the grid's
+/// `changed stacked` left out fails at the first stacking ("373 px wide",
+/// Add 440..488 in the view 84..488) with the ring cut by 5 px.
 #[test]
-#[ignore = "add-a-peer §5.3 scroll on a change of form: unbuilt (j389)"]
 fn the_focused_control_is_scrolled_into_view_with_its_ring_whole_as_the_form_changes() {
     const SHORT: f32 = 500.0;
     for rtl in [false, true] {
