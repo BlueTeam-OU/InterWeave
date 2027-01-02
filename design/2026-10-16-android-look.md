@@ -723,9 +723,26 @@ From the top:
       the other (one Chats row plus its ring's reach above and below),
       only the way the notices are drawn changes. Focus stays where it
       was, its ring drawn or not as it was, and nothing is read out
-      again, as for a change of form above. After such a change, the
-      control that holds focus stays in view, and when no control in
-      the list or its notices has focus, the list shows its top.
+      again, as for a change of form above, except when the change is
+      a notice that shows and takes focus: then focus goes to that
+      notice (the bullet below that begins "A notice that takes
+      focus"), and its text is read out (for the locked notice, the
+      unlock note's F11 and F12). After
+      every change that takes the room across the test, a notice that
+      shows and takes focus included, the control that holds focus
+      stays in view, and when no control in the list or its notices has
+      focus, the list shows its top. A notice that
+      takes the place of one that clears in the same slot (the P-up
+      notice returning when a session notice clears, unlock note §4)
+      is one change of the notices shown, not one notice clearing and
+      then another showing: the test above is applied to the room
+      after the swap, the room with the slot empty is never tested,
+      and the slot is never drawn empty between the two.
+      The build's session slot is worked out in one render from one
+      model state (`crates/human/ui-slint/src/lib.rs`: the render that
+      reads `session_notice` also calls `render_unlock_notice`, on
+      origin/main at d162d02fc), so the swap reaches the screen as one
+      change when the model makes it in one update.
     - In a conversation, the notices stay fixed under the app bar.
       With the `NetworkDenied` notice stacked at 200 % text on a
       360 × 560 window, rust-ui-dev-02 measured 156 px of height left
@@ -773,9 +790,9 @@ From the top:
       person sees the new notice when they scroll back to the top. When
       showing such a notice does change the way the notices are drawn,
       the bullet above that begins "When a change of text size" applies.
-      A notice that takes focus when it shows follows the bullet on such
-      notices, whether or not showing it changes the way the notices are
-      drawn.
+      A notice that takes focus when it shows follows the bullet above
+      that begins "A notice that takes focus", whether or not showing it
+      changes the way the notices are drawn.
       This file does not design a conversation whose notices leave less
       height than one message with its ring, as they can with a longer
       translation or on a landscape phone. Acceptance 28, case 6,
@@ -2175,9 +2192,11 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     | The same Chats screen at 28 px, the way the notices are drawn changed by a notice shown or taken away (the session notice taken away and shown again), while the no-reach notice's action holds focus with its ring | the no-reach notice's action, its ring drawn and in view, both times | view test: Tab to the no-reach notice's action, take the session notice away and show it again, check the focused element, its ring and that it is in view |
     | The same three changes (the text size, the window's height, a notice shown or taken away) while no ring is drawn: Tab to the no-reach notice's action, then a pointer press on empty surface (§7), which hides the ring and presses nothing | the no-reach notice's action, focus not moved, and no ring appears | view test |
     | The same three changes while no control in the list or its notices has focus, the list scrolled to its middle first | focus does not move; after each change the list shows its top | view test: scroll the list to its middle, make the change, check the list's scroll position |
-    | Chats with the locked notice alone where the session notice stands and at least ten conversations, at 28 px, in a window 360 dp wide whose height the view test sets by measurement: the room that the locked notice leaves under the app bar is less than one Chats row with its ring's reach, so the notices scroll with the list, and yet the locked notice with its ring's reach above and below fits in the height under the app bar (the test records the window's height and the notice's height); the list scrolled to its end; then a cancelled prompt makes the locked notice take focus | the locked notice (its text), scrolled into view with its action, and the locked notice's ring drawn whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, a run at 200 % text in a split-screen window in which the phone's own measure meets both height conditions (the run records the window's width and height and the notice's height, and is blocked, not passed, when no split-screen size on the phone meets both), owed, separate from the unlock note's A16 |
+    | Chats with the locked notice already shown, alone where the session notice stands, and at least ten conversations, at 28 px, in a window 360 dp wide whose height the view test sets by measurement, so that the room that the locked notice leaves under the app bar is less than one Chats row with its ring's reach, and the notices scroll with the list, and yet the locked notice with its ring's reach above and below fits in the height under the app bar (the test records the window's height and the notice's height); the list scrolled to its end; then a later cancelled prompt makes the locked notice, shown all along, take focus, so that nothing takes the room across the test | the locked notice (its text), scrolled into view with its action, and the locked notice's ring drawn whole | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, a run at 200 % text in a split-screen window in which the heights measured on the phone meet both height conditions (the run records the window's width and height and the notice's height, and is blocked, not passed, when no split-screen size on the phone meets both), owed, separate from the unlock note's A16 |
     | At 360 × 400 and 28 px, the no-reach notice alone and at least ten conversations, so that the notices scroll with the list (there, the room that the no-reach notice leaves under the app bar is less than one Chats row with its ring's reach); the list scrolled to its end; then the P-up notice, shown by the model, appears where the session notice stands (it never takes focus, unlock note F1) | focus does not move, and the rows in view stay where they were on the screen | view test: check the focused element and each row's position on the screen before and after the P-up notice appears |
-    | A change of the way the notices are drawn while a screen reader is on | the control that held focus; nothing is read out again | a person's check with Orca on the desktop, owed; on the phone, blocked until TalkBack reaches the app (item 19) |
+    | The window of the row above that begins "Chats with the locked notice already shown", with no notice shown on Chats, so that the room under the app bar is at least one Chats row with its ring's reach; Tab to a row in the middle of the list, its ring drawn; then the locked notice shows and takes focus (the unlock note's F12, after L3's prompt is cancelled at a return; a launch does not fit this setup, because at a launch the Activity is created anew and no row can hold focus before the notice shows), so that its showing takes the room across the test and the notices scroll with the list | the locked notice (its text), scrolled into view with its action, its ring drawn whole; not the row that held focus | on the desktop, a view test with the locked notice shown by the model; on the Pixel 9a, owed with the run of that row |
+    | Chats at 28 px in a window 360 dp wide whose height the view test sets by measurement, so that the notices scroll with the list when the no-reach and `NetworkDenied` notices are shown, also scroll with it when the no-reach and P-up notices are shown, and are fixed when the no-reach notice is shown alone (the test records the window's height and each notice's height); at least ten conversations; the list scrolled so that the notices and at least one row are above the view, and the rows below the view are taller together than the `NetworkDenied` notice and taller together than the P-up notice; no control in the list or its notices has focus; then `NetworkDenied` clears and the P-up notice takes its place, in one model update | focus does not move, and each row in view stays where it was on the screen; the list is never at its top | view test: check the focused element and each row's position on the screen before and after the swap |
+    | A change of the way the notices are drawn while a screen reader is on, checked three times: once with focus on a Chats row and once with focus on the no-reach notice's action, both while no notice takes focus, and once in the setup of the table row above that begins "The window of", with the change made by the locked notice as it shows and takes focus | in the first two checks, the control that held focus, and nothing is read out again; in the third check, the locked notice, its text read out once, and nothing else read out | the first two checks: each a person's check with Orca on the desktop, owed. The third check: blocked on the desktop, because the desktop's root never reports that authentication is needed (`apps/human-desktop/src/app.rs`, `DesktopOpener::authenticate`) and no test-hooks build shows the locked notice, so only a view test, which has no screen reader, reaches the third check's setup. All three checks on the phone: blocked until TalkBack reaches the app (item 19) |
     | On Android, a split-screen or freeform window resized across 600 dp, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed |
     | On Android, a rotation that takes the space across 600 dp (portrait, about 411 dp wide, to landscape), a conversation open, the action focused by the keyboard | the action, its ring drawn | the Pixel 9a run, owed; blocked while rotation is not allowed on the owner's phone (item 27's second run) |
     | On Android, a fold or unfold that takes the space across 600 dp, the action focused by the keyboard | the action, its ring as it was | owed; blocked, because no test phone folds |
@@ -2198,18 +2217,25 @@ On the Pixel 9a, dark and light scheme, at 100 % and 200 % font size:
     14 px fail. Drawing a banner inside the list with its 12 dp margin
     inside the list's 5 px padding, so 5 px narrower on each side than
     the fixed banner, makes case 6's check of the banner's width fail.
-    Leaving the list where it was when a notice that takes focus shows
-    makes the focus table's row for that notice fail; scrolling the
-    list to its top when a notice that takes no focus shows makes the
-    row for the P-up notice fail. With every notice drawn in the
-    Beside form, case 1's geometry fails; the ring in case 1 fails
+    Leaving the list where it was when a notice takes focus makes the
+    focus table's row that begins "Chats with the locked notice already
+    shown" fail; scrolling the list to its top when a notice that takes
+    no focus shows makes the row that begins "At 360 × 400" fail.
+    Keeping focus where it was when a notice that takes focus shows and
+    its showing takes the room across the test makes the row that
+    begins "The window of the row above" fail. In a swap, adding the new notice's
+    height to the list's scroll position moves every row by the height
+    of the notice that cleared, and testing the room between the one
+    notice clearing and the other showing sends the list to its top;
+    either makes the row for the swap fail. With every notice drawn in
+    the Beside form, case 1's geometry fails; the ring in case 1 fails
     only once the Beside action's half-width cap is also removed, so
-    the ring alone does not
-    catch drawing every notice in the Beside form (rust-ui-dev-02,
-    REPLY 01a2d28b). Counting the list in the space only while the list
-    is drawn is a mutation that no check can detect, because no notice
-    in the right-hand pane is drawn while the list has stepped aside
-    (§6, the *Why* of a notice with an action). On origin/main at
+    the ring alone does not catch drawing every notice in the Beside
+    form (rust-ui-dev-02, REPLY 01a2d28b). Counting the list in the
+    space only while the list is drawn is a mutation that no check can
+    detect, because no notice in the right-hand pane is drawn while the
+    list has stepped aside (§6, the *Why* of a notice with an action).
+    On origin/main at
     2679f57ee, no test of this item exists, and no build draws a
     stacked notice. The tests and their mutations are owed by
     rust-ui-dev-02's j385. A view test is not the phone run. The run on

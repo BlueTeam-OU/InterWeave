@@ -340,6 +340,12 @@ but does not re-rank these.
     5. Whatever space the messages keep, the list stays anchored at
        its newest message: shrinking it never shows older messages or
        the date line in place of the newest.
+    (Amended 2027-01-02: `design/2026-10-16-android-look.md` §6, the
+    *Why* of "A notice with an action", changes two things in step 2.
+    *N* is the height of the pane's notice as it was last drawn with
+    the list beside it, and it is not 0 while that notice has stepped
+    aside. Every notice in the right-hand pane steps aside on step 2,
+    not only the network notice. The look file is the record of both.)
   - Acceptance on the phone: in landscape with the keyboard up, at
     100 % and 200 % font, the composer's whole height and the draft
     are above the keyboard, and the space left to the messages shows
