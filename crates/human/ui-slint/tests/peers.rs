@@ -6553,6 +6553,24 @@ fn the_scan_controls_take_one_row_exactly_when_their_sum_fits() {
     }
 }
 
+/// A scan label shorter than 32 px still counts its control's 48 px
+/// target in the row's sum, as `ActionButton`'s least width does: a
+/// short translation must not make the sum narrower than the row drawn.
+/// Mutation: `max(48px, ...)` dropped from `scan-code-least` or
+/// `open-image-least` fails here, the sum being the labels' width.
+#[test]
+fn a_short_scan_label_counts_its_controls_target() {
+    let view = add_page(412.0, None, false, (true, true, false));
+    view.window().set_scan_code_label("QR".into());
+    view.window().set_open_image_label("QR".into());
+    slint::platform::update_timers_and_animations();
+    let sum = view.window().get_scan_row_least();
+    assert!(
+        (sum - (48.0 + 8.0 + 48.0)).abs() < 0.01,
+        "two short labels count two 48 px targets and the gap: {sum}"
+    );
+}
+
 /// Tab until the control `key` holds focus.
 fn tab_to(view: &View, key: &str) {
     use slint::platform::{Key, WindowEvent};

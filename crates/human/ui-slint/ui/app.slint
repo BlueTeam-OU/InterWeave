@@ -6570,8 +6570,9 @@ export component AppWindow inherits Window {
     in property <string> open-image-label;
     in property <string> paste-image-label;
     // Each scan control's least width as `ActionButton` lays out its
-    // label on one line: the label and 8 px each side, never under the
-    // 48 px target. Measured apart (`scan-code-measure` and the two
+    // label on one line: the label and 8 px each side, at least the
+    // 48 px target (tests/peers.rs
+    // `a_short_scan_label_counts_its_controls_target`). Measured apart (`scan-code-measure` and the two
     // beside it), since a button's own label follows the `fits` this
     // feeds.
     property <length> scan-code-least: max(48px, scan-code-measure.preferred-width + 16px);
@@ -13507,7 +13508,7 @@ export component AppWindow inherits Window {
             font-weight: 500;
             accessible-role: none;
         }
-        // Never drawn: the scan controls' labels on one line, in their
+        // Not drawn (`visible: false`): the scan controls' labels on one line, in their
         // buttons' font, for `scan-row-least`; placed so they take no room
         // in any layout.
         scan-code-measure := Text {
